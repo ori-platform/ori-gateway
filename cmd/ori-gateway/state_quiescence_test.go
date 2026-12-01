@@ -225,7 +225,7 @@ func TestAStartWhoseFirstWriteStallsIsRefusedHoldingTheLock(t *testing.T) {
 				return newFakeBroker(), nil
 			}
 			if landsInTime {
-				g.deps.stateQuiescenceBound = 5 * time.Second
+				g.deps.stateQuiescenceBound = 10 * time.Second
 				go func() {
 					<-g.mark.entered
 					time.Sleep(mqttauth.MarkWriteBound + 200*time.Millisecond)
@@ -541,19 +541,20 @@ func (h *warningSignal) Handle(_ context.Context, r slog.Record) error {
 func (h *warningSignal) WithAttrs([]slog.Attr) slog.Handler { return h }
 func (h *warningSignal) WithGroup(string) slog.Handler      { return h }
 
-// TestAWriteCompletingJustBeforeTheBoundReleasesTheLock holds the mark write at
-// a stop and at the start, and lets it complete once the gateway has warned
-// that it will end the process, inside the last part of the quiescence
-// bound: the process is not ended and the state directory is released, since
-// quiescence came within the bound (gateway-config/v2 rule 13).
-func TestAWriteCompletingJustBeforeTheBoundReleasesTheLock(t *testing.T) {
+// TestAWriteCompletingWithinTheBoundReleasesTheLock holds the mark write at a
+// stop and at the start, and lets it complete inside the quiescence bound:
+// the process is not ended and the state directory is released, since
+// quiescence came within the bound (gateway-config/v2 rule 13). The write is
+// released well inside the bound, never from a timing the bound itself sets:
+// at a stop as soon as it is held, and at the start once the start has been
+// refused. The boundary instant is held by
+// TestQuiescenceAtTheBoundCountsACompletedWrite.
+func TestAWriteCompletingWithinTheBoundReleasesTheLock(t *testing.T) {
 	for _, mode := range []string{"stop", "start"} {
 		t.Run(mode, func(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), "gateway-state")
 			g := newStallingGateway(t, dir, mode == "start")
-			g.deps.stateQuiescenceBound = 2 * time.Second
-			signal := &warningSignal{warned: make(chan struct{})}
-			g.deps.logger = slog.New(signal)
+			g.deps.stateQuiescenceBound = 10 * time.Second
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			done := make(chan error, 1)
@@ -561,17 +562,23 @@ func TestAWriteCompletingJustBeforeTheBoundReleasesTheLock(t *testing.T) {
 			if mode == "stop" {
 				g.stall(t, <-g.signers)
 				cancel()
-			}
-			select {
-			case <-signal.warned:
-			case <-time.After(10 * time.Second):
-				t.Fatal("the gateway never warned before the quiescence bound")
+			} else {
+				select {
+				case <-g.mark.entered:
+				case <-time.After(10 * time.Second):
+					t.Fatal("the start's write of the mark was never held")
+				}
+				// The start is refused once its write has been held for
+				// the write bound, with no signal the test can read; the
+				// release waits three bounds, far from both the refusal and
+				// the quiescence bound.
+				time.Sleep(3 * mqttauth.MarkWriteBound)
 			}
 			close(g.mark.release)
 			var err error
 			select {
 			case err = <-done:
-			case <-time.After(5 * time.Second):
+			case <-time.After(10 * time.Second):
 				t.Fatal("runGateway did not return once the write completed")
 			}
 			if g.exited.Load() != 0 {
@@ -586,5 +593,30 @@ func TestAWriteCompletingJustBeforeTheBoundReleasesTheLock(t *testing.T) {
 			}
 			_ = owner.Close()
 		})
+	}
+}
+
+// TestQuiescenceAtTheBoundCountsACompletedWrite drives awaitQuiescence at its
+// bound with no timing race: a write already complete when the bound passes
+// is quiescence, and one still outstanding is not, after the gateway has
+// warned that it will end the process.
+func TestQuiescenceAtTheBoundCountsACompletedWrite(t *testing.T) {
+	completed := make(chan struct{})
+	close(completed)
+	deps := appDependencies{logger: slog.New(slog.DiscardHandler), stateQuiescenceBound: time.Nanosecond}
+	for range 100 {
+		if !awaitQuiescence(deps, completed, time.Now().Add(-time.Second)) {
+			t.Fatal("a write complete when the bound passed was not quiescence")
+		}
+	}
+	signal := &warningSignal{warned: make(chan struct{})}
+	deps = appDependencies{logger: slog.New(signal), stateQuiescenceBound: 200 * time.Millisecond}
+	if awaitQuiescence(deps, make(chan struct{}), time.Now()) {
+		t.Fatal("a write still outstanding at the bound was quiescence")
+	}
+	select {
+	case <-signal.warned:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the gateway never warned before ending at the quiescence bound")
 	}
 }
