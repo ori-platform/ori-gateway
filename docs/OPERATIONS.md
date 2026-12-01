@@ -234,8 +234,8 @@ could name such an artifact in an acknowledgement. The gateway logs
 
 An artifact an earlier release staged before one of these tests applied, and
 which the test now refuses, is never published either. Once per gateway start
-for that head, the gateway logs, with its `artifact_type`, digest and queue
-record:
+for that head, the gateway logs, with its `artifact_type`, the SHA-256 of its
+stored bytes, its queue record and the reason:
 
 ```text
 evidence return queue head can never be carried to the runtime; it blocks every return until removed
@@ -243,9 +243,7 @@ evidence return queue head can never be carried to the runtime; it blocks every 
 
 The return queue has one head for the site, so that head blocks every device's
 returns. The gateway never removes it on its own, and this document gives no
-procedure for removing it: a retiring acknowledgement from its device naming its
-digest is the only path that retires it, and a runtime that never received the
-artifact has nothing to acknowledge.
+procedure for removing it.
 
 The return queue has one head for the whole site, so while an artifact is
 kept every other runtime's returns wait behind it, custody acknowledgements
