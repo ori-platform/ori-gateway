@@ -16,7 +16,7 @@ access is unavailable or undesirable.
 
 2. LAN health heartbeat
 
-The gateway publishes `ori/gateway/health` every 30 seconds. Runtime devices use
+The gateway publishes `ori/gateway/health` every 30 seconds by default (1 to 30). Runtime devices use
 that heartbeat to decide whether Tier 3 is reachable. This is a LAN capability
 signal, not a public internet probe.
 
