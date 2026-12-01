@@ -25,6 +25,7 @@ import (
 	"github.com/ori-platform/ori-gateway/internal/broker"
 	"github.com/ori-platform/ori-gateway/internal/config"
 	"github.com/ori-platform/ori-gateway/internal/contracts"
+	"github.com/ori-platform/ori-gateway/internal/mochitest"
 	"github.com/ori-platform/ori-gateway/internal/mqttauth"
 	"github.com/ori-platform/ori-gateway/internal/runtimeclient"
 	"github.com/ori-platform/ori-gateway/internal/site"
@@ -165,13 +166,14 @@ func startEmbeddedBroker(t *testing.T) string {
 	if err := srv.AddHook(new(auth.AllowHook), nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := srv.AddListener(listeners.NewTCP(listeners.Config{ID: "ingress", Address: addr})); err != nil {
+	tcp := listeners.NewTCP(listeners.Config{ID: "ingress", Address: addr})
+	if err := srv.AddListener(tcp); err != nil {
 		t.Fatal(err)
 	}
 	if err := srv.Serve(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = srv.Close() })
+	t.Cleanup(func() { mochitest.Close(t, srv, tcp) })
 	return "tcp://" + addr
 }
 

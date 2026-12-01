@@ -20,6 +20,8 @@ import (
 	"github.com/mochi-mqtt/server/v2/hooks/auth"
 	"github.com/mochi-mqtt/server/v2/listeners"
 	"github.com/mochi-mqtt/server/v2/packets"
+
+	"github.com/ori-platform/ori-gateway/internal/mochitest"
 )
 
 func startTestBroker(t *testing.T) (brokerURL string, stop func()) {
@@ -59,21 +61,7 @@ func startTestBrokerServer(t *testing.T) (srv *mqttsrv.Server, brokerURL string,
 		t.Fatal(err)
 	}
 
-	return srv, "tcp://" + addr, func() {
-		// Paho's Disconnect returns before the embedded broker has necessarily
-		// completed its client-removal path. Mochi's Close may otherwise take a
-		// nested Clients read lock while that removal is waiting for the write
-		// lock, deadlocking teardown. Join the observable client lifecycle first.
-		deadline := time.Now().Add(5 * time.Second)
-		for atomic.LoadInt64(&srv.Info.ClientsConnected) != 0 && time.Now().Before(deadline) {
-			time.Sleep(time.Millisecond)
-		}
-		if connected := atomic.LoadInt64(&srv.Info.ClientsConnected); connected != 0 {
-			t.Errorf("mqtt test broker still has %d connected clients at shutdown", connected)
-			return
-		}
-		_ = srv.Close()
-	}
+	return srv, "tcp://" + addr, func() { mochitest.Close(t, srv, tcp) }
 }
 
 func testClient(t *testing.T, brokerURL, clientID string, opts Options) *Client {
@@ -382,7 +370,7 @@ func TestReconnectIntegration(t *testing.T) {
 	}
 	brokerURL := "tcp://" + addr
 
-	start := func() (*mqttsrv.Server, <-chan struct{}) {
+	start := func() (func(), <-chan struct{}) {
 		srv := mqttsrv.New(&mqttsrv.Options{
 			Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		})
@@ -399,10 +387,10 @@ func TestReconnectIntegration(t *testing.T) {
 			close(done)
 		}()
 		waitForTCP(t, addr)
-		return srv, done
+		return func() { mochitest.Close(t, srv, tcp) }, done
 	}
 
-	srv1, srv1Done := start()
+	closeSrv1, srv1Done := start()
 
 	ctx := context.Background()
 	c := testClient(t, brokerURL, "reconn-1", Options{
@@ -418,13 +406,13 @@ func TestReconnectIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_ = srv1.Close()
+	closeSrv1()
 	waitServerStopped(t, srv1Done)
 	waitDisconnected(t, c, 3*time.Second)
 
-	srv2, srv2Done := start()
+	closeSrv2, srv2Done := start()
 	defer func() {
-		_ = srv2.Close()
+		closeSrv2()
 		waitServerStopped(t, srv2Done)
 	}()
 
