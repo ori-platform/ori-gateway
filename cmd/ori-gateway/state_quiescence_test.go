@@ -225,7 +225,7 @@ func TestAStartWhoseFirstWriteStallsIsRefusedHoldingTheLock(t *testing.T) {
 				return newFakeBroker(), nil
 			}
 			if landsInTime {
-				g.deps.stateQuiescenceBound = 10 * time.Second
+				g.deps.stateQuiescenceBound = 5 * time.Second
 				go func() {
 					<-g.mark.entered
 					time.Sleep(mqttauth.MarkWriteBound + 200*time.Millisecond)
