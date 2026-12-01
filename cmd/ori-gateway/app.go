@@ -1288,7 +1288,6 @@ func runtimeHeartbeatHandlerFromSecrets(
 	}
 	return site.NewRuntimeHeartbeatHandler(registry, site.RuntimeHeartbeatHandlerOptions{
 		AuthVerifier: verifier,
-		Now:          now,
 	})
 }
 

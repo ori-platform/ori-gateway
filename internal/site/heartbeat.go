@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/ori-platform/ori-gateway/internal/contracts"
 	"github.com/ori-platform/ori-gateway/internal/mqttauth"
@@ -22,48 +21,33 @@ const (
 	defaultMaxActiveTriggers = 64
 	maxActiveTriggerLength   = 128
 	maxActionEventTypeLength = 64
-	defaultMaxFutureSkew     = 5 * time.Minute
 )
 
 // RuntimeHeartbeatHandler validates runtime node heartbeats and updates the site registry.
 type RuntimeHeartbeatHandler struct {
 	registry          *Registry
 	authVerifier      *mqttauth.Verifier
-	now               func() time.Time
 	maxActiveTriggers int
-	maxFutureSkew     time.Duration
 }
 
 // RuntimeHeartbeatHandlerOptions configures runtime node heartbeat consumption.
 type RuntimeHeartbeatHandlerOptions struct {
 	AuthVerifier      *mqttauth.Verifier
-	Now               func() time.Time
 	MaxActiveTriggers int
-	MaxFutureSkew     time.Duration
 }
 
 func NewRuntimeHeartbeatHandler(registry *Registry, opts RuntimeHeartbeatHandlerOptions) (*RuntimeHeartbeatHandler, error) {
 	if registry == nil {
 		return nil, fmt.Errorf("site registry must not be nil")
 	}
-	now := opts.Now
-	if now == nil {
-		now = time.Now
-	}
 	maxActiveTriggers := opts.MaxActiveTriggers
 	if maxActiveTriggers <= 0 {
 		maxActiveTriggers = defaultMaxActiveTriggers
 	}
-	maxFutureSkew := opts.MaxFutureSkew
-	if maxFutureSkew <= 0 {
-		maxFutureSkew = defaultMaxFutureSkew
-	}
 	return &RuntimeHeartbeatHandler{
 		registry:          registry,
 		authVerifier:      opts.AuthVerifier,
-		now:               now,
 		maxActiveTriggers: maxActiveTriggers,
-		maxFutureSkew:     maxFutureSkew,
 	}, nil
 }
 
@@ -165,11 +149,11 @@ func (h *RuntimeHeartbeatHandler) validate(topicDeviceID string, beat contracts.
 	default:
 		return fmt.Errorf("runtime heartbeat status %q is not supported", beat.Status)
 	}
+	// gateway-api/v2 refuses a last_seen_ms only outside 1 to 2^53-1, never
+	// for its distance from the gateway's clock: it is the runtime's own
+	// report, shown as reported, and liveness is judged on receipt.
 	if beat.LastSeenMS <= 0 || beat.LastSeenMS > maxExactJSONInteger {
 		return fmt.Errorf("runtime heartbeat last_seen_ms is outside 1..%d", int64(maxExactJSONInteger))
-	}
-	if time.UnixMilli(beat.LastSeenMS).After(h.now().Add(h.maxFutureSkew)) {
-		return fmt.Errorf("runtime heartbeat last_seen_ms is too far in the future")
 	}
 	if len(beat.ActiveTriggers) > h.maxActiveTriggers {
 		return fmt.Errorf("runtime heartbeat active_triggers exceeds maximum of %d", h.maxActiveTriggers)
