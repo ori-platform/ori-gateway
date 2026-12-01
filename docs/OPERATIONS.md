@@ -573,9 +573,11 @@ no heartbeat arrived, or none whose `last_seen_ms` passed the previous
 heartbeat's. A live runtime's `last_seen_ms` advances on every heartbeat, so a
 node whose runtime is stuck behind a live publisher, or whose clock has
 stalled, shows `stale` and `degraded` but stays observed. A node whose clock
-is merely ahead of or behind the gateway's is not stale; with `gateway.auth`
-on, one more than five minutes off is refused at its signature instead.
-`last_seen_ms` is shown as the node reported it.
+is merely ahead of or behind the gateway's is not stale, and its
+`last_seen_ms` is never refused for its distance from the gateway's clock; it
+is shown as the node reported it. With `gateway.auth` on, a heartbeat whose
+signature's `signed_at_ms` is more than five minutes off the gateway's clock is
+refused at its signature.
 
 The retention has no time limit, because any time limit would be critical
 decaying through silence. It is bounded instead by the configured devices:
