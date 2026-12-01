@@ -148,7 +148,7 @@ func TestRunningGatewayReleasesAHoldOnlyOnItsDevicesHandoff(t *testing.T) {
 	ackHandler("ori/dev-01/evidence/inbound/ack", signedAck("sha256:"+hex.EncodeToString(digest[:]), "not_a\n\"reason\""))
 	wantLines := []string{
 		`level=WARN msg="evidence inbound acknowledgement refused" error="evidence: acknowledgement does not name the queued authority artifact"` + "\n",
-		`level=WARN msg="evidence inbound refusal reason unrecognised; authority artifact held until a receiver state change" reason="\"not_a\\n\\\"reason\\\"\""` + "\n",
+		`level=WARN msg="evidence inbound acknowledgement unrecognised; authority artifact held until a receiver state change" outcome="\"refused\"" reason="\"not_a\\n\\\"reason\\\"\""` + "\n",
 	}
 	// Acknowledgements are handled off the broker callback, in order.
 	waitFor("both acknowledgements to be decided", func() bool {

@@ -380,20 +380,8 @@ func (r *returnRig) carriedAgain(carried [][]byte, artifact []byte) {
 }
 
 // inboundRetirementPins are the inbound-retirement cases the gateway does not
-// yet satisfy: it refuses, rather than holds, an acknowledgement that breaks
-// the grammar with an outcome outside it or an applied reason.
-var inboundRetirementPins = map[string]vectorPin{
-	"applied_with_a_reason": {
-		Requirement: "missing_requirement:ack-grammar-hold",
-		Issue:       "https://github.com/ori-platform/ori-gateway/issues/180",
-		Observed:    "an acknowledgement outside the grammar = evidence: invalid inbound acknowledgement outcome, want it held as unrecognised",
-	},
-	"outcome_outside_the_grammar": {
-		Requirement: "missing_requirement:ack-grammar-hold",
-		Issue:       "https://github.com/ori-platform/ori-gateway/issues/180",
-		Observed:    "an acknowledgement outside the grammar = evidence: invalid inbound acknowledgement outcome, want it held as unrecognised",
-	},
-}
+// yet satisfy.
+var inboundRetirementPins = map[string]vectorPin{}
 
 // TestInboundRetirementCorpus drives every vendored case through the real
 // acknowledgement handler and the publisher loop: whether the decision is
@@ -541,7 +529,9 @@ func TestAHoldBindsOnlyTheHeadItWasDecidedOn(t *testing.T) {
 
 // TestAMisboundRetiringRefusalRetiresNothing sends a retiring reason in a
 // decision that is not the runtime's decision on the queued head: it neither
-// retires nor holds, and the head is carried again as if unacknowledged.
+// retires nor holds, and the head is carried again as if unacknowledged. A
+// grammar-breaking acknowledgement that does name the head is held instead,
+// by TestAGrammarBreakingAcknowledgementIsHeld.
 func TestAMisboundRetiringRefusalRetiresNothing(t *testing.T) {
 	const otherDevice = "site-a-edge-02"
 	const otherTopic = "ori/site-a-edge-02/evidence/inbound/ack"
@@ -552,9 +542,6 @@ func TestAMisboundRetiringRefusalRetiresNothing(t *testing.T) {
 		mutate  func(*inboundAck)
 		payload func([]byte) []byte
 	}{
-		"applied with a reason":  {outcome: "applied"},
-		"capitalised outcome":    {outcome: "Refused"},
-		"empty outcome":          {outcome: ""},
 		"another artifact":       {outcome: "refused", mutate: func(a *inboundAck) { a.ArtifactDigest = "sha256:" + hex.EncodeToString(make([]byte, 32)) }},
 		"another artifact type":  {outcome: "refused", mutate: func(a *inboundAck) { a.ArtifactType = string(AuthorityEpochConfirmation) }},
 		"another device in body": {outcome: "refused", mutate: func(a *inboundAck) { a.DeviceID = otherDevice }},
@@ -594,6 +581,37 @@ func TestAMisboundRetiringRefusalRetiresNothing(t *testing.T) {
 				t.Fatal("a refused decision held the head")
 			}
 			rig.carriedAgain(rig.interval(), rig.artifact)
+			rig.headKept()
+		})
+	}
+}
+
+// TestAGrammarBreakingAcknowledgementIsHeld sends authenticated
+// acknowledgements that name the queued head but break the grammar, each
+// carrying a retiring reason: an outcome outside applied and refused, in any
+// spelling, and applied with a reason. Each is held as an unrecognised reason
+// is: never retired, never carried on the retry interval, and carried again on
+// a receiver state change.
+func TestAGrammarBreakingAcknowledgementIsHeld(t *testing.T) {
+	for name, outcome := range map[string]string{
+		"applied with a reason": "applied",
+		"capitalised outcome":   "Refused",
+		"empty outcome":         "",
+		"another word":          "ignored",
+		"queued":                "queued",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			rig := newReturnRig(t)
+			err := rig.handle(rigTopic, rig.decision(rigDevice, outcome, "superseded", nil))
+			var unrecognised *UnrecognisedInboundReasonError
+			if !errors.Is(err, ErrUnrecognisedInboundReason) || !errors.As(err, &unrecognised) {
+				t.Fatalf("HandleAck = %v, want the acknowledgement held", err)
+			}
+			assertQuotedPrefix(t, unrecognised.Outcome, outcome)
+			rig.headKept()
+			rig.held()
+			rig.carriedAgain(rig.stateChange(), rig.artifact)
 			rig.headKept()
 		})
 	}

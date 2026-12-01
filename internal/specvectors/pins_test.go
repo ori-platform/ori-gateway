@@ -32,7 +32,7 @@ var requirementIssues = []struct{ Requirement, Issue string }{
 	{Requirement: "missing_requirement:lan-disclosure", Issue: "https://github.com/ori-platform/ori-gateway/issues/117"},
 	{Requirement: "missing_requirement:lan-reply-relay", Issue: "https://github.com/ori-platform/ori-gateway/issues/119"},
 	{Requirement: "missing_requirement:runtime-posture", Issue: "https://github.com/ori-platform/ori-gateway/issues/118"},
-	{Requirement: "missing_requirement:ack-grammar-hold", Issue: "https://github.com/ori-platform/ori-gateway/issues/180"},
+	{Requirement: "missing_requirement:per-device-return-lanes", Issue: "https://github.com/ori-platform/ori-gateway/issues/132"},
 	{Requirement: "missing_requirement:alert-delivery-custody", Issue: "https://github.com/ori-platform/ori-gateway/issues/182"},
 }
 

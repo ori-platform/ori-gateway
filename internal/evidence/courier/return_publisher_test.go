@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"github.com/ori-platform/ori-gateway/internal/evidence/signingclock"
 	"path/filepath"
 	"testing"
@@ -138,7 +139,10 @@ func TestReceiverStateRefusalDoesNotRetireOrShortLoop(t *testing.T) {
 	}
 }
 
-func TestMalformedRuntimeDecisionCannotRetireOrBlockAuthorityArtifact(t *testing.T) {
+// TestAnOutcomeOutsideTheGrammarIsHeldNeverRetired holds an authenticated
+// acknowledgement of the head whose outcome is neither applied nor refused:
+// it retires nothing, and only a receiver state change releases the hold.
+func TestAnOutcomeOutsideTheGrammarIsHeldNeverRetired(t *testing.T) {
 	now := time.UnixMilli(1787000003000)
 	sink, err := OpenDurableAuthoritySink(QueueOptions{Directory: filepath.Join(t.TempDir(), "return"), MaxItems: 10, MaxBytes: 1 << 20})
 	if err != nil {
@@ -163,11 +167,15 @@ func TestMalformedRuntimeDecisionCannotRetireOrBlockAuthorityArtifact(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := publisher.HandleAck("ori/site-a-edge-01/evidence/inbound/ack", payload); err == nil {
-		t.Fatal("malformed authenticated decision was accepted")
+	if err := publisher.HandleAck("ori/site-a-edge-01/evidence/inbound/ack", payload); !errors.Is(err, ErrUnrecognisedInboundReason) {
+		t.Fatalf("HandleAck = %v, want the acknowledgement held", err)
 	}
+	if sink.Len() != 1 || publisher.heldID == "" {
+		t.Fatal("an acknowledgement outside the grammar retired the head or did not hold it")
+	}
+	publisher.ReceiverStateChanged("site-a-edge-01")
 	if sink.Len() != 1 || publisher.heldID != "" {
-		t.Fatal("malformed decision changed authority return state")
+		t.Fatal("a receiver state change did not release the hold, or retired the head")
 	}
 }
 

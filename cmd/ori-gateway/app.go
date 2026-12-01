@@ -1490,13 +1490,13 @@ func providerStatusFromProvider(reasoningProvider provider.Provider) heartbeat.P
 }
 
 // logInboundAckResult logs the outcome of a runtime's acknowledgement of a
-// returned authority artifact. An unrecognised refusal reason is logged
-// quoted and bounded.
+// returned authority artifact. A held acknowledgement's outcome and reason are
+// logged quoted and bounded.
 func logInboundAckResult(logger *slog.Logger, err error) {
 	var unrecognised *courier.UnrecognisedInboundReasonError
 	switch {
 	case errors.As(err, &unrecognised):
-		logger.Warn("evidence inbound refusal reason unrecognised; authority artifact held until a receiver state change", "reason", unrecognised.Reason)
+		logger.Warn("evidence inbound acknowledgement unrecognised; authority artifact held until a receiver state change", "outcome", unrecognised.Outcome, "reason", unrecognised.Reason)
 	case err != nil:
 		logger.Warn("evidence inbound acknowledgement refused", "error", err)
 	}

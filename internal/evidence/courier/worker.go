@@ -607,6 +607,9 @@ func (l *deliveryLane) deliverHead(ctx context.Context) (bool, error) {
 			if refused, ok := errors.AsType[*contracts.MemberRuleError](err); ok {
 				l.w.log.Warn("evidence authority artifact refused under the payload member rule",
 					"artifact_type", string(artifact.Type), "reason", refused.Reason)
+			} else if errors.Is(err, errNoCanonicalForm) {
+				l.w.log.Warn("evidence authority artifact has no canonical form; not staged",
+					"artifact_type", string(artifact.Type))
 			}
 			// An acceptance whose returned artifacts are not durably staged
 			// is not an acceptance yet: the head stays and backs off, and the
