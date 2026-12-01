@@ -2155,7 +2155,7 @@ func TestGatewaySiteHealthServerStartsWhenEnabled(t *testing.T) {
 // heartbeat_interval_s, which once gave 3 × that interval: 30 s at 10 and
 // 180 s at 60. A node exactly at the TTL is fresh, and stale past it.
 func TestSiteHealthJudgesNodesOnTheNinetySecondTTLWhateverTheHeartbeatInterval(t *testing.T) {
-	for _, intervalS := range []int{10, 60} {
+	for _, intervalS := range []int{1, 30} {
 		t.Run(fmt.Sprint(intervalS), func(t *testing.T) {
 			l, err := net.Listen("tcp", "127.0.0.1:0")
 			if err != nil {

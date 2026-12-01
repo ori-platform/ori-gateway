@@ -22,6 +22,8 @@ import (
 
 const (
 	DefaultHeartbeatIntervalS   = 30
+	MinHeartbeatIntervalS       = 1
+	MaxHeartbeatIntervalS       = 30
 	DefaultProviderTimeoutMS    = 10000
 	DefaultGatewayAuthSecretEnv = "GATEWAY_SHARED_SECRET"
 	DefaultEvidenceMaxItems     = 10000
@@ -512,8 +514,11 @@ func (f *fileConfig) normalize() (Config, error) {
 
 	if f.Gateway.HeartbeatIntervalS == nil {
 		cfg.Gateway.HeartbeatIntervalS = DefaultHeartbeatIntervalS
-	} else if *f.Gateway.HeartbeatIntervalS <= 0 {
-		return Config{}, fmt.Errorf("gateway.heartbeat_interval_s must be positive")
+	} else if v := *f.Gateway.HeartbeatIntervalS; v < MinHeartbeatIntervalS || v > MaxHeartbeatIntervalS {
+		// gateway-config/v2: an integer from 1 to 30, refused outside that
+		// range and never clamped. The ceiling is a third of the runtime's
+		// 90-second gateway heartbeat TTL floor.
+		return Config{}, fmt.Errorf("gateway.heartbeat_interval_s must be an integer from %d to %d, got %d", MinHeartbeatIntervalS, MaxHeartbeatIntervalS, v)
 	} else {
 		cfg.Gateway.HeartbeatIntervalS = *f.Gateway.HeartbeatIntervalS
 	}

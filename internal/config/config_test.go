@@ -460,6 +460,24 @@ provider:
 		},
 	}
 
+	for _, value := range []string{"31", "60", "1000"} {
+		cases = append(cases, struct {
+			name    string
+			content string
+		}{
+			name: "outside 1 to 30: " + value,
+			content: `
+gateway:
+  broker_url: "tcp://localhost:1883"
+  device_ids: ["dev-01"]
+  heartbeat_interval_s: ` + value + `
+provider:
+  name: echo
+  timeout_ms: 10000
+`,
+		})
+	}
+
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			path := writeConfig(t, tc.content)
@@ -471,6 +489,27 @@ provider:
 				t.Fatalf("unexpected error: %v", err)
 			}
 		})
+	}
+}
+
+// TestLoadHeartbeatIntervalBounds loads both ends of gateway-config/v2's 1 to
+// 30 range unchanged, and the default when the key is absent.
+func TestLoadHeartbeatIntervalBounds(t *testing.T) {
+	for _, tc := range []struct {
+		line string
+		want int
+	}{
+		{"  heartbeat_interval_s: 1\n", 1},
+		{"  heartbeat_interval_s: 30\n", 30},
+		{"", DefaultHeartbeatIntervalS},
+	} {
+		cfg, err := Load(writeConfig(t, "gateway:\n  broker_url: \"tcp://localhost:1883\"\n  device_ids: [\"dev-01\"]\n"+tc.line+"provider:\n  name: echo\n  timeout_ms: 10000\n"))
+		if err != nil {
+			t.Fatalf("%q: %v", tc.line, err)
+		}
+		if cfg.Gateway.HeartbeatIntervalS != tc.want {
+			t.Fatalf("%q: interval %d, want %d", tc.line, cfg.Gateway.HeartbeatIntervalS, tc.want)
+		}
 	}
 }
 

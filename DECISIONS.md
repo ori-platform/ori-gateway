@@ -89,15 +89,13 @@ Rationale:
 The gateway publishes `ori/gateway/health` as the sole runtime-side
 `gateway_reachable` signal. Runtimes must not infer gateway reachability from
 public internet checks, REST probes, runtime node heartbeats, or export traffic.
-The effective gateway-loss detection window is:
-
-```text
-heartbeat_interval_s + runtime gateway_heartbeat_ttl_seconds
-```
-
-Tune both values together. A longer interval reduces LAN chatter but increases
-the time a runtime may still attempt Tier 3 escalation after the gateway has
-stopped publishing. Tier D and trigger-authoritative action tier rules remain
+A runtime reads the gateway as unreachable once no heartbeat has arrived
+within its `gateway_heartbeat_ttl_seconds`, at least 90 seconds, at its next
+posture refresh; the gateway's interval is not an additional expiry timer
+(gateway-api/v2, Gateway Availability Check). The gateway's
+`heartbeat_interval_s` is an integer from 1 to 30, refused outside that range
+at configuration, so two consecutive heartbeats can be lost before a runtime at
+the 90-second floor reads the gateway as unreachable. Tier D and trigger-authoritative action tier rules remain
 independent of this signal.
 
 When `gateway.auth.enabled: true`, heartbeat payloads are signed with the same
