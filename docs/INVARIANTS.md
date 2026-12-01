@@ -655,7 +655,10 @@ and ori-canonicaljson's strict decode: invalid Unicode, malformed JSON,
 nesting past 32, trailing data, a duplicate member, a name equal to another or
 to a defined member under the closed fold, and a value that is not an object
 are refused, unanswered, and logged with the reason only. Each family's defined
-members are `contracts.DefinedMembers`, held equal to the vendored corpus. A
+members are `contracts.DefinedMembers`, held equal to the vendored corpus. An
+export response's item members (`contracts.ItemMembers`, also held equal to
+the corpus) hold only for the direct members of each object in its top-level
+`items` array, never for an object nested inside one. A
 decrypted export plaintext is admitted the same way before it is read; one
 the rule refuses is logged with its reason and changes nothing: no replay key
 is recorded and the export request stays pending. An
@@ -669,6 +672,7 @@ decode of an admitted payload reads members by exact name. A member no section
 defines is still tolerated where its section tolerates unknown members.
 Verified by `TestDefinedMembersMatchTheCorpus`,
 `TestPayloadMemberVectorCases`,
+`TestItemMembersHoldOnlyForItemsElements`,
 `TestAPayloadTheMemberRuleRefusesChangesNothing`,
 `TestRuntimeFacingStructsNameOnlyDefinedMembers`,
 `TestEvidencePayloadStructsNameOnlyDefinedMembers`,

@@ -4,6 +4,7 @@
 package mqttauth
 
 import (
+	"container/heap"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -107,17 +108,18 @@ func TestReplayVectorCases(t *testing.T) {
 				key                string
 				signedAt, received int64
 			}{}
+			m := &unreadableModel{s: s}
 			for i, e := range c.Events {
 				var reason *string
 				switch e.Event {
 				case "receive":
-					err := s.check(e.Key, e.SignedAtMS, e.T)
+					err := m.check(e.Key, e.SignedAtMS, e.T)
 					if err == nil {
 						s.record(e.Key, e.SignedAtMS, e.T)
 					}
 					reason = reasonOf(t, err)
 				case "authenticate":
-					err := s.check(e.Key, e.SignedAtMS, e.T)
+					err := m.check(e.Key, e.SignedAtMS, e.T)
 					if err == nil {
 						pending[e.Handle] = struct {
 							key                string
@@ -131,28 +133,38 @@ func TestReplayVectorCases(t *testing.T) {
 						t.Fatalf("event %d: commit of an unknown handle %q", i, e.Handle)
 					}
 					delete(pending, e.Handle)
-					err := s.recheck(p.key, p.signedAt)
+					err := m.recheck(p.key, p.signedAt)
 					if err == nil {
 						s.record(p.key, p.signedAt, p.received)
 					}
 					reason = reasonOf(t, err)
 				case "prune":
-					s.prune(e.T)
+					if !m.unreadable {
+						s.prune(e.T)
+					}
 				case "evict":
-					s.evict()
+					if !m.unreadable {
+						s.evict()
+					}
 				case "restart":
 					skew := s.skew
 					if e.SkewMS != nil {
 						skew = *e.SkewMS
 					}
-					s.restart(e.T, skew)
+					m.restart(e.T, skew)
 					// A restart discards every authentication not yet recorded.
 					clear(pending)
 				case "rotate":
-					s.rotate(e.KeepsPrevious, e.T)
+					// A rotation, keeping the previous secret or not, keeps
+					// the floor and every held key: no path lowers a stored
+					// floor. The gateway rotates only by restarting.
 					if !e.KeepsPrevious {
 						clear(pending)
 					}
+				case "floor_unreadable":
+					m.unreadable = true
+				case "floor_read":
+					m.read()
 				default:
 					t.Fatalf("event %d: unknown event %q", i, e.Event)
 				}
@@ -171,6 +183,80 @@ func TestReplayVectorCases(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// unreadableModel is the test-only model of a receiver whose stored floor
+// cannot be read, for the replay corpus's floor_unreadable and floor_read
+// events. The gateway stores no floor, so no production path reaches it.
+// While unreadable, an envelope that passes the freshness checks is refused
+// below the floor and nothing is dropped. A restart while unreadable knows
+// only its clock: the stored floor and held keys come back with the read.
+type unreadableModel struct {
+	s          *replayState
+	unreadable bool
+	// restarted holds what a restart while unreadable could not read, and
+	// startClock that restart's clock.
+	restarted  bool
+	hidden     map[string]*heldKey
+	hiddenSet  bool
+	hiddenAt   int64
+	startClock int64
+}
+
+func (m *unreadableModel) check(key string, signedAt, t int64) error {
+	switch {
+	case signedAt < t-m.s.skew:
+		return ErrStaleTimestamp
+	case signedAt > t+m.s.skew:
+		return ErrFutureTimestamp
+	}
+	return m.recheck(key, signedAt)
+}
+
+func (m *unreadableModel) recheck(key string, signedAt int64) error {
+	if m.unreadable {
+		return ErrBeforeReplayFloor
+	}
+	return m.s.recheck(key, signedAt)
+}
+
+func (m *unreadableModel) restart(t, skew int64) {
+	if !m.unreadable {
+		m.s.restart(t, skew)
+		return
+	}
+	if !m.restarted {
+		m.restarted = true
+		m.hiddenSet, m.hiddenAt = m.s.storedSet, m.s.storedFloor
+		if m.s.stores {
+			m.hidden = m.s.keys
+		}
+	}
+	m.s.keys, m.s.bySign, m.s.byDrop = make(map[string]*heldKey), nil, nil
+	m.s.storedSet, m.s.storedFloor = false, 0
+	m.s.restart(t, skew)
+	m.startClock = t
+}
+
+func (m *unreadableModel) read() {
+	m.unreadable = false
+	if !m.restarted {
+		return
+	}
+	m.restarted = false
+	s := m.s
+	s.storedSet, s.storedFloor = m.hiddenSet, m.hiddenAt
+	for _, held := range m.hidden {
+		held.dropAt = s.dropAt(held)
+		s.keys[held.key] = held
+		heap.Push(&s.bySign, held)
+		heap.Push(&s.byDrop, held)
+	}
+	m.hidden = nil
+	s.floor = m.startClock
+	if s.storedSet && s.storedFloor > s.floor {
+		s.floor = s.storedFloor
 	}
 }
 

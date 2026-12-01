@@ -165,8 +165,8 @@ func (h *RuntimeHeartbeatHandler) validate(topicDeviceID string, beat contracts.
 	default:
 		return fmt.Errorf("runtime heartbeat status %q is not supported", beat.Status)
 	}
-	if beat.LastSeenMS <= 0 {
-		return fmt.Errorf("runtime heartbeat last_seen_ms must be positive")
+	if beat.LastSeenMS <= 0 || beat.LastSeenMS > maxExactJSONInteger {
+		return fmt.Errorf("runtime heartbeat last_seen_ms is outside 1..%d", int64(maxExactJSONInteger))
 	}
 	if time.UnixMilli(beat.LastSeenMS).After(h.now().Add(h.maxFutureSkew)) {
 		return fmt.Errorf("runtime heartbeat last_seen_ms is too far in the future")
