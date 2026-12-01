@@ -114,6 +114,57 @@ func TestAResponseCarryingANonCanonicalArtifactIsUnrecognised(t *testing.T) {
 	}
 }
 
+// TestAStagedArtifactWithNoCanonicalFormIsNeverPublished encodes an artifact
+// staged before staging tested for a canonical form: the gateway never emits
+// the inbound message carrying it.
+func TestAStagedArtifactWithNoCanonicalFormIsNeverPublished(t *testing.T) {
+	for _, probe := range []string{`9007199254740992`, `1e400`, `0.00001`, `"\ud800"`} {
+		legacy := []byte(`{"v":1,"device_id":"dev-a","anchor_epoch_id":"epoch","signature":"ed25519:authority","probe":` + probe + `}`)
+		if _, err := encodeInbound("dev-a", AuthorityEpochConfirmation, legacy, 1, "runtime-gateway-envelope-secret"); !errors.Is(err, errQueuedArtifactNotCanonical) {
+			t.Fatalf("probe %s: encodeInbound = %v, want held back", probe, err)
+		}
+	}
+}
+
+// TestCanonicalTextReadsStringsWhole puts number-like and surrogate-like
+// text inside strings, after escaped quotes and backslashes, where it is text
+// and decides nothing; and an unpaired surrogate after an escaped backslash,
+// where it does.
+func TestCanonicalTextReadsStringsWhole(t *testing.T) {
+	for text, canonical := range map[string]bool{
+		`{"a":"x\"1e999"}`:          true,
+		`{"a":"a\\"}`:               true,
+		`{"a":"\\ud800"}`:           true,
+		`{"a":"a\\\ud800"}`:         false,
+		`{"x\"9007199254740993":1}`: true,
+	} {
+		err := requireCanonicalText([]byte(text))
+		if (err == nil) != canonical {
+			t.Errorf("%s: err=%v, want canonical=%v", text, err, canonical)
+		}
+	}
+}
+
+// TestCanonicalNumberJudgesBothReadings refuses a number token whose exact
+// decimal value or whose decoded double is outside the zone, so a decode can
+// never carry a value across a bound: exactly zero is any spelling of zero,
+// not a token that decodes to it.
+func TestCanonicalNumberJudgesBothReadings(t *testing.T) {
+	for token, canonical := range map[string]bool{
+		"0.0": true, "-0.0": true, "0e5": true, "0.000e-999": true, "00.0": true,
+		"1e-400": false, "-1e-400": false, "0." + strings.Repeat("0", 400) + "1": false,
+		"0.000099999999999999999": false, "0.00009999999999999999": false,
+		"9999999999999999.9": false, "9999999999999998.0": true,
+		"0.0001": true, "1e-4": true, "10e-5": true, "0.00001": false,
+		"1e16": false, "1e15": true, "99999999999999.99e2": false, "99999999999999.98e2": true, "1E2": true,
+		"1e99999999999": false, "1e-99999999999": false,
+	} {
+		if got := canonicalNumber(token); got != canonical {
+			t.Errorf("%s: canonical=%v, want %v", token, got, canonical)
+		}
+	}
+}
+
 // returnPathSequencesUnreplayed are the corpus's return-queue sequences. Each
 // replays per-device return lanes, declarations and their changes, which the
 // gateway's single return queue does not have; they are replayed when

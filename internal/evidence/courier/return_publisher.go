@@ -190,7 +190,7 @@ func (p *ReturnPublisher) publishHead(ctx context.Context) error {
 
 // reportStuck logs, once per head, a staged artifact that can never be
 // encoded as an inbound message: one staged before staging applied the
-// member rule or the inbound maximum. The return queue has one head for the
+// member rule, the inbound maximum or the canonical-form test. The return queue has one head for the
 // site, so it blocks every device's returns until an operator removes it.
 func (p *ReturnPublisher) reportStuck(queued QueuedArtifact, kind AuthorityArtifactType, err error) {
 	if !errors.Is(err, errInboundRefusedByMemberRule) && !errors.Is(err, errInboundOverMaximum) &&
@@ -214,6 +214,12 @@ func (p *ReturnPublisher) reportStuck(queued QueuedArtifact, kind AuthorityArtif
 // its canonical bytes and staging's bound keeps the payload within its topic
 // maximum (gateway-api/v2 Payload Size).
 func encodeInbound(deviceID string, kind AuthorityArtifactType, artifact []byte, signedAt int64, secret string) ([]byte, error) {
+	// An artifact with no canonical form staged before staging tested for one
+	// is held back here: it is not carried on this hop
+	// (gateway-evidence-carriage/v1, Artifact Bytes).
+	if err := requireCanonicalText(artifact); err != nil {
+		return nil, errQueuedArtifactNotCanonical
+	}
 	envelope := inboundEnvelope{DeviceID: deviceID, ArtifactType: string(kind), Artifact: json.RawMessage(artifact)}
 	auth, err := mqttauth.Sign(envelope, contracts.EvidenceInboundMessageType, deviceID, "", signedAt, secret)
 	if err != nil {

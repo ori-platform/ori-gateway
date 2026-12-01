@@ -64,8 +64,11 @@ func stringEnd(text []byte, open int) int {
 // canonicalNumber reports whether a JSON number token is inside
 // evidence-exchange/v2's numeric zone. A token with a fraction or an exponent
 // is a non-integer, as a JSON reader that keeps the two apart decodes it: it
-// must be finite and either zero or of magnitude in [1e-4, 1e16). Any other
-// token is an integer of magnitude at most 2^53-1.
+// is either exactly zero or of magnitude in [1e-4, 1e16), judged both on the
+// token's exact decimal value and on the double it decodes to, because a
+// decode can move a value across a bound without trace and canonical bytes
+// come from the double. Any other token is an integer of magnitude at most
+// 2^53-1.
 func canonicalNumber(token string) bool {
 	if strings.ContainsAny(token, ".eE") {
 		v, err := strconv.ParseFloat(token, 64)
@@ -73,8 +76,33 @@ func canonicalNumber(token string) bool {
 			return false
 		}
 		v = math.Abs(v)
-		return v == 0 || (v >= 1e-4 && v < 1e16)
+		decoded := v == 0 || (v >= 1e-4 && v < 1e16)
+		return decoded && exactDecimalInZone(token)
 	}
 	v, err := strconv.ParseInt(token, 10, 64)
 	return err == nil && v >= -maxCanonicalInteger && v <= maxCanonicalInteger
+}
+
+// exactDecimalInZone judges a non-integer token's exact decimal value, read
+// from its digits without decoding: zero, or a magnitude in [1e-4, 1e16).
+// With the significant digits D (leading zeros removed) the value is 0.D x
+// 10^m, so it lies in [10^(m-1), 10^m) and the zone is -3 <= m <= 16.
+func exactDecimalInZone(token string) bool {
+	token = strings.TrimPrefix(token, "-")
+	mantissa, exponent := token, "0"
+	if i := strings.IndexAny(token, "eE"); i >= 0 {
+		mantissa, exponent = token[:i], token[i+1:]
+	}
+	whole, fraction, _ := strings.Cut(mantissa, ".")
+	digits := whole + fraction
+	significant := strings.TrimLeft(digits, "0")
+	if significant == "" {
+		return true // exactly zero, whatever the exponent
+	}
+	e, err := strconv.ParseInt(exponent, 10, 32)
+	if err != nil {
+		return false // a non-zero value with an exponent beyond any bound
+	}
+	m := int64(len(whole)) - int64(len(digits)-len(significant)) + e
+	return m >= -3 && m <= 16
 }
