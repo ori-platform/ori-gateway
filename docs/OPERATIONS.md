@@ -190,8 +190,9 @@ retires. A refusal for
 `unknown_sequence` keeps the artifact, and so does a refusal naming any other
 reason. So does an acknowledgement that breaks the grammar: an `outcome` that is
 neither `applied` nor `refused`, `applied` with a `reason`, or `refused` with an
-empty one. Each of these logs `evidence inbound acknowledgement unrecognised`
-with the outcome and reason quoted and cut at 64 bytes. A kept artifact is carried again when the
+empty one. Each of these logs `evidence inbound acknowledgement unrecognised;
+authority artifact held until a receiver state change` with `outcome` and
+`reason` attributes, each quoted and cut at 64 bytes. A kept artifact is carried again when the
 runtime it is for next hands off a new artifact the gateway admits, or on a
 gateway restart, never on `evidence.retry_interval_s`. Another runtime's
 handoff, a carriage the gateway refuses, and a runtime carrying again an
