@@ -62,6 +62,13 @@ func (s *DurableAuthoritySink) Store(_ context.Context, artifact AuthorityArtifa
 	if err := decodeRouting(artifact.Payload, &routing); err != nil || routing.DeviceID == "" || routing.DeviceID != artifact.DeviceID {
 		return fmt.Errorf("evidence: authority artifact routing mismatch")
 	}
+	// Staging admits no artifact with no canonical form under
+	// evidence-exchange/v2: a number outside its zone or an unpaired surrogate
+	// escape. As for one over the maximum, the attempt is then an unrecognised
+	// outcome (gateway-evidence-carriage/v1, Artifact Bytes).
+	if err := requireCanonicalText(artifact.Payload); err != nil {
+		return err
+	}
 	// Staging admits no artifact the gateway could not forward unchanged
 	// without emitting an inbound message the member rule refuses: as one over
 	// the maximum, the attempt is then an unrecognised outcome

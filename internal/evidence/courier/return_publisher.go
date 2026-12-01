@@ -311,14 +311,11 @@ func (p *ReturnPublisher) decideAck(deviceID string, payload []byte) (bool, erro
 	if queuedDevice != deviceID || string(queuedType) != ack.ArtifactType || ack.ArtifactDigest != "sha256:"+hex.EncodeToString(digest[:]) {
 		return false, fmt.Errorf("evidence: acknowledgement does not name the queued authority artifact")
 	}
-	retire, recognised, err := inboundDecision(ack.Outcome, ack.Reason)
-	if err != nil {
-		return false, err
-	}
+	retire, recognised := inboundDecision(ack.Outcome, ack.Reason)
 	if !retire {
 		p.heldID, p.heldDevice = queued.ID, queuedDevice
 		if !recognised {
-			return true, NewUnrecognisedInboundReasonError(ack.Reason)
+			return true, NewUnrecognisedInboundReasonError(ack.Outcome, ack.Reason)
 		}
 		return true, nil
 	}
@@ -333,24 +330,28 @@ func (p *ReturnPublisher) decideAck(deviceID string, payload []byte) (bool, erro
 }
 
 // ErrUnrecognisedInboundReason reports a refusal whose reason is outside the
-// receiver rejection vocabulary. The artifact is held, not retired, and is
-// carried again only on a receiver state change.
-var ErrUnrecognisedInboundReason = errors.New("evidence: inbound refusal reason unrecognised; authority artifact held")
+// receiver rejection vocabulary, or an acknowledgement that breaks the
+// acknowledgement grammar. The artifact is held, not retired, and is carried
+// again only on a receiver state change.
+var ErrUnrecognisedInboundReason = errors.New("evidence: inbound acknowledgement unrecognised; authority artifact held")
 
-// UnrecognisedInboundReasonError carries the unrecognised reason, quoted and
-// bounded so it is safe to log. It matches ErrUnrecognisedInboundReason.
+// UnrecognisedInboundReasonError carries the outcome and reason of an
+// acknowledgement the gateway holds: a refusal reason outside the vocabulary,
+// or an acknowledgement that breaks the grammar. Both are quoted and bounded
+// so they are safe to log. It matches ErrUnrecognisedInboundReason.
 type UnrecognisedInboundReasonError struct {
-	Reason string
+	Outcome string
+	Reason  string
 }
 
-// NewUnrecognisedInboundReasonError quotes reason and bounds it to
-// maxLoggedReasonBytes.
-func NewUnrecognisedInboundReasonError(reason string) *UnrecognisedInboundReasonError {
-	return &UnrecognisedInboundReasonError{Reason: boundedQuote(reason)}
+// NewUnrecognisedInboundReasonError quotes outcome and reason and bounds each
+// to maxLoggedReasonBytes.
+func NewUnrecognisedInboundReasonError(outcome, reason string) *UnrecognisedInboundReasonError {
+	return &UnrecognisedInboundReasonError{Outcome: boundedQuote(outcome), Reason: boundedQuote(reason)}
 }
 
 func (e *UnrecognisedInboundReasonError) Error() string {
-	return "evidence: inbound refusal reason " + e.Reason + " unrecognised; authority artifact held"
+	return "evidence: inbound acknowledgement outcome " + e.Outcome + " reason " + e.Reason + " unrecognised; authority artifact held"
 }
 
 func (e *UnrecognisedInboundReasonError) Is(target error) bool {
@@ -382,21 +383,21 @@ var inboundRefusalRetires = map[string]bool{
 	"restatement_conflict": true,
 }
 
-// inboundDecision classifies an authenticated decision. Any outcome other than
-// applied with no reason, or refused, is not a decision and is an error. A
-// refusal whose reason is outside the vocabulary is held, never retired.
-func inboundDecision(outcome, reason string) (retire, recognised bool, err error) {
-	switch outcome {
-	case "applied":
-		if reason != "" {
-			return false, false, fmt.Errorf("evidence: invalid inbound acknowledgement outcome")
-		}
-		return true, true, nil
-	case "refused":
+// inboundDecision classifies an authenticated acknowledgement that names the
+// head. Applied with an empty reason retires it, and a refusal decides by its
+// reason. Anything else breaks the acknowledgement grammar: an outcome that is
+// neither applied nor refused, applied with a reason, or refused with "". It
+// is held exactly as a reason outside the vocabulary is, never retired
+// (gateway-evidence-carriage/v1, Durability and Retirement).
+func inboundDecision(outcome, reason string) (retire, recognised bool) {
+	switch {
+	case outcome == "applied" && reason == "":
+		return true, true
+	case outcome == "refused":
 		retire, recognised = inboundRefusalRetires[reason]
-		return retire, recognised, nil
+		return retire, recognised
 	default:
-		return false, false, fmt.Errorf("evidence: invalid inbound acknowledgement outcome")
+		return false, false
 	}
 }
 

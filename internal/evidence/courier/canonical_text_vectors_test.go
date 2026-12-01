@@ -1,0 +1,177 @@
+// Copyright 2026 Ori Nexus Systems LTD
+// SPDX-License-Identifier: Apache-2.0
+
+package courier
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/ori-platform/ori-gateway/internal/specvectors"
+)
+
+type returnPathCorpus struct {
+	CanonicalCases []struct {
+		Name      string `json:"name"`
+		Text      string `json:"text"`
+		Canonical bool   `json:"canonical"`
+	} `json:"canonical_cases"`
+	Sequences []struct {
+		Name string `json:"name"`
+	} `json:"sequences"`
+}
+
+func loadReturnPathCorpus(t *testing.T) returnPathCorpus {
+	t.Helper()
+	raw, err := specvectors.Read("gateway-evidence-carriage/vectors/return-path.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var corpus returnPathCorpus
+	if err := json.Unmarshal(raw, &corpus); err != nil {
+		t.Fatal(err)
+	}
+	if len(corpus.CanonicalCases) == 0 || len(corpus.Sequences) == 0 {
+		t.Fatal("the return-path corpus holds no canonical cases or sequences")
+	}
+	return corpus
+}
+
+// TestCanonicalFormVectorCases stages every canonical-form case of the
+// return-path corpus through DurableAuthoritySink.Store, routed to its
+// device: a case with a canonical form is staged, and one without is refused
+// as having none and leaves the sink empty. The case's own text is kept whole;
+// only the routing member is added before it.
+func TestCanonicalFormVectorCases(t *testing.T) {
+	for _, c := range loadReturnPathCorpus(t).CanonicalCases {
+		t.Run(c.Name, func(t *testing.T) {
+			if !strings.HasPrefix(c.Text, "{") {
+				t.Fatalf("case text %q is not an object", c.Text)
+			}
+			payload := []byte(`{"device_id":"dev-a",` + c.Text[1:])
+			sink, err := OpenDurableAuthoritySink(QueueOptions{Directory: filepath.Join(t.TempDir(), "return"), MaxItems: 10, MaxBytes: 1 << 20})
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = sink.Store(context.Background(), AuthorityArtifact{Type: AuthorityDeliveryReceipt, DeviceID: "dev-a", Payload: payload})
+			switch {
+			case c.Canonical && err != nil:
+				t.Fatalf("refused: %v", err)
+			case c.Canonical && sink.Len() != 1:
+				t.Fatal("not staged")
+			case !c.Canonical && !errors.Is(err, errNoCanonicalForm):
+				t.Fatalf("Store = %v, want refused as having no canonical form", err)
+			case !c.Canonical && sink.Len() != 0:
+				t.Fatal("an artifact with no canonical form was staged")
+			}
+		})
+	}
+}
+
+// TestAResponseCarryingANonCanonicalArtifactIsUnrecognised returns a covering
+// receipt and then an epoch confirmation with no canonical form. As for an
+// artifact the gateway cannot durably stage (evidence-transport/v2): the
+// receipt before it stays staged, the confirmation is not staged, the
+// envelope is retained and backs off, and delivery reads degraded.
+func TestAResponseCarryingANonCanonicalArtifactIsUnrecognised(t *testing.T) {
+	for name, probe := range map[string]string{
+		"an integer above the bound":   `9007199254740992`,
+		"a non-integer below the zone": `0.00001`,
+		"an overflowing exponent":      `1e400`,
+		"an unpaired surrogate":        `"\ud800"`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			q, sink, worker, logs := memberWorker(t, func(seq int) []AuthorityArtifact {
+				return []AuthorityArtifact{
+					{Type: AuthorityDeliveryReceipt, Payload: validReceiptBytes("dev-a", seq, seq)},
+					{Type: AuthorityEpochConfirmation, Payload: []byte(`{"v":1,"device_id":"dev-a","anchor_epoch_id":"epoch","signature":"ed25519:authority","probe":` + probe + `}`)},
+				}
+			})
+			waitFor(t, "the lane to back off", func() bool {
+				e, ok := laneEntry(worker, LaneKey{Device: "dev-a", Lane: LaneEvidence})
+				return ok && e.State == DeviceBackingOff
+			})
+			if q.Len() != 1 {
+				t.Fatal("the envelope whose response carried a non-canonical artifact was not retained")
+			}
+			if sink.Len() != 1 {
+				t.Fatalf("%d artifacts staged, want the receipt alone", sink.Len())
+			}
+			if head, _ := sink.queue.Peek(); head.Type != artifactDeliveryReceipt {
+				t.Fatalf("staged %s, want the receipt", head.Type)
+			}
+			if status := worker.Status(); !status.Degraded {
+				t.Fatalf("status = %+v, want degraded", status)
+			}
+			if !strings.Contains(logs.String(), `"msg":"evidence authority artifact has no canonical form; not staged","artifact_type":"epoch_confirmation"`) {
+				t.Fatalf("the refusal was not logged:\n%s", logs.String())
+			}
+		})
+	}
+}
+
+// returnPathSequencesUnreplayed are the corpus's return-queue sequences. Each
+// replays per-device return lanes, declarations and their changes, which the
+// gateway's single return queue does not have; they are replayed when
+// per-device return lanes are built. A sequence the corpus gains fails until
+// it is listed here, and one it drops fails until it is removed.
+var returnPathSequencesUnreplayed = vectorPin{
+	Requirement: "missing_requirement:per-device-return-lanes",
+	Issue:       "https://github.com/ori-platform/ori-gateway/issues/132",
+	Observed:    "not replayed: the return queue has no per-device lanes",
+}
+
+var returnPathSequenceNames = []string{
+	"a mixed site: legacy device A never acknowledges and device B still receives its receipt and confirmation",
+	"a disposition for a legacy device is kept outside its lane and raises return_path_incompatible",
+	"an undeclared device is gateway-api/v1",
+	"a declaration changed to gateway-evidence-carriage/v1 stages the kept artifacts in order",
+	"a refused head holds only its own device's lane",
+	"kept artifacts are idempotent by digest",
+	"kept artifacts keep their arrival order",
+	"a removed device's kept artifacts are retained until it is restored under a compatible declaration",
+	"a response that cannot be kept leaves its lane entry unadvanced and retried, and another device is unaffected",
+	"a removed device's lane is kept and paused while another device keeps draining",
+	"a restored device's lane resumes from its head in order",
+	"a device configured under another device_id never inherits a removed device's lane",
+	"an entry published before the removal is redelivered after the device is restored",
+	"an artifact staged for a removed device joins its paused lane or is kept, as its declaration at removal says",
+	"an authority artifact with no canonical form is not staged, and its entry is retried",
+	"a declaration changed to gateway-api/v1 moves the entries it cannot carry out of the lane, and the rest continue",
+	"an acknowledgement for an entry that left the lane retires nothing, and the entry is redelivered once restaged",
+	"a removed device restored under a declaration that cannot carry its lane keeps those entries outside every lane",
+	"repeated declaration changes keep each artifact once and in order",
+	"a restart keeps each moved artifact exactly once",
+	"a lane whose published head moved out continues with the entry behind it",
+	"a device downgraded, removed and restored under gateway-evidence-carriage/v1 stages its kept artifacts",
+}
+
+// TestReturnPathSequencesArePinned holds the list of unreplayed sequences equal
+// to the corpus's, so none is dropped silently.
+func TestReturnPathSequencesArePinned(t *testing.T) {
+	if !pinRequirement.MatchString(returnPathSequencesUnreplayed.Requirement) || !pinIssue.MatchString(returnPathSequencesUnreplayed.Issue) {
+		t.Fatal("the sequence pin needs a missing_requirement:<id> and its tracking issue's full URL")
+	}
+	listed := map[string]bool{}
+	for _, name := range returnPathSequenceNames {
+		listed[name] = true
+	}
+	seen := map[string]bool{}
+	for _, s := range loadReturnPathCorpus(t).Sequences {
+		seen[s.Name] = true
+		if !listed[s.Name] {
+			t.Errorf("sequence %q is neither replayed nor pinned", s.Name)
+			continue
+		}
+		t.Logf("expected failure, %s (%s): %s: %s", returnPathSequencesUnreplayed.Requirement, returnPathSequencesUnreplayed.Issue, s.Name, returnPathSequencesUnreplayed.Observed)
+	}
+	for name := range listed {
+		if !seen[name] {
+			t.Errorf("pinned sequence %q is not in the corpus", name)
+		}
+	}
+}

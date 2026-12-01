@@ -182,13 +182,16 @@ held artifact once* below.
 
 Receipts, epoch confirmations and custody acknowledgements the gateway carries
 back to a runtime retire only on the runtime's authenticated acknowledgement,
-as `gateway-evidence-carriage/v1` defines it. `applied` retires. A refusal for
+as `gateway-evidence-carriage/v1` defines it. `applied` with an empty `reason`
+retires. A refusal for
 `malformed`, `bad_authenticator`, `binding_mismatch`, `non_contiguous_range`,
 `superseded` or `restatement_conflict` retires. A refusal for
 `unrecognised_version`, `wrong_purpose`, `unknown_key`, `retired_key` or
 `unknown_sequence` keeps the artifact, and so does a refusal naming any other
-reason, which logs `evidence inbound refusal reason unrecognised` with the
-reason quoted and cut at 64 bytes. A kept artifact is carried again when the
+reason. So does an acknowledgement that breaks the grammar: an `outcome` that is
+neither `applied` nor `refused`, `applied` with a `reason`, or `refused` with an
+empty one. Each of these logs `evidence inbound acknowledgement unrecognised`
+with the outcome and reason quoted and cut at 64 bytes. A kept artifact is carried again when the
 runtime it is for next hands off a new artifact the gateway admits, or on a
 gateway restart, never on `evidence.retry_interval_s`. Another runtime's
 handoff, a carriage the gateway refuses, and a runtime carrying again an
@@ -217,6 +220,14 @@ and the attempt is handled exactly as for an oversized artifact: unrecognised,
 the outbound entry kept and backed off, artifacts staged before it kept, and
 `gateway.evidence_delivery` degraded. An artifact that is malformed or names
 another device stays an unrecognised outcome as before.
+
+Nor is an authority artifact with no canonical form under
+evidence-exchange/v2: one whose JSON text holds an integer of magnitude above
+9,007,199,254,740,991, a non-integer that is neither zero nor of magnitude from
+0.0001 up to but not including 10^16, or a string escape of an unpaired
+surrogate. No runtime could name it in an acknowledgement. The gateway logs
+`evidence authority artifact has no canonical form; not staged` with its
+`artifact_type` and handles the attempt as for an oversized artifact.
 
 The return queue has one head for the whole site, so while an artifact is
 kept every other runtime's returns wait behind it, custody acknowledgements
