@@ -227,16 +227,25 @@ evidence-exchange/v2: one whose JSON text holds an integer of magnitude above
 0.0001 up to but not including 10^16, or a string escape of an unpaired
 surrogate. A non-integer is judged both on its exact decimal value and on the
 double it decodes to, so `1e-400`, which decodes to zero, and
-`9999999999999999.9`, which decodes to 10^16, are both refused. No runtime could name it in an acknowledgement. The gateway logs
+`9999999999999999.9`, which decodes to 10^16, are both refused. No runtime
+could name such an artifact in an acknowledgement. The gateway logs
 `evidence authority artifact has no canonical form; not staged` with its
 `artifact_type` and handles the attempt as for an oversized artifact.
 
 An artifact an earlier release staged before one of these tests applied, and
-which the test now refuses, is never published either. The gateway logs
-`evidence return queue head can never be carried to the runtime; it blocks every
-return until removed` once for that head, with its `artifact_type`, digest and
-queue record. The return queue has one head for the site, so it blocks every
-device's returns until it is removed from the queue.
+which the test now refuses, is never published either. Once per gateway start
+for that head, the gateway logs, with its `artifact_type`, digest and queue
+record:
+
+```text
+evidence return queue head can never be carried to the runtime; it blocks every return until removed
+```
+
+The return queue has one head for the site, so that head blocks every device's
+returns. The gateway never removes it on its own, and this document gives no
+procedure for removing it: a retiring acknowledgement from its device naming its
+digest is the only path that retires it, and a runtime that never received the
+artifact has nothing to acknowledge.
 
 The return queue has one head for the whole site, so while an artifact is
 kept every other runtime's returns wait behind it, custody acknowledgements
