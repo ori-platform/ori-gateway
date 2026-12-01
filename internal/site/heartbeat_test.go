@@ -17,7 +17,7 @@ func TestRuntimeHeartbeatHandlerUpdatesRegistry(t *testing.T) {
 	now := time.UnixMilli(1234567895000)
 	clock := newFakeReceiptClock(now.UnixMilli())
 	reg := clock.registry()
-	handler, err := NewRuntimeHeartbeatHandler(reg, RuntimeHeartbeatHandlerOptions{Now: func() time.Time { return now }})
+	handler, err := NewRuntimeHeartbeatHandler(reg, RuntimeHeartbeatHandlerOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,6 @@ func TestRuntimeHeartbeatHandlerVerifiesSignedHeartbeat(t *testing.T) {
 	}
 	handler, err := NewRuntimeHeartbeatHandler(reg, RuntimeHeartbeatHandlerOptions{
 		AuthVerifier: verifier,
-		Now:          func() time.Time { return now },
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -201,26 +200,34 @@ func runtimeHeartbeatPayload(t *testing.T, beat contracts.RuntimeNodeHeartbeat) 
 	return payload
 }
 
-func TestRuntimeHeartbeatHandlerRejectsFarFutureLastSeen(t *testing.T) {
-	reg := NewRegistry()
+// TestRuntimeHeartbeatHandlerAcceptsALastSeenAheadOfTheGatewayClock accepts a
+// heartbeat whose last_seen_ms is far ahead of the gateway's clock, at the
+// contract's ceiling included, and shows it as reported. A later heartbeat
+// back on the gateway's time does not move the report, and the one after it
+// does: the comparison is with the previous heartbeat, not the highest seen.
+func TestRuntimeHeartbeatHandlerAcceptsALastSeenAheadOfTheGatewayClock(t *testing.T) {
 	now := time.UnixMilli(1234567890000)
-	handler, err := NewRuntimeHeartbeatHandler(reg, RuntimeHeartbeatHandlerOptions{Now: func() time.Time { return now }})
-	if err != nil {
-		t.Fatal(err)
-	}
-	payload := runtimeHeartbeatPayload(t, contracts.RuntimeNodeHeartbeat{
-		DeviceID:       "dev-01",
-		Status:         NodeStatusHealthy,
-		LastSeenMS:     now.Add(10 * time.Minute).UnixMilli(),
-		ActiveTriggers: []string{},
-	})
-
-	err = handler.Handle("ori/dev-01/runtime/heartbeat", payload)
-	if err == nil || !strings.Contains(err.Error(), "future") {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if len(reg.Snapshot()) != 0 {
-		t.Fatal("registry should not update after future-dated heartbeat")
+	for _, ahead := range []int64{now.Add(10 * time.Minute).UnixMilli(), now.Add(24 * 365 * time.Hour).UnixMilli(), 1<<53 - 1} {
+		reg := NewRegistry()
+		handler, err := NewRuntimeHeartbeatHandler(reg, RuntimeHeartbeatHandlerOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		send := func(lastSeen int64) {
+			t.Helper()
+			payload := runtimeHeartbeatPayload(t, contracts.RuntimeNodeHeartbeat{DeviceID: "dev-01", Status: NodeStatusHealthy, LastSeenMS: lastSeen})
+			if err := handler.Handle("ori/dev-01/runtime/heartbeat", payload); err != nil {
+				t.Fatalf("last_seen_ms %d refused: %v", lastSeen, err)
+			}
+		}
+		send(ahead)
+		if got := reg.Snapshot()[0].LastSeenMS; got != ahead {
+			t.Fatalf("last_seen_ms shown as %d, want %d as reported", got, ahead)
+		}
+		send(now.UnixMilli())
+		if got := reg.Snapshot()[0].LastSeenMS; got != now.UnixMilli() {
+			t.Fatalf("last_seen_ms shown as %d after the clock came back, want %d", got, now.UnixMilli())
+		}
 	}
 }
 

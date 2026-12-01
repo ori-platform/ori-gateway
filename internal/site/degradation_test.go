@@ -39,7 +39,7 @@ func mustJSON(t *testing.T, v any) []byte {
 func newHandler(t *testing.T, now time.Time) (*RuntimeHeartbeatHandler, *Registry) {
 	t.Helper()
 	reg := NewRegistry()
-	h, err := NewRuntimeHeartbeatHandler(reg, RuntimeHeartbeatHandlerOptions{Now: func() time.Time { return now }})
+	h, err := NewRuntimeHeartbeatHandler(reg, RuntimeHeartbeatHandlerOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -323,7 +323,6 @@ func TestDegradationReasonsOrderingFailsAtTwoLayers(t *testing.T) {
 		reg := NewRegistry()
 		h, err := NewRuntimeHeartbeatHandler(reg, RuntimeHeartbeatHandlerOptions{
 			AuthVerifier: verifier,
-			Now:          func() time.Time { return now },
 		})
 		if err != nil {
 			t.Fatal(err)

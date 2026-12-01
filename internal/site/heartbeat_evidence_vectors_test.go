@@ -104,9 +104,7 @@ func TestHeartbeatNullMemberRefused(t *testing.T) {
 // gateway_seen_ms to 0..2^53-1, each bound inclusive.
 func TestHeartbeatTimestampBounds(t *testing.T) {
 	const ceiling = int64(1<<53 - 1)
-	// A handler whose clock is past the ceiling, so the future-skew check
-	// never decides a case here.
-	now := time.UnixMilli(ceiling + 1)
+	now := time.UnixMilli(1234567890000)
 	for _, tc := range []struct {
 		member string
 		value  int64
