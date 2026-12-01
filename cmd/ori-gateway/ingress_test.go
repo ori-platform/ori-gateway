@@ -6,7 +6,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"log/slog"
 	"net"
@@ -26,6 +25,7 @@ import (
 	"github.com/ori-platform/ori-gateway/internal/broker"
 	"github.com/ori-platform/ori-gateway/internal/config"
 	"github.com/ori-platform/ori-gateway/internal/contracts"
+	"github.com/ori-platform/ori-gateway/internal/mochitest"
 	"github.com/ori-platform/ori-gateway/internal/mqttauth"
 	"github.com/ori-platform/ori-gateway/internal/runtimeclient"
 	"github.com/ori-platform/ori-gateway/internal/site"
@@ -173,39 +173,8 @@ func startEmbeddedBroker(t *testing.T) string {
 	if err := srv.Serve(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { closeEmbeddedBroker(t, srv, tcp) })
+	t.Cleanup(func() { mochitest.Close(t, srv, tcp) })
 	return "tcp://" + addr
-}
-
-// closeEmbeddedBroker closes the broker without mochi-mqtt's Server.Close
-// client sweep, which deadlocks: Clients.GetByListener takes the clients'
-// read lock and then takes it again in Clients.Len, and a disconnecting
-// client's Clients.Delete waiting for the write lock between the two blocks
-// both for ever. Ending the listener first with no client sweep makes
-// Server.Close skip GetByListener; every client is then stopped until Close,
-// which waits for them, returns.
-func closeEmbeddedBroker(t *testing.T, srv *mqttsrv.Server, tcp *listeners.TCP) {
-	t.Helper()
-	tcp.Close(func(string) {})
-	closed := make(chan struct{})
-	go func() {
-		_ = srv.Close()
-		close(closed)
-	}()
-	deadline := time.After(10 * time.Second)
-	for {
-		for _, client := range srv.Clients.GetAll() {
-			client.Stop(errors.New("test broker closing"))
-		}
-		select {
-		case <-closed:
-			return
-		case <-deadline:
-			t.Error("the embedded broker did not close within 10 s")
-			return
-		case <-time.After(10 * time.Millisecond):
-		}
-	}
 }
 
 // runtimePeer is a raw MQTT client standing in for a runtime.

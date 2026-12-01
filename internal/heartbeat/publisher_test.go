@@ -23,6 +23,7 @@ import (
 	"github.com/mochi-mqtt/server/v2/listeners"
 	"github.com/ori-platform/ori-gateway/internal/broker"
 	"github.com/ori-platform/ori-gateway/internal/contracts"
+	"github.com/ori-platform/ori-gateway/internal/mochitest"
 	"github.com/ori-platform/ori-gateway/internal/mqttauth"
 	"github.com/ori-platform/ori-gateway/internal/provider"
 )
@@ -79,7 +80,7 @@ func startTestBroker(t *testing.T) (brokerURL string, stop func()) {
 	}
 
 	return "tcp://" + addr, func() {
-		_ = srv.Close()
+		mochitest.Close(t, srv, tcp)
 		select {
 		case <-done:
 		case <-time.After(5 * time.Second):
