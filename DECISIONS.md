@@ -124,7 +124,7 @@ and broker ACLs.
 
 **Status:** Accepted
 
-> **Status (2026-10-28):** Silence, eviction and staleness are judged on the gateway's monotonic receipt of heartbeats, never on `last_seen_ms`, so a future-dated `last_seen_ms` no longer makes a node stale or evicted; a node silent after `critical` is retained (`internal/site/site.go`, AGENTS.md GW-18). A `last_seen_ms` beyond the future-skew bound is still rejected at ingest (`internal/site/heartbeat.go`).
+> **Status (2026-10-28):** Silence, eviction and staleness are judged on the gateway's monotonic receipt of heartbeats, never on `last_seen_ms`, so a future-dated `last_seen_ms` no longer makes a node stale or evicted; a node silent after `critical` is retained (`internal/site/site.go`, AGENTS.md GW-18). A `last_seen_ms` beyond the future-skew bound was still rejected at ingest until 2026-12-01; gateway-api/v2 refuses one only outside 1 to 2^53−1, never for its distance from the gateway's clock, and it is now shown as reported.
 
 The gateway subscribes to concrete `ori/{device_id}/runtime/heartbeat` topics
 for devices listed in `gateway.device_ids` and updates its site registry from
@@ -149,10 +149,10 @@ are rejected and logged without stopping the gateway. Subscription failure is fa
 at startup because the gateway cannot maintain reliable site liveness without
 the runtime-node heartbeat stream.
 
-Registry eviction treats future-dated `last_seen_ms` values as stale. A node
-with a bad forward clock must not become immortal in the site registry. Far-future
-`last_seen_ms` values are rejected at ingest and future-dated entries are also
-evicted defensively during registry sweeps.
+A node with a bad forward clock must not become immortal in the site registry.
+Liveness, eviction and staleness follow the gateway's receipt clock, not
+`last_seen_ms` (status note above), so a far-future `last_seen_ms` is accepted,
+shown as reported, and buys the node no extra life.
 
 ---
 

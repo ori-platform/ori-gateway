@@ -300,7 +300,7 @@ func getHealthWithGateway(t *testing.T, reg *Registry, devices []string, now tim
 func TestCriticalHeartbeatKeptThroughGetHealth(t *testing.T) {
 	now := time.UnixMilli(1234567890000)
 	reg := NewRegistry()
-	h, err := NewRuntimeHeartbeatHandler(reg, RuntimeHeartbeatHandlerOptions{Now: func() time.Time { return now }})
+	h, err := NewRuntimeHeartbeatHandler(reg, RuntimeHeartbeatHandlerOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -433,7 +433,7 @@ func newSilenceHarness(t *testing.T) *silenceHarness {
 	t.Helper()
 	clock := newFakeReceiptClock(1234567890000)
 	s := &silenceHarness{t: t, clock: clock, reg: clock.registry()}
-	h, err := NewRuntimeHeartbeatHandler(s.reg, RuntimeHeartbeatHandlerOptions{Now: clock.Wall})
+	h, err := NewRuntimeHeartbeatHandler(s.reg, RuntimeHeartbeatHandlerOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -739,7 +739,7 @@ func TestHeartbeatMemberNamesAreExact(t *testing.T) {
 				now := time.UnixMilli(1234567890000)
 				clock := newFakeReceiptClock(now.UnixMilli())
 				reg := clock.registry()
-				opts := RuntimeHeartbeatHandlerOptions{Now: func() time.Time { return now }}
+				opts := RuntimeHeartbeatHandlerOptions{}
 				if signed {
 					verifier, err := mqttauth.NewVerifier(mqttauth.Config{SharedSecret: secret, Now: func() time.Time { return now }})
 					if err != nil {
