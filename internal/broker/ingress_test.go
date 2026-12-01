@@ -202,7 +202,7 @@ func TestPayloadSizeVectorCases(t *testing.T) {
 	for _, c := range corpus.Cases {
 		names[c.Name] = c.Topic
 	}
-	checkLANPinsExist(t, lanSizeCasePins, names)
+	checkPinsExist(t, sizeCasePins, names)
 	seen := map[string]int{}
 	for _, c := range corpus.Cases {
 		observed := ""
@@ -213,7 +213,7 @@ func TestPayloadSizeVectorCases(t *testing.T) {
 		} else if c.ConfiguredMaximum == nil && c.Verdict == "admitted" && c.Length > want {
 			observed = fmt.Sprintf("admitted at %d over the gateway's maximum %d", c.Length, want)
 		}
-		if checkLANPin(t, lanSizeCasePins, c.Name, observed) {
+		if checkPin(t, sizeCasePins, c.Name, observed) {
 			continue
 		}
 		if !received[c.Topic] || c.ConfiguredMaximum != nil {

@@ -81,12 +81,12 @@ func TestEvidenceConfigVectors(t *testing.T) {
 	for _, tc := range doc.Cases {
 		names = append(names, tc.Name)
 	}
-	checkConfigPinsExist(t, names)
+	checkConfigPinsExist(t, evidenceConfigPins, names)
 	for _, tc := range doc.Cases {
 		t.Run(tc.Name, func(t *testing.T) {
 			report := func(format string, args ...any) {
 				t.Helper()
-				checkConfigPin(t, tc.Name, fmt.Sprintf(format, args...))
+				checkConfigPin(t, evidenceConfigPins, tc.Name, fmt.Sprintf(format, args...))
 			}
 			evidence := map[string]any{}
 			for k, v := range tc.Evidence {

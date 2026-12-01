@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// configPin records an evidence-config vector the loader does not yet satisfy:
+// configPin records a gateway-config vector the loader does not yet satisfy:
 // the missing requirement, its tracking issue and the exact deviation. It is
 // satisfied only by that deviation, and a case that now conforms fails the
 // test until its pin is removed.
@@ -113,9 +113,9 @@ var evidenceConfigPins = map[string]configPin{
 	},
 }
 
-func checkConfigPin(t *testing.T, name, observed string) {
+func checkConfigPin(t *testing.T, pins map[string]configPin, name, observed string) {
 	t.Helper()
-	pin, pinned := evidenceConfigPins[name]
+	pin, pinned := pins[name]
 	switch {
 	case !pinned && observed == "":
 	case !pinned:
@@ -129,13 +129,13 @@ func checkConfigPin(t *testing.T, name, observed string) {
 	}
 }
 
-func checkConfigPinsExist(t *testing.T, names []string) {
+func checkConfigPinsExist(t *testing.T, pins map[string]configPin, names []string) {
 	t.Helper()
 	have := make(map[string]bool, len(names))
 	for _, name := range names {
 		have[name] = true
 	}
-	for name, pin := range evidenceConfigPins {
+	for name, pin := range pins {
 		if !have[name] {
 			t.Errorf("pin %q names no case in the corpus", name)
 		}
@@ -143,4 +143,20 @@ func checkConfigPinsExist(t *testing.T, names []string) {
 			t.Errorf("pin %q needs a missing_requirement:<id>, its tracking issue's full URL and the observed deviation", name)
 		}
 	}
+}
+
+// stateDirectoryPins are the state-directory cases the loader does not yet
+// satisfy: it reads no posture section, so a posture key requires no state
+// directory.
+var stateDirectoryPins = map[string]configPin{
+	"posture keys, auth disabled, no state directory": {
+		Requirement: "missing_requirement:runtime-posture",
+		Issue:       "https://github.com/ori-platform/ori-gateway/issues/118",
+		Observed:    "accepted, want refused for required_under_posture",
+	},
+	"posture keys, auth disabled, a state directory empty after trimming": {
+		Requirement: "missing_requirement:runtime-posture",
+		Issue:       "https://github.com/ori-platform/ori-gateway/issues/118",
+		Observed:    "accepted, want refused for required_under_posture",
+	},
 }

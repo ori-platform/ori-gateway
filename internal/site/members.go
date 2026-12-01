@@ -21,6 +21,10 @@ const (
 	VerdictHeartbeatMemberDuplicate   = "runtime_heartbeat_member_duplicate"
 )
 
+// maxExactJSONInteger is 2^53-1, the ceiling gateway-api/v2 sets on a
+// heartbeat's last_seen_ms and gateway_seen_ms.
+const maxExactJSONInteger = 1<<53 - 1
+
 // runtimeHeartbeatMembers are the runtime node heartbeat's contract members.
 var runtimeHeartbeatMembers = []string{
 	"device_id", "status", "last_seen_ms", "gateway_seen_ms",
@@ -104,6 +108,11 @@ func decodeRuntimeHeartbeat(members map[string]json.RawMessage) (contracts.Runti
 			return beat, err
 		}
 	}
+	// gateway-api/v2 refuses a gateway_seen_ms outside 0 to 2^53-1, the
+	// largest integer a reader holding JSON numbers as doubles keeps exactly.
+	if gatewaySeenMS < 0 || gatewaySeenMS > maxExactJSONInteger {
+		return beat, fmt.Errorf("decode runtime node heartbeat gateway_seen_ms: %d is outside 0..%d", gatewaySeenMS, int64(maxExactJSONInteger))
+	}
 	raw, ok := members["evidence"]
 	if !ok || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
 		return beat, nil
@@ -130,10 +139,18 @@ func decodeRuntimeHeartbeat(members map[string]json.RawMessage) (contracts.Runti
 	return beat, nil
 }
 
+// decodeExactMember decodes a present member into dst. A member whose value is
+// JSON null is refused as a wrong type is: gateway-api/v2 reads null as a
+// value of type null, which is none of these members' types, and
+// json.Unmarshal would otherwise leave dst at its zero value without an error.
+// An evidence block that is null as a whole is read before this, as absent.
 func decodeExactMember(members map[string]json.RawMessage, name string, dst any) error {
 	raw, ok := members[name]
 	if !ok {
 		return nil
+	}
+	if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+		return fmt.Errorf("decode runtime node heartbeat %s: null is not of the member's type", name)
 	}
 	if err := json.Unmarshal(raw, dst); err != nil {
 		return fmt.Errorf("decode runtime node heartbeat %s: %w", name, err)

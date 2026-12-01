@@ -6,6 +6,7 @@ package config
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -35,6 +36,7 @@ func TestStateDirectoryVectors(t *testing.T) {
 		Cases    []struct {
 			Name           string  `json:"name"`
 			AuthEnabled    bool    `json:"auth_enabled"`
+			PostureKeys    bool    `json:"posture_keys_configured"`
 			StateDirectory *string `json:"state_directory"`
 			Evidence       struct {
 				Enabled              bool   `json:"enabled"`
@@ -54,6 +56,11 @@ func TestStateDirectoryVectors(t *testing.T) {
 	if len(doc.Cases) == 0 {
 		t.Fatal("the corpus has no cases")
 	}
+	var names []string
+	for _, tc := range doc.Cases {
+		names = append(names, tc.Name)
+	}
+	checkConfigPinsExist(t, stateDirectoryPins, names)
 	seen := map[string]bool{}
 	for _, tc := range doc.Cases {
 		t.Run(tc.Name, func(t *testing.T) {
@@ -65,7 +72,7 @@ func TestStateDirectoryVectors(t *testing.T) {
 			if tc.StateDirectory != nil {
 				gateway["state_directory"] = *tc.StateDirectory
 			}
-			document, err := yaml.Marshal(map[string]any{
+			doc := map[string]any{
 				"gateway":  gateway,
 				"provider": map[string]any{"name": "echo"},
 				"evidence": map[string]any{
@@ -76,33 +83,43 @@ func TestStateDirectoryVectors(t *testing.T) {
 					"client_id_env":          "ORI_EVIDENCE_CLIENT_ID",
 					"secret_env":             "ORI_EVIDENCE_INGEST_SECRET",
 				},
-			})
+			}
+			if tc.PostureKeys {
+				// One posture key for the configured device: ed25519: and
+				// canonical padded Base64 of 32 raw bytes.
+				doc["posture"] = map[string]any{"runtime_keys": map[string]any{
+					"site-a-edge-01": "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+				}}
+			}
+			document, err := yaml.Marshal(doc)
 			if err != nil {
 				t.Fatal(err)
 			}
 			cfg, err := Load(writeConfig(t, string(document)))
+			observed := ""
 			if !tc.Valid {
-				want, ok := stateDirectoryRuleMessages[tc.Rule]
-				if !ok {
-					t.Fatalf("rule %q has no expected refusal", tc.Rule)
-				}
-				seen[tc.Rule] = true
+				want, known := stateDirectoryRuleMessages[tc.Rule]
 				switch {
 				case err == nil:
-					t.Fatalf("accepted with state directory %q, rule %s expects a refusal", cfg.Gateway.StateDirectory, tc.Rule)
+					observed = "accepted, want refused for " + tc.Rule
+				case !known:
+					observed = "refused for a rule this test names no message for: " + tc.Rule
 				case !strings.Contains(err.Error(), want):
-					t.Fatalf("refused for another rule: %v", err)
+					observed = fmt.Sprintf("refused for another rule: %v", err)
 				}
-				return
+			} else {
+				switch {
+				case err != nil:
+					observed = fmt.Sprintf("refused: %v", err)
+				case tc.Effective == nil:
+					t.Fatal("a valid case names no effective state directory")
+				case cfg.Gateway.StateDirectory != *tc.Effective:
+					observed = fmt.Sprintf("state directory = %q, corpus = %q", cfg.Gateway.StateDirectory, *tc.Effective)
+				}
 			}
-			if err != nil {
-				t.Fatalf("refused: %v", err)
-			}
-			if tc.Effective == nil {
-				t.Fatal("a valid case names no effective state directory")
-			}
-			if cfg.Gateway.StateDirectory != *tc.Effective {
-				t.Fatalf("state directory = %q, corpus = %q", cfg.Gateway.StateDirectory, *tc.Effective)
+			checkConfigPin(t, stateDirectoryPins, tc.Name, observed)
+			if observed == "" && !tc.Valid {
+				seen[tc.Rule] = true
 			}
 		})
 	}

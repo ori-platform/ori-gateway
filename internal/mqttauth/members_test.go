@@ -33,6 +33,34 @@ func TestDecryptedPlaintextIsHeldToTheMemberRule(t *testing.T) {
 		refused.Reason != contracts.ReasonCaseVariantMember {
 		t.Fatalf("Decrypt = %v, want refused as %s", err, contracts.ReasonCaseVariantMember)
 	}
+	// An item member's variant in an element of items is refused on the
+	// decrypted path too, and the same name nested inside an element is not.
+	for _, tc := range []struct {
+		items []any
+		want  string
+	}{
+		{[]any{map[string]any{"Status": "ok"}}, contracts.ReasonCaseVariantMember},
+		{[]any{map[string]any{"safety": map[string]any{"Status": "ok"}}}, ""},
+	} {
+		plain := map[string]any{
+			"request_id": "req-1", "device_id": "dev-01", "export_type": "health",
+			"items": tc.items, "next_page_token": "", "complete": true, "error": nil,
+		}
+		encrypted, err := encryptor.Encrypt(plain, contracts.ExportResponseMessageType, []byte("123456789012"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = encryptor.Decrypt(encrypted, contracts.ExportResponseMessageType, "dev-01", "req-1")
+		got := ""
+		if errors.As(err, &refused) {
+			got = refused.Reason
+		} else if err != nil {
+			t.Fatalf("items %v: %v", tc.items, err)
+		}
+		if got != tc.want {
+			t.Fatalf("items %v: refused as %q, want %q", tc.items, got, tc.want)
+		}
+	}
 }
 
 // TestVerifierFoldsNamesOnlyByTheClosedFold admits a signed payload whose

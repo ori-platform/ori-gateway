@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"path/filepath"
 	"slices"
@@ -378,6 +379,22 @@ func (r *returnRig) carriedAgain(carried [][]byte, artifact []byte) {
 	}
 }
 
+// inboundRetirementPins are the inbound-retirement cases the gateway does not
+// yet satisfy: it refuses, rather than holds, an acknowledgement that breaks
+// the grammar with an outcome outside it or an applied reason.
+var inboundRetirementPins = map[string]vectorPin{
+	"applied_with_a_reason": {
+		Requirement: "missing_requirement:ack-grammar-hold",
+		Issue:       "https://github.com/ori-platform/ori-gateway/issues/180",
+		Observed:    "an acknowledgement outside the grammar = evidence: invalid inbound acknowledgement outcome, want it held as unrecognised",
+	},
+	"outcome_outside_the_grammar": {
+		Requirement: "missing_requirement:ack-grammar-hold",
+		Issue:       "https://github.com/ori-platform/ori-gateway/issues/180",
+		Observed:    "an acknowledgement outside the grammar = evidence: invalid inbound acknowledgement outcome, want it held as unrecognised",
+	},
+}
+
 // TestInboundRetirementCorpus drives every vendored case through the real
 // acknowledgement handler and the publisher loop: whether the decision is
 // accepted, whether the head retires, and how it is carried again.
@@ -399,6 +416,11 @@ func TestInboundRetirementCorpus(t *testing.T) {
 			t.Errorf("the corpus vocabulary lists %q but no case decides it", reason)
 		}
 	}
+	var names []string
+	for _, c := range corpus.Cases {
+		names = append(names, c.Name)
+	}
+	checkPinsExist(t, inboundRetirementPins, names)
 	for _, c := range corpus.Cases {
 		t.Run(c.Name, func(t *testing.T) {
 			t.Parallel()
@@ -416,12 +438,26 @@ func TestInboundRetirementCorpus(t *testing.T) {
 			}
 			ack := c.Acknowledgement
 			err := rig.handle(rigTopic, rig.decision(rigDevice, ack.Outcome, ack.Reason, nil))
-			recognised := ack.Outcome == "applied" || slices.Contains(corpus.Vocabulary, ack.Reason)
+			// The acknowledgement grammar: applied with an empty reason, or
+			// refused with a reason in the vocabulary. Anything else is held.
+			recognised := (ack.Outcome == "applied" && ack.Reason == "") ||
+				(ack.Outcome == "refused" && slices.Contains(corpus.Vocabulary, ack.Reason))
+			observed := ""
 			switch {
 			case recognised && err != nil:
-				t.Fatalf("a decision in the vocabulary was refused: %v", err)
+				observed = fmt.Sprintf("a decision in the grammar was refused: %v", err)
 			case !recognised && !errors.Is(err, ErrUnrecognisedInboundReason):
-				t.Fatalf("a reason outside the vocabulary = %v, want it held as unrecognised", err)
+				observed = fmt.Sprintf("an acknowledgement outside the grammar = %v, want it held as unrecognised", err)
+			}
+			checkPin(t, inboundRetirementPins, c.Name, observed)
+			if observed != "" {
+				// A pinned case still never retires the head: whatever the
+				// refusal is called, the artifact stays.
+				if c.Retire {
+					t.Fatal("a pinned case expects retirement")
+				}
+				rig.headKept()
+				return
 			}
 			if c.Retire {
 				if c.Redelivery != nil {
