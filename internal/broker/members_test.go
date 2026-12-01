@@ -16,9 +16,10 @@ import (
 )
 
 type memberCorpus struct {
-	Reasons  []string            `json:"reasons"`
-	Families map[string][]string `json:"families"`
-	Cases    []struct {
+	Reasons     []string            `json:"reasons"`
+	Families    map[string][]string `json:"families"`
+	ItemMembers map[string][]string `json:"item_members"`
+	Cases       []struct {
 		Name       string  `json:"name"`
 		PayloadHex string  `json:"payload_hex"`
 		Family     *string `json:"family"`
@@ -47,7 +48,7 @@ func TestDefinedMembersMatchTheCorpus(t *testing.T) {
 	for family := range corpus.Families {
 		families[family] = family
 	}
-	checkLANPinsExist(t, lanFamilyPins, families)
+	checkPinsExist(t, familyPins, families)
 	for family := range contracts.PayloadMaxima {
 		if _, ok := families[family]; !ok {
 			t.Errorf("%s: in the gateway's table, not in the corpus", family)
@@ -58,13 +59,25 @@ func TestDefinedMembersMatchTheCorpus(t *testing.T) {
 		if _, ok := contracts.PayloadMaxima[family]; !ok {
 			observed = "not in the gateway's member table"
 		}
-		if checkLANPin(t, lanFamilyPins, family, observed) {
+		if checkPin(t, familyPins, family, observed) {
 			continue
 		}
 		got := slices.Clone(contracts.DefinedMembers(family))
 		slices.Sort(got)
 		if !slices.Equal(got, want) {
 			t.Errorf("%s: gateway members %v, corpus %v", family, got, want)
+		}
+	}
+	for family := range contracts.PayloadMaxima {
+		got := slices.Clone(contracts.ItemMembers(family))
+		slices.Sort(got)
+		if want := corpus.ItemMembers[family]; !slices.Equal(got, want) {
+			t.Errorf("%s: gateway item members %v, corpus %v", family, got, want)
+		}
+	}
+	for family := range corpus.ItemMembers {
+		if _, ok := contracts.PayloadMaxima[family]; !ok {
+			t.Errorf("%s: item members in the corpus for a family outside the gateway's table", family)
 		}
 	}
 	reasons := []string{contracts.ReasonInvalidUnicode, contracts.ReasonMalformedJSON, contracts.ReasonNestingTooDeep,
@@ -93,7 +106,14 @@ func TestPayloadMemberVectorCases(t *testing.T) {
 			names[c.Name] = ""
 		}
 	}
-	checkLANPinsExist(t, lanMemberCasePins, names)
+	checkPinsExist(t, memberCasePins, names)
+	// A case on a received family runs through the wrapper, never through a
+	// pin, so a pin there could never fire.
+	for name, pin := range memberCasePins {
+		if received[pin.Family] {
+			t.Errorf("pin %q is on %s, a family the gateway receives; its case never reaches the pin", name, pin.Family)
+		}
+	}
 	throughWrapper := 0
 	for _, c := range corpus.Cases {
 		payload, err := hex.DecodeString(c.PayloadHex)
@@ -128,7 +148,7 @@ func TestPayloadMemberVectorCases(t *testing.T) {
 		if got != c.Expected {
 			observed = got + ", want " + c.Expected
 		}
-		checkLANPin(t, lanMemberCasePins, c.Name, observed)
+		checkPin(t, memberCasePins, c.Name, observed)
 	}
 	if throughWrapper == 0 {
 		t.Fatal("no corpus case reached the message wrapper")

@@ -20,8 +20,10 @@ import (
 // which is why only their count is projected, whereas these tokens are
 // contract-owned and non-sensitive and may be projected in full.
 
-// maxDegradationReasons is the exact bound from the contract, not a guess.
-const maxDegradationReasons = 32
+// maxDegradationReasons is gateway-api/v2's bound: the number of vocabulary
+// tokens other than health_snapshot_invalid, which is only ever alone. It is
+// derived from the vocabulary, so a token added there raises it.
+var maxDegradationReasons = len(degradationReasonSeverity) - 1
 
 // healthSnapshotInvalid is the fallback heartbeat's token: it is only ever the
 // sole token, and only on a critical heartbeat.
@@ -34,37 +36,42 @@ const healthSnapshotInvalid = "health_snapshot_invalid"
 // its gateways would make a conforming older gateway reject the whole
 // heartbeat. The umbrella firmware_liveness_degraded decides no severity.
 var degradationReasonSeverity = map[string]int{
-	"action_log_records_lost":              severityDegraded,
-	"action_log_records_stalled":           severityDegraded,
-	"alert_delivery_overdue":               severityDegraded,
-	"commissioning_problem":                severityDegraded,
-	"community_skills_refused":             severityDegraded,
-	"config_unsigned_value_source":         severityDegraded,
-	"decision_record_lost":                 severityCritical,
-	"evidence_contributor_link_unresolved": severityDegraded,
-	"evidence_courier_answer_unrecognised": severityDegraded,
-	"evidence_posture_problem":             severityDegraded,
-	"firmware_liveness_degraded":           severityHealthy,
-	"firmware_liveness_device_expired":     severityCritical,
-	"firmware_liveness_over_capacity":      severityDegraded,
-	"firmware_liveness_stopped":            severityCritical,
-	"firmware_liveness_tick_failures":      severityDegraded,
-	"firmware_liveness_tick_stale":         severityCritical,
-	healthSnapshotInvalid:                  severityCritical,
-	"safety_zone_activation_refused":       severityDegraded,
-	"safety_zone_active_unprotected":       severityDegraded,
-	"safety_zone_trip_unresolved":          severityCritical,
-	"sensor_measurement_degraded":          severityDegraded,
-	"sensor_stale":                         severityDegraded,
-	"sensor_unconnected":                   severityDegraded,
-	"skill_optional_hooks_unavailable":     severityDegraded,
-	"skill_required_hooks_unavailable":     severityCritical,
-	"subsystem_starting":                   severityDegraded,
-	"subsystem_state_unknown":              severityDegraded,
-	"subsystem_state_unknown_critical":     severityCritical,
-	"tier_c_records_degraded":              severityDegraded,
-	"tier_c_recovery_failed":               severityDegraded,
-	"tier_d_alert_delivery_unconfirmed":    severityCritical,
+	"action_log_records_lost":                        severityDegraded,
+	"action_log_records_stalled":                     severityDegraded,
+	"alert_delivery_overdue":                         severityDegraded,
+	"commissioning_problem":                          severityDegraded,
+	"community_skills_refused":                       severityDegraded,
+	"config_unsigned_value_source":                   severityDegraded,
+	"decision_record_lost":                           severityCritical,
+	"evidence_application_defect":                    severityDegraded,
+	"evidence_application_storage_fault":             severityDegraded,
+	"evidence_contributor_link_unresolved":           severityDegraded,
+	"evidence_courier_answer_unrecognised":           severityDegraded,
+	"evidence_posture_problem":                       severityDegraded,
+	"firmware_liveness_degraded":                     severityHealthy,
+	"firmware_liveness_device_expired":               severityCritical,
+	"firmware_liveness_over_capacity":                severityDegraded,
+	"firmware_liveness_stopped":                      severityCritical,
+	"firmware_liveness_tick_failures":                severityDegraded,
+	"firmware_liveness_tick_stale":                   severityCritical,
+	"firmware_signing_domains_undeclared":            severityDegraded,
+	"gateway_publication_clock_refused":              severityDegraded,
+	healthSnapshotInvalid:                            severityCritical,
+	"protection_degraded_alert_delivery_unconfirmed": severityCritical,
+	"safety_zone_activation_refused":                 severityDegraded,
+	"safety_zone_active_unprotected":                 severityDegraded,
+	"safety_zone_trip_unresolved":                    severityCritical,
+	"sensor_measurement_degraded":                    severityDegraded,
+	"sensor_stale":                                   severityDegraded,
+	"sensor_unconnected":                             severityDegraded,
+	"skill_optional_hooks_unavailable":               severityDegraded,
+	"skill_required_hooks_unavailable":               severityCritical,
+	"subsystem_starting":                             severityDegraded,
+	"subsystem_state_unknown":                        severityDegraded,
+	"subsystem_state_unknown_critical":               severityCritical,
+	"tier_c_records_degraded":                        severityDegraded,
+	"tier_c_recovery_failed":                         severityDegraded,
+	"tier_d_alert_delivery_unconfirmed":              severityCritical,
 }
 
 // Closed classification verdicts. These are internal: the runtime node
@@ -158,9 +165,11 @@ func validateDegradationReasons(raw json.RawMessage, status string) ([]string, e
 		)
 	}
 
-	// 4. length 1..32. Checked before uniqueness, ordering and vocabulary:
-	// the vocabulary holds fewer tokens than the bound, so any over-length
-	// list necessarily also contains duplicates or unknown tokens. Without this precedence an
+	// 4. length 1..maxDegradationReasons. Checked before uniqueness,
+	// ordering and vocabulary: every token but health_snapshot_invalid, which
+	// is only ever alone, fits within the bound, so any over-length list
+	// necessarily also contains duplicates or unknown tokens, or that token
+	// beside another. Without this precedence an
 	// over-length list would be refused by a later check while no length
 	// guard existed at all, and a test asserting only "refused" would pass.
 	if len(elements) < 1 || len(elements) > maxDegradationReasons {

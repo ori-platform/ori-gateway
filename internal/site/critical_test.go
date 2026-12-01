@@ -6,6 +6,7 @@ package site
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -16,42 +17,64 @@ import (
 
 	"github.com/ori-platform/ori-gateway/internal/contracts"
 	"github.com/ori-platform/ori-gateway/internal/mqttauth"
+	"github.com/ori-platform/ori-gateway/internal/specvectors"
 )
 
-// contractTokenSeverity is gateway-api/v2's degradation_reasons table, written
-// out from the contract rather than derived from the implementation's map.
-var contractTokenSeverity = map[string]string{
-	"action_log_records_lost":              NodeStatusDegraded,
-	"alert_delivery_overdue":               NodeStatusDegraded,
-	"action_log_records_stalled":           NodeStatusDegraded,
-	"commissioning_problem":                NodeStatusDegraded,
-	"community_skills_refused":             NodeStatusDegraded,
-	"config_unsigned_value_source":         NodeStatusDegraded,
-	"decision_record_lost":                 NodeStatusCritical,
-	"evidence_contributor_link_unresolved": NodeStatusDegraded,
-	"evidence_courier_answer_unrecognised": NodeStatusDegraded,
-	"evidence_posture_problem":             NodeStatusDegraded,
-	"firmware_liveness_degraded":           "",
-	"firmware_liveness_device_expired":     NodeStatusCritical,
-	"firmware_liveness_over_capacity":      NodeStatusDegraded,
-	"firmware_liveness_stopped":            NodeStatusCritical,
-	"firmware_liveness_tick_failures":      NodeStatusDegraded,
-	"firmware_liveness_tick_stale":         NodeStatusCritical,
-	"safety_zone_activation_refused":       NodeStatusDegraded,
-	"safety_zone_active_unprotected":       NodeStatusDegraded,
-	"safety_zone_trip_unresolved":          NodeStatusCritical,
-	"sensor_stale":                         NodeStatusDegraded,
-	"sensor_measurement_degraded":          NodeStatusDegraded,
-	"sensor_unconnected":                   NodeStatusDegraded,
-	"health_snapshot_invalid":              NodeStatusCritical,
-	"subsystem_starting":                   NodeStatusDegraded,
-	"subsystem_state_unknown":              NodeStatusDegraded,
-	"subsystem_state_unknown_critical":     NodeStatusCritical,
-	"tier_c_records_degraded":              NodeStatusDegraded,
-	"skill_optional_hooks_unavailable":     NodeStatusDegraded,
-	"skill_required_hooks_unavailable":     NodeStatusCritical,
-	"tier_c_recovery_failed":               NodeStatusDegraded,
-	"tier_d_alert_delivery_unconfirmed":    NodeStatusCritical,
+// healthVectors is the part of the vendored runtime-health/v4 corpus that
+// gateway-api/v2's degradation_reasons validation reads: the vocabulary with
+// each token's severity (null decides none), the heartbeat-only token, the
+// length bound, and the validation cases.
+type healthVectors struct {
+	Conditions    map[string]*string `json:"conditions"`
+	HeartbeatOnly []string           `json:"heartbeat_only"`
+	MaxReasons    int                `json:"max_reasons"`
+	ReasonCases   []struct {
+		Name      string          `json:"name"`
+		Heartbeat json.RawMessage `json:"heartbeat"`
+		Expected  string          `json:"expected"`
+	} `json:"gateway_reason_cases"`
+}
+
+func loadHealthVectors(t *testing.T) healthVectors {
+	t.Helper()
+	raw, err := specvectors.Read("runtime-health/health-vectors-v4.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v healthVectors
+	if err := json.Unmarshal(raw, &v); err != nil {
+		t.Fatal(err)
+	}
+	if len(v.Conditions) == 0 || len(v.HeartbeatOnly) == 0 || v.MaxReasons == 0 || len(v.ReasonCases) == 0 {
+		t.Fatal("the runtime-health/v4 corpus is missing the degradation_reasons vocabulary or its cases")
+	}
+	return v
+}
+
+// contractTokenSeverity is the contract's vocabulary, read from the vendored
+// corpus rather than from the implementation's map: each condition at its
+// severity ("" for one that decides none), and each heartbeat-only token at
+// critical, the only status it travels with.
+func contractTokenSeverity(t *testing.T) map[string]string {
+	t.Helper()
+	v := loadHealthVectors(t)
+	out := map[string]string{}
+	for token, severity := range v.Conditions {
+		switch {
+		case severity == nil:
+			out[token] = ""
+		case *severity == "degraded":
+			out[token] = NodeStatusDegraded
+		case *severity == "critical":
+			out[token] = NodeStatusCritical
+		default:
+			t.Fatalf("%s: severity %q is neither degraded nor critical", token, *severity)
+		}
+	}
+	for _, token := range v.HeartbeatOnly {
+		out[token] = NodeStatusCritical
+	}
+	return out
 }
 
 func handleReasons(t *testing.T, status string, reasons any) (*Registry, error) {
@@ -68,10 +91,8 @@ func handleReasons(t *testing.T, status string, reasons any) (*Registry, error) 
 // Every token is accepted at its own severity and above, and refused below it
 // by step 11 — health_snapshot_invalid by step 9, which precedes it.
 func TestEveryTokenAcceptedAtItsSeverityAndRefusedBelow(t *testing.T) {
-	if len(contractTokenSeverity) != 31 {
-		t.Fatalf("contract table holds 31 tokens, test table has %d", len(contractTokenSeverity))
-	}
-	for token, severity := range contractTokenSeverity {
+	contract := contractTokenSeverity(t)
+	for token, severity := range contract {
 		for _, status := range []string{NodeStatusHealthy, NodeStatusDegraded, NodeStatusCritical} {
 			t.Run(token+"/"+status, func(t *testing.T) {
 				reg, err := handleReasons(t, status, []any{token})
@@ -100,7 +121,7 @@ func TestEveryTokenAcceptedAtItsSeverityAndRefusedBelow(t *testing.T) {
 	}
 	// The implementation holds no token the contract does not.
 	for token := range degradationReasonSeverity {
-		if _, ok := contractTokenSeverity[token]; !ok {
+		if _, ok := contract[token]; !ok {
 			t.Errorf("implementation vocabulary holds %q, which the contract does not define", token)
 		}
 	}
@@ -186,8 +207,13 @@ func TestSeverityUnderstated(t *testing.T) {
 	}
 }
 
-// The bound is exactly 32: 32 elements pass the length step and 33 do not.
+// The bound is exactly the corpus's max_reasons: that many elements pass the
+// length step and one more does not.
 func TestDegradationReasonsLengthBoundIsExact(t *testing.T) {
+	bound := loadHealthVectors(t).MaxReasons
+	if maxDegradationReasons != bound {
+		t.Fatalf("bound %d, corpus max_reasons %d", maxDegradationReasons, bound)
+	}
 	tokens := func(n int) []any {
 		names := make([]string, n)
 		for i := range names {
@@ -200,11 +226,39 @@ func TestDegradationReasonsLengthBoundIsExact(t *testing.T) {
 		}
 		return out
 	}
-	if _, err := handleReasons(t, NodeStatusCritical, tokens(32)); DegradationVerdict(err) != VerdictDegradationReasonUnknown {
-		t.Fatalf("32 unique ordered unknown tokens: verdict = %q, want unknown", DegradationVerdict(err))
+	if _, err := handleReasons(t, NodeStatusCritical, tokens(bound)); DegradationVerdict(err) != VerdictDegradationReasonUnknown {
+		t.Fatalf("%d unique ordered unknown tokens: verdict = %q, want unknown", bound, DegradationVerdict(err))
 	}
-	if _, err := handleReasons(t, NodeStatusCritical, tokens(33)); DegradationVerdict(err) != VerdictDegradationReasonsLengthInvalid {
-		t.Fatalf("33 tokens: verdict = %q, want length_invalid", DegradationVerdict(err))
+	if _, err := handleReasons(t, NodeStatusCritical, tokens(bound+1)); DegradationVerdict(err) != VerdictDegradationReasonsLengthInvalid {
+		t.Fatalf("%d tokens: verdict = %q, want length_invalid", bound+1, DegradationVerdict(err))
+	}
+}
+
+// TestGatewayReasonVectorCases drives every gateway_reason_cases heartbeat
+// through the real handler: accepted, or refused with the corpus's verdict.
+func TestGatewayReasonVectorCases(t *testing.T) {
+	for _, c := range loadHealthVectors(t).ReasonCases {
+		t.Run(c.Name, func(t *testing.T) {
+			now := time.UnixMilli(1234567890000)
+			h, _ := newHandler(t, now)
+			payload := heartbeatMap("", now.UnixMilli())
+			delete(payload, "status")
+			var members map[string]any
+			if err := json.Unmarshal(c.Heartbeat, &members); err != nil {
+				t.Fatal(err)
+			}
+			maps.Copy(payload, members)
+			err := h.Handle(testTopic, mustJSON(t, payload))
+			if c.Expected == "accept" {
+				if err != nil {
+					t.Fatalf("refused: %v", err)
+				}
+				return
+			}
+			if got := DegradationVerdict(err); got != c.Expected {
+				t.Fatalf("verdict = %q, want %q (err=%v)", got, c.Expected, err)
+			}
+		})
 	}
 }
 

@@ -189,6 +189,11 @@ func TestRuntimeHeartbeatHandlerRejectsReplayedHeartbeat(t *testing.T) {
 
 func runtimeHeartbeatPayload(t *testing.T, beat contracts.RuntimeNodeHeartbeat) []byte {
 	t.Helper()
+	// A runtime always sends active_triggers as an array; a nil slice would
+	// marshal as null, which the handler refuses.
+	if beat.ActiveTriggers == nil {
+		beat.ActiveTriggers = []string{}
+	}
 	payload, err := json.Marshal(beat)
 	if err != nil {
 		t.Fatal(err)

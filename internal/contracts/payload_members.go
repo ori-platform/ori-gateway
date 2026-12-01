@@ -4,9 +4,12 @@
 package contracts
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	canonicaljson "github.com/ori-platform/ori-canonicaljson"
 )
@@ -56,24 +59,47 @@ var definedMembers = map[string][]string{
 		"scheme", "signature", "signed_at_ms", "tokens_used",
 	},
 	FamilyExportRequest: {
-		"action_name", "action_taken", "action_tier", "auth", "avg_value",
-		"bucket_ms", "ciphertext", "contributed_to", "correlation_id", "device_id",
-		"encrypted", "encryption", "end_ms", "executed", "export_type", "limit",
-		"max_value", "min_value", "nonce", "page_token", "params", "producer_time",
-		"quality", "reasoning_status", "received_at_ms", "record_key", "record_kind",
-		"request_id", "sample_count", "scheme", "sensor_id", "sensor_type",
-		"signature", "signed_at_ms", "since_ms", "start_ms", "tier", "tier_used",
-		"timestamp", "unit", "until_ms", "value",
+		"action_executed", "action_name", "action_taken", "action_tier",
+		"approval_timeout_seconds", "approved", "attestation_seq",
+		"attestation_status", "auth", "avg_value", "bucket_ms", "ciphertext",
+		"confidence", "contributed_to", "correlation_id", "created_at",
+		"decision_latency_ms", "device_id", "encrypted", "encryption", "end_ms",
+		"executed", "export_type", "final_action_result", "history_window",
+		"input_attestation_grade", "input_firmware_boot_id",
+		"input_firmware_device_id", "input_firmware_seq", "input_posture",
+		"latency_ms", "later_outcome", "limit", "location", "max_value", "min_value",
+		"model", "nonce", "operator_decision", "operator_response",
+		"operator_response_channel", "operator_response_received_at_ms",
+		"page_token", "params", "producer_time", "prompt", "prompt_context_summary",
+		"proposal_id", "proposed_action", "quality", "reading_timestamp",
+		"reading_unit", "reading_value", "reasoning_model", "reasoning_status",
+		"reasoning_tier", "received_at_ms", "record_key", "record_kind",
+		"request_id", "response", "safe_default_action", "safe_default_used",
+		"sample_count", "scheme", "sensor_id", "sensor_type", "signature",
+		"signed_at_ms", "since_ms", "site_type", "skill_name", "start_ms", "tier",
+		"tier_used", "timestamp", "timezone", "tokens_used", "trigger_name", "unit",
+		"until_ms", "value",
 	},
 	FamilyExportResponse: {
-		"action_name", "action_taken", "action_tier", "auth", "avg_value",
-		"bucket_ms", "ciphertext", "complete", "contributed_to", "correlation_id",
-		"device_id", "encrypted", "encryption", "end_ms", "error", "executed",
-		"export_type", "items", "max_value", "min_value", "next_page_token", "nonce",
-		"producer_time", "quality", "reasoning_status", "received_at_ms",
-		"record_key", "record_kind", "request_id", "sample_count", "scheme",
-		"sensor_id", "sensor_type", "signature", "signed_at_ms", "start_ms", "tier",
-		"tier_used", "timestamp", "unit", "value",
+		"action_executed", "action_name", "action_taken", "action_tier",
+		"approval_timeout_seconds", "approved", "attestation_seq",
+		"attestation_status", "auth", "avg_value", "bucket_ms", "ciphertext",
+		"complete", "confidence", "contributed_to", "correlation_id", "created_at",
+		"decision_latency_ms", "device_id", "encrypted", "encryption", "end_ms",
+		"error", "executed", "export_type", "final_action_result", "history_window",
+		"input_attestation_grade", "input_firmware_boot_id",
+		"input_firmware_device_id", "input_firmware_seq", "input_posture", "items",
+		"latency_ms", "later_outcome", "location", "max_value", "min_value", "model",
+		"next_page_token", "nonce", "operator_decision", "operator_response",
+		"operator_response_channel", "operator_response_received_at_ms",
+		"producer_time", "prompt", "prompt_context_summary", "proposal_id",
+		"proposed_action", "quality", "reading_timestamp", "reading_unit",
+		"reading_value", "reasoning_model", "reasoning_status", "reasoning_tier",
+		"received_at_ms", "record_key", "record_kind", "request_id", "response",
+		"safe_default_action", "safe_default_used", "sample_count", "scheme",
+		"sensor_id", "sensor_type", "signature", "signed_at_ms", "site_type",
+		"skill_name", "start_ms", "tier", "tier_used", "timestamp", "timezone",
+		"tokens_used", "trigger_name", "unit", "value",
 	},
 	FamilyEvidenceOutbound: {
 		"artifact_b64", "artifact_type", "auth", "ciphertext", "device_id",
@@ -94,6 +120,30 @@ var definedMembers = map[string][]string{
 		"ciphertext", "device_id", "encrypted", "encryption", "nonce", "outcome",
 		"reason", "scheme", "signature", "signed_at_ms",
 	},
+}
+
+// itemMembers are the further defined members that hold only for the objects
+// that are elements of a payload's top-level `items` array, never for the
+// objects nested inside them: for an export response, the member table of
+// gateway-api/v2's health-status reading and the names it reads a health
+// item's shape by. The vendored corpus lists the same sets as item_members.
+var itemMembers = map[string][]string{
+	FamilyExportResponse: {
+		"action_log_records", "alert_outbox", "capability_posture", "commissioning",
+		"community_skills", "config_authority", "critical", "degradation_reasons",
+		"device_id", "device_policy", "evidence", "firmware_controller_profiles",
+		"firmware_liveness", "firmware_mqtt_operator", "firmware_reading_age",
+		"gateway_broker_posture", "health_socket_path", "last_alert_timestamps",
+		"projection", "remote_command_lockout", "safety", "safety_registry",
+		"safety_zones", "sensors", "skill_hooks", "state_store_encryption", "status",
+		"telemetry_export", "unknown_critical_blocks", "uptime_s",
+	},
+}
+
+// ItemMembers returns a copy of family's item members, or nil when it has
+// none.
+func ItemMembers(family string) []string {
+	return slices.Clone(itemMembers[family])
 }
 
 // DefinedMembers returns a copy of family's defined members, or nil for a
@@ -144,13 +194,139 @@ func AdmitPayload(family string, payload []byte) error {
 	if !ok {
 		return fmt.Errorf("contracts: %q is not a payload family", family)
 	}
-	return admit(members, payload)
+	if err := admit(members, payload); err != nil {
+		return err
+	}
+	return admitItems(itemMembers[family], payload)
 }
 
 // AdmitPayloadWithMembers applies the rule with an explicit member set; nil
 // defines none.
 func AdmitPayloadWithMembers(members []string, payload []byte) error {
 	return admit(members, payload)
+}
+
+// admitItems applies the item members to the direct members of each object
+// element of an admitted payload's top-level items array. The payload has
+// passed the rule, so it is one well-formed object with no duplicate member.
+// One streaming pass collects each element's own names, copying no value.
+// strings.EqualFold, which for an ASCII name matches exactly the names the
+// closed fold makes equal to it, picks out the candidates, and each is
+// confirmed under the rule's own fold as the sole member of an object, so
+// nothing nested inside an element is held to the item members.
+func admitItems(items []string, payload []byte) error {
+	if len(items) == 0 {
+		return nil
+	}
+	names, err := itemElementNames(payload)
+	if err != nil {
+		return &MemberRuleError{Reason: ReasonMalformedJSON}
+	}
+	for name := range names {
+		for _, member := range items {
+			if name == member || !strings.EqualFold(name, member) {
+				continue
+			}
+			sole, err := json.Marshal(map[string]any{name: nil})
+			if err != nil {
+				return &MemberRuleError{Reason: ReasonMalformedJSON}
+			}
+			if err := admit(items, sole); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// itemElementNames returns the distinct names of the direct members of every
+// object in the payload's top-level items array.
+func itemElementNames(payload []byte) (map[string]struct{}, error) {
+	names := map[string]struct{}{}
+	dec := json.NewDecoder(bytes.NewReader(payload))
+	if _, err := dec.Token(); err != nil { // the payload's '{'
+		return nil, err
+	}
+	for dec.More() {
+		key, err := dec.Token()
+		if err != nil {
+			return nil, err
+		}
+		if key != "items" {
+			if err := skipValue(dec); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		open, err := dec.Token()
+		if err != nil {
+			return nil, err
+		}
+		if open != json.Delim('[') {
+			if err := skipOpened(dec, open); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		for dec.More() {
+			element, err := dec.Token()
+			if err != nil {
+				return nil, err
+			}
+			if element != json.Delim('{') {
+				if err := skipOpened(dec, element); err != nil {
+					return nil, err
+				}
+				continue
+			}
+			for dec.More() {
+				name, err := dec.Token()
+				if err != nil {
+					return nil, err
+				}
+				names[name.(string)] = struct{}{}
+				if err := skipValue(dec); err != nil {
+					return nil, err
+				}
+			}
+			if _, err := dec.Token(); err != nil { // the element's '}'
+				return nil, err
+			}
+		}
+		if _, err := dec.Token(); err != nil { // the array's ']'
+			return nil, err
+		}
+	}
+	return names, nil
+}
+
+// skipValue reads past the next value.
+func skipValue(dec *json.Decoder) error {
+	token, err := dec.Token()
+	if err != nil {
+		return err
+	}
+	return skipOpened(dec, token)
+}
+
+// skipOpened reads past the rest of a value whose first token was token.
+func skipOpened(dec *json.Decoder, token json.Token) error {
+	if token != json.Delim('{') && token != json.Delim('[') {
+		return nil
+	}
+	for depth := 1; depth > 0; {
+		token, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		switch token {
+		case json.Delim('{'), json.Delim('['):
+			depth++
+		case json.Delim('}'), json.Delim(']'):
+			depth--
+		}
+	}
+	return nil
 }
 
 func admit(members []string, payload []byte) error {

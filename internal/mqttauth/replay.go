@@ -45,7 +45,11 @@ type replayState struct {
 
 	floor int64
 	// storedFloor is the floor raised by dropped keys, the only floor ever
-	// stored; storedSet is false until a drop raises it.
+	// stored; storedSet is false until a drop raises it or one is found. In
+	// the model of a receiver that does not store, a floor an earlier run
+	// stored is read at every start and never raised. The gateway stores
+	// nothing and never restarts in-process, so only the corpus tests read
+	// it.
 	storedFloor int64
 	storedSet   bool
 
@@ -118,7 +122,7 @@ func (s *replayState) drop(held *heldKey) {
 	if raised := held.signedAt + 1; raised > s.floor {
 		s.floor = raised
 	}
-	if raised := held.signedAt + 1; !s.storedSet || raised > s.storedFloor {
+	if raised := held.signedAt + 1; s.stores && (!s.storedSet || raised > s.storedFloor) {
 		s.storedFloor, s.storedSet = raised, true
 	}
 }
@@ -139,14 +143,16 @@ func (s *replayState) evict() {
 	}
 }
 
-// restart starts the receiver again at clock t, under skew. A storing
+// restart models starting the receiver again at clock t, under skew, for the
+// replay corpus; the gateway itself restarts only as a new process. A storing
 // receiver keeps its stored floor and held keys; one that stores nothing
-// keeps neither. Either way the floor becomes the greater of the stored floor
-// and the clock at the start, and the start floor itself is never stored.
+// keeps no held key and only a floor an earlier run stored. Either way the
+// floor becomes the greater of the stored floor and the clock at the start,
+// and the start floor itself is never stored.
 func (s *replayState) restart(t, skew int64) {
 	s.skew = skew
 	if !s.stores {
-		s.keys, s.bySign, s.byDrop, s.storedSet, s.storedFloor = make(map[string]*heldKey), nil, nil, false, 0
+		s.keys, s.bySign, s.byDrop = make(map[string]*heldKey), nil, nil
 	}
 	// A new skew moves every held key's drop time.
 	for _, held := range s.keys {
@@ -157,18 +163,6 @@ func (s *replayState) restart(t, skew int64) {
 	if s.storedSet && s.storedFloor > s.floor {
 		s.floor = s.storedFloor
 	}
-}
-
-// rotate switches the secret generation at clock t. One that keeps the
-// previous secret keeps the floor and every held key; one under new key
-// material in which no earlier secret verifies may drop both, leaving the
-// floor at the clock.
-func (s *replayState) rotate(keepsPrevious bool, t int64) {
-	if keepsPrevious {
-		return
-	}
-	s.keys, s.bySign, s.byDrop, s.storedSet, s.storedFloor = make(map[string]*heldKey), nil, nil, false, 0
-	s.floor = t
 }
 
 // signHeap orders held keys by signing time, for eviction.
