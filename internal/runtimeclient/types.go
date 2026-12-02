@@ -12,6 +12,8 @@ package runtimeclient
 import (
 	"context"
 	"fmt"
+
+	"github.com/ori-platform/ori-gateway/internal/contracts"
 )
 
 const (
@@ -131,6 +133,14 @@ type SensorAggregate struct {
 	// mark beside the producer's time; it is not an arrival order, and which
 	// row is current is the runtime's own answer, not derived from an export.
 	ReceivedAtMS int64
+	// ProducerTime is what StartMS and EndMS are, as gateway-api/v2's Producer
+	// Time section has a consumer read them: reported is the producer's
+	// account of when the world was measured, not_reported is when the value
+	// reached the runtime and never a measurement time, and unknown is a time
+	// of unstated basis. A row with no producer_time, one outside the three or
+	// of another JSON type, and a raw not_reported row with no receipt, read
+	// unknown. It is never reported by default.
+	ProducerTime contracts.ProducerTime
 }
 
 // ActionLogRequest asks runtime for bounded action history.
@@ -155,7 +165,33 @@ type ActionLogEntry struct {
 	InputAttestationGrade string
 	InputPosture          string
 	Result                map[string]any
+	// RecordKind is what the row records as a consumer reads it under
+	// gateway-api/v2's What a row records: RecordKindDispatch,
+	// RecordKindContributor or RecordKindContributorLegacy, taken from the
+	// export's record_kind, or by the migration rule when a runtime sends
+	// none. It is empty for a row that fails an export row check or that the
+	// consumer disregards, which is no act and resolves nothing.
+	RecordKind string `json:"-"`
+	// RecordKey is the row's own record_key, and empty when the runtime
+	// assigned it none. It is kept for a row that fails a check after the
+	// key's own, because a key more than one row of a traversal carries
+	// resolves nothing.
+	RecordKey string `json:"-"`
+	// ContributedTo is the record_key of the row holding the act a
+	// contributor row joined, and empty on every other row.
+	ContributedTo string `json:"-"`
+	// Verdict names the first export row check the row failed, empty when it
+	// passed them all.
+	Verdict string `json:"-"`
+	// Disregarded is true for a refusal of an unknown tier that a runtime
+	// from before the tier domain exported, which a consumer disregards.
+	Disregarded bool `json:"-"`
 }
+
+// IsAct reports whether the row is an act: only a dispatch row is, whether
+// or not it executed. A contributor, a legacy contributor, a row that failed
+// a check and a disregarded row are never counted as an act or an execution.
+func (e ActionLogEntry) IsAct() bool { return e.RecordKind == RecordKindDispatch }
 
 // TierCDecisionLogRequest asks runtime for bounded Tier C approval history.
 type TierCDecisionLogRequest struct {

@@ -134,6 +134,7 @@ func retained(name string, executed, safeDefaultUsed bool, actionTaken string) r
 		SafeDefaultUsed: safeDefaultUsed,
 		Success:         executed,
 		ActionTaken:     actionTaken,
+		RecordKind:      runtimeclient.RecordKindDispatch,
 	}
 }
 

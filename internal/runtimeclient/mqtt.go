@@ -983,6 +983,9 @@ func mapSensorAggregate(item map[string]any, fallbackDeviceID string, fallbackSe
 	if v, ok := item["avg_value"]; !ok || v == nil {
 		avgValue = floatValue(item, "value")
 	}
+	// The row's time is read once, here, under its producer_time; a row that
+	// fails an export row check reads unknown, and nothing is refused.
+	producerTime, _ := readSensorTime(item)
 	return SensorAggregate{
 		DeviceID:     stringValue(item, "device_id", fallbackDeviceID),
 		SensorID:     stringValue(item, "sensor_id", fallbackSensorID),
@@ -997,6 +1000,7 @@ func mapSensorAggregate(item map[string]any, fallbackDeviceID string, fallbackSe
 		Quality:      floatValue(item, "quality"),
 		Metadata:     mapValue(item, "metadata"),
 		ReceivedAtMS: receiptValue(item, "received_at_ms"),
+		ProducerTime: producerTime,
 	}, nil
 }
 
@@ -1039,11 +1043,23 @@ func receiptValue(m map[string]any, key string) int64 {
 }
 
 func mapActionLogEntry(item map[string]any, fallbackDeviceID string) ActionLogEntry {
+	// The row is read once under the export row checks and the tier domain;
+	// its Tier is the tier a consumer reads it as.
+	read := classifyActionRow(item)
+	tier := read.Tier
+	if tier == "" {
+		tier, _ = item["tier"].(string)
+	}
 	return ActionLogEntry{
+		RecordKind:            read.RecordKind,
+		RecordKey:             read.RecordKey,
+		ContributedTo:         read.ContributedTo,
+		Verdict:               read.Verdict,
+		Disregarded:           read.Disregarded,
 		DeviceID:              stringValue(item, "device_id", fallbackDeviceID),
 		CreatedAtMS:           int64Value(item, "timestamp"),
 		ActionName:            stringValue(item, "action_name", ""),
-		Tier:                  stringValue(item, "tier", ""),
+		Tier:                  tier,
 		SkillName:             stringValue(item, "skill_name", ""),
 		TriggerName:           stringValue(item, "trigger_name", ""),
 		SensorType:            stringValue(item, "sensor_type", ""),

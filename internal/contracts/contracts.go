@@ -4,6 +4,7 @@
 package contracts
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"unicode"
@@ -39,15 +40,55 @@ type HistoryPoint struct {
 	Value     float64 `json:"value"`
 	Timestamp int64   `json:"timestamp"`
 	// ReceivedAtMS is the runtime's receipt of the point, carried beside the
-	// producer's timestamp; 0 when the runtime sent none.
+	// producer's timestamp; 0 when the runtime sent none or sent one that is
+	// not an integer from 1 to 9007199254740991.
 	ReceivedAtMS int64 `json:"received_at_ms,omitempty"`
+	// ProducerTime says what Timestamp is. Read it through TimeBasis.
+	ProducerTime ProducerTime `json:"producer_time,omitempty"`
+}
+
+// UnmarshalJSON reads a history point. A receipt that is not an integer
+// written without a fraction or exponent reads as none, and a producer_time
+// that is not one of the three reads Unknown, so neither refuses the request
+// that holds the point.
+func (p *HistoryPoint) UnmarshalJSON(raw []byte) error {
+	var wire struct {
+		Value        float64         `json:"value"`
+		Timestamp    int64           `json:"timestamp"`
+		ReceivedAtMS json.RawMessage `json:"received_at_ms"`
+		ProducerTime ProducerTime    `json:"producer_time"`
+	}
+	if err := json.Unmarshal(raw, &wire); err != nil {
+		return err
+	}
+	*p = HistoryPoint{
+		Value:        wire.Value,
+		Timestamp:    wire.Timestamp,
+		ReceivedAtMS: ReadReceipt(wire.ReceivedAtMS),
+		ProducerTime: wire.ProducerTime,
+	}
+	return nil
+}
+
+// TimeBasis is what the point's Timestamp is as a consumer reads it: a
+// not_reported point that carries no receipt fails export row check 2 and
+// reads Unknown, like an absent or invalid producer_time.
+func (p HistoryPoint) TimeBasis() ProducerTime {
+	basis := p.ProducerTime.Basis()
+	if basis == ProducerTimeNotReported && p.ReceivedAtMS <= 0 {
+		return ProducerTimeUnknown
+	}
+	return basis
 }
 
 type ReasoningContext struct {
-	Value     float64        `json:"value"`
-	Unit      string         `json:"unit"`
-	Timestamp int64          `json:"timestamp"`
-	History   []HistoryPoint `json:"history"`
+	Value     float64 `json:"value"`
+	Unit      string  `json:"unit"`
+	Timestamp int64   `json:"timestamp"`
+	// ProducerTime says what Timestamp is; absent reads Unknown. Read it
+	// through ProducerTime.Basis.
+	ProducerTime ProducerTime   `json:"producer_time,omitempty"`
+	History      []HistoryPoint `json:"history"`
 }
 
 type ReasoningRequest struct {

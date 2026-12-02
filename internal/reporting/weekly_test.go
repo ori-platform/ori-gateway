@@ -90,6 +90,7 @@ func TestWeeklyReportBuildsInputFromRuntimeExports(t *testing.T) {
 			ActionName:            "alert_whatsapp",
 			Tier:                  "A",
 			Success:               true,
+			RecordKind:            runtimeclient.RecordKindDispatch,
 			AttestationStatus:     "signed",
 			AttestationSeq:        int64Pointer(42),
 			InputAttestationGrade: "attested",

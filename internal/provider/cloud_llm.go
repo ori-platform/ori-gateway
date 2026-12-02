@@ -371,16 +371,13 @@ func buildCloudPrompt(req contracts.ReasoningRequest) string {
 		b.WriteString(fmt.Sprintf("unit: %s\n", req.Context.Unit))
 	}
 	if req.Context.Timestamp > 0 {
-		b.WriteString(fmt.Sprintf("timestamp_ms: %d\n", req.Context.Timestamp))
+		b.WriteString(timeLabel(req.Context.ProducerTime.Basis(), req.Context.Timestamp))
+		b.WriteString("\n")
 	}
 	if len(req.Context.History) > 0 {
 		b.WriteString("history:\n")
 		for _, point := range req.Context.History {
-			if point.ReceivedAtMS > 0 {
-				b.WriteString(fmt.Sprintf("- value: %g, timestamp_ms: %d, received_at_ms: %d\n", point.Value, point.Timestamp, point.ReceivedAtMS))
-			} else {
-				b.WriteString(fmt.Sprintf("- value: %g, timestamp_ms: %d\n", point.Value, point.Timestamp))
-			}
+			b.WriteString(historyPointLine(point))
 		}
 	}
 	return strings.TrimSpace(b.String())

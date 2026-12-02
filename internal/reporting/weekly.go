@@ -15,9 +15,6 @@ import (
 
 const defaultWeeklyWindow = 7 * 24 * time.Hour
 
-// contributorActionTaken is the action_taken the runtime writes on a request that joined another dispatch's act.
-const contributorActionTaken = "coalesced"
-
 // Provider is the connected reporting boundary. Implementations may call Gemini
 // or another product-reporting backend, but must not execute actions or mutate runtime state.
 type Provider interface {
@@ -470,19 +467,14 @@ func deepCopyAny(value any) any {
 	}
 }
 
-// isContributorRecord reports whether row records a request that joined another dispatch's act rather than a dispatch.
-// The action_log export carries no record_kind yet, so this applies the runtime migration's own test; once it
-// does, record_kind decides here and contributor_legacy counts as not executed.
-func isContributorRecord(row runtimeclient.ActionLogEntry) bool {
-	return row.ActionTaken == contributorActionTaken
-}
-
-// dispatchRecordsOnly returns every dispatch record, whatever its outcome (executed, no_executor, suppressed,
-// refused or failed), leaving out only contributor records.
+// dispatchRecordsOnly returns every act, whatever its outcome (executed, no_executor, suppressed, refused or
+// failed): the rows the export client read as dispatch records under gateway-api/v2's export row checks, with
+// the migration rule for a runtime that sends no record_kind. A contributor, a legacy contributor, a row that
+// failed a check and a row the consumer disregards are never counted.
 func dispatchRecordsOnly(rows []runtimeclient.ActionLogEntry) []runtimeclient.ActionLogEntry {
 	dispatches := make([]runtimeclient.ActionLogEntry, 0, len(rows))
 	for _, row := range rows {
-		if !isContributorRecord(row) {
+		if row.IsAct() {
 			dispatches = append(dispatches, row)
 		}
 	}
