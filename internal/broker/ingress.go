@@ -315,7 +315,7 @@ func deviceSegment(topic string) string {
 
 // admitMembers applies the Payload Member Rule to a payload size and rate
 // have admitted. The broker's wrapper calls admitVolume, discards a retained
-// message, then calls this.
+// message, applies the subscription's Admit, then calls this.
 func (g *ingressGate) admitMembers(payload []byte) bool {
 	var refused *contracts.MemberRuleError
 	if err := contracts.AdmitPayload(g.family, payload); errors.As(err, &refused) {

@@ -1673,6 +1673,11 @@ type gatedBroker struct {
 }
 
 func (b *gatedBroker) Subscribe(ctx context.Context, topic string, qos byte, handler broker.MessageHandler) error {
+	if broker.AdmitFrom(ctx) != nil {
+		// The subscription's admission is the gate's: it entered the gate
+		// before the member rule and holds it until the handler's work ends.
+		return b.brokerClient.Subscribe(ctx, topic, qos, handler)
+	}
 	return b.brokerClient.Subscribe(ctx, topic, qos, func(topic string, payload []byte) {
 		if !b.gate.enter() {
 			return

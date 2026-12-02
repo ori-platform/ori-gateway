@@ -612,7 +612,14 @@ other message. A device's carriages and acknowledgements share one queue and
 are handled one at a time, in the order they arrived, as on the client. What
 each device holds of a family is bounded as the rate is, at the family's
 burst, and a message over the bound is dropped unanswered, counted as a volume
-drop and logged apart from the rate. A pool refuses to subscribe a topic
+drop and logged apart from the rate. The client's message wrapper checks that
+bound after size and rate and before the Payload Member Rule, so a message over
+it is never parsed, decoded, verified, routed or answered. The check and the
+place it reserves are one step, so concurrent deliveries never exceed the
+allowance, and a message the member rule then refuses frees its place. A
+message the pool's stop gate refuses, after the decision to stop, reserves no
+place and adds no held-limit drop; size and rate are judged before it, so such
+a message can still be counted a size or volume refusal. A pool refuses to subscribe a topic
 outside the families it serves.
 Every required reply
 the gateway produces (reasoning and enrichment error responses, the outbound
@@ -631,6 +638,9 @@ Verified by `TestEverySubscriptionHasAPayloadMaximum`,
 `TestAPayloadOverItsTopicMaximumIsRefusedBeforeParsing`,
 `TestPayloadSizeVectorCases`,
 `TestARefusedOversizePayloadChangesNothingAndIsNotAnswered`,
+`TestAMessageOverTheHeldBoundCostsNoParse`,
+`TestAMessageTheMemberRuleRefusesFreesItsPlace`,
+`TestADeviceNeverExceedsItsAllowanceUnderConcurrentDelivery`,
 `TestAnOversizePayloadCostsNoParse`, `TestAVolumeOverTheRateIsDroppedAndCounted`,
 `TestABurstOfReasoningRequestsIsAnsweredWithoutStalling`,
 `TestAHeartbeatIsNotDelayedByAReasoningCall`,

@@ -153,7 +153,7 @@ func TestEachDeviceHasItsOwnAllowanceOfRequestsInFlight(t *testing.T) {
 	release := make(chan struct{})
 	var mu sync.Mutex
 	ran := map[string]int{}
-	handler := pool.handler(contracts.FamilyReasoningRequest, func(topic string, _ []byte) {
+	handler := delivered(pool, contracts.FamilyReasoningRequest, func(topic string, _ []byte) {
 		mu.Lock()
 		ran[topic]++
 		mu.Unlock()
@@ -208,7 +208,7 @@ func TestNoRequestStartsOnceTheStopIsDecided(t *testing.T) {
 	pool := newRequestPool([]string{"dev-01"}, gate, ingress, slog.New(slog.DiscardHandler), contracts.FamilyReasoningRequest)
 	gate.refuse()
 	ran := make(chan struct{}, 1)
-	pool.handler(contracts.FamilyReasoningRequest, func(string, []byte) { ran <- struct{}{} })("ori/dev-01/reasoning/request", []byte(`{}`))
+	delivered(pool, contracts.FamilyReasoningRequest, func(string, []byte) { ran <- struct{}{} })("ori/dev-01/reasoning/request", []byte(`{}`))
 	gate.close()
 	select {
 	case <-ran:
@@ -228,7 +228,7 @@ func TestShutdownJoinsARequestRunningOffTheCallback(t *testing.T) {
 	pool := newRequestPool([]string{"dev-01"}, gate,
 		broker.NewIngressStats(slog.New(slog.DiscardHandler)), slog.New(slog.DiscardHandler), contracts.FamilyReasoningRequest)
 	entered, release := make(chan struct{}), make(chan struct{})
-	pool.handler(contracts.FamilyReasoningRequest, func(string, []byte) {
+	delivered(pool, contracts.FamilyReasoningRequest, func(string, []byte) {
 		close(entered)
 		<-release
 	})("ori/dev-01/reasoning/request", []byte(`{}`))
@@ -259,7 +259,7 @@ func TestAPanickingRequestIsRecoveredAndReleased(t *testing.T) {
 	var logs syncBuffer
 	pool := newRequestPool([]string{"dev-01"}, gate,
 		broker.NewIngressStats(slog.New(slog.DiscardHandler)), slog.New(slog.NewTextHandler(&logs, nil)), contracts.FamilyReasoningRequest)
-	pool.handler(contracts.FamilyReasoningRequest, func(string, []byte) { panic("provider exploded") })("ori/dev-01/reasoning/request", []byte(`{}`))
+	delivered(pool, contracts.FamilyReasoningRequest, func(string, []byte) { panic("provider exploded") })("ori/dev-01/reasoning/request", []byte(`{}`))
 	waitUntil(t, "the panic to be recovered", func() bool { return strings.Contains(logs.String(), "mqtt message handler panic") })
 	gate.close()
 	if len(pool.held) != 0 {
@@ -378,7 +378,7 @@ func TestAnOrderedPoolKeepsEachDevicesArrivalOrder(t *testing.T) {
 	release := make(chan struct{})
 	var mu sync.Mutex
 	var order []string
-	handler := pool.handler(contracts.FamilyEvidenceOutbound, func(topic string, payload []byte) {
+	handler := delivered(pool, contracts.FamilyEvidenceOutbound, func(topic string, payload []byte) {
 		if string(payload) == "dev-01:0" {
 			<-release
 		}
@@ -430,7 +430,7 @@ func TestAnOrderedPoolBoundsWhatADeviceHolds(t *testing.T) {
 	var ran sync.WaitGroup
 	ran.Add(1)
 	var once sync.Once
-	handler := pool.handler(contracts.FamilyEvidenceOutbound, func(string, []byte) {
+	handler := delivered(pool, contracts.FamilyEvidenceOutbound, func(string, []byte) {
 		once.Do(ran.Done)
 		<-release
 	})
@@ -603,7 +603,7 @@ func TestAMessageWaitingWhenTheRunStopsIsReleasedUnhandled(t *testing.T) {
 	entered, release := make(chan struct{}), make(chan struct{})
 	var mu sync.Mutex
 	var handled []string
-	handler := pool.handler(contracts.FamilyEvidenceOutbound, func(_ string, payload []byte) {
+	handler := delivered(pool, contracts.FamilyEvidenceOutbound, func(_ string, payload []byte) {
 		if string(payload) == "first" {
 			close(entered)
 			<-release
@@ -653,8 +653,8 @@ func TestCarriagesAndAcknowledgementsShareEachDevicesOrder(t *testing.T) {
 		order = append(order, string(payload))
 		mu.Unlock()
 	}
-	carriage := pool.handler(contracts.FamilyEvidenceOutbound, record)
-	ack := pool.handler(contracts.FamilyEvidenceInboundAck, record)
+	carriage := delivered(pool, contracts.FamilyEvidenceOutbound, record)
+	ack := delivered(pool, contracts.FamilyEvidenceInboundAck, record)
 	carriage("ori/dev-01/evidence/outbound", []byte("carriage-0"))
 	ack("ori/dev-01/evidence/inbound/ack", []byte("ack-0"))
 	carriage("ori/dev-01/evidence/outbound", []byte("carriage-1"))
@@ -677,8 +677,8 @@ func TestCarriagesAndAcknowledgementsShareEachDevicesOrder(t *testing.T) {
 	hold := make(chan struct{})
 	var acked sync.WaitGroup
 	acked.Add(1)
-	carriage = pool.handler(contracts.FamilyEvidenceOutbound, func(string, []byte) { <-hold })
-	ack = pool.handler(contracts.FamilyEvidenceInboundAck, func(string, []byte) { acked.Done() })
+	carriage = delivered(pool, contracts.FamilyEvidenceOutbound, func(string, []byte) { <-hold })
+	ack = delivered(pool, contracts.FamilyEvidenceInboundAck, func(string, []byte) { acked.Done() })
 	for range pool.limits[contracts.FamilyEvidenceOutbound] {
 		carriage("ori/dev-01/evidence/outbound", []byte(`{}`))
 	}
@@ -863,5 +863,105 @@ func TestTheSameRequestIDFromTwoDevicesIsAnsweredThroughTheGateway(t *testing.T)
 		if reply.RequestID != "same-id" || reply.DeviceID != device || reply.Error != nil {
 			t.Fatalf("%s was answered %+v, want its own reply to same-id", device, reply)
 		}
+	}
+}
+
+// delivered is pool's handler as the broker's wrapper delivers a message to
+// it: admitted first, as pool.admit does for the family, then handled.
+func delivered(pool *requestPool, family string, handle broker.MessageHandler) broker.MessageHandler {
+	admit, handler := pool.admit(family), pool.handler(family, handle)
+	return func(topic string, payload []byte) {
+		if _, ok := admit(topic); ok {
+			handler(topic, payload)
+		}
+	}
+}
+
+// TestTheHeldBoundIsCheckedAtAdmissionAndFreedByRelease fills a device's
+// allowance through admit alone, as the broker's wrapper does before the
+// member rule: the next message is dropped and counted as a volume drop, and
+// releasing a place, as for a message the member rule refuses, admits one
+// again. A message after the stop is refused uncounted.
+func TestTheHeldBoundIsCheckedAtAdmissionAndFreedByRelease(t *testing.T) {
+	gate := newCallbackGate()
+	ingress := broker.NewIngressStats(slog.New(slog.DiscardHandler))
+	pool := newRequestPool([]string{"dev-01"}, gate, ingress, slog.New(slog.DiscardHandler), contracts.FamilyReasoningRequest)
+	admit := pool.admit(contracts.FamilyReasoningRequest)
+	topic := "ori/dev-01/reasoning/request"
+	limit := pool.limits[contracts.FamilyReasoningRequest]
+	var releases []func()
+	for range limit {
+		release, ok := admit(topic)
+		if !ok {
+			t.Fatal("a message within the allowance was dropped")
+		}
+		releases = append(releases, release)
+	}
+	if _, ok := admit(topic); ok {
+		t.Fatal("a message over the allowance was admitted")
+	}
+	if got := ingress.Snapshot()[contracts.FamilyReasoningRequest].VolumeDropped; got != 1 {
+		t.Fatalf("volume drops = %d, want 1", got)
+	}
+	releases[0]()
+	release, ok := admit(topic)
+	if !ok {
+		t.Fatal("a released place was not given to the next message")
+	}
+	releases[0] = release
+	gate.refuse()
+	if _, ok := admit(topic); ok {
+		t.Fatal("a message was admitted after the stop")
+	}
+	if got := ingress.Snapshot()[contracts.FamilyReasoningRequest].VolumeDropped; got != 1 {
+		t.Fatalf("volume drops = %d after the stop, want a refused message uncounted", got)
+	}
+	for _, release := range releases {
+		release()
+	}
+	gate.close()
+	if len(pool.held) != 0 {
+		t.Fatalf("places still held after every release: %v", pool.held)
+	}
+}
+
+// TestADeviceNeverExceedsItsAllowanceUnderConcurrentDelivery admits far more
+// messages than the allowance from many goroutines at once: exactly the
+// allowance is admitted, the rest dropped and counted. Run with -race.
+func TestADeviceNeverExceedsItsAllowanceUnderConcurrentDelivery(t *testing.T) {
+	gate := newCallbackGate()
+	ingress := broker.NewIngressStats(slog.New(slog.DiscardHandler))
+	pool := newRequestPool([]string{"dev-01"}, gate, ingress, slog.New(slog.DiscardHandler), contracts.FamilyReasoningRequest)
+	admit := pool.admit(contracts.FamilyReasoningRequest)
+	limit := pool.limits[contracts.FamilyReasoningRequest]
+	const attempts = 400
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	var admitted []func()
+	start := make(chan struct{})
+	for range attempts {
+		wg.Go(func() {
+			<-start
+			if release, ok := admit("ori/dev-01/reasoning/request"); ok {
+				mu.Lock()
+				admitted = append(admitted, release)
+				mu.Unlock()
+			}
+		})
+	}
+	close(start)
+	wg.Wait()
+	if len(admitted) != limit {
+		t.Fatalf("admitted %d messages concurrently, want exactly the allowance %d", len(admitted), limit)
+	}
+	if got := ingress.Snapshot()[contracts.FamilyReasoningRequest].VolumeDropped; got != uint64(attempts-limit) {
+		t.Fatalf("volume drops = %d, want %d", got, attempts-limit)
+	}
+	for _, release := range admitted {
+		release()
+	}
+	gate.close()
+	if len(pool.held) != 0 {
+		t.Fatalf("places still held: %v", pool.held)
 	}
 }
