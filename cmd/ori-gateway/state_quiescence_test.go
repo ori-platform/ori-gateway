@@ -236,7 +236,14 @@ func TestAStartWhoseFirstWriteStallsIsRefusedHoldingTheLock(t *testing.T) {
 					close(g.mark.release)
 				}()
 			}
-			err := runGateway(t.Context(), "gateway.yaml", g.deps)
+			ran := make(chan error, 1)
+			go func() { ran <- runGateway(t.Context(), "gateway.yaml", g.deps) }()
+			var err error
+			select {
+			case err = <-ran:
+			case <-time.After(eventBound):
+				t.Fatal("the refused start never returned")
+			}
 			if _, ok := errors.AsType[*mqttauth.StartWriteError](err); !ok {
 				t.Fatalf("runGateway = %v, want the start refused for its stalled write", err)
 			}
