@@ -11,6 +11,7 @@ import (
 	"errors"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -34,6 +35,7 @@ type laneRig struct {
 	clock     *signingclock.Clock
 	now       time.Time
 	publisher *ReturnPublisher
+	pubMu     sync.Mutex
 	published []publishedEvidenceMessage
 	seq       map[string]int
 }
@@ -57,6 +59,8 @@ func newLaneRig(t *testing.T, devices ...string) *laneRig {
 func (r *laneRig) configure(devices ...string) {
 	r.t.Helper()
 	publisher, err := NewReturnPublisher(r.sink, r.clock, func(_ context.Context, topic string, qos byte, retained bool, payload []byte) error {
+		r.pubMu.Lock()
+		defer r.pubMu.Unlock()
 		r.published = append(r.published, publishedEvidenceMessage{topic, qos, retained, append([]byte(nil), payload...)})
 		return nil
 	}, laneSecret, "", func() time.Time { return r.now }, time.Second)

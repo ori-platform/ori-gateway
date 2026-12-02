@@ -18,22 +18,30 @@ type returnPathStep struct {
 	ID           string `json:"id"`
 	ArtifactType string `json:"artifact_type"`
 	Contract     string `json:"contract"`
-	Expect       struct {
+	Entry        string `json:"entry"`
+	Artifacts    []struct {
+		ID           string `json:"id"`
+		ArtifactType string `json:"artifact_type"`
+		Text         string `json:"text"`
+	} `json:"artifacts"`
+	Expect struct {
 		Published *[]string           `json:"published"`
 		Lanes     map[string][]string `json:"lanes"`
 		Kept      map[string][]string `json:"kept"`
 		Faults    []string            `json:"faults"`
 		Stored    *[2]int             `json:"stored"`
-		Retrying  json.RawMessage     `json:"retrying"`
+		Retrying  []string            `json:"retrying"`
+		Outbound  map[string][]string `json:"outbound"`
 	} `json:"expect"`
 }
 
 type returnPathSequence struct {
-	Name         string            `json:"name"`
-	Devices      []string          `json:"devices"`
-	Declared     map[string]string `json:"declared"`
-	Unconfigured []string          `json:"unconfigured"`
-	Steps        []returnPathStep  `json:"steps"`
+	Name         string              `json:"name"`
+	Devices      []string            `json:"devices"`
+	Declared     map[string]string   `json:"declared"`
+	Unconfigured []string            `json:"unconfigured"`
+	Outbound     map[string][]string `json:"outbound"`
+	Steps        []returnPathStep    `json:"steps"`
 }
 
 func loadReturnPathSequences(t *testing.T) []returnPathSequence {
@@ -60,6 +68,7 @@ var returnPathSequencesReplayed = []string{
 	"a restored device's lane resumes from its head in order",
 	"a device configured under another device_id never inherits a removed device's lane",
 	"an entry published before the removal is redelivered after the device is restored",
+	"an authority artifact with no canonical form is not staged, and its entry is retried",
 }
 
 // TestReturnPathSequencesAreReplayed replays each listed sequence. A gateway
@@ -77,7 +86,13 @@ func TestReturnPathSequencesAreReplayed(t *testing.T) {
 		if !ok {
 			t.Fatalf("replayed sequence %q is not in the corpus", name)
 		}
-		t.Run(name, func(t *testing.T) { replayReturnPathSequence(t, seq) })
+		t.Run(name, func(t *testing.T) {
+			if slices.ContainsFunc(seq.Steps, func(step returnPathStep) bool { return step.Event == "response" }) {
+				replayReturnPathResponseSequence(t, seq)
+				return
+			}
+			replayReturnPathSequence(t, seq)
+		})
 	}
 }
 

@@ -485,7 +485,16 @@ is the queue's own entries. This revision raises no fault for a paused lane, as
 the contract states. Authority artifacts a device's declared carriage contract
 cannot carry, kept outside every lane with `return_path_incompatible`, are not
 implemented, and those return-path sequences run as pinned expected failures.
-Verified by `TestReturnPublisherUnacknowledgedHeadDoesNotDelayAnotherDevice`,
+Each device's publication runs on its own and is never started while one for
+that device is outstanding, so a transport call that waits for the broker
+(a PUBACK) for one device never delays another device's head; the result is
+handled under the publisher's lock. The loop starts no publication once it is
+stopped and joins every outstanding one before `Run` returns, inside the
+supervised runner group the stop decision cancels and joins before the broker
+is disconnected.
+Verified by `TestAStalledPublicationForOneDeviceDoesNotDelayAnother`,
+`TestRunJoinsAnOutstandingPublication`,
+`TestReturnPublisherUnacknowledgedHeadDoesNotDelayAnotherDevice`,
 `TestReturnPublisherRefusalHoldsOnlyItsDevice`,
 `TestReturnPublisherKeepsPerDeviceOrder`,
 `TestARemovedDevicesReturnsAreKeptAndNeverDelayAnother` and

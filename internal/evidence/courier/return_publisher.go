@@ -64,6 +64,10 @@ type ReturnPublisher struct {
 	// The runtime would apply the first and refuse the second as a replay, then
 	// acknowledge both and find the queue empty for the second.
 	carried map[string]carriedHead
+	// inflight is the devices with a publication outstanding, at most one each;
+	// outstanding joins them all.
+	inflight    map[string]bool
+	outstanding sync.WaitGroup
 }
 
 // carriedHead is the entry last carried to a device and when.
@@ -99,7 +103,7 @@ func NewReturnPublisher(
 	return &ReturnPublisher{
 		sink: sink, signingClock: signingClock, publish: publish, envelopeSecret: envelopeSecret,
 		verifier: verifier, now: now, retry: retry, wake: make(chan struct{}, 1), after: time.After,
-		held: map[string]string{}, stuck: map[string]string{}, carried: map[string]carriedHead{},
+		held: map[string]string{}, stuck: map[string]string{}, carried: map[string]carriedHead{}, inflight: map[string]bool{},
 	}, nil
 }
 
@@ -158,7 +162,12 @@ func (p *ReturnPublisher) ReceiverStateChanged(deviceID string) {
 	p.Notify()
 }
 
+// Run carries each device's head until ctx ends. A device's publication runs
+// off the loop, so one device's transport never delays another's, and a device
+// has at most one outstanding. Once ctx ends no publication is started and every
+// outstanding one is joined before Run returns.
 func (p *ReturnPublisher) Run(ctx context.Context) error {
+	defer p.outstanding.Wait()
 	timer := p.after(0)
 	for {
 		select {
@@ -167,25 +176,75 @@ func (p *ReturnPublisher) Run(ctx context.Context) error {
 		case <-p.wake:
 		case <-timer:
 		}
-		_ = p.publishHead(ctx)
+		batch := p.dispatch(ctx, nil)
 		timer = p.after(p.retry)
 		if p.afterIteration != nil {
+			// A test seam: it sees an iteration's publications finished.
+			batch.Wait()
 			p.afterIteration()
 		}
 	}
 }
 
-// publishHead carries the head of every served device's lane that is neither
-// held nor recently carried. Each device has its own head, so one device's
-// unacknowledged, held or unencodable head never delays another's
-// (gateway-evidence-carriage/v1, Return order is per device).
-func (p *ReturnPublisher) publishHead(ctx context.Context) error {
-	var errs []error
-	for _, device := range p.laneDevices() {
-		if err := p.publishDeviceHead(ctx, device); err != nil {
-			errs = append(errs, err)
-		}
+// dispatch starts the publication of every served device's head that is
+// neither held, recently carried nor already outstanding, each in its own
+// goroutine, and returns a group that ends when those have. It starts nothing
+// once ctx has ended. result, when set, receives each publication's error.
+func (p *ReturnPublisher) dispatch(ctx context.Context, result func(error)) *sync.WaitGroup {
+	batch := &sync.WaitGroup{}
+	if ctx.Err() != nil {
+		return batch
 	}
+	for _, device := range p.laneDevices() {
+		if !p.claim(device) {
+			continue
+		}
+		batch.Add(1)
+		p.outstanding.Go(func() {
+			defer batch.Done()
+			err := p.publishDeviceHead(ctx, device)
+			p.release(device)
+			if result != nil {
+				result(err)
+			}
+		})
+	}
+	return batch
+}
+
+// claim marks device's publication outstanding, reporting false when one
+// already is. A device never has two.
+func (p *ReturnPublisher) claim(device string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.inflight[device] {
+		return false
+	}
+	p.inflight[device] = true
+	return true
+}
+
+func (p *ReturnPublisher) release(device string) {
+	p.mu.Lock()
+	delete(p.inflight, device)
+	p.mu.Unlock()
+}
+
+// publishHead carries the head of every served device's lane that is neither
+// held nor recently carried, and returns when those publications have ended.
+// Each device has its own head and its own publication, so one device's
+// unacknowledged, held, unencodable or still-publishing head never delays
+// another's (gateway-evidence-carriage/v1, Return order is per device).
+func (p *ReturnPublisher) publishHead(ctx context.Context) error {
+	var mu sync.Mutex
+	var errs []error
+	p.dispatch(ctx, func(err error) {
+		if err != nil {
+			mu.Lock()
+			errs = append(errs, err)
+			mu.Unlock()
+		}
+	}).Wait()
 	return errors.Join(errs...)
 }
 
