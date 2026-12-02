@@ -27,9 +27,24 @@ func isIntegerKind(k reflect.Kind) bool {
 // other type, or a collection the walk cannot cover, is reported through bad.
 func collectIntegerKeys(t reflect.Type, prefix []string, keys *[]intKey, bad *[]string) {
 	for f := range t.Fields() {
-		tag, _, _ := strings.Cut(f.Tag.Get("yaml"), ",")
-		if tag == "" || tag == "-" {
+		if !f.IsExported() {
 			continue
+		}
+		tag, opts, _ := strings.Cut(f.Tag.Get("yaml"), ",")
+		if tag == "-" {
+			continue
+		}
+		if opts == "inline" || strings.HasPrefix(opts, "inline,") || strings.Contains(opts, ",inline") {
+			ft := f.Type
+			for ft.Kind() == reflect.Pointer {
+				ft = ft.Elem()
+			}
+			collectIntegerKeys(ft, prefix, keys, bad)
+			continue
+		}
+		if tag == "" {
+			// yaml.v3 names an untagged field by its lowercased name.
+			tag = strings.ToLower(f.Name)
 		}
 		path := append(append([]string(nil), prefix...), tag)
 		name := strings.Join(path, ".")
@@ -90,7 +105,9 @@ func TestFileConfigIntegerFieldsUseTheStrictType(t *testing.T) {
 func TestNonIntegerValuesAreRefusedForEveryIntegerKey(t *testing.T) {
 	for _, k := range fileConfigIntegerKeys(t) {
 		name := strings.Join(k.path, ".")
-		for _, v := range []string{"1.5", "30.0", "1e1", `"30"`} {
+		// Floats, strings, and integer spellings yaml.v3 reads other than as
+		// written in decimal: 010 would be octal 8, 0x10 16, 1_0 10.
+		for _, v := range []string{"1.5", "30.0", "1e1", `"30"`, `!!int "5"`, "010", "08", "0x10", "0o17", "0b101", "1_0", "true", "[1]", "{a: 1}"} {
 			t.Run(name+"="+v, func(t *testing.T) {
 				file := filepath.Join(t.TempDir(), "gateway.yaml")
 				if err := os.WriteFile(file, []byte(yamlAt(k.path, v)), 0o600); err != nil {
