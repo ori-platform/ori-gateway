@@ -2637,12 +2637,27 @@ func TestPostureDebouncerLimitsToOneGoroutinePerDevice(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Fire three heartbeats before the first health fetch can complete.
+	// The first heartbeat starts a fetch; wait until it is inside Health(),
+	// so the next two arrive while it is in flight.
 	handler("ori/dev-01/runtime/heartbeat", payload)
+	inFlight := time.Now().Add(eventBound)
+	for {
+		healthMu.Lock()
+		entered := concurrent
+		healthMu.Unlock()
+		if entered == 1 {
+			break
+		}
+		if time.Now().After(inFlight) {
+			t.Fatal("the first posture fetch never reached Health")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 	handler("ori/dev-01/runtime/heartbeat", payload)
 	handler("ori/dev-01/runtime/heartbeat", payload)
 
-	// Give the goroutine(s) time to start and call Health().
+	// An absence window: a second fetch the debouncer wrongly started would
+	// enter Health() within it.
 	time.Sleep(50 * time.Millisecond)
 
 	// Unblock all in-flight fetches and let them finish.

@@ -228,7 +228,11 @@ func TestAStartWhoseFirstWriteStallsIsRefusedHoldingTheLock(t *testing.T) {
 				g.deps.stateQuiescenceBound = 5 * time.Second
 				go func() {
 					<-g.mark.entered
-					time.Sleep(mqttauth.MarkWriteBound + 200*time.Millisecond)
+					// Past the write bound by a margin load cannot close, and
+					// well inside the quiescence bound counted from the
+					// refusal, as TestAWriteCompletingWithinTheBoundReleasesTheLock
+					// releases its write.
+					time.Sleep(3 * mqttauth.MarkWriteBound)
 					close(g.mark.release)
 				}()
 			}
@@ -497,7 +501,11 @@ func TestABlockedLoggerNeverDelaysTheRequiredExit(t *testing.T) {
 				decided = time.Now()
 				cancel()
 			} else {
-				<-g.mark.entered
+				select {
+				case <-g.mark.entered:
+				case <-time.After(eventBound):
+					t.Fatal("the start's mark write never began")
+				}
 				decided = time.Now().Add(mqttauth.MarkWriteBound)
 			}
 			select {
