@@ -416,3 +416,36 @@ func TestUnknownAdditiveFieldIsIgnored(t *testing.T) {
 		t.Fatalf("additive field must be tolerated: %v", err)
 	}
 }
+
+// The two evidence tokens added to runtime-health/v4 are degraded, never
+// critical and never folded: each is accepted alone and together under
+// degraded, refused under healthy, and the projected status stays degraded.
+func TestEvidenceRegistrationAndDeliveryTokensAreDegraded(t *testing.T) {
+	now := time.UnixMilli(1234567890000)
+	tokens := []string{"evidence_delivery_stopped", "evidence_registration_overdue"}
+	for _, reasons := range [][]any{{tokens[0]}, {tokens[1]}, {tokens[0], tokens[1]}} {
+		h, reg := newHandler(t, now)
+		payload := heartbeatMap(NodeStatusDegraded, now.UnixMilli())
+		payload["degradation_reasons"] = reasons
+		if err := h.Handle(testTopic, mustJSON(t, payload)); err != nil {
+			t.Fatalf("%v refused under degraded: %v", reasons, err)
+		}
+		view := NewProjector(reg, ProjectOptions{ExpectedDeviceIDs: []string{"dev-01"}}).Project(now, GatewayView{})
+		if len(view.Nodes) != 1 || view.Nodes[0].Status != NodeStatusDegraded ||
+			len(view.Nodes[0].DegradationReasons) != len(reasons) {
+			t.Fatalf("%v projected as %#v", reasons, view.Nodes)
+		}
+
+		h, _ = newHandler(t, now)
+		payload = heartbeatMap(NodeStatusHealthy, now.UnixMilli())
+		payload["degradation_reasons"] = reasons
+		if got := DegradationVerdict(h.Handle(testTopic, mustJSON(t, payload))); got != VerdictDegradationReasonsStatusMismatch {
+			t.Fatalf("%v under healthy: verdict %q", reasons, got)
+		}
+	}
+	for _, token := range tokens {
+		if got := degradationReasonSeverity[token]; got != severityDegraded {
+			t.Fatalf("%s severity = %d, want degraded", token, got)
+		}
+	}
+}
