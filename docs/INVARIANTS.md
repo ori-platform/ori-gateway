@@ -617,7 +617,9 @@ bound after size and rate and before the Payload Member Rule, so a message over
 it is never parsed, decoded, verified, routed or answered. The check and the
 place it reserves are one step, so concurrent deliveries never exceed the
 allowance, and a message the member rule then refuses frees its place. A
-message after the decision to stop is refused first and never counted. A pool refuses to subscribe a topic
+message the pool's stop gate refuses, after the decision to stop, reserves no
+place and adds no held-limit drop; size and rate are judged before it, so such
+a message can still be counted a size or volume refusal. A pool refuses to subscribe a topic
 outside the families it serves.
 Every required reply
 the gateway produces (reasoning and enrichment error responses, the outbound

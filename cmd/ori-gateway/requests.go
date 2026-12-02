@@ -129,7 +129,9 @@ func (p *requestPool) heldKeyOf(family, topic string) heldKey {
 // admit is the family's Admit: the broker's wrapper calls it for each message
 // after size and rate and before the member rule, so a message over what its
 // device may hold is dropped unparsed. A message after the decision to stop is
-// refused first, uncounted, as it is on the callback gate (GW-15). The check
+// refused at the callback gate (GW-15) before the bound: it reserves no place
+// and adds no held-limit drop, though size and rate, judged before this hook,
+// may already have counted it. The check
 // and the place are one step under the pool's lock, so concurrent deliveries
 // never exceed the allowance; the release it returns frees the place and
 // the gate's admission, for a message the member rule then refuses.
