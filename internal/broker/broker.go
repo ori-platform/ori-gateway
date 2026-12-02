@@ -70,6 +70,32 @@ type subscription struct {
 	qos     byte
 	handler MessageHandler
 	gate    *ingressGate
+	// admit, when set, reserves what the handler's family allows one device
+	// to hold, after size and rate and before the member rule.
+	admit Admit
+}
+
+// Admit is a handler's own bound on what one device may hold, checked for each
+// message after its size and rate and before the Payload Member Rule reads
+// it. It reads nothing of the message but its topic. A false ok drops the
+// message: the callee has counted it (IngressStats.Drop) or refused it
+// uncounted, and the message is never parsed, routed or answered. A true ok
+// reserves a place that release frees. The wrapper calls release when the
+// member rule refuses the message; the handler it then runs owns the place.
+type Admit func(topic string) (release func(), ok bool)
+
+type admitKey struct{}
+
+// WithAdmit returns a context under which Subscribe checks admit for each
+// message of the subscription it makes.
+func WithAdmit(ctx context.Context, admit Admit) context.Context {
+	return context.WithValue(ctx, admitKey{}, admit)
+}
+
+// AdmitFrom returns the Admit a Subscribe context carries, or nil.
+func AdmitFrom(ctx context.Context) Admit {
+	admit, _ := ctx.Value(admitKey{}).(Admit)
+	return admit
 }
 
 // New validates options and constructs a Client. Call Connect before Subscribe or Publish.
@@ -223,7 +249,7 @@ func (c *Client) Subscribe(ctx context.Context, topic string, qos byte, handler 
 		c.mu.Unlock()
 		return ErrSubscriptionExists
 	}
-	sub := subscription{qos: qos, handler: handler, gate: gate}
+	sub := subscription{qos: qos, handler: handler, gate: gate, admit: AdmitFrom(ctx)}
 	c.subscriptions[topic] = sub
 	c.mu.Unlock()
 
@@ -277,7 +303,8 @@ func (c *Client) IsConnected() bool {
 
 func (c *Client) wrapHandler(sub subscription) mqtt.MessageHandler {
 	return func(_ mqtt.Client, msg mqtt.Message) {
-		// Size, then rate, then the member rule, before anything else: a
+		// Size, then rate, then the handler's bound on what a device may hold,
+		// then the member rule, before anything else: a
 		// refused payload is never routed, verified or answered, and is
 		// recorded by family and size class or reason only (gateway-api/v2
 		// Payload Size, Payload Volume and Payload Member Rule).
@@ -288,7 +315,17 @@ func (c *Client) wrapHandler(sub subscription) mqtt.MessageHandler {
 			c.log.Warn("mqtt retained message rejected", "topic", msg.Topic())
 			return
 		}
+		var release func()
+		if sub.admit != nil {
+			var ok bool
+			if release, ok = sub.admit(msg.Topic()); !ok {
+				return
+			}
+		}
 		if !sub.gate.admitMembers(msg.Payload()) {
+			if release != nil {
+				release()
+			}
 			return
 		}
 		defer func() {

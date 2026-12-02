@@ -481,3 +481,77 @@ func TestADropAtTheHeldBoundIsLoggedApartFromTheRate(t *testing.T) {
 		t.Fatalf("a held-bound drop was logged as %q", text)
 	}
 }
+
+// admittedSubscription is subscription with an Admit, as a handler's own bound
+// on what a device may hold.
+func (r *ingressRig) admittedSubscription(t *testing.T, topic string, admit Admit) (deliver func([]byte) bool) {
+	t.Helper()
+	gate, err := newIngressGate(topic, nil, r.client.ingress, r.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ran bool
+	wrapped := r.client.wrapHandler(subscription{qos: QoSReasoning, gate: gate, admit: admit, handler: func(string, []byte) { ran = true }})
+	return func(payload []byte) bool {
+		ran = false
+		wrapped(nil, ingressMessage{topic: topic, payload: payload})
+		return ran
+	}
+}
+
+// TestAMessageOverTheHeldBoundCostsNoParse drops a message at the handler's
+// bound with a fixed allocation count, the same for every size, and without
+// the member rule reading it: no refusal under the member rule is recorded.
+func TestAMessageOverTheHeldBoundCostsNoParse(t *testing.T) {
+	r := newIngressRig(t)
+	topic := ingressTopics[contracts.FamilyReasoningRequest]
+	var admitted int
+	deliver := r.admittedSubscription(t, topic, func(string) (func(), bool) { admitted++; return nil, false })
+	small := bytes.Repeat([]byte(`\`), 1<<10)
+	huge := bytes.Repeat([]byte(`\`), 200<<10)
+	allocs := func(payload []byte) float64 {
+		return testing.AllocsPerRun(20, func() {
+			r.advance(time.Hour) // keep every message within the rate
+			if deliver(payload) {
+				t.Fatal("a message over the held bound reached its handler")
+			}
+		})
+	}
+	smallAllocs, hugeAllocs := allocs(small), allocs(huge)
+	if hugeAllocs != smallAllocs || hugeAllocs > 2 {
+		t.Fatalf("a drop allocates %v for %d bytes and %v for %d bytes, want a small constant", smallAllocs, len(small), hugeAllocs, len(huge))
+	}
+	if admitted == 0 {
+		t.Fatal("the held bound was never checked")
+	}
+	r.client.ingress.mu.Lock()
+	defer r.client.ingress.mu.Unlock()
+	if len(r.client.ingress.counts) != 0 || len(r.client.ingress.unlogged) != 0 {
+		t.Fatalf("the member rule read a message the held bound dropped: %v", r.client.ingress.counts)
+	}
+}
+
+// TestAMessageTheMemberRuleRefusesFreesItsPlace releases the place the held
+// bound reserved when the member rule refuses the message, and keeps it for a
+// message the handler then runs.
+func TestAMessageTheMemberRuleRefusesFreesItsPlace(t *testing.T) {
+	r := newIngressRig(t)
+	topic := ingressTopics[contracts.FamilyReasoningRequest]
+	var reserved, released int
+	deliver := r.admittedSubscription(t, topic, func(string) (func(), bool) {
+		reserved++
+		return func() { released++ }, true
+	})
+	if deliver([]byte(`\`)) {
+		t.Fatal("a payload the member rule refuses reached its handler")
+	}
+	if reserved != 1 || released != 1 {
+		t.Fatalf("reserved %d and released %d for a refused message, want one of each", reserved, released)
+	}
+	if !deliver([]byte(`{}`)) {
+		t.Fatal("a valid message did not reach its handler")
+	}
+	if reserved != 2 || released != 1 {
+		t.Fatalf("reserved %d and released %d after a handled message, want the handler to own its place", reserved, released)
+	}
+}

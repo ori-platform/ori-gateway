@@ -112,7 +112,7 @@ func (b *fakeBroker) Disconnect(context.Context) error {
 	return err
 }
 
-func (b *fakeBroker) Subscribe(_ context.Context, topic string, qos byte, handler broker.MessageHandler) error {
+func (b *fakeBroker) Subscribe(ctx context.Context, topic string, qos byte, handler broker.MessageHandler) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.subscribeErr != nil {
@@ -125,6 +125,16 @@ func (b *fakeBroker) Subscribe(_ context.Context, topic string, qos byte, handle
 	// subscribed, so a subscription added without one fails every app test.
 	if err := broker.CheckSubscription(topic); err != nil {
 		return err
+	}
+	// As the real client does: the subscription's admission runs for each
+	// message before its handler, which owns what the admission reserved.
+	if admit := broker.AdmitFrom(ctx); admit != nil {
+		inner := handler
+		handler = func(topic string, payload []byte) {
+			if _, ok := admit(topic); ok {
+				inner(topic, payload)
+			}
+		}
 	}
 	b.subscribeTopic = topic
 	b.subscribeQoS = qos

@@ -146,9 +146,11 @@ anywhere but a pin's `Issue` field.
 
 21. `GW-21` MQTT ingress is bounded before it is read. Every subscription
 belongs to a gateway-api/v2 Payload Size family; the broker wrapper checks
-length, then the device's message and byte rate, before any handler, and a
-refused payload is never parsed or answered. Only the runtime posture family
-admits a retained message. No setting changes a maximum or rate. Every required reply fits the 4096-byte floor.
+length, then the device's message and byte rate, then what the device may
+hold of the family, before the member rule and any handler, and a refused
+payload is never parsed or answered. Only the runtime posture family admits a
+retained message. No setting changes a maximum or rate. Every required reply
+fits the 4096-byte floor.
 
 22. `GW-22` A runtime-facing payload has one reading. Every runtime payload,
 and every decrypted export plaintext, is admitted under gateway-api/v2's
