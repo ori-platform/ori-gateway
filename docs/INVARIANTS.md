@@ -628,8 +628,10 @@ Provider calls are bounded site-wide, separately for the reasoning provider
 setting raises them (`internal/providercap`, a counting semaphore and a count
 of waiters). A request is verified first, then finds the cap full and waits on
 its own goroutine, never on the broker callback, within the one budget it
-already has: the provider timeout, or the request's `timeout_ms` where that is
-shorter. The budget starts before the slot is taken, so the wait and the call
+already has: for reasoning the provider timeout, or the request's `timeout_ms`
+where that is shorter; for enrichment the request's `timeout_ms`, which the
+gateway does not cap. The limits are shared by every device, not divided among
+them. The budget starts before the slot is taken, so the wait and the call
 spend it together and taking a slot never restarts it. A request whose budget
 ends while it waits, or the stop decided while it waits, is answered through
 the family's existing correlated error response (`provider timeout`,

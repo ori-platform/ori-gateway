@@ -689,12 +689,15 @@ provider calls at once and 2 enrichment provider calls at once, however many
 devices send requests, and no setting changes either number. A request that
 finds its family's calls all busy waits for one, on its own, without holding
 any other message, a runtime heartbeat included. Waiting spends the request's
-own timeout (the provider timeout, or the request's `timeout_ms` where that is
-shorter): the provider call gets only what the wait left of it. A request that
+own timeout: for reasoning the provider timeout, or the request's `timeout_ms`
+where that is shorter; for enrichment the request's `timeout_ms`, which the
+gateway does not cap. The provider call gets only what the wait left of it. A request that
 is still waiting when its timeout ends is answered with the usual error
 response, `provider timeout`. At most 16 reasoning and 8 enrichment requests
 wait at once; one that finds the waiting room full is answered at once with
 `provider error`. Both answers carry the request's own identifiers.
+These are shared limits, not shares per device: one device's requests can
+occupy all of a family's calls and waiting room.
 Waiting until the timeout ends does not guarantee that the answer reaches the
 runtime before the runtime's own timeout, so a runtime may fall back first.
 The gateway logs `provider capacity reached; requests waited for a provider
