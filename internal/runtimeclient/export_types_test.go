@@ -11,8 +11,11 @@ import (
 	"testing"
 	"time"
 
+	canonicaljson "github.com/ori-platform/ori-canonicaljson"
+
 	"github.com/ori-platform/ori-gateway/internal/contracts"
 	"github.com/ori-platform/ori-gateway/internal/mqttauth"
+	"github.com/ori-platform/ori-gateway/internal/specvectors"
 )
 
 // contractMemberTypes is gateway-api/v2's Runtime Export Response Payload type
@@ -170,5 +173,53 @@ func typedPage(t *testing.T, now time.Time, fields map[string]any, want string, 
 		if err == nil || strings.Contains(err.Error(), "malformed") || len(rows) != 0 {
 			t.Fatalf("%v = %d rows, %v; want the runtime's error and no rows", fields, len(rows), err)
 		}
+	}
+}
+
+// TestExportEnvelopeVectorCases runs every envelopes case of gateway-api/v2's
+// export-rows-v2 corpus through the two admission steps decodeResponsePayload
+// applies to a page, in its order: the strict decode with the envelope's
+// members required, then the envelope's member types. A refused case must be
+// refused naming one of the members the corpus names; an admitted one must
+// pass both.
+func TestExportEnvelopeVectorCases(t *testing.T) {
+	raw, err := specvectors.Read("gateway-api/vectors/export-rows-v2.json")
+	if err != nil {
+		t.Fatalf("the export-rows vectors are required: %v", err)
+	}
+	var corpus struct {
+		Envelopes []struct {
+			Name     string          `json:"name"`
+			Response json.RawMessage `json:"response"`
+			Expected struct {
+				Refused bool     `json:"refused"`
+				Members []string `json:"members"`
+			} `json:"expected"`
+		} `json:"envelopes"`
+	}
+	if err := json.Unmarshal(raw, &corpus); err != nil {
+		t.Fatal(err)
+	}
+	if len(corpus.Envelopes) == 0 {
+		t.Fatal("the corpus has no envelope cases")
+	}
+	for _, tc := range corpus.Envelopes {
+		t.Run(tc.Name, func(t *testing.T) {
+			_, err := canonicaljson.DecodeStrict(tc.Response, &canonicaljson.Shape{
+				Members:  contracts.DefinedMembers(contracts.FamilyExportResponse),
+				Required: exportEnvelope,
+			})
+			if err == nil {
+				err = checkExportEnvelopeTypes(tc.Response)
+			}
+			switch {
+			case !tc.Expected.Refused && err != nil:
+				t.Fatalf("refused: %v; the corpus admits it", err)
+			case tc.Expected.Refused && err == nil:
+				t.Fatalf("admitted; the corpus refuses it for %v", tc.Expected.Members)
+			case tc.Expected.Refused && !slices.ContainsFunc(tc.Expected.Members, func(m string) bool { return strings.Contains(err.Error(), `"`+m+`"`) }):
+				t.Fatalf("refused as %v, naming none of %v", err, tc.Expected.Members)
+			}
+		})
 	}
 }
