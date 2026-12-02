@@ -4,8 +4,9 @@
 // Package gatewaystate owns the gateway's own durable state directory,
 // gateway.state_directory (gateway-config/v2). It holds the mark of the clock
 // the gateway's message envelopes are signed from, independent of evidence
-// forwarding. It confers no authority, and any further state kept here needs
-// its own contract and reason.
+// forwarding, and the posture store of runtime-posture/v1. It confers no
+// authority, and any further state kept here needs its own contract and
+// reason.
 package gatewaystate
 
 import (
@@ -28,6 +29,12 @@ const (
 	markerBody = "ori-gateway state directory v1\n"
 	lockName   = ".ori-gateway-state.lock"
 	markName   = ".ori-signed-at-messages"
+	// postureName is the posture store (gateway-config/v2 The posture store).
+	postureName = ".ori-runtime-posture-v1"
+	// PostureMaxBytes is the longest posture store: a longer one is
+	// unavailable, decided by reading at most one byte more, and a write that
+	// would make it longer fails.
+	PostureMaxBytes = 16777216
 	// markMaxBytes is the longest mark: a longer file is corrupt, decided by
 	// reading at most one byte more.
 	markMaxBytes = 64
@@ -307,5 +314,51 @@ func (m *Mark) Persist(mark int64) error {
 		return fmt.Errorf("persist gateway signing clock mark: %w", err)
 	}
 	m.persisted = mark
+	return nil
+}
+
+// PostureStore is the posture store file in the state directory. It is
+// read and written only under the run's exclusive lock, by one caller at a
+// time; its encoding is the posture package's.
+type PostureStore struct{ dir string }
+
+// PostureStore returns the run's posture store.
+func (o *Owner) PostureStore() *PostureStore { return &PostureStore{dir: o.dir} }
+
+// Read returns the store's bytes, or nil when it does not exist. It never
+// follows a symbolic link and reads at most one byte past the bound: a store
+// that is not a regular file, is longer than the bound or cannot be read is
+// an error, and the store is then unavailable.
+func (s *PostureStore) Read() ([]byte, error) {
+	path := filepath.Join(s.dir, postureName)
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read posture store: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("posture store is not a regular file")
+	}
+	body, err := readAtMost(path, PostureMaxBytes+1)
+	if err != nil {
+		return nil, fmt.Errorf("read posture store: %w", err)
+	}
+	if len(body) > PostureMaxBytes {
+		return nil, fmt.Errorf("posture store is longer than %d bytes", PostureMaxBytes)
+	}
+	return []byte(body), nil
+}
+
+// Write durably replaces the store with data through a staged file in the
+// state directory, renamed over it, the directory then synced.
+func (s *PostureStore) Write(data []byte) error {
+	if len(data) > PostureMaxBytes {
+		return fmt.Errorf("posture store write of %d bytes is over %d", len(data), PostureMaxBytes)
+	}
+	if err := writeAtomically(s.dir, postureName, string(data)); err != nil {
+		return fmt.Errorf("write posture store: %w", err)
+	}
 	return nil
 }

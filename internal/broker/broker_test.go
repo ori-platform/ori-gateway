@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/ori-platform/ori-gateway/internal/contracts"
 	"io"
 	"log/slog"
 	"net"
@@ -733,6 +734,30 @@ func TestWrapHandlerRejectsRetainedMessages(t *testing.T) {
 	handler(nil, retainedTestMessage{topic: "ori/dev-01/runtime/heartbeat", payload: []byte("stale"), retained: true})
 	if called {
 		t.Fatal("retained message should not reach application handler")
+	}
+}
+
+// TestWrapHandlerAdmitsRetainedOnlyForARetainedFamily: gateway-api/v2
+// publishes the runtime posture record retained, so the broker's retained
+// copy reaches its handler; every other received family still refuses one.
+func TestWrapHandlerAdmitsRetainedOnlyForARetainedFamily(t *testing.T) {
+	c, err := New(Options{
+		BrokerURL: "tcp://localhost:1883",
+		ClientID:  "test-retained-posture",
+		Logger:    slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload := []byte(`{"v":1}`)
+	for family, topic := range ingressTopics {
+		called := false
+		handler := c.wrapHandler(gatedSubscription(t, c, topic, func(string, []byte) { called = true }))
+		handler(nil, retainedTestMessage{topic: topic, payload: payload, retained: true})
+		want := family == contracts.FamilyRuntimePosture
+		if called != want {
+			t.Errorf("%s: retained message reached its handler = %v, want %v", family, called, want)
+		}
 	}
 }
 

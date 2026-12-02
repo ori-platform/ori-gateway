@@ -146,17 +146,5 @@ func checkConfigPinsExist(t *testing.T, pins map[string]configPin, names []strin
 }
 
 // stateDirectoryPins are the state-directory cases the loader does not yet
-// satisfy: it reads no posture section, so a posture key requires no state
-// directory.
-var stateDirectoryPins = map[string]configPin{
-	"posture keys, auth disabled, no state directory": {
-		Requirement: "missing_requirement:runtime-posture",
-		Issue:       "https://github.com/ori-platform/ori-gateway/issues/118",
-		Observed:    "accepted, want refused for required_under_posture",
-	},
-	"posture keys, auth disabled, a state directory empty after trimming": {
-		Requirement: "missing_requirement:runtime-posture",
-		Issue:       "https://github.com/ori-platform/ori-gateway/issues/118",
-		Observed:    "accepted, want refused for required_under_posture",
-	},
-}
+// satisfy.
+var stateDirectoryPins = map[string]configPin{}

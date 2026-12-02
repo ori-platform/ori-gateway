@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -69,6 +70,10 @@ var IngressRates = map[string]IngressRate{
 	// An inbound acknowledgement follows a carriage the gateway sent; a
 	// dropped one leaves the artifact queued and carried again.
 	contracts.FamilyEvidenceInboundAck: {PerSecond: 20, Burst: 64, BytesPerSecond: 64 << 10, BurstBytes: 256 << 10},
+	// gateway-api/v2 Payload Volume's bound for posture records, exactly: a
+	// bucket of 5 records gaining one every 10 seconds, with a byte budget of
+	// 5 maxima gaining one maximum every 10 seconds.
+	contracts.FamilyRuntimePosture: {PerSecond: 0.1, Burst: 5, BytesPerSecond: 4096.0 / 10, BurstBytes: 5 * 4096},
 }
 
 // CheckSubscription reports whether topic may be subscribed: it must belong to
@@ -258,6 +263,9 @@ type ingressGate struct {
 	// subscription.
 	buckets  map[string]*ingressBucket
 	overflow *ingressBucket
+	// retained admits a retained message: set only for a family
+	// gateway-api/v2 publishes retained.
+	retained bool
 }
 
 type ingressBucket struct {
@@ -286,6 +294,7 @@ func newIngressGate(topic string, devices []string, stats *IngressStats, now fun
 		perDevice: deviceSegment(topic) == "+",
 		buckets:   make(map[string]*ingressBucket),
 		overflow:  newIngressBucket(rate, start),
+		retained:  slices.Contains(contracts.RetainedFamilies, family),
 	}
 	if g.perDevice {
 		for _, device := range devices {

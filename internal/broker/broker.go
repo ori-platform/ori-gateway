@@ -284,7 +284,7 @@ func (c *Client) wrapHandler(sub subscription) mqtt.MessageHandler {
 		if !sub.gate.admitVolume(msg.Topic(), len(msg.Payload())) {
 			return
 		}
-		if msg.Retained() {
+		if msg.Retained() && !sub.gate.retained {
 			c.log.Warn("mqtt retained message rejected", "topic", msg.Topic())
 			return
 		}

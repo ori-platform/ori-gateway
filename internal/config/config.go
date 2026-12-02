@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strings"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 
 	"github.com/ori-platform/ori-gateway/internal/contracts"
 	"github.com/ori-platform/ori-gateway/internal/evidence/courier"
+	"github.com/ori-platform/ori-gateway/internal/posture"
 )
 
 const (
@@ -75,6 +77,14 @@ type Config struct {
 	Fleet         FleetConfig         `yaml:"fleet"`
 	SiteHealth    SiteHealthConfig    `yaml:"site_health"`
 	Evidence      EvidenceConfig      `yaml:"evidence"`
+	Posture       PostureConfig       `yaml:"posture"`
+}
+
+// PostureConfig is gateway-config/v2 posture: the key each runtime's posture
+// records are verified under, pinned per configured device. A device with no
+// entry reads unknown(no_pinned_key). A pin is read only from this file.
+type PostureConfig struct {
+	RuntimeKeys map[string]posture.Key `yaml:"-"`
 }
 
 type GatewayConfig struct {
@@ -84,8 +94,9 @@ type GatewayConfig struct {
 	Auth               GatewayAuthConfig       `yaml:"auth"`
 	Custody            GatewayCustodyConfig    `yaml:"custody"`
 	Encryption         GatewayEncryptionConfig `yaml:"encryption"`
-	// StateDirectory is the gateway's own durable state, today its signing
-	// clock: a private directory, required when Auth is enabled.
+	// StateDirectory is the gateway's own durable state, its signing clock's
+	// mark and its posture store: a private directory, required when Auth is
+	// enabled or a posture key is pinned.
 	StateDirectory string `yaml:"state_directory"`
 }
 
@@ -320,6 +331,11 @@ type fileConfig struct {
 	Fleet         FleetConfig             `yaml:"fleet"`
 	SiteHealth    SiteHealthConfig        `yaml:"site_health"`
 	Evidence      fileEvidenceConfig      `yaml:"evidence"`
+	Posture       filePostureConfig       `yaml:"posture"`
+}
+
+type filePostureConfig struct {
+	RuntimeKeys map[string]string `yaml:"runtime_keys"`
 }
 
 type fileGatewayConfig struct {
@@ -509,9 +525,19 @@ func (f *fileConfig) normalize() (Config, error) {
 	if cfg.Gateway.Auth.Enabled && cfg.Gateway.StateDirectory == "" {
 		return Config{}, fmt.Errorf("gateway.state_directory is required when gateway.auth.enabled is true")
 	}
+	// The posture store lives in the state directory (gateway-config/v2
+	// gateway.state_directory, required_under_posture).
+	if len(f.Posture.RuntimeKeys) > 0 && cfg.Gateway.StateDirectory == "" {
+		return Config{}, fmt.Errorf("gateway.state_directory is required when posture.runtime_keys has an entry")
+	}
 	if cfg.Gateway.StateDirectory != "" && !filepath.IsAbs(cfg.Gateway.StateDirectory) {
 		return Config{}, fmt.Errorf("gateway.state_directory must be an absolute path")
 	}
+	posture, err := normalizePosture(f.Posture, cfg.Gateway.DeviceIDs)
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.Posture = posture
 
 	if f.Gateway.HeartbeatIntervalS == nil {
 		cfg.Gateway.HeartbeatIntervalS = DefaultHeartbeatIntervalS
@@ -732,6 +758,45 @@ func validateSiteHealth(cfg SiteHealthConfig) error {
 		return fmt.Errorf("site_health.listen_addr must be host:port: %w", err)
 	}
 	return nil
+}
+
+// normalizePosture applies gateway-config/v2 posture's load rules: rules 1
+// to 3 entry by entry, in the order of the device names sorted by code point,
+// then rule 4 across every entry. Nothing is trimmed: a name or value with
+// surrounding space is refused, not repaired.
+func normalizePosture(f filePostureConfig, deviceIDs []string) (PostureConfig, error) {
+	if len(f.RuntimeKeys) == 0 {
+		return PostureConfig{}, nil
+	}
+	configured := make(map[string]bool, len(deviceIDs))
+	for _, deviceID := range deviceIDs {
+		configured[deviceID] = true
+	}
+	devices := make([]string, 0, len(f.RuntimeKeys))
+	for deviceID := range f.RuntimeKeys {
+		devices = append(devices, deviceID)
+	}
+	sort.Strings(devices)
+	keys := make(map[string]posture.Key, len(devices))
+	for _, deviceID := range devices {
+		if !configured[deviceID] {
+			return PostureConfig{}, &posture.PinError{Rule: posture.RuleUnknownDevice, Device: deviceID}
+		}
+		key, rule := posture.ParsePin(f.RuntimeKeys[deviceID])
+		if rule != "" {
+			return PostureConfig{}, &posture.PinError{Rule: rule, Device: deviceID}
+		}
+		keys[deviceID] = key
+	}
+	holders := make(map[posture.Recognised]string, len(keys))
+	for _, deviceID := range devices {
+		recognised := keys[deviceID].Recognised()
+		if _, taken := holders[recognised]; taken {
+			return PostureConfig{}, &posture.PinError{Rule: posture.RuleDuplicateKey, Device: deviceID}
+		}
+		holders[recognised] = deviceID
+	}
+	return PostureConfig{RuntimeKeys: keys}, nil
 }
 
 func normalizeGatewayDeviceIDs(deviceIDs []string) []string {

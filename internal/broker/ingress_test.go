@@ -29,6 +29,7 @@ var ingressTopics = map[string]string{
 	contracts.FamilyExportResponse:     "ori/dev-secret-7/export/response/req-1",
 	contracts.FamilyEvidenceOutbound:   "ori/dev-secret-7/evidence/outbound",
 	contracts.FamilyEvidenceInboundAck: "ori/dev-secret-7/evidence/inbound/ack",
+	contracts.FamilyRuntimePosture:     "ori/dev-secret-7/runtime/posture",
 }
 
 type ingressMessage struct {

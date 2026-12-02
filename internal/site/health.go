@@ -44,7 +44,27 @@ type SiteNode struct {
 	// observations. A chain head hash is not a secret; no device paths or
 	// key material appear here.
 	Evidence *NodeEvidence `json:"evidence,omitempty"`
+	// PostureRecord is the gateway's view of the node's runtime-posture/v1
+	// record. Only RecordB64 is the runtime's; every other member is the
+	// gateway's assertion. It never changes the node's status, and nothing
+	// that reads it may present it as protection, actuation availability or
+	// authority (gateway-api/v2 Site Health, The runtime posture record).
+	PostureRecord PostureRecord `json:"posture_record"`
 }
+
+// PostureRecord mirrors posture.View for the projection.
+type PostureRecord struct {
+	State           string `json:"state"`
+	Reason          string `json:"reason,omitempty"`
+	RecordB64       string `json:"record_b64,omitempty"`
+	ReceivedAtMS    *int64 `json:"received_at_ms,omitempty"`
+	LastRefusal     string `json:"last_refusal,omitempty"`
+	LastRefusalAtMS *int64 `json:"last_refusal_at_ms,omitempty"`
+}
+
+// noPinnedKey is a device's posture record when the gateway verifies no
+// record for it.
+var noPinnedKey = PostureRecord{State: "unknown", Reason: "no_pinned_key"}
 
 // SiteNodePosture carries the runtime security posture for a projected site node.
 // Defined independently of runtimeclient posture types to preserve the GW-18
@@ -211,6 +231,9 @@ type ProjectOptions struct {
 	// for longer than this, on the gateway's monotonic receipt clock, is
 	// stale. The gateway passes NodeTTL.
 	NodeTTL time.Duration
+	// PostureRecords returns each configured device's posture record view.
+	// Nil, or a device it omits, reads unknown(no_pinned_key).
+	PostureRecords func() map[string]PostureRecord
 }
 
 // Viewer is the narrow interface for consumers of site health projections.
@@ -241,6 +264,17 @@ func (p *Projector) Project(now time.Time, gateway GatewayView) SiteHealth {
 		observed[n.DeviceID] = n
 	}
 
+	var postures map[string]PostureRecord
+	if p.opts.PostureRecords != nil {
+		postures = p.opts.PostureRecords()
+	}
+	postureOf := func(deviceID string) PostureRecord {
+		if view, ok := postures[deviceID]; ok {
+			return view
+		}
+		return noPinnedKey
+	}
+
 	nodes := make([]SiteNode, 0, len(p.opts.ExpectedDeviceIDs))
 	for _, deviceID := range p.opts.ExpectedDeviceIDs {
 		n, seen := observed[deviceID]
@@ -254,6 +288,7 @@ func (p *Projector) Project(now time.Time, gateway GatewayView) SiteHealth {
 				Status:          siteStatusName(status),
 				GatewayObserved: false,
 				Stale:           true,
+				PostureRecord:   postureOf(deviceID),
 			})
 			continue
 		}
@@ -285,6 +320,7 @@ func (p *Projector) Project(now time.Time, gateway GatewayView) SiteHealth {
 			DegradationReasons: cloneStrings(n.DegradationReasons),
 			Posture:            n.Posture,
 			Evidence:           n.Evidence,
+			PostureRecord:      postureOf(deviceID),
 		})
 	}
 

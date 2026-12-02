@@ -183,7 +183,8 @@ posture, the site health projection and the weekly report input), and by
 ## GW-15: Gateway process startup and shutdown must be ordered and explicit
 
 Startup order is config, the gateway state directory (when `gateway.auth` is
-enabled), the evidence stores (when evidence is enabled), provider, broker
+enabled or a posture key is pinned, with the posture store read once under its
+lock), the evidence stores (when evidence is enabled), provider, broker
 connect, optional modules, heartbeat,
 dispatcher, then MQTT subscribe. Failure at any required stage must prevent
 later stages from starting. Shutdown must cancel background work and disconnect
@@ -202,8 +203,9 @@ does not deliver it again, and the runtime's own retry or fallback covers it. Th
 broker callback, on both broker clients, every later webhook request, which
 the bridge answers 503 without reading it, and every later posture fetch,
 stops the signing clock, which from then on refuses to sign and starts no
-write of its mark, so a callback still running sends no reply, and cancels
-the run. It is taken where the stop happens: when the supervised runners' context ends, on the
+write of its mark, so a callback still running sends no reply, stops the
+posture receiver, which from then on admits no record and starts no read or
+write of the posture store, and cancels the run. It is taken where the stop happens: when the supervised runners' context ends, on the
 parent's cancellation or a runner's failure, and in the callback that reaches
 the request failure limit, as well as on every other stop path; it always
 comes before any callback is joined or the state directory released. Every
@@ -213,8 +215,8 @@ while runGateway is still in a startup step, and a startup step that then
 fails, or a caller that cancels before it is noticed, reports the request
 failure escalation, not its own cancellation;
 callbacks, webhook requests and fetches already admitted are joined after
-that. The state directory is released only once no write of the mark is
-outstanding; when one still is at the quiescence bound, 5 seconds measured once
+that. The state directory is released only once no write of the mark or of
+the posture store is outstanding; when one still is at the quiescence bound, 5 seconds measured once
 from the decision to stop, the process ends with status 1 without releasing it,
 and no further run begins in that process. A start refused while its first
 write is outstanding ends the same way. Quiescence is awaited for the whole
@@ -255,7 +257,8 @@ Verified by `TestMainStartupMissingConfig`,
 `TestTheFailureLimitIsReportedWhenStartupCompletes`,
 `TestTheFailureLimitIsReportedWhenTheCallerCancelsLater`,
 `TestShutdownJoinsAnAdmittedWebhookRequest` and
-`TestARequestTheGatewayNoLongerAdmitsIsNeverReadOrForwarded`.
+`TestARequestTheGatewayNoLongerAdmitsIsNeverReadOrForwarded`,
+`TestStopWaitsForTheOutstandingWrite`.
 
 ## GW-16: Public SMS provider ingress must be signed before it reaches runtime
 
@@ -596,7 +599,12 @@ device segment), before the handler runs: a refused payload is never parsed,
 decoded, verified, routed or answered, and changes no state. Refusals are
 counted per family, projected as site health `gateway.mqtt_ingress`, and
 logged paced, with family and size class only, never content, device ID or
-topic. No setting raises or lowers a maximum or a rate. Reasoning and
+topic. A retained message is refused before the member rule on every family
+but the one gateway-api/v2 publishes retained, the runtime posture record
+(`contracts.RetainedFamilies`), whose broker copy is judged like any record.
+Posture records are queued off the client's ordered delivery, a bounded
+queue per run whose overflow is a counted volume drop, so a store write never
+holds another message. No setting raises or lowers a maximum or a rate. Reasoning and
 enrichment requests, outbound evidence carriages and inbound evidence
 acknowledgements are handled off the client's ordered delivery, so neither a
 provider call nor a reply or acknowledgement waiting for its PUBACK holds any
@@ -645,7 +653,9 @@ Verified by `TestEverySubscriptionHasAPayloadMaximum`,
 `TestAnAcknowledgementThatDecidesNothingAddsNoReplayState`,
 `TestACancelledExportResponseAddsNoReplayState`,
 `TestAnOversizeAuthorityArtifactHoldsOnlyItsLane` and
-`TestProjectSiteHealthMQTTIngressIsExactlyTheReceivedFamilies`.
+`TestProjectSiteHealthMQTTIngressIsExactlyTheReceivedFamilies`,
+`TestWrapHandlerAdmitsRetainedOnlyForARetainedFamily` and
+`TestAFullQueueDropsAsVolume`.
 
 ## GW-22: A runtime-facing payload has one reading
 
@@ -785,7 +795,8 @@ reasoning and enrichment responses and export requests) from one shared
 `mqttauth.SigningClock`, the message clock. A signer added later on that path,
 such as a LAN one, uses it too. Within a process no clock repeats a value. A
 gateway that signs keeps the message clock's mark in `gateway.state_directory`
-under gateway-config/v2, which is required when `gateway.auth.enabled` and is
+under gateway-config/v2, which is required when `gateway.auth.enabled` or a
+posture key is pinned (GW-25 keeps the posture store there) and is
 owned by `internal/gatewaystate` alone: private (0700, the gateway's user,
 never a symlink), marked as the gateway's by a marker written through a staged
 file, apart from evidence storage, and confers no authority. A directory
@@ -879,3 +890,50 @@ first more than 300,000 ms ahead of the wall clock is logged as a warning. Verif
 `internal/gatewaystate` tests, and, for the load rules, the
 `gateway-config/vectors/state-directory-v2.json` corpus through
 `TestStateDirectoryVectors`.
+
+## GW-25: Runtime posture records are carried, never authored
+
+The gateway receives each configured device's runtime-posture/v1 record on
+`ori/{device_id}/runtime/posture` and judges it under that contract's
+Receiving, checks 3 to 11, in `internal/posture` alone: canonical bytes, the
+record's form, the configured device, the topic's device, the pinned key, its
+`key_identity`, the Ed25519 signature over `ori.runtime_posture.v1`, NUL and the
+unsigned canonical bytes (crypto/ed25519's cofactorless, strict verifier,
+under a key admitted by ed25519-key-admission/v1 at load), the 300,000 ms skew
+bound, then ordering by (`boot_generation`, `posture_seq`) against the held
+record of the device and recognised key, with the 300,000 ms regression bound.
+A key is learned only from `posture.runtime_keys`, refused at load under its
+four rules in order, never from MQTT or a record. The gateway never
+re-serialises, summarises, re-signs, merges or edits a record, and answers
+none: site health carries each expected node's `posture_record` with the held
+record's exact bytes as `record_b64`, and `state`, `reason`, `received_at_ms`,
+`last_refusal` and `last_refusal_at_ms` as the gateway's assertions. A record
+grants nothing and never changes a node's status or any authority (GW-4).
+Held state, sticky `lower_tuple_seen` and `conflict` reasons, per device and
+recognised key, survive restarts and every change of pin in the posture store
+`.ori-runtime-posture-v1` in `gateway.state_directory`, read and written only
+by `internal/gatewaystate` under the run's lock, never through a link, at most
+16,777,216 bytes, staged, synced and renamed. A change is in force only once a
+write carrying it completes; at most one read or write is outstanding; a write
+outstanding 1,000 ms, or one that fails, makes the store unavailable until a
+write of the whole state in memory completes, retried no sooner than 1,000 ms
+after the previous began; an unreadable store is read again on the same
+pacing and never replaced. While the store is unavailable every pinned device
+reads `unknown(store_unavailable)` and the heartbeat and site health report
+`degraded`; the gateway still starts. A held record is `current` at most
+900,000 ms old, by the greater of monotonic and wall elapsed time, and once
+`stale` stays so until a fresh record is accepted.
+Verified by `TestRecordVectors`, `TestReceiverSequences`,
+`TestKeyAdmissionCorpus`, `TestPostureConfigVectors`,
+`TestAnAcceptedRecordIsInForceOnlyOnceItsWriteCompletes`,
+`TestAStalledWriteBlanksTheDeviceAndAWaitingRecordIsStoreUnavailable`,
+`TestAWaitingRecordIsJudgedWhenTheWriteCompletesInsideItsBound`,
+`TestAFailedWriteIsRetriedNoSoonerThanItsPacing`,
+`TestAnUnreadableStoreIsReadAgainOffTheReceivePath`,
+`TestNoPinNeedsNoStore`,
+`TestAPostureStoreThatIsNotARegularFileIsUnavailable`,
+`TestAPostureStoreOverItsBoundIsUnavailable`,
+`TestAPostureStoreWriteIsReadBackAndLeavesNoStagedFile`,
+`TestHeartbeatIsDegradedWhileThePostureStoreIsUnavailable`,
+`TestAPinnedDevicesPostureRecordIsCarriedInSiteHealth` and
+`TestAnUnreadablePostureStoreDegradesTheGatewayButStartsIt`.

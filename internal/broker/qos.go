@@ -6,4 +6,6 @@ package broker
 const (
 	QoSHeartbeat = 0
 	QoSReasoning = 1
+	// QoSPosture is gateway-api/v2's QoS for a runtime posture record.
+	QoSPosture = 1
 )
