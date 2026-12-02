@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"strings"
 	"sync"
@@ -20,9 +21,23 @@ import (
 	"github.com/ori-platform/ori-gateway/internal/contracts"
 	"github.com/ori-platform/ori-gateway/internal/mqttauth"
 	"github.com/ori-platform/ori-gateway/internal/provider"
+	"github.com/ori-platform/ori-gateway/internal/providercap"
 )
 
 const defaultPublishTimeout = 5 * time.Second
+
+// The site-wide bounds on reasoning provider calls, chosen for a Pi-class
+// host and owned by the gateway: no request, payload or configuration raises
+// them. A local single-slot model and a rate-limited cloud provider both
+// serve a handful of calls at once at best, and each call holds a goroutine
+// and a request payload, so four calls run at once and sixteen more may wait
+// for a slot, the waiting bound being the gateway's whole backlog for the
+// family. A request that finds both full is answered at once with the
+// correlated error response.
+const (
+	maxProviderCalls   = 4
+	maxWaitingRequests = 16
+)
 
 var (
 	errProviderPanic = errors.New("provider panic")
@@ -60,6 +75,7 @@ type Dispatcher struct {
 	signingSecret   string
 	now             func() time.Time
 	signingClock    *mqttauth.SigningClock
+	limiter         *providercap.Limiter
 
 	mu       sync.Mutex
 	inFlight map[inFlightKey]struct{}
@@ -77,6 +93,8 @@ type Options struct {
 	// SigningClock issues every signed_at_ms; nil gives the component its own
 	// in-process clock, which never repeats a value within the process.
 	SigningClock *mqttauth.SigningClock
+	// Logger receives the paced capacity log; nil gives slog.Default().
+	Logger *slog.Logger
 }
 
 // New constructs a Dispatcher.
@@ -118,6 +136,7 @@ func New(publisher Publisher, reasoningProvider provider.Provider, opts Options)
 		signingSecret:   signingSecret,
 		now:             now,
 		signingClock:    signingClockOrOwn(opts.SigningClock, now),
+		limiter:         providercap.New(contracts.FamilyReasoningRequest, maxProviderCalls, maxWaitingRequests, opts.Logger),
 		inFlight:        map[inFlightKey]struct{}{},
 	}, nil
 }
@@ -218,6 +237,8 @@ func (d *Dispatcher) callProvider(ctx context.Context, req contracts.ReasoningRe
 			providerTimeout = requested
 		}
 	}
+	// The budget starts here, before a slot is taken: waiting for one and the
+	// call spend the same deadline.
 	providerCtx, cancel := context.WithTimeout(ctx, providerTimeout)
 	defer cancel()
 
@@ -226,6 +247,11 @@ func (d *Dispatcher) callProvider(ctx context.Context, req contracts.ReasoningRe
 			err = fmt.Errorf("%w: %v", errProviderPanic, recovered)
 		}
 	}()
+	release, err := d.limiter.Acquire(providerCtx)
+	if err != nil {
+		return contracts.ReasoningResponse{}, err
+	}
+	defer release()
 	return d.provider.Reason(providerCtx, req)
 }
 

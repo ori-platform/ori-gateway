@@ -684,10 +684,25 @@ gateway itself is slow: a slow reasoning or enrichment provider, or slow
 evidence storage. Check the provider's latency and the storage before the
 runtime.
 
-Requests run concurrently: up to 20 reasoning requests per configured device
-(and 20 shared by any other device) and 10 enrichment requests per device can
-reach their provider at once. A provider that serves one request at a time,
-or limits its rate, sees that load.
+Provider calls are bounded site-wide: the gateway makes at most 4 reasoning
+provider calls at once and 2 enrichment provider calls at once, however many
+devices send requests, and no setting changes either number. A request that
+finds its family's calls all busy waits for one, on its own, without holding
+any other message, a runtime heartbeat included. Waiting spends the request's
+own timeout (the provider timeout, or the request's `timeout_ms` where that is
+shorter): the provider call gets only what the wait left of it. A request that
+is still waiting when its timeout ends is answered with the usual error
+response, `provider timeout`. At most 16 reasoning and 8 enrichment requests
+wait at once; one that finds the waiting room full is answered at once with
+`provider error`. Both answers carry the request's own identifiers.
+Waiting until the timeout ends does not guarantee that the answer reaches the
+runtime before the runtime's own timeout, so a runtime may fall back first.
+The gateway logs `provider capacity reached; requests waited for a provider
+slot` at most once a second, with the `family` and counts of requests that
+waited and of those answered at their timeout or over the waiting room; the
+log names no device or request. This is not a site health field. A line that
+keeps appearing means the provider is slower than the load: check its latency
+before the runtime.
 
 ## Runtime exports time out or are not verified
 

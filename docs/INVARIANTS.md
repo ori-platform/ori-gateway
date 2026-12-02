@@ -50,7 +50,8 @@ or mask a delivery failure by repeating a request. A
 heartbeat that the run's own stop interrupts, or that the signing clock the
 stop has closed refuses, is not a failure, and neither is a reasoning reply
 the stop refuses, by cancelling it or closing the signing clock, so a clean
-stop is never reported as a failure.
+stop is never reported as a failure. A request answered at the provider cap
+(GW-21) is answered, not failed: its reply publishes like any other.
 Verified by `TestHeartbeatFailureLimit`,
 `TestGatewayHeartbeatFailureReturnsError`,
 `TestMainEscalatesRepeatedRequestHandlerFailures`,
@@ -621,6 +622,24 @@ message the pool's stop gate refuses, after the decision to stop, reserves no
 place and adds no held-limit drop; size and rate are judged before it, so such
 a message can still be counted a size or volume refusal. A pool refuses to subscribe a topic
 outside the families it serves.
+Provider calls are bounded site-wide, separately for the reasoning provider
+(4 calls at once, 16 requests waiting) and the enrichment provider (2 calls,
+8 waiting), by constants the gateway owns for a Pi-class host; no request or
+setting raises them (`internal/providercap`, a counting semaphore and a count
+of waiters). A request is verified first, then finds the cap full and waits on
+its own goroutine, never on the broker callback, within the one budget it
+already has: the provider timeout, or the request's `timeout_ms` where that is
+shorter. The budget starts before the slot is taken, so the wait and the call
+spend it together and taking a slot never restarts it. A request whose budget
+ends while it waits, or the stop decided while it waits, is answered through
+the family's existing correlated error response (`provider timeout`,
+`provider canceled`), and a request that finds the waiting room full is
+answered at once with the existing `provider error`, never waiting; neither
+is a volume drop, a delivery failure under GW-6 or a site-health field. The
+slot is released on every exit, panic and error included. Waiting until the
+budget ends does not guarantee the error reaches the runtime before its own
+timeout, so a runtime must not rely on a prompt fallback. Waits and answered
+refusals are logged paced, with the family and counts only.
 Every required reply
 the gateway produces (reasoning and enrichment error responses, the outbound
 evidence acknowledgement, the gateway heartbeat) fits the 4096-byte floor at
@@ -665,7 +684,23 @@ Verified by `TestEverySubscriptionHasAPayloadMaximum`,
 `TestAnOversizeAuthorityArtifactHoldsOnlyItsLane` and
 `TestProjectSiteHealthMQTTIngressIsExactlyTheReceivedFamilies`,
 `TestWrapHandlerAdmitsRetainedOnlyForARetainedFamily` and
-`TestAFullQueueDropsAsVolume`.
+`TestAFullQueueDropsAsVolume`,
+`TestABurstAcrossDevicesNeverExceedsTheProviderCap`,
+`TestARequestWaitingOnTheCapIsAnsweredWithTheCorrelatedErrorInItsBudget`,
+`TestTheBudgetIncludesTheWaitForASlot`,
+`TestTheWaitingBoundHoldsAndAnOverBoundRequestIsAnsweredAtOnce`,
+`TestAStopReleasesWaitersPromptly`,
+`TestASlotIsReleasedOnPanicAndOnError`,
+`TestEnrichmentCallsAreBoundedSiteWide`,
+`TestAnEnrichmentRequestWaitingOnTheCapIsAnsweredWithinItsBudget`,
+`TestTheEnrichmentBudgetIncludesTheWaitForASlot`,
+`TestTheEnrichmentWaitingBoundHoldsAndAnOverBoundRequestIsAnsweredAtOnce`,
+`TestAnEnrichmentSlotIsReleasedOnPanicErrorAndStop`,
+`TestAStopReleasesWaitingEnrichmentRequests`,
+`TestTheWaitingBoundRefusesAtOnceAndFreesOnExit`,
+`TestWaitsAreLoggedPacedByFamilyOnly`,
+`TestAHeartbeatIsNotDelayedWhileTheProviderCapIsFull` and
+`TestAStopReleasesRequestsWaitingOnTheProviderCap`.
 
 ## GW-22: A runtime-facing payload has one reading
 

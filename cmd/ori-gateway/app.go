@@ -776,7 +776,7 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 		return ctx.Err()
 	})
 
-	dispatcherOptions := dispatcher.Options{ProviderTimeoutMS: cfg.Provider.TimeoutMS, Now: deps.now, SigningClock: signingClock}
+	dispatcherOptions := dispatcher.Options{ProviderTimeoutMS: cfg.Provider.TimeoutMS, Now: deps.now, SigningClock: signingClock, Logger: deps.logger}
 	if gatewaySecrets.Enabled {
 		verifier, err := mqttauth.NewVerifier(mqttauth.Config{
 			SharedSecret:         gatewaySecrets.CurrentSecret,
