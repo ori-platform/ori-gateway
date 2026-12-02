@@ -27,7 +27,8 @@ func isIntegerKind(k reflect.Kind) bool {
 // other type, or a collection the walk cannot cover, is reported through bad.
 func collectIntegerKeys(t reflect.Type, prefix []string, keys *[]intKey, bad *[]string) {
 	for f := range t.Fields() {
-		if !f.IsExported() {
+		// yaml.v3 skips an unexported field unless it is embedded.
+		if !f.IsExported() && !f.Anonymous {
 			continue
 		}
 		tag, opts, _ := strings.Cut(f.Tag.Get("yaml"), ",")
@@ -38,6 +39,10 @@ func collectIntegerKeys(t reflect.Type, prefix []string, keys *[]intKey, bad *[]
 			ft := f.Type
 			for ft.Kind() == reflect.Pointer {
 				ft = ft.Elem()
+			}
+			if ft.Kind() != reflect.Struct {
+				*bad = append(*bad, f.Name+" is an inline "+f.Type.String()+", which the guard does not cover")
+				continue
 			}
 			collectIntegerKeys(ft, prefix, keys, bad)
 			continue
