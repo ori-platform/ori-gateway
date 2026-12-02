@@ -221,7 +221,7 @@ func TestPerDeviceByteShareRefusesOnlyTheExhaustedDevice(t *testing.T) {
 		t.Fatal(err)
 	}
 	big := func(device string, n int) []byte {
-		prefix := `{"v":1,"device_id":"` + device + `","high_water_seq":` + string(rune('0'+n)) + `,"pad":"`
+		prefix := `{"v":1,"anchor_epoch_id":"sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a","device_id":"` + device + `","high_water_seq":` + string(rune('0'+n)) + `,"pad":"`
 		return []byte(prefix + strings.Repeat("x", maxArtifactBytes-len(prefix)-2) + `"}`)
 	}
 	bigRegistration := func(device string, n int) []byte {
@@ -316,7 +316,7 @@ func TestAdmissionRefusesAnArtifactOverTheTransportMaximum(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	prefix := `{"v":1,"device_id":"site-a-edge-01","local_seq":1,"pad":"`
+	prefix := `{"v":1,"anchor_epoch_id":"sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a","device_id":"site-a-edge-01","local_seq":1,"pad":"`
 	exact := []byte(prefix + strings.Repeat("x", maxArtifactBytes-len(prefix)-2) + `"}`)
 	if len(exact) != maxArtifactBytes {
 		t.Fatalf("fixture is %d bytes", len(exact))

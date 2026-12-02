@@ -77,7 +77,7 @@ func TestOutboundHandoffWakesTheCarriageDevicesLane(t *testing.T) {
 	}
 	handle := evidenceBroker.handlerFor(contracts.EvidenceOutboundTopicFilter)
 	carriage := func(device string) []byte {
-		artifact := `{"v":1,"device_id":"` + device + `","high_water_seq":1,"signature":"ed25519:opaque"}`
+		artifact := `{"v":1,"anchor_epoch_id":"sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a","device_id":"` + device + `","high_water_seq":1,"signature":"ed25519:opaque"}`
 		raw, _ := json.Marshal(map[string]string{
 			"device_id": device, "artifact_type": "checkpoint",
 			"artifact_b64": base64.StdEncoding.EncodeToString([]byte(artifact)),
@@ -218,9 +218,9 @@ func TestRunningGatewayReservesARegistrationSlotPerDevice(t *testing.T) {
 		}
 	}
 	checkpoint := func(device string, n int) string {
-		return `{"v":1,"device_id":"` + device + `","high_water_seq":` + string(rune('0'+n)) + `,"signature":"ed25519:opaque"}`
+		return `{"v":1,"anchor_epoch_id":"sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a","device_id":"` + device + `","high_water_seq":` + string(rune('0'+n)) + `,"signature":"ed25519:opaque"}`
 	}
-	registration := `{"v":1,"device_id":"dev-01","anchor_epoch_id":"epoch-1","signature":"ed25519:opaque"}`
+	registration := `{"v":1,"device_id":"dev-01","anchor_epoch_id":"sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a","signature":"ed25519:opaque"}`
 
 	if outcome, reason := handOff("dev-01", "checkpoint", checkpoint("dev-01", 1)); outcome != "queued" {
 		t.Fatalf("first checkpoint = %s %s", outcome, reason)

@@ -142,11 +142,11 @@ func base64Std(b []byte) string {
 }
 
 func deviceEnvelope(device string, seq int) []byte {
-	return fmt.Appendf(nil, `{"v":1,"device_id":%q,"local_seq":%d,"signature":"ed25519:opaque"}`, device, seq)
+	return fmt.Appendf(nil, `{"v":1,"anchor_epoch_id":"sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a","device_id":%q,"local_seq":%d,"signature":"ed25519:opaque"}`, device, seq)
 }
 
 func deviceCheckpoint(device string, highWater int) []byte {
-	return fmt.Appendf(nil, `{"v":1,"device_id":%q,"high_water_seq":%d,"signature":"ed25519:opaque"}`, device, highWater)
+	return fmt.Appendf(nil, `{"v":1,"anchor_epoch_id":"sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a","device_id":%q,"high_water_seq":%d,"signature":"ed25519:opaque"}`, device, highWater)
 }
 
 func deviceRegistration(device string, n int) []byte {

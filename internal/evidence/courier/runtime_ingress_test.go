@@ -14,6 +14,7 @@ import (
 	"github.com/ori-platform/ori-gateway/internal/evidence/signingclock"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -277,6 +278,77 @@ func TestRuntimeIngressRefusesAnAmbiguousRoutingMember(t *testing.T) {
 				t.Fatalf("ack %#v with %d queued; want refused malformed and nothing queued", ack, q.Len())
 			}
 		})
+	}
+}
+
+// TestRuntimeIngressRefusesAMalformedAnchorEpochID holds admission to the
+// stable routing projection's anchor_epoch_id (evidence-exchange/v2) on every
+// device artifact type: missing, not a string, not "sha256:" and 64 lowercase
+// hex, or spelled by a case variant is refused malformed, and nothing is
+// queued or given custody. A well-formed digest is admitted.
+func TestRuntimeIngressRefusesAMalformedAnchorEpochID(t *testing.T) {
+	const good = "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a"
+	const device = "site-a-edge-01"
+	extra := map[ArtifactType]string{
+		ArtifactAnchorRegistration: "",
+		ArtifactDeliveryEnvelope:   `,"local_seq":1`,
+		ArtifactCheckpoint:         "",
+	}
+	for kind, more := range extra {
+		for _, tc := range []struct {
+			name, member string
+			admitted     bool
+		}{
+			{"well formed", `,"anchor_epoch_id":"` + good + `"`, true},
+			{"missing", ``, false},
+			{"null", `,"anchor_epoch_id":null`, false},
+			{"a number", `,"anchor_epoch_id":7`, false},
+			{"empty", `,"anchor_epoch_id":""`, false},
+			{"uppercase hex", `,"anchor_epoch_id":"sha256:` + strings.ToUpper(good[7:]) + `"`, false},
+			{"uppercase prefix", `,"anchor_epoch_id":"SHA256:` + good[7:] + `"`, false},
+			{"no prefix", `,"anchor_epoch_id":"` + good[7:] + `"`, false},
+			{"too short", `,"anchor_epoch_id":"` + good[:len(good)-1] + `"`, false},
+			{"too long", `,"anchor_epoch_id":"` + good + `0"`, false},
+			{"not hex", `,"anchor_epoch_id":"sha256:` + strings.Repeat("g", 64) + `"`, false},
+			{"member in another case", `,"ANCHOR_EPOCH_ID":"` + good + `"`, false},
+			{"named twice", `,"anchor_epoch_id":"` + good + `","anchor_epoch_id":"` + good + `"`, false},
+		} {
+			t.Run(string(kind)+"/"+tc.name, func(t *testing.T) {
+				artifact := `{"v":1,"device_id":"` + device + `"` + more + tc.member + `}`
+				courier, q := testCourier(t, 10)
+				var published []publishedEvidenceMessage
+				handler, err := NewRuntimeIngress(courier, testReturnSink(t, time.Now()), testAckClock(t, time.Now), func(_ context.Context, topic string, qos byte, retained bool, payload []byte) error {
+					published = append(published, publishedEvidenceMessage{topic, qos, retained, append([]byte(nil), payload...)})
+					return nil
+				}, "runtime-gateway-envelope-secret", time.Now)
+				if err != nil {
+					t.Fatal(err)
+				}
+				carriage, err := json.Marshal(map[string]any{
+					"device_id": device, "artifact_type": string(kind),
+					"artifact_b64": base64.StdEncoding.EncodeToString([]byte(artifact)),
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := handler.Handle(context.Background(), "ori/"+device+"/evidence/outbound", carriage); err != nil {
+					t.Fatal(err)
+				}
+				if len(published) != 1 {
+					t.Fatalf("published %d messages, want one acknowledgement", len(published))
+				}
+				var ack outboundAck
+				if err := json.Unmarshal(published[0].payload, &ack); err != nil {
+					t.Fatal(err)
+				}
+				switch {
+				case tc.admitted && (ack.Outcome != "queued" || q.Len() != 1):
+					t.Fatalf("ack %#v with %d queued; want the artifact queued", ack, q.Len())
+				case !tc.admitted && (ack.Outcome != "refused" || ack.Reason != "malformed" || q.Len() != 0):
+					t.Fatalf("ack %#v with %d queued; want refused malformed and nothing queued", ack, q.Len())
+				}
+			})
+		}
 	}
 }
 

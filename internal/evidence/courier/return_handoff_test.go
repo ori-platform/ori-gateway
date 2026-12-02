@@ -100,7 +100,7 @@ func rigCourier(t *testing.T, maxItems int, devices ...string) *Courier {
 }
 
 func envelopeFor(device string, seq int) []byte {
-	return []byte(`{"v":1,"device_id":"` + device + `","local_seq":` + strconv.Itoa(seq) + `,"signature":"ed25519:opaque"}`)
+	return []byte(`{"v":1,"anchor_epoch_id":"sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a","device_id":"` + device + `","local_seq":` + strconv.Itoa(seq) + `,"signature":"ed25519:opaque"}`)
 }
 
 func carriageOf(device string, kind ArtifactType, artifact []byte) []byte {
@@ -226,7 +226,7 @@ func TestARefusedAdmissionReleasesNoHold(t *testing.T) {
 		"artifact with no device": {configured, outboundTopic(rigDevice),
 			carriageOf(rigDevice, ArtifactDeliveryEnvelope, []byte(`{"v":1,"local_seq":2,"signature":"ed25519:opaque"}`)), "malformed", false},
 		"envelope with no sequence": {configured, outboundTopic(rigDevice),
-			carriageOf(rigDevice, ArtifactDeliveryEnvelope, []byte(`{"v":1,"device_id":"`+rigDevice+`","signature":"ed25519:opaque"}`)), "malformed", false},
+			carriageOf(rigDevice, ArtifactDeliveryEnvelope, []byte(`{"v":1,"anchor_epoch_id":"sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a","device_id":"`+rigDevice+`","signature":"ed25519:opaque"}`)), "malformed", false},
 		"full queue": {full, outboundTopic(rigDevice),
 			carriageOf(rigDevice, ArtifactDeliveryEnvelope, envelopeFor(rigDevice, 2)), "queue_full", true},
 		"unconfigured device": {func(t *testing.T) *Courier { return rigCourier(t, 10, otherRigDevice) }, outboundTopic(rigDevice),

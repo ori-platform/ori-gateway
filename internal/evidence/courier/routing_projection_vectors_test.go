@@ -14,40 +14,10 @@ import (
 // routingProjectionPins are the routing-projection cases this gateway does not
 // yet satisfy.
 var routingProjectionPins = map[string]vectorPin{
-	"a anchor_registration without anchor_epoch_id": {
-		Requirement: "missing_requirement:routing-anchor-epoch",
-		Issue:       "https://github.com/ori-platform/ori-gateway/issues/104",
-		Observed:    "routable true, corpus says false for missing \"anchor_epoch_id\"",
-	},
-	"a checkpoint whose anchor_epoch_id is uppercase hex": {
-		Requirement: "missing_requirement:routing-anchor-epoch",
-		Issue:       "https://github.com/ori-platform/ori-gateway/issues/104",
-		Observed:    "routable true, corpus says false for missing \"anchor_epoch_id\"",
-	},
-	"a checkpoint whose anchor_epoch_id member differs only in case": {
-		Requirement: "missing_requirement:routing-anchor-epoch",
-		Issue:       "https://github.com/ori-platform/ori-gateway/issues/104",
-		Observed:    "routable true, corpus says false for missing \"anchor_epoch_id\"",
-	},
-	"a checkpoint without anchor_epoch_id": {
-		Requirement: "missing_requirement:routing-anchor-epoch",
-		Issue:       "https://github.com/ori-platform/ori-gateway/issues/104",
-		Observed:    "routable true, corpus says false for missing \"anchor_epoch_id\"",
-	},
-	"a delivery_envelope without anchor_epoch_id": {
-		Requirement: "missing_requirement:routing-anchor-epoch",
-		Issue:       "https://github.com/ori-platform/ori-gateway/issues/104",
-		Observed:    "routable true, corpus says false for missing \"anchor_epoch_id\"",
-	},
 	"a v1 evidence disposition": {
 		Requirement: "missing_requirement:disposition-carriage",
 		Issue:       "https://github.com/ori-platform/ori-gateway/issues/105",
 		Observed:    "artifact type evidence_disposition is not carried",
-	},
-	"an envelope whose anchor_epoch_id is not a digest": {
-		Requirement: "missing_requirement:routing-anchor-epoch",
-		Issue:       "https://github.com/ori-platform/ori-gateway/issues/104",
-		Observed:    "routable true, corpus says false for missing \"anchor_epoch_id\"",
 	},
 	"an evidence disposition naming device_id twice": {
 		Requirement: "missing_requirement:disposition-carriage",

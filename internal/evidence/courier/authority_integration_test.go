@@ -194,8 +194,8 @@ func TestAgainstTheEvidenceAuthority(t *testing.T) {
 	}))
 	t.Cleanup(proxy.Close)
 
-	oversize := []byte(`{"v":1,"device_id":"` + device + `","high_water_seq":1,"pad":"` + strings.Repeat("x", maxArtifactBytes) + `"}`)
-	v2 := []byte(`{"v":2,"device_id":"` + device + `","high_water_seq":1,"signature":"ed25519:opaque"}`)
+	oversize := []byte(`{"v":1,"anchor_epoch_id":"sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a","device_id":"` + device + `","high_water_seq":1,"pad":"` + strings.Repeat("x", maxArtifactBytes) + `"}`)
+	v2 := []byte(`{"v":2,"anchor_epoch_id":"sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a","device_id":"` + device + `","high_water_seq":1,"signature":"ed25519:opaque"}`)
 
 	for _, tc := range []struct {
 		name string
