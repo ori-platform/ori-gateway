@@ -337,3 +337,21 @@ func TestRunReturnsOnlyWhenItsContextEnds(t *testing.T) {
 		t.Fatal("Run did not return once cancelled")
 	}
 }
+
+// TestStopWakesAnIdleRun: a running service with nothing outstanding becomes
+// idle when stopped, without waiting for a message or its context, and Run
+// stays alive until the context ends.
+func TestStopWakesAnIdleRun(t *testing.T) {
+	svc, _, done := startService(t, &controlledStore{})
+	eventually(t, "Run to start", func() bool { svc.mu.Lock(); defer svc.mu.Unlock(); return svc.running })
+	select {
+	case <-svc.Stop():
+	case <-time.After(StoreBound):
+		t.Fatal("an idle, running service did not become idle when stopped")
+	}
+	select {
+	case err := <-done:
+		t.Fatalf("Run returned %v before its context ended", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+}

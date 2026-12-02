@@ -67,6 +67,8 @@ type Service struct {
 
 	idle     chan struct{}
 	idleOnce sync.Once
+	// wake tells Run that Stop was called, so an idle loop notices it.
+	wake chan struct{}
 }
 
 // queuePerDevice bounds the messages waiting per configured device: the
@@ -96,6 +98,7 @@ func NewService(opts ServiceOptions) (*Service, error) {
 		inbox:    make(chan message, queuePerDevice*(len(opts.Pins.Devices)+1)),
 		receiver: receiver,
 		idle:     make(chan struct{}),
+		wake:     make(chan struct{}, 1),
 	}
 	s.readAt = opts.Now()
 	if opts.Store == nil {
@@ -167,6 +170,10 @@ func (s *Service) Stop() <-chan struct{} {
 		s.idleOnce.Do(func() { close(s.idle) })
 	}
 	s.mu.Unlock()
+	select {
+	case s.wake <- struct{}{}:
+	default:
+	}
 	return s.idle
 }
 
@@ -275,6 +282,9 @@ func (s *Service) Run(ctx context.Context) error {
 			return idleUntilDone()
 		}
 		select {
+		case <-s.wake:
+			// The loop's head sees the stop and goes idle once nothing is
+			// outstanding.
 		case <-ctx.Done():
 			if !writing && !reading {
 				return ctx.Err()

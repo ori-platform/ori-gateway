@@ -13,11 +13,15 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/ori-platform/ori-gateway/internal/broker"
 	"github.com/ori-platform/ori-gateway/internal/config"
+	"github.com/ori-platform/ori-gateway/internal/gatewaystate"
+	"github.com/ori-platform/ori-gateway/internal/mqttauth"
 	"github.com/ori-platform/ori-gateway/internal/posture"
 )
 
@@ -173,4 +177,56 @@ func TestAnUnreadablePostureStoreDegradesTheGatewayButStartsIt(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
+}
+
+// TestAPostureOnlyGatewayNeverReadsTheSigningMark: with authentication off
+// the mark's rules do not bind (gateway-config/v2 gateway.state_directory),
+// so an unusable mark never refuses a start that only keeps posture state,
+// and the file is left as it was. The directory is still validated and
+// locked: one another gateway holds refuses the start.
+func TestAPostureOnlyGatewayNeverReadsTheSigningMark(t *testing.T) {
+	for _, mark := range []string{"corrupt", strconv.FormatInt(mqttauth.SigningCeiling, 10)} {
+		t.Run(mark, func(t *testing.T) {
+			var markPath string
+			_, _, _ = runPostureGateway(t, func(stateDir string) {
+				owner, err := gatewaystate.AcquireUnsigned(stateDir)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := owner.Close(); err != nil {
+					t.Fatal(err)
+				}
+				markPath = filepath.Join(stateDir, ".ori-signed-at-messages")
+				if err := os.WriteFile(markPath, []byte(mark), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			})
+			got, err := os.ReadFile(markPath)
+			if err != nil || string(got) != mark {
+				t.Fatalf("the mark is %q, %v; want it left as %q", got, err, mark)
+			}
+		})
+	}
+	t.Run("a directory another gateway holds", func(t *testing.T) {
+		cfg := validConfig()
+		cfg.Gateway.StateDirectory = filepath.Join(t.TempDir(), "gateway-state")
+		cfg.Posture = config.PostureConfig{RuntimeKeys: map[string]posture.Key{"dev-01": postureTestPin(t)}}
+		holder, err := gatewaystate.AcquireUnsigned(cfg.Gateway.StateDirectory)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = holder.Close() })
+		var built atomic.Bool
+		deps := baseDeps(t, cfg, newFakeBroker(), &fakeProvider{healthy: true}, newFakeHeartbeat())
+		deps.newBroker = func(broker.Options) (brokerClient, error) {
+			built.Store(true)
+			return newFakeBroker(), nil
+		}
+		if err := runGateway(t.Context(), "gateway.yaml", deps); err == nil {
+			t.Fatal("a start on a held state directory was not refused")
+		}
+		if built.Load() {
+			t.Fatal("a broker client was built after the state directory was refused")
+		}
+	})
 }

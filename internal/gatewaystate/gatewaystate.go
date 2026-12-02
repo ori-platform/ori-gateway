@@ -207,6 +207,25 @@ type Owner struct {
 // created, and the mark is read only under the lock. A corrupt or unreadable
 // mark refuses the start.
 func Acquire(dir string) (*Owner, error) {
+	owner, err := AcquireUnsigned(dir)
+	if err != nil {
+		return nil, err
+	}
+	mark, err := readMark(owner.dir)
+	if err != nil {
+		_ = owner.Close()
+		return nil, err
+	}
+	owner.mark = mark
+	return owner, nil
+}
+
+// AcquireUnsigned opens the state directory and takes its exclusive lock,
+// as Acquire does, for a gateway that signs nothing: it never reads the
+// signing clock's mark, whose rules bind only with authentication enabled
+// (gateway-config/v2 gateway.state_directory), so an unusable mark never
+// refuses a start that does not use it. Mark returns nil.
+func AcquireUnsigned(dir string) (*Owner, error) {
 	dir, err := Open(dir)
 	if err != nil {
 		return nil, err
@@ -215,14 +234,7 @@ func Acquire(dir string) (*Owner, error) {
 	if err != nil {
 		return nil, err
 	}
-	owner := &Owner{dir: dir, lock: lock}
-	mark, err := readMark(dir)
-	if err != nil {
-		_ = owner.Close()
-		return nil, err
-	}
-	owner.mark = mark
-	return owner, nil
+	return &Owner{dir: dir, lock: lock}, nil
 }
 
 // Mark is the run's durable signing-clock mark.

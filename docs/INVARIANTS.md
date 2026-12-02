@@ -808,7 +808,11 @@ most 64 bytes: a longer one is corrupt, decided by reading at most 65. A run hol
 lock taken once the marker is in place and before the mark is read, released
 by the OS if the process dies), so a second gateway on the same directory is
 refused and two clocks never share a mark. The mark is read nowhere else: no
-evidence queue directory is consulted. A mark that is not a regular file, not
+evidence queue directory is consulted. A gateway with authentication off
+that holds the directory only for its posture store takes it with
+`gatewaystate.AcquireUnsigned`, which validates and locks it but never reads
+the mark, so an unusable mark never refuses a start that does not sign
+(`TestAPostureOnlyGatewayNeverReadsTheSigningMark`). A mark that is not a regular file, not
 the contract's decimal grammar, or at or above the ceiling
 (`mqttauth.SigningCeiling`, 2^63 − 1 − 2,001) refuses the start. Each value is
 the latest of the wall clock, one past the last value issued and one past the

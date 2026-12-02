@@ -344,7 +344,14 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 	}
 	var postureService *posture.Service
 	if cfg.Gateway.Auth.Enabled || len(cfg.Posture.RuntimeKeys) > 0 {
-		owner, err := gatewaystate.Acquire(cfg.Gateway.StateDirectory)
+		// A gateway that signs reads its mark under the lock; one that only
+		// keeps posture state never reads it (gateway-config/v2: the mark's
+		// rules bind only with authentication enabled).
+		acquire := gatewaystate.AcquireUnsigned
+		if cfg.Gateway.Auth.Enabled {
+			acquire = gatewaystate.Acquire
+		}
+		owner, err := acquire(cfg.Gateway.StateDirectory)
 		if err != nil {
 			return fmt.Errorf("open gateway state directory: %w", err)
 		}

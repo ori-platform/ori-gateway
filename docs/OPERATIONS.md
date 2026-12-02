@@ -975,8 +975,11 @@ never resets what the gateway holds under any key.
   record's; a broker session that queued records while the gateway was away
   can show it briefly.
 - `stale`: the held record is older than 15 minutes, or was received before
-  the gateway's last restart. It stays `stale` until a fresh record arrives,
-  which a running runtime sends at least every minute. Check that the runtime
+  the gateway's last restart. It stays `stale` until a fresh record is
+  accepted. A running runtime's next refresh becomes due no later than 60
+  seconds after its previous submission, but its submission and delivery can
+  come later, and a volume drop or delay can postpone acceptance further, so
+  the contract bounds no interval between records. Check that the runtime
   runs with evidence and gateway authentication on (no posture key or signing
   clock, no record), and that its clock is within 5 minutes of the gateway's
   (`last_refusal` `stale_timestamp` or `future_timestamp`).
