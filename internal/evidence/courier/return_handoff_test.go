@@ -129,6 +129,33 @@ func (r *returnRig) waitCarried() [][]byte {
 	}
 }
 
+// waitCarriedFor waits until device's lane carries an envelope and returns
+// that device's envelopes alone. Lanes publish independently, so another
+// device's return may come first, or with it; it is not this device's.
+func (r *returnRig) waitCarriedFor(device string) [][]byte {
+	r.t.Helper()
+	marker := []byte(`"device_id":"` + device + `"`)
+	var mine [][]byte
+	deadline := time.After(rigWait)
+	for len(mine) == 0 {
+		select {
+		case payload := <-r.published:
+			if bytes.Contains(payload, marker) {
+				mine = append(mine, payload)
+			}
+		case <-deadline:
+			r.t.Fatalf("the return publisher carried nothing for %s", device)
+			return nil
+		}
+	}
+	for _, payload := range r.drain() {
+		if bytes.Contains(payload, marker) {
+			mine = append(mine, payload)
+		}
+	}
+	return mine
+}
+
 // TestAnotherDevicesHandoffNeverReleasesAHold holds edge-01's head, then
 // edge-02 hands off a delivery envelope through the real ingress: its custody
 // return is queued and wakes the publisher, and its admission is a handoff for
@@ -176,7 +203,8 @@ func TestAnotherDevicesHandoffNeverReleasesAHold(t *testing.T) {
 		carriageOf(rigDevice, ArtifactCheckpoint, validCheckpointBytes())); err != nil {
 		t.Fatal(err)
 	}
-	r.carriedAgain(r.waitCarried(), r.artifact)
+	// edge-02's own unacknowledged return may be carried too, on its own lane.
+	r.carriedAgain(r.waitCarriedFor(rigDevice), r.artifact)
 	if got := in.lanes.woken(); !slices.Equal(got, []string{otherRigDevice, rigDevice}) {
 		t.Fatalf("lanes woken = %v, want edge-02's then edge-01's", got)
 	}
