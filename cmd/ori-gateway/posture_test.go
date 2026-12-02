@@ -98,12 +98,12 @@ func runPostureGateway(t *testing.T, prepare func(stateDir string)) (*fakeBroker
 		cancel()
 		select {
 		case <-done:
-		case <-time.After(10 * time.Second):
+		case <-time.After(eventBound):
 			t.Error("gateway did not stop")
 		}
 	})
 	const topic = "ori/dev-01/runtime/posture"
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(eventBound)
 	for fb.handlerFor(topic) == nil {
 		if time.Now().After(deadline) {
 			t.Fatal("the posture topic was never subscribed")
@@ -127,7 +127,7 @@ func TestAPinnedDevicesPostureRecordIsCarriedInSiteHealth(t *testing.T) {
 	// Issued at the test dependencies' fixed clock, so check 10 admits it.
 	record := postureTestRecord(t, "dev-01", 1, time.Unix(1_700_000_000, 0).UnixMilli())
 	fb.handlerFor("ori/dev-01/runtime/posture")("ori/dev-01/runtime/posture", record)
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(eventBound)
 	for {
 		health, ok := readSitePosture(t, addr)
 		if ok && len(health.Nodes) == 1 && health.Nodes[0].PostureRecord.State == "current" {
@@ -162,7 +162,7 @@ func TestAnUnreadablePostureStoreDegradesTheGatewayButStartsIt(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(eventBound)
 	for {
 		health, ok := readSitePosture(t, addr)
 		if ok {
