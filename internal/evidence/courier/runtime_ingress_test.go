@@ -602,3 +602,40 @@ func TestAckSigningClockRefusesToSignWhatItCannotPersist(t *testing.T) {
 		t.Fatal("a signing time was issued without being persisted")
 	}
 }
+
+// TestAdmitRefusesAMalformedAnchorEpochIDOnItsOwn holds Courier.Admit to the
+// routing projection's anchor_epoch_id without the ingress in front of it:
+// an artifact whose member is missing or outside its domain is refused and
+// nothing is queued.
+func TestAdmitRefusesAMalformedAnchorEpochIDOnItsOwn(t *testing.T) {
+	for name, edit := range map[string]func(map[string]any){
+		"missing":   func(m map[string]any) { delete(m, "anchor_epoch_id") },
+		"uppercase": func(m map[string]any) { m["anchor_epoch_id"] = strings.ToUpper(m["anchor_epoch_id"].(string)) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			q := openTestQueue(t, 10, 1<<20)
+			courier, err := NewCourier(q, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var artifact map[string]any
+			if err := json.Unmarshal(checkpointBytes(0), &artifact); err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := artifact["anchor_epoch_id"].(string); !ok {
+				t.Fatal("the fixture checkpoint carries no anchor_epoch_id to break")
+			}
+			edit(artifact)
+			raw, err := json.Marshal(artifact)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := courier.Admit(ArtifactCheckpoint, raw); err == nil {
+				t.Fatal("Admit accepted a checkpoint whose anchor_epoch_id is " + name)
+			}
+			if q.Len() != 0 {
+				t.Fatalf("%d entries queued after a refusal", q.Len())
+			}
+		})
+	}
+}
