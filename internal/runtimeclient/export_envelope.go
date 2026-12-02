@@ -28,8 +28,8 @@ var exportMemberTypes = map[string]exportMemberType{
 }
 
 // checkExportEnvelopeTypes refuses a page whose typed envelope member has
-// another JSON type than the contract's table gives it, judged on the member's
-// raw bytes: a member present as null has the type null, so a null items,
+// another JSON type than the contract's table gives it, judged on the page's
+// JSON after decryption and the strict decode: a member present as null has the type null, so a null items,
 // next_page_token or complete is refused, and an items element that is not an
 // object is refused. Presence is checked by the strict decode before this.
 func checkExportEnvelopeTypes(page []byte) error {

@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"maps"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -50,24 +52,67 @@ func TestAnExportPageWithAMistypedEnvelopeMemberFailsTheExport(t *testing.T) {
 	}
 	for member, allowed := range contractMemberTypes {
 		for kind, value := range values {
-			succeeds := slices.Contains(allowed, kind) && !(member == "error" && kind == "string")
+			want := outcomeMalformed
+			switch {
+			case member == "error" && kind == "string":
+				want = outcomeError
+			case slices.Contains(allowed, kind):
+				want = outcomeRows
+			}
 			t.Run(member+" as "+kind, func(t *testing.T) {
-				typedPage(t, now, member, value, succeeds)
+				typedPage(t, now, map[string]any{member: value}, want, false)
 			})
 		}
 	}
-	t.Run("error as an empty string", func(t *testing.T) { typedPage(t, now, "error", "", false) })
-	t.Run("items holding a null element", func(t *testing.T) { typedPage(t, now, "items", []any{nil}, false) })
-	t.Run("items holding a string element", func(t *testing.T) { typedPage(t, now, "items", []any{"x"}, false) })
+	t.Run("error as an empty string", func(t *testing.T) { typedPage(t, now, map[string]any{"error": ""}, outcomeMalformed, false) })
+	t.Run("items holding a null element", func(t *testing.T) { typedPage(t, now, map[string]any{"items": []any{nil}}, outcomeMalformed, false) })
+	t.Run("items holding a string element", func(t *testing.T) { typedPage(t, now, map[string]any{"items": []any{"x"}}, outcomeMalformed, false) })
+	// A null complete beside a next page token would otherwise read as
+	// incomplete and fetch the next page: only the type check refuses it.
+	t.Run("complete as null with a next page", func(t *testing.T) {
+		typedPage(t, now, map[string]any{"complete": nil, "next_page_token": "p1"}, outcomeMalformed, false)
+	})
 }
 
-// typedPage sets member to value on a well-formed signed page and requires the
-// export to succeed with one row when succeeds, else to fail with no rows.
-func typedPage(t *testing.T, now time.Time, member string, value any, succeeds bool) {
+// TestAnEncryptedExportPageWithAMistypedEnvelopeMemberFailsTheExport judges
+// the members of the decrypted plaintext, as gateway-api/v2 requires for a
+// sensitive export, through requestPage with auth and encryption on.
+func TestAnEncryptedExportPageWithAMistypedEnvelopeMemberFailsTheExport(t *testing.T) {
+	now := time.UnixMilli(1787000003000)
+	cases := map[string]map[string]any{
+		"items as null":                     {"items": nil},
+		"items holding a number":            {"items": []any{json.Number("1")}},
+		"complete as a string":              {"complete": "true"},
+		"next_page_token as null":           {"next_page_token": nil},
+		"error as an empty string":          {"error": ""},
+		"error as a number":                 {"error": json.Number("0")},
+		"complete as null with a next page": {"complete": nil, "next_page_token": "p1"},
+	}
+	for name, fields := range cases {
+		t.Run(name, func(t *testing.T) { typedPage(t, now, fields, outcomeMalformed, true) })
+	}
+	t.Run("a well typed page", func(t *testing.T) { typedPage(t, now, nil, outcomeRows, true) })
+}
+
+const (
+	outcomeRows      = "one row"
+	outcomeMalformed = "refused as malformed"
+	outcomeError     = "failed as the runtime's error"
+)
+
+// typedPage answers an action_log export with a well-formed page whose members
+// fields replaces, signed, and sealed when encrypted, and requires the
+// outcome: one row, a refusal as malformed with no rows and no wait, or the
+// runtime's own error.
+func typedPage(t *testing.T, now time.Time, fields map[string]any, want string, encrypted bool) {
 	t.Helper()
 	b := newFakeBroker()
-	c, err := NewMQTTClient(b, WithLogger(slog.New(slog.DiscardHandler)), WithExportWait(200*time.Millisecond), instantPacing(),
-		WithMessageAuth("current-secret", "", func() time.Time { return now }))
+	opts := []MQTTClientOption{WithLogger(slog.New(slog.DiscardHandler)), WithExportWait(200 * time.Millisecond), instantPacing(),
+		WithMessageAuth("current-secret", "", func() time.Time { return now })}
+	if encrypted {
+		opts = append(opts, WithRequestIDFunc(func() (string, error) { return "r", nil }), WithMessageEncryption("current-secret"))
+	}
+	c, err := NewMQTTClient(b, opts...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +126,16 @@ func typedPage(t *testing.T, now time.Time, member string, value any, succeeds b
 			"request_id": req.RequestID, "export_type": "action_log", "device_id": req.DeviceID,
 			"items": []any{map[string]any{"action_name": "relay_off"}}, "next_page_token": "", "complete": true, "error": nil,
 		}
-		page[member] = value
+		maps.Copy(page, fields)
+		if encrypted {
+			plaintext, err := json.Marshal(page)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			b.respondRaw(req.DeviceID, req.RequestID, sealedExport(t, plaintext, now, 0))
+			return
+		}
 		auth, err := mqttauth.Sign(page, contracts.ExportResponseMessageType, req.DeviceID, req.RequestID, now.UnixMilli(), "current-secret")
 		if err != nil {
 			t.Error(err)
@@ -96,14 +150,25 @@ func typedPage(t *testing.T, now time.Time, member string, value any, succeeds b
 		b.respondRaw(req.DeviceID, req.RequestID, encoded)
 	}
 	rows, err := c.ActionLog(context.Background(), ActionLogRequest{BoundedWindow: BoundedWindow{DeviceID: "edge-1", SinceMS: 1, Limit: 10}})
-	switch {
-	case succeeds && (err != nil || len(rows) != 1):
-		t.Fatalf("a correctly typed page = %d rows, %v; want the row", len(rows), err)
-	case !succeeds && err == nil:
-		t.Fatalf("%s mistyped read as %d rows, want the export failed", member, len(rows))
-	case !succeeds && errors.Is(err, ErrExportTimeout):
-		t.Fatalf("%s mistyped left the export waiting, want it failed as malformed: %v", member, err)
-	case !succeeds && len(rows) != 0:
-		t.Fatalf("%s mistyped returned %d rows", member, len(rows))
+	switch want {
+	case outcomeRows:
+		if err != nil || len(rows) != 1 {
+			t.Fatalf("a correctly typed page = %d rows, %v; want the row", len(rows), err)
+		}
+	case outcomeMalformed:
+		switch {
+		case err == nil:
+			t.Fatalf("%v read as %d rows, want it refused as malformed", fields, len(rows))
+		case errors.Is(err, ErrExportTimeout):
+			t.Fatalf("%v left the export waiting, want it refused as malformed: %v", fields, err)
+		case !strings.Contains(err.Error(), "malformed export response"):
+			t.Fatalf("%v failed as %v, want it refused as malformed", fields, err)
+		case len(rows) != 0:
+			t.Fatalf("%v returned %d rows", fields, len(rows))
+		}
+	case outcomeError:
+		if err == nil || strings.Contains(err.Error(), "malformed") || len(rows) != 0 {
+			t.Fatalf("%v = %d rows, %v; want the runtime's error and no rows", fields, len(rows), err)
+		}
 	}
 }
