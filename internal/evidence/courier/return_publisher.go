@@ -46,22 +46,34 @@ type ReturnPublisher struct {
 	// holding or retiring it, so a decision is never applied to a head another
 	// acknowledgement has since replaced.
 	mu sync.Mutex
-	// heldID is the queue entry a non-retiring refusal was decided on, and
-	// heldDevice the device it is for. Only that entry is held; a different
-	// head is carried. Only that device's receiver state change releases it.
-	heldID     string
-	heldDevice string
-	// log reports a head that can never be carried; stuckID is the head it
-	// last reported, so each is logged once.
-	log     *slog.Logger
-	stuckID string
-	// The head last carried and when, so a wake arriving right after a
-	// publish — the initial timer and a Notify for the same entry — does not
-	// put the same bytes on the wire twice within one retry interval. The
-	// runtime would apply the first and refuse the second as a replay, then
+	// devices is the configured device set; nil serves every device. A device
+	// outside it has a paused lane: its entries stay in the queue, are never
+	// published or retried, and an acknowledgement for it is not processed.
+	devices map[string]bool
+	// held maps a device to the queue entry a non-retiring refusal was decided
+	// on, one per lane. Only that entry is held; a different head is carried.
+	// Only that device's receiver state change releases it.
+	held map[string]string
+	// log reports a head that can never be carried; stuck is the head it last
+	// reported for each device, so each is logged once.
+	log   *slog.Logger
+	stuck map[string]string
+	// The head last carried for each device and when, so a wake arriving right
+	// after a publish — the initial timer and a Notify for the same entry —
+	// does not put the same bytes on the wire twice within one retry interval.
+	// The runtime would apply the first and refuse the second as a replay, then
 	// acknowledge both and find the queue empty for the second.
-	lastID string
-	lastAt time.Time
+	carried map[string]carriedHead
+	// inflight is the devices with a publication outstanding, at most one each;
+	// outstanding joins them all.
+	inflight    map[string]bool
+	outstanding sync.WaitGroup
+}
+
+// carriedHead is the entry last carried to a device and when.
+type carriedHead struct {
+	id string
+	at time.Time
 }
 
 func NewReturnPublisher(
@@ -91,6 +103,7 @@ func NewReturnPublisher(
 	return &ReturnPublisher{
 		sink: sink, signingClock: signingClock, publish: publish, envelopeSecret: envelopeSecret,
 		verifier: verifier, now: now, retry: retry, wake: make(chan struct{}, 1), after: time.After,
+		held: map[string]string{}, stuck: map[string]string{}, carried: map[string]carriedHead{}, inflight: map[string]bool{},
 	}, nil
 }
 
@@ -99,6 +112,25 @@ func (p *ReturnPublisher) SetLogger(log *slog.Logger) {
 	p.mu.Lock()
 	p.log = log
 	p.mu.Unlock()
+}
+
+// SetDevices sets the configured device set, as the gateway loaded it. Only
+// these devices' lanes are published; every other device's lane is paused
+// (gateway-evidence-carriage/v1, a removed device's lane is kept, paused).
+// Call it before Run. Unset, every device is served.
+func (p *ReturnPublisher) SetDevices(devices []string) {
+	set := make(map[string]bool, len(devices))
+	for _, device := range devices {
+		set[device] = true
+	}
+	p.mu.Lock()
+	p.devices = set
+	p.mu.Unlock()
+}
+
+// serves reports whether deviceID's lane is served. The caller holds p.mu.
+func (p *ReturnPublisher) serves(deviceID string) bool {
+	return p.devices == nil || p.devices[deviceID]
 }
 
 // Notify wakes the loop to carry the head, as when a return is queued or the
@@ -125,14 +157,17 @@ func (p *ReturnPublisher) ReceiverStateChanged(deviceID string) {
 		return
 	}
 	p.mu.Lock()
-	if p.heldDevice == deviceID {
-		p.heldID, p.heldDevice = "", ""
-	}
+	delete(p.held, deviceID)
 	p.mu.Unlock()
 	p.Notify()
 }
 
+// Run carries each device's head until ctx ends. A device's publication runs
+// off the loop, so one device's transport never delays another's, and a device
+// has at most one outstanding. Once ctx ends no publication is started and every
+// outstanding one is joined before Run returns.
 func (p *ReturnPublisher) Run(ctx context.Context) error {
+	defer p.outstanding.Wait()
 	timer := p.after(0)
 	for {
 		select {
@@ -141,21 +176,100 @@ func (p *ReturnPublisher) Run(ctx context.Context) error {
 		case <-p.wake:
 		case <-timer:
 		}
-		_ = p.publishHead(ctx)
+		batch := p.dispatch(ctx, nil)
 		timer = p.after(p.retry)
 		if p.afterIteration != nil {
+			// A test seam: it sees an iteration's publications finished.
+			batch.Wait()
 			p.afterIteration()
 		}
 	}
 }
 
-func (p *ReturnPublisher) publishHead(ctx context.Context) error {
+// dispatch starts the publication of every served device's head that is
+// neither held, recently carried nor already outstanding, each in its own
+// goroutine, and returns a group that ends when those have. It starts nothing
+// once ctx has ended. result, when set, receives each publication's error.
+func (p *ReturnPublisher) dispatch(ctx context.Context, result func(error)) *sync.WaitGroup {
+	batch := &sync.WaitGroup{}
+	if ctx.Err() != nil {
+		return batch
+	}
+	for _, device := range p.laneDevices() {
+		if !p.claim(device) {
+			continue
+		}
+		batch.Add(1)
+		p.outstanding.Go(func() {
+			defer batch.Done()
+			err := p.publishDeviceHead(ctx, device)
+			p.release(device)
+			if result != nil {
+				result(err)
+			}
+		})
+	}
+	return batch
+}
+
+// claim marks device's publication outstanding, reporting false when one
+// already is. A device never has two.
+func (p *ReturnPublisher) claim(device string) bool {
 	p.mu.Lock()
-	queued, ok := p.sink.queue.Peek()
-	held := ok && queued.ID == p.heldID
-	recentlyCarried := ok && queued.ID == p.lastID && p.now().Sub(p.lastAt) < p.retry
+	defer p.mu.Unlock()
+	if p.inflight[device] {
+		return false
+	}
+	p.inflight[device] = true
+	return true
+}
+
+func (p *ReturnPublisher) release(device string) {
+	p.mu.Lock()
+	delete(p.inflight, device)
 	p.mu.Unlock()
-	if !ok || held || recentlyCarried {
+}
+
+// publishHead carries the head of every served device's lane that is neither
+// held nor recently carried, and returns when those publications have ended.
+// Each device has its own head and its own publication, so one device's
+// unacknowledged, held, unencodable or still-publishing head never delays
+// another's (gateway-evidence-carriage/v1, Return order is per device).
+func (p *ReturnPublisher) publishHead(ctx context.Context) error {
+	var mu sync.Mutex
+	var errs []error
+	p.dispatch(ctx, func(err error) {
+		if err != nil {
+			mu.Lock()
+			errs = append(errs, err)
+			mu.Unlock()
+		}
+	}).Wait()
+	return errors.Join(errs...)
+}
+
+// laneDevices lists the served devices that have queued returns.
+func (p *ReturnPublisher) laneDevices() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var devices []string
+	for _, lane := range p.sink.queue.Lanes() {
+		if p.serves(lane.Device) && (len(devices) == 0 || devices[len(devices)-1] != lane.Device) {
+			devices = append(devices, lane.Device)
+		}
+	}
+	return devices
+}
+
+func (p *ReturnPublisher) publishDeviceHead(ctx context.Context, device string) error {
+	p.mu.Lock()
+	queued, ok := p.sink.queue.PeekDevice(device)
+	held := ok && queued.ID == p.held[device]
+	last := p.carried[device]
+	recentlyCarried := ok && queued.ID == last.id && p.now().Sub(last.at) < p.retry
+	served := p.serves(device)
+	p.mu.Unlock()
+	if !ok || held || recentlyCarried || !served {
 		return nil
 	}
 	deviceID, kind, err := authorityQueueRouting(queued)
@@ -183,28 +297,29 @@ func (p *ReturnPublisher) publishHead(ctx context.Context) error {
 		return err
 	}
 	p.mu.Lock()
-	p.lastID, p.lastAt = queued.ID, p.now()
+	p.carried[device] = carriedHead{id: queued.ID, at: p.now()}
 	p.mu.Unlock()
 	return nil
 }
 
 // reportStuck logs, once per head, a staged artifact that can never be
 // encoded as an inbound message: one staged before staging applied the
-// member rule, the inbound maximum or the canonical-form test. The return queue has one head for the
-// site, so it blocks every device's returns until an operator removes it.
+// member rule, the inbound maximum or the canonical-form test. It blocks its
+// own device's lane until an operator removes it, and no other device's.
 func (p *ReturnPublisher) reportStuck(queued QueuedArtifact, kind AuthorityArtifactType, err error) {
 	if !errors.Is(err, errInboundRefusedByMemberRule) && !errors.Is(err, errInboundOverMaximum) &&
 		!errors.Is(err, errQueuedArtifactNotCanonical) {
 		return
 	}
 	p.mu.Lock()
-	log, first := p.log, p.stuckID != queued.ID
-	p.stuckID = queued.ID
+	device, _, _ := authorityQueueRouting(queued)
+	log, first := p.log, p.stuck[device] != queued.ID
+	p.stuck[device] = queued.ID
 	p.mu.Unlock()
 	if log == nil || !first {
 		return
 	}
-	log.Error("evidence return queue head can never be carried to the runtime; it blocks every return until removed",
+	log.Error("evidence return queue head can never be carried to the runtime; it blocks its device's returns until removed",
 		"artifact_type", string(kind), "artifact_digest", payloadDigest(queued.Payload), "queue_record", queued.ID,
 		"reason", err.Error())
 }
@@ -267,6 +382,15 @@ func (p *ReturnPublisher) HandleAck(topic string, payload []byte) error {
 	if err != nil {
 		return err
 	}
+	// A device outside gateway.device_ids has a paused lane: no acknowledgement
+	// for it is processed, and an entry published before the removal stays at
+	// its head (gateway-evidence-carriage/v1, a removed device's lane is kept).
+	p.mu.Lock()
+	served := p.serves(deviceID)
+	p.mu.Unlock()
+	if !served {
+		return fmt.Errorf("evidence: acknowledgement for a device that is not configured")
+	}
 	// The replay key is recorded only for an acknowledgement that decides the
 	// queued artifact: one that names nothing the gateway holds adds no state
 	// (gateway-api/v2 Payload Volume).
@@ -296,9 +420,9 @@ func (p *ReturnPublisher) decideAck(deviceID string, payload []byte) (bool, erro
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	queued, ok := p.sink.queue.Peek()
+	queued, ok := p.sink.queue.PeekDevice(deviceID)
 	if !ok {
-		return false, fmt.Errorf("evidence: acknowledgement names an empty return queue")
+		return false, fmt.Errorf("evidence: acknowledgement names an empty return lane")
 	}
 	if p.peeked != nil {
 		p.peeked()
@@ -319,7 +443,7 @@ func (p *ReturnPublisher) decideAck(deviceID string, payload []byte) (bool, erro
 	}
 	retire, recognised := inboundDecision(ack.Outcome, ack.Reason)
 	if !retire {
-		p.heldID, p.heldDevice = queued.ID, queuedDevice
+		p.held[queuedDevice] = queued.ID
 		if !recognised {
 			return true, NewUnrecognisedInboundReasonError(ack.Outcome, ack.Reason)
 		}
@@ -328,8 +452,8 @@ func (p *ReturnPublisher) decideAck(deviceID string, payload []byte) (bool, erro
 	if err := p.sink.queue.Remove(queued.ID); err != nil {
 		return false, err
 	}
-	if p.heldID == queued.ID {
-		p.heldID, p.heldDevice = "", ""
+	if p.held[queuedDevice] == queued.ID {
+		delete(p.held, queuedDevice)
 	}
 	p.Notify()
 	return true, nil

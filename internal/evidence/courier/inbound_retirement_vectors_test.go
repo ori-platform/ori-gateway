@@ -344,9 +344,7 @@ func (r *returnRig) headKept() {
 }
 
 func (r *returnRig) heldID() string {
-	r.publisher.mu.Lock()
-	defer r.publisher.mu.Unlock()
-	return r.publisher.heldID
+	return r.publisher.heldFor("site-a-edge-01")
 }
 
 // held requires that intervals elapse without the head being carried.

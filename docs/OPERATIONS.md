@@ -239,21 +239,29 @@ for that head, the gateway logs, with its `artifact_type`, the SHA-256 of its
 stored bytes, its queue record and the reason:
 
 ```text
-evidence return queue head can never be carried to the runtime; it blocks every return until removed
+evidence return queue head can never be carried to the runtime; it blocks its device's returns until removed
 ```
 
-The return queue has one head for the site, so that head blocks every device's
-returns. The gateway never removes it on its own, and this document gives no
-procedure for removing it.
+The return queue has one head for each device, so that head blocks its own
+device's returns and no other device's. The gateway never removes it on its
+own, and this document gives no procedure for removing it.
 
-The return queue has one head for the whole site, so while an artifact is
-kept every other runtime's returns wait behind it, custody acknowledgements
-included. If the runtime it is for has stopped handing off, for example while
-it is offline, restart the gateway once the condition behind the refusal is
-repaired; the restart carries the kept artifact again. A restart does not
-help when that runtime will never acknowledge again, because it was
-decommissioned or now runs under another device ID: its artifact is carried
-on every retry interval and the site's returns stay blocked behind it.
+Each device's returns have their own lane and head, in the order they arrived,
+so while an artifact is kept or unacknowledged for one runtime, every other
+runtime's returns, custody acknowledgements included, keep going. If the
+runtime it is for has stopped handing off, for example while it is offline,
+restart the gateway once the condition behind the refusal is repaired; the
+restart carries the kept artifact again. A runtime that will never acknowledge
+again, because it was decommissioned or now runs under another device ID, keeps
+its own artifact carried on every retry interval, and that lane never drains;
+this does not delay any other device. Removing a device from `gateway.device_ids`
+pauses its lane: the gateway keeps its returns in the return store, never
+deletes them, publishes nothing from the lane and processes no acknowledgement
+for that device. They count toward the return store's capacity, and repeated
+removals can fill it. The gateway raises no fault and names the device nowhere
+in health. Configuring the same device ID again and restarting resumes its lane
+from its head, in order; a device configured under another device ID never
+inherits the lane. No procedure removes a paused lane yet.
 
 ### How to see it
 

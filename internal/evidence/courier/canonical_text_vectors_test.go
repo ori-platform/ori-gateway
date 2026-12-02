@@ -165,15 +165,34 @@ func TestCanonicalNumberJudgesBothReadings(t *testing.T) {
 	}
 }
 
-// returnPathSequencesUnreplayed are the corpus's return-queue sequences. Each
-// replays per-device return lanes, declarations and their changes, which the
-// gateway's single return queue does not have; they are replayed when
-// per-device return lanes are built. A sequence the corpus gains fails until
-// it is listed here, and one it drops fails until it is removed.
-var returnPathSequencesUnreplayed = vectorPin{
-	Requirement: "missing_requirement:per-device-return-lanes",
-	Issue:       "https://github.com/ori-platform/ori-gateway/issues/132",
-	Observed:    "not replayed: the return queue has no per-device lanes",
+// returnPathCompatibilityPin is the pin of every unreplayed return-path
+// sequence that needs the declared inbound carriage contract
+// (gateway-config evidence.device_carriage): the courier does not read it, keep
+// an artifact its contract cannot carry outside every lane, raise
+// return_path_incompatible, move an entry a changed declaration cannot carry out
+// of its lane, or count kept artifacts toward the return store's capacity. The
+// sequences replayed in return_path_sequences_test.go need per-device lanes, a
+// removed device's paused lane, and the courier's existing response staging
+// alone. A sequence the corpus gains fails until it is listed in one place, and
+// one it drops fails until it is removed.
+var returnPathCompatibilityPin = vectorPin{
+	Requirement: "missing_requirement:return-path-compatibility",
+	Issue:       "https://github.com/ori-platform/ori-gateway/issues/207",
+	Observed:    "not replayed: the courier does not read a device's declared carriage contract, keep an artifact its contract cannot carry outside every lane, raise return_path_incompatible, move an entry a changed declaration cannot carry out of its lane, or count kept artifacts toward the return store's capacity",
+}
+
+// returnPathResponseSetSequence is the one sequence that also needs a bound
+// on staging an authority response's artifacts, which waits on the refusal
+// return set.
+const returnPathResponseSetSequence = "a response that cannot be kept leaves its lane entry unadvanced and retried, and another device is unaffected"
+
+// returnPathSequencePin is the pin of an unreplayed sequence.
+func returnPathSequencePin(name string) vectorPin {
+	pin := returnPathCompatibilityPin
+	if name == returnPathResponseSetSequence {
+		pin.Observed += "; it also needs response-set staging when the return store cannot keep a response's artifacts, which waits on missing_requirement:refusal-return-set"
+	}
+	return pin
 }
 
 var returnPathSequenceNames = []string{
@@ -181,17 +200,11 @@ var returnPathSequenceNames = []string{
 	"a disposition for a legacy device is kept outside its lane and raises return_path_incompatible",
 	"an undeclared device is gateway-api/v1",
 	"a declaration changed to gateway-evidence-carriage/v1 stages the kept artifacts in order",
-	"a refused head holds only its own device's lane",
 	"kept artifacts are idempotent by digest",
 	"kept artifacts keep their arrival order",
 	"a removed device's kept artifacts are retained until it is restored under a compatible declaration",
 	"a response that cannot be kept leaves its lane entry unadvanced and retried, and another device is unaffected",
-	"a removed device's lane is kept and paused while another device keeps draining",
-	"a restored device's lane resumes from its head in order",
-	"a device configured under another device_id never inherits a removed device's lane",
-	"an entry published before the removal is redelivered after the device is restored",
 	"an artifact staged for a removed device joins its paused lane or is kept, as its declaration at removal says",
-	"an authority artifact with no canonical form is not staged, and its entry is retried",
 	"a declaration changed to gateway-api/v1 moves the entries it cannot carry out of the lane, and the rest continue",
 	"an acknowledgement for an entry that left the lane retires nothing, and the entry is redelivered once restaged",
 	"a removed device restored under a declaration that cannot carry its lane keeps those entries outside every lane",
@@ -201,15 +214,22 @@ var returnPathSequenceNames = []string{
 	"a device downgraded, removed and restored under gateway-evidence-carriage/v1 stages its kept artifacts",
 }
 
-// TestReturnPathSequencesArePinned holds the list of unreplayed sequences equal
-// to the corpus's, so none is dropped silently.
+// TestReturnPathSequencesArePinned holds the replayed and the unreplayed
+// sequences together equal to the corpus's, so none is dropped silently.
 func TestReturnPathSequencesArePinned(t *testing.T) {
-	if !pinRequirement.MatchString(returnPathSequencesUnreplayed.Requirement) || !pinIssue.MatchString(returnPathSequencesUnreplayed.Issue) {
+	if !pinRequirement.MatchString(returnPathCompatibilityPin.Requirement) || !pinIssue.MatchString(returnPathCompatibilityPin.Issue) {
 		t.Fatal("the sequence pin needs a missing_requirement:<id> and its tracking issue's full URL")
 	}
 	listed := map[string]bool{}
 	for _, name := range returnPathSequenceNames {
 		listed[name] = true
+	}
+	replayed := map[string]bool{}
+	for _, name := range returnPathSequencesReplayed {
+		if listed[name] {
+			t.Errorf("sequence %q is both replayed and pinned", name)
+		}
+		replayed[name], listed[name] = true, true
 	}
 	seen := map[string]bool{}
 	for _, s := range loadReturnPathCorpus(t).Sequences {
@@ -218,7 +238,11 @@ func TestReturnPathSequencesArePinned(t *testing.T) {
 			t.Errorf("sequence %q is neither replayed nor pinned", s.Name)
 			continue
 		}
-		t.Logf("expected failure, %s (%s): %s: %s", returnPathSequencesUnreplayed.Requirement, returnPathSequencesUnreplayed.Issue, s.Name, returnPathSequencesUnreplayed.Observed)
+		if replayed[s.Name] {
+			continue
+		}
+		pin := returnPathSequencePin(s.Name)
+		t.Logf("expected failure, %s (%s): %s: %s", pin.Requirement, pin.Issue, s.Name, pin.Observed)
 	}
 	for name := range listed {
 		if !seen[name] {
