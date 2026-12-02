@@ -78,6 +78,13 @@ func TestPinsLinkEachRequirementToOneIssue(t *testing.T) {
 			return err
 		}
 		if d.IsDir() {
+			// A nested worktree or repository, such as an agent's under
+			// .claude/worktrees, is another checkout, not this repository.
+			if path != root {
+				if _, err := os.Lstat(filepath.Join(path, ".git")); err == nil {
+					return filepath.SkipDir
+				}
+			}
 			switch filepath.ToSlash(path) {
 			case filepath.ToSlash(filepath.Join(root, ".git")),
 				filepath.ToSlash(filepath.Join(root, "tools")),

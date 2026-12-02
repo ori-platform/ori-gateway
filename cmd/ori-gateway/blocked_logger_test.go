@@ -52,7 +52,7 @@ func TestTheRequestEscalationEndsTheGatewayBehindALoggerThatBlocks(t *testing.T)
 	go func() { done <- runGateway(t.Context(), "gateway.yaml", deps) }()
 	select {
 	case <-fb.subscribed:
-	case <-time.After(10 * time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("gateway did not subscribe")
 	}
 	handler := fb.currentHandler()
@@ -67,7 +67,7 @@ func TestTheRequestEscalationEndsTheGatewayBehindALoggerThatBlocks(t *testing.T)
 		if err == nil || !strings.Contains(err.Error(), "reasoning request failure limit reached") {
 			t.Fatalf("unexpected error: %v", err)
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("a logger that blocks kept the request escalation from ending the gateway")
 	}
 }
@@ -85,7 +85,7 @@ func TestRunCLIExitsBehindAStderrThatBlocks(t *testing.T) {
 		if got != 1 {
 			t.Fatalf("exit status %d, want 1", got)
 		}
-	case <-time.After(asynclog.ExitFlushBound + 10*time.Second):
+	case <-time.After(asynclog.ExitFlushBound + eventBound):
 		t.Fatal("a stderr that blocks kept runCLI from exiting")
 	}
 }
@@ -108,7 +108,7 @@ func TestSiteHealthIsDegradedOnceHeartbeatsStop(t *testing.T) {
 	}()
 	gatewayStatus := func() string {
 		t.Helper()
-		deadline := time.Now().Add(10 * time.Second)
+		deadline := time.Now().Add(eventBound)
 		for {
 			resp, err := http.Get("http://" + addr + "/health") //nolint:noctx
 			if err == nil {
@@ -163,11 +163,11 @@ func TestABlockedDefaultLoggerNeverHoldsAVerifierOrAStop(t *testing.T) {
 	go func() { done <- runGateway(ctx, "gateway.yaml", deps) }()
 	select {
 	case <-fb.subscribed:
-	case <-time.After(10 * time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("gateway did not subscribe")
 	}
 	var handler broker.MessageHandler
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(eventBound)
 	for handler == nil {
 		if time.Now().After(deadline) {
 			t.Fatal("no runtime heartbeat subscription")
@@ -186,13 +186,13 @@ func TestABlockedDefaultLoggerNeverHoldsAVerifierOrAStop(t *testing.T) {
 	go func() { handler("ori/dev-01/runtime/heartbeat", mustJSON(t, beat)); close(returned) }()
 	select {
 	case <-returned:
-	case <-time.After(10 * time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("a verifier's log line held the broker callback")
 	}
 	cancel()
 	select {
 	case <-done:
-	case <-time.After(asynclog.ExitFlushBound + 10*time.Second):
+	case <-time.After(asynclog.ExitFlushBound + eventBound):
 		t.Fatal("a blocked default logger kept a stop from ending the gateway")
 	}
 }
@@ -212,7 +212,7 @@ func TestTheRequestEscalationEndsTheProcessBehindABlockedLoggerAndStderr(t *test
 	}()
 	select {
 	case <-fb.subscribed:
-	case <-time.After(10 * time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("gateway did not subscribe")
 	}
 	handler := fb.currentHandler()
@@ -227,7 +227,7 @@ func TestTheRequestEscalationEndsTheProcessBehindABlockedLoggerAndStderr(t *test
 		if got != 1 {
 			t.Fatalf("exit status %d, want 1", got)
 		}
-	case <-time.After(2*asynclog.ExitFlushBound + 10*time.Second):
+	case <-time.After(2*asynclog.ExitFlushBound + eventBound):
 		t.Fatal("a blocked logger and stderr kept the escalation from ending the process")
 	}
 }

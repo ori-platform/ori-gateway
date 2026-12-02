@@ -534,7 +534,7 @@ func TestRealProjectionWithAStoreFault(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- worker.Run(ctx) }()
 	defer func() { cancel(); <-done }()
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(eventBound)
 	for len(worker.Status().Faults) == 0 && time.Now().Before(deadline) {
 		time.Sleep(time.Millisecond)
 	}
@@ -662,7 +662,7 @@ func TestRealProjectionsSatisfyTheContract(t *testing.T) {
 			done := make(chan error, 1)
 			go func() { done <- worker.Run(ctx) }()
 			defer func() { cancel(); <-done }()
-			deadline := time.Now().Add(2 * time.Second)
+			deadline := time.Now().Add(eventBound)
 			for !tc.settle(worker.Status()) && time.Now().Before(deadline) {
 				time.Sleep(time.Millisecond)
 			}

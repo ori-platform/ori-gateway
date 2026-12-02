@@ -163,7 +163,7 @@ func (b *fakeBroker) handlerFor(topic string) broker.MessageHandler {
 
 func (b *fakeBroker) publishedResponse(t *testing.T) contracts.ReasoningResponse {
 	t.Helper()
-	deadline := time.Now().Add(time.Second)
+	deadline := time.Now().Add(eventBound)
 	for time.Now().Before(deadline) {
 		var payload []byte
 		b.mu.Lock()
@@ -475,7 +475,7 @@ func TestGatewayAuthSecretPassesToHeartbeatOptions(t *testing.T) {
 	go func() { done <- runGateway(ctx, "gateway.yaml", deps) }()
 	select {
 	case <-fb.subscribed:
-	case <-time.After(time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("gateway did not subscribe")
 	}
 	cancel()
@@ -484,7 +484,7 @@ func TestGatewayAuthSecretPassesToHeartbeatOptions(t *testing.T) {
 		if err != nil {
 			t.Fatalf("runGateway: %v", err)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("gateway did not stop")
 	}
 	if !captured.Enabled || captured.SharedSecret != "site-local-secret" {
@@ -606,7 +606,7 @@ func TestGatewayStartupSubscribeFailureCancelsHeartbeatAndDisconnects(t *testing
 	}
 	select {
 	case <-fb.disconnectedCh:
-	case <-time.After(time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("broker should be disconnected after subscribe failure")
 	}
 }
@@ -625,7 +625,7 @@ func TestGatewayStartupRuntimeHeartbeatSubscribeFailureCancelsHeartbeatAndDiscon
 	}
 	select {
 	case <-fb.disconnectedCh:
-	case <-time.After(time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("broker should be disconnected after runtime heartbeat subscribe failure")
 	}
 }
@@ -657,7 +657,7 @@ func TestGracefulShutdown(t *testing.T) {
 
 	select {
 	case <-fb.subscribed:
-	case <-time.After(time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("gateway did not subscribe")
 	}
 	cancel()
@@ -667,7 +667,7 @@ func TestGracefulShutdown(t *testing.T) {
 		if err != nil {
 			t.Fatalf("runGateway returned %v", err)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("gateway did not stop after cancellation")
 	}
 	select {
@@ -691,7 +691,7 @@ func TestMainWiresDispatcher(t *testing.T) {
 
 	select {
 	case <-fb.subscribed:
-	case <-time.After(time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("gateway did not subscribe")
 	}
 	fb.mu.Lock()
@@ -719,7 +719,7 @@ func TestMainWiresDispatcher(t *testing.T) {
 		if err != nil {
 			t.Fatalf("runGateway returned %v", err)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("gateway did not stop")
 	}
 }
@@ -737,7 +737,7 @@ func TestMainEscalatesRepeatedRequestHandlerFailures(t *testing.T) {
 	}()
 	select {
 	case <-fb.subscribed:
-	case <-time.After(time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("gateway did not subscribe")
 	}
 	handler := fb.currentHandler()
@@ -759,7 +759,7 @@ func TestMainEscalatesRepeatedRequestHandlerFailures(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "reasoning request failure limit reached") {
 			t.Fatalf("unexpected error: %v", err)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("gateway did not escalate repeated request failures")
 	}
 	// runGateway joined every request it admitted before returning. That a
@@ -810,7 +810,7 @@ func TestMainStartsHeartbeatBeforeSubscribe(t *testing.T) {
 	}()
 	select {
 	case <-fb.subscribed:
-	case <-time.After(time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("gateway did not subscribe")
 	}
 	cancel()
@@ -819,7 +819,7 @@ func TestMainStartsHeartbeatBeforeSubscribe(t *testing.T) {
 		if err != nil {
 			t.Fatalf("runGateway returned %v", err)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("gateway did not stop")
 	}
 
@@ -863,7 +863,7 @@ func TestEvidenceUsesDedicatedPersistentBrokerSession(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- runGateway(ctx, "gateway.yaml", deps) }()
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(eventBound)
 	for time.Now().Before(deadline) {
 		if evidenceBroker.handlerFor(contracts.EvidenceOutboundTopicFilter) != nil &&
 			evidenceBroker.handlerFor("ori/dev-01/evidence/inbound/ack") != nil {
@@ -901,7 +901,7 @@ func TestMainDisabledOptionalModulesDoNotFailStartup(t *testing.T) {
 
 	select {
 	case <-fb.subscribed:
-	case <-time.After(time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("gateway did not start with disabled optional modules")
 	}
 	cancel()
@@ -910,7 +910,7 @@ func TestMainDisabledOptionalModulesDoNotFailStartup(t *testing.T) {
 		if err != nil {
 			t.Fatalf("runGateway returned %v", err)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("gateway did not stop")
 	}
 }
@@ -928,10 +928,10 @@ func TestMainSubscribesToRuntimeNodeHeartbeats(t *testing.T) {
 	}()
 	select {
 	case <-fb.subscribed:
-	case <-time.After(time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("gateway did not subscribe")
 	}
-	deadline := time.Now().Add(time.Second)
+	deadline := time.Now().Add(eventBound)
 	for time.Now().Before(deadline) {
 		fb.mu.Lock()
 		_, ok := fb.handlers["ori/dev-01/runtime/heartbeat"]
@@ -947,7 +947,7 @@ func TestMainSubscribesToRuntimeNodeHeartbeats(t *testing.T) {
 				if err != nil {
 					t.Fatalf("runGateway returned %v", err)
 				}
-			case <-time.After(time.Second):
+			case <-time.After(eventBound):
 				t.Fatal("gateway did not stop")
 			}
 			return
@@ -973,11 +973,11 @@ func TestMainRuntimeHeartbeatUpdatesInjectedRegistry(t *testing.T) {
 	}()
 	select {
 	case <-fb.subscribed:
-	case <-time.After(time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("gateway did not subscribe")
 	}
 	var handler broker.MessageHandler
-	deadline := time.Now().Add(time.Second)
+	deadline := time.Now().Add(eventBound)
 	for time.Now().Before(deadline) {
 		handler = fb.handlerFor("ori/dev-01/runtime/heartbeat")
 		if handler != nil {
@@ -1013,7 +1013,7 @@ func TestMainRuntimeHeartbeatUpdatesInjectedRegistry(t *testing.T) {
 		if err != nil {
 			t.Fatalf("runGateway returned %v", err)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("gateway did not stop")
 	}
 }
@@ -1041,11 +1041,11 @@ func TestMainRuntimeHeartbeatVerifiesSignedPayloadWhenGatewayAuthEnabled(t *test
 	}()
 	select {
 	case <-fb.subscribed:
-	case <-time.After(time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("gateway did not subscribe")
 	}
 	var handler broker.MessageHandler
-	deadline := time.Now().Add(time.Second)
+	deadline := time.Now().Add(eventBound)
 	for time.Now().Before(deadline) {
 		handler = fb.handlerFor("ori/dev-01/runtime/heartbeat")
 		if handler != nil {
@@ -1097,7 +1097,7 @@ func TestMainRuntimeHeartbeatVerifiesSignedPayloadWhenGatewayAuthEnabled(t *test
 		if err != nil {
 			t.Fatalf("runGateway returned %v", err)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("gateway did not stop")
 	}
 }
@@ -1133,7 +1133,7 @@ func TestEvictStaleRuntimeNodesRemovesNodesSilentOnReceipt(t *testing.T) {
 	registry.Upsert(site.NodeHeartbeat{DeviceID: "fresh", Status: site.NodeStatusHealthy, LastSeenMS: 1})
 
 	go evictStaleRuntimeNodes(t.Context(), registry, 3*time.Millisecond, slog.Default())
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(eventBound)
 	for time.Now().Before(deadline) {
 		snapshot := registry.Snapshot()
 		if len(snapshot) == 2 && snapshot[0].DeviceID != "stale" && snapshot[1].DeviceID != "stale" {
@@ -1171,7 +1171,7 @@ func TestEvictStaleRuntimeNodesRetainsSilentCriticalNode(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(&logs, nil))
 
 	go evictStaleRuntimeNodes(t.Context(), registry, 3*time.Millisecond, logger)
-	deadline := time.Now().Add(time.Second)
+	deadline := time.Now().Add(eventBound)
 	for time.Now().Before(deadline) {
 		snapshot := registry.Snapshot()
 		if len(snapshot) == 1 && snapshot[0].DeviceID == "critical" &&
@@ -1212,7 +1212,7 @@ func TestEvictStaleRuntimeNodesJudgesCriticalSilenceOnGatewayReceipt(t *testing.
 	}
 
 	clock.advance(16 * time.Millisecond)
-	deadline := time.Now().Add(time.Second)
+	deadline := time.Now().Add(eventBound)
 	for time.Now().Before(deadline) && strings.Count(logs.String(), "silent after a critical heartbeat") < 2 {
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -1268,7 +1268,7 @@ func TestMainDoesNotSubscribeTierCEnrichmentWhenDisabled(t *testing.T) {
 	}()
 	select {
 	case <-fb.subscribed:
-	case <-time.After(time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("gateway did not subscribe")
 	}
 	cancel()
@@ -1277,7 +1277,7 @@ func TestMainDoesNotSubscribeTierCEnrichmentWhenDisabled(t *testing.T) {
 		if err != nil {
 			t.Fatalf("runGateway returned %v", err)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("gateway did not stop")
 	}
 	if _, ok := fb.handlers["ori/dev-01/tier_c/enrichment/request"]; ok {
@@ -1309,11 +1309,11 @@ func TestMainSubscribesAndHandlesTierCEnrichmentWhenEnabled(t *testing.T) {
 	}()
 	select {
 	case <-fb.subscribed:
-	case <-time.After(time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("gateway did not subscribe")
 	}
 	var handler broker.MessageHandler
-	deadline := time.Now().Add(time.Second)
+	deadline := time.Now().Add(eventBound)
 	for time.Now().Before(deadline) {
 		handler = fb.handlerFor("ori/dev-01/tier_c/enrichment/request")
 		if handler != nil {
@@ -1329,7 +1329,7 @@ func TestMainSubscribesAndHandlesTierCEnrichmentWhenEnabled(t *testing.T) {
 	}
 	handler("ori/dev-01/tier_c/enrichment/request", validTierCEnrichmentRequestPayload(t))
 
-	deadline = time.Now().Add(time.Second)
+	deadline = time.Now().Add(eventBound)
 	for time.Now().Before(deadline) {
 		fb.mu.Lock()
 		var payload []byte
@@ -1364,7 +1364,7 @@ func TestMainSubscribesAndHandlesTierCEnrichmentWhenEnabled(t *testing.T) {
 				if err != nil {
 					t.Fatalf("runGateway returned %v", err)
 				}
-			case <-time.After(time.Second):
+			case <-time.After(eventBound):
 				t.Fatal("gateway did not stop")
 			}
 			return
@@ -1395,7 +1395,7 @@ func TestMainTierCEnrichmentProviderFailureStopsStartupWhenEnabled(t *testing.T)
 	}
 	select {
 	case <-fb.disconnectedCh:
-	case <-time.After(time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("broker should be disconnected after enrichment provider startup failure")
 	}
 }
@@ -1420,7 +1420,7 @@ func TestMainTierCEnrichmentSubscribeFailureCancelsHeartbeatAndDisconnects(t *te
 	}
 	select {
 	case <-fb.disconnectedCh:
-	case <-time.After(time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("broker should be disconnected after tier c enrichment subscribe failure")
 	}
 }
@@ -1462,12 +1462,12 @@ func TestGatewayPassesWebhookBridgePostureToHeartbeat(t *testing.T) {
 	go func() { done <- runGateway(ctx, "gateway.yaml", deps) }()
 	select {
 	case <-fb.subscribed:
-	case <-time.After(time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("gateway did not subscribe")
 	}
 	select {
 	case <-bridge.started:
-	case <-time.After(time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("webhook bridge did not start")
 	}
 	if captured == nil {
@@ -1489,7 +1489,7 @@ func TestGatewayPassesWebhookBridgePostureToHeartbeat(t *testing.T) {
 		if err != nil {
 			t.Fatalf("runGateway returned %v", err)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("gateway did not stop")
 	}
 }
@@ -1562,7 +1562,7 @@ func TestGatewayStartsWebhookBridgeWhenEnabled(t *testing.T) {
 	go func() { done <- runGateway(ctx, "gateway.yaml", deps) }()
 	select {
 	case <-bridge.started:
-	case <-time.After(time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("webhook bridge did not start")
 	}
 	cancel()
@@ -1571,7 +1571,7 @@ func TestGatewayStartsWebhookBridgeWhenEnabled(t *testing.T) {
 		if err != nil {
 			t.Fatalf("runGateway returned %v", err)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("gateway did not stop")
 	}
 	if !constructed {
@@ -1710,7 +1710,7 @@ func TestGatewayCleanShutdownWhenHeartbeatReturnsNilAfterCancel(t *testing.T) {
 	go func() { done <- runGateway(ctx, "gateway.yaml", deps) }()
 	select {
 	case <-hb.started:
-	case <-time.After(time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("heartbeat did not start")
 	}
 	cancel()
@@ -1719,7 +1719,7 @@ func TestGatewayCleanShutdownWhenHeartbeatReturnsNilAfterCancel(t *testing.T) {
 		if err != nil {
 			t.Fatalf("runGateway returned %v", err)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("gateway did not stop")
 	}
 }
@@ -1780,7 +1780,7 @@ func TestGatewayConstructsSecureRuntimeClientForWeeklyReports(t *testing.T) {
 	go func() { done <- runGateway(ctx, "gateway.yaml", deps) }()
 	select {
 	case <-fb.subscribed:
-	case <-time.After(time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("gateway did not subscribe")
 	}
 	cancel()
@@ -1789,7 +1789,7 @@ func TestGatewayConstructsSecureRuntimeClientForWeeklyReports(t *testing.T) {
 		if err != nil {
 			t.Fatalf("runGateway returned %v", err)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("gateway did not stop")
 	}
 	if !runtimeClientCalled {
@@ -1856,7 +1856,7 @@ func TestGatewayWeeklyReportWiresFileDelivererWhenOutputDirSet(t *testing.T) {
 	go func() { done <- runGateway(ctx, "gateway.yaml", deps) }()
 	select {
 	case <-fb.subscribed:
-	case <-time.After(time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("gateway did not subscribe")
 	}
 	cancel()
@@ -1931,7 +1931,7 @@ func TestGatewayWeeklyReportOnlyLogDelivererWhenNoOutputDir(t *testing.T) {
 	go func() { done <- runGateway(ctx, "gateway.yaml", deps) }()
 	select {
 	case <-fb.subscribed:
-	case <-time.After(time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("gateway did not subscribe")
 	}
 	cancel()
@@ -1986,7 +1986,7 @@ func TestGatewayWeeklyReportWiresCloudDelivererWhenEnabled(t *testing.T) {
 	go func() { done <- runGateway(ctx, "gateway.yaml", deps) }()
 	select {
 	case <-fb.subscribed:
-	case <-time.After(time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("gateway did not subscribe")
 	}
 	cancel()
@@ -2106,12 +2106,12 @@ func TestGatewaySiteHealthServerStartsWhenEnabled(t *testing.T) {
 	// wait for broker subscription then poll the health endpoint
 	select {
 	case <-fb.subscribed:
-	case <-time.After(2 * time.Second):
+	case <-time.After(eventBound):
 		cancel()
 		t.Fatal("gateway did not start")
 	}
 
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(eventBound)
 	var resp *http.Response
 	for time.Now().Before(deadline) {
 		resp, err = http.Get("http://" + addr + "/health") //nolint:noctx
@@ -2146,7 +2146,7 @@ func TestGatewaySiteHealthServerStartsWhenEnabled(t *testing.T) {
 		if err != nil {
 			t.Fatalf("runGateway returned error: %v", err)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("gateway did not stop")
 	}
 }
@@ -2178,11 +2178,11 @@ func TestSiteHealthJudgesNodesOnTheNinetySecondTTLWhateverTheHeartbeatInterval(t
 			go func() { done <- runGateway(ctx, "gateway.yaml", deps) }()
 			select {
 			case <-fb.subscribed:
-			case <-time.After(2 * time.Second):
+			case <-time.After(eventBound):
 				t.Fatal("gateway did not subscribe")
 			}
 			var handler broker.MessageHandler
-			for deadline := time.Now().Add(time.Second); handler == nil && time.Now().Before(deadline); {
+			for deadline := time.Now().Add(eventBound); handler == nil && time.Now().Before(deadline); {
 				if handler = fb.handlerFor("ori/dev-01/runtime/heartbeat"); handler == nil {
 					time.Sleep(10 * time.Millisecond)
 				}
@@ -2204,7 +2204,7 @@ func TestSiteHealthJudgesNodesOnTheNinetySecondTTLWhateverTheHeartbeatInterval(t
 			stale := func() bool {
 				t.Helper()
 				var resp *http.Response
-				for deadline := time.Now().Add(2 * time.Second); ; {
+				for deadline := time.Now().Add(eventBound); ; {
 					if resp, err = http.Get("http://" + addr + "/health"); err == nil || time.Now().After(deadline) { //nolint:noctx
 						break
 					}
@@ -2238,7 +2238,7 @@ func TestSiteHealthJudgesNodesOnTheNinetySecondTTLWhateverTheHeartbeatInterval(t
 				if err != nil {
 					t.Fatalf("runGateway returned error: %v", err)
 				}
-			case <-time.After(2 * time.Second):
+			case <-time.After(eventBound):
 				t.Fatal("gateway did not stop")
 			}
 		})
@@ -2341,7 +2341,7 @@ func TestGatewaySiteHealthIncludesEnabledEvidenceDelivery(t *testing.T) {
 		<-done
 	})
 
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(eventBound)
 	for {
 		resp, getErr := http.Get("http://" + addr + "/health") //nolint:noctx
 		if getErr == nil {
@@ -2382,7 +2382,7 @@ func TestGatewaySiteHealthDisabledDoesNotStartServer(t *testing.T) {
 
 	select {
 	case <-fb.subscribed:
-	case <-time.After(2 * time.Second):
+	case <-time.After(eventBound):
 		cancel()
 		t.Fatal("gateway did not start")
 	}
@@ -2400,7 +2400,7 @@ func TestGatewaySiteHealthDisabledDoesNotStartServer(t *testing.T) {
 		if err != nil {
 			t.Fatalf("runGateway returned error: %v", err)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("gateway did not stop")
 	}
 }
@@ -2435,7 +2435,7 @@ func TestGatewaySiteHealthConstructsRuntimeClientForPosture(t *testing.T) {
 	go func() { done <- runGateway(ctx, "gateway.yaml", deps) }()
 	select {
 	case <-fb.subscribed:
-	case <-time.After(2 * time.Second):
+	case <-time.After(eventBound):
 		cancel()
 		t.Fatal("gateway did not subscribe")
 	}
@@ -2445,7 +2445,7 @@ func TestGatewaySiteHealthConstructsRuntimeClientForPosture(t *testing.T) {
 		if err != nil {
 			t.Fatalf("runGateway returned error: %v", err)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("gateway did not stop")
 	}
 	if !runtimeClientCalled {
@@ -2493,12 +2493,12 @@ func TestGatewaySiteHealthPostureFetchedAfterHeartbeat(t *testing.T) {
 
 	select {
 	case <-fb.subscribed:
-	case <-time.After(2 * time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("gateway did not subscribe")
 	}
 
 	var handler broker.MessageHandler
-	deadline := time.Now().Add(time.Second)
+	deadline := time.Now().Add(eventBound)
 	for time.Now().Before(deadline) {
 		handler = fb.handlerFor("ori/dev-01/runtime/heartbeat")
 		if handler != nil {
@@ -2521,7 +2521,7 @@ func TestGatewaySiteHealthPostureFetchedAfterHeartbeat(t *testing.T) {
 	}
 	handler("ori/dev-01/runtime/heartbeat", payload)
 
-	deadline = time.Now().Add(2 * time.Second)
+	deadline = time.Now().Add(eventBound)
 	for time.Now().Before(deadline) {
 		snapshot := registry.Snapshot()
 		if len(snapshot) == 1 && snapshot[0].Posture != nil {
@@ -2613,11 +2613,11 @@ func TestPostureDebouncerLimitsToOneGoroutinePerDevice(t *testing.T) {
 
 	select {
 	case <-fb.subscribed:
-	case <-time.After(2 * time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("gateway did not subscribe")
 	}
 	var handler broker.MessageHandler
-	deadline := time.Now().Add(time.Second)
+	deadline := time.Now().Add(eventBound)
 	for time.Now().Before(deadline) {
 		handler = fb.handlerFor("ori/dev-01/runtime/heartbeat")
 		if handler != nil {
@@ -2637,12 +2637,27 @@ func TestPostureDebouncerLimitsToOneGoroutinePerDevice(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Fire three heartbeats before the first health fetch can complete.
+	// The first heartbeat starts a fetch; wait until it is inside Health(),
+	// so the next two arrive while it is in flight.
 	handler("ori/dev-01/runtime/heartbeat", payload)
+	inFlight := time.Now().Add(eventBound)
+	for {
+		healthMu.Lock()
+		entered := concurrent
+		healthMu.Unlock()
+		if entered == 1 {
+			break
+		}
+		if time.Now().After(inFlight) {
+			t.Fatal("the first posture fetch never reached Health")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 	handler("ori/dev-01/runtime/heartbeat", payload)
 	handler("ori/dev-01/runtime/heartbeat", payload)
 
-	// Give the goroutine(s) time to start and call Health().
+	// An absence window: a second fetch the debouncer wrongly started would
+	// enter Health() within it.
 	time.Sleep(50 * time.Millisecond)
 
 	// Unblock all in-flight fetches and let them finish.
@@ -2663,7 +2678,7 @@ func TestPostureDebouncerLimitsToOneGoroutinePerDevice(t *testing.T) {
 		if err != nil {
 			t.Fatalf("runGateway returned error: %v", err)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("gateway did not stop")
 	}
 }
@@ -2728,11 +2743,11 @@ func TestMainTierCEnrichmentUnderGatewayAuthDropsUnsignedAndSignsResponses(t *te
 	}()
 	select {
 	case <-fb.subscribed:
-	case <-time.After(time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("gateway did not subscribe")
 	}
 	var handler broker.MessageHandler
-	deadline := time.Now().Add(time.Second)
+	deadline := time.Now().Add(eventBound)
 	for time.Now().Before(deadline) && handler == nil {
 		handler = fb.handlerFor("ori/dev-01/tier_c/enrichment/request")
 		time.Sleep(10 * time.Millisecond)
@@ -2778,7 +2793,7 @@ func TestMainTierCEnrichmentUnderGatewayAuthDropsUnsignedAndSignsResponses(t *te
 	}
 	handler("ori/dev-01/tier_c/enrichment/request", signed)
 
-	deadline = time.Now().Add(time.Second)
+	deadline = time.Now().Add(eventBound)
 	for time.Now().Before(deadline) {
 		if payload := responsePayload(); payload != nil {
 			verifier, err := mqttauth.NewVerifier(mqttauth.Config{SharedSecret: "runtime-gateway-envelope-secret", Now: clock})
@@ -2798,7 +2813,7 @@ func TestMainTierCEnrichmentUnderGatewayAuthDropsUnsignedAndSignsResponses(t *te
 				if err != nil {
 					t.Fatalf("runGateway returned %v", err)
 				}
-			case <-time.After(time.Second):
+			case <-time.After(eventBound):
 				t.Fatal("gateway did not stop")
 			}
 			return
@@ -2829,11 +2844,11 @@ func TestMainReasoningUnderGatewayAuthDropsUnsignedAndSignsResponses(t *testing.
 	}()
 	select {
 	case <-fb.subscribed:
-	case <-time.After(time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("gateway did not subscribe")
 	}
 	var handler broker.MessageHandler
-	deadline := time.Now().Add(time.Second)
+	deadline := time.Now().Add(eventBound)
 	for time.Now().Before(deadline) && handler == nil {
 		handler = fb.handlerFor(contracts.GatewayReasoningRequestTopicFilter)
 		time.Sleep(10 * time.Millisecond)
@@ -2873,7 +2888,7 @@ func TestMainReasoningUnderGatewayAuthDropsUnsignedAndSignsResponses(t *testing.
 	}
 	handler("ori/site-a/reasoning/request", signed)
 
-	deadline = time.Now().Add(time.Second)
+	deadline = time.Now().Add(eventBound)
 	for time.Now().Before(deadline) {
 		if payload := responsePayload(); payload != nil {
 			verifier, err := mqttauth.NewVerifier(mqttauth.Config{SharedSecret: "runtime-gateway-envelope-secret", Now: clock})
@@ -2893,7 +2908,7 @@ func TestMainReasoningUnderGatewayAuthDropsUnsignedAndSignsResponses(t *testing.
 				if err != nil {
 					t.Fatalf("runGateway returned %v", err)
 				}
-			case <-time.After(time.Second):
+			case <-time.After(eventBound):
 				t.Fatal("gateway did not stop")
 			}
 			return

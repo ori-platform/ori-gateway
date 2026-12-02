@@ -31,9 +31,16 @@ import (
 	"github.com/ori-platform/ori-gateway/internal/site"
 )
 
+// eventBound bounds every wait for an event the test did not time: a hang
+// guard turns a missed event into a failure and asserts nothing about when the
+// event happens, so it is sized for a loaded machine, not an idle one. A bound
+// the test verifies (the mark-write bound, the quiescence bound, an export
+// deadline) is never this value. It matches the courier package's eventBound.
+const eventBound = 10 * time.Second
+
 func waitUntil(t *testing.T, what string, ok func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(eventBound)
 	for !ok() {
 		if time.Now().After(deadline) {
 			t.Fatalf("timed out waiting for %s", what)
@@ -189,7 +196,7 @@ func newRuntimePeer(t *testing.T, brokerURL string, topics ...string) *runtimePe
 	p := &runtimePeer{got: map[string][][]byte{}}
 	opts := mqtt.NewClientOptions().AddBroker(brokerURL).SetClientID("runtime-peer").SetOrderMatters(true)
 	p.client = mqtt.NewClient(opts)
-	if token := p.client.Connect(); !token.WaitTimeout(5*time.Second) || token.Error() != nil {
+	if token := p.client.Connect(); !token.WaitTimeout(eventBound) || token.Error() != nil {
 		t.Fatalf("runtime peer connect: %v", token.Error())
 	}
 	t.Cleanup(func() { p.client.Disconnect(100) })
@@ -199,7 +206,7 @@ func newRuntimePeer(t *testing.T, brokerURL string, topics ...string) *runtimePe
 			p.got[msg.Topic()] = append(p.got[msg.Topic()], append([]byte(nil), msg.Payload()...))
 			p.mu.Unlock()
 		})
-		if !token.WaitTimeout(5*time.Second) || token.Error() != nil {
+		if !token.WaitTimeout(eventBound) || token.Error() != nil {
 			t.Fatalf("runtime peer subscribe: %v", token.Error())
 		}
 	}
@@ -208,7 +215,7 @@ func newRuntimePeer(t *testing.T, brokerURL string, topics ...string) *runtimePe
 
 func (p *runtimePeer) publish(t *testing.T, topic string, payload []byte) {
 	t.Helper()
-	if token := p.client.Publish(topic, 1, false, payload); !token.WaitTimeout(5*time.Second) || token.Error() != nil {
+	if token := p.client.Publish(topic, 1, false, payload); !token.WaitTimeout(eventBound) || token.Error() != nil {
 		t.Fatalf("runtime peer publish: %v", token.Error())
 	}
 }

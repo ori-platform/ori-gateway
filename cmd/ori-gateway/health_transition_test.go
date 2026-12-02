@@ -412,7 +412,7 @@ func TestEvictStaleRuntimeNodesReportsASilentCriticalExport(t *testing.T) {
 		`level=ERROR msg="runtime node silent after a critical health export; kept critical until its export reads otherwise" device_id=export gateway_seen_ms=2000 last_seen_ms=1000`,
 		`level=ERROR msg="runtime node silent after a critical heartbeat; kept critical until it reports again" device_id=beat gateway_seen_ms=2000 last_seen_ms=1000`,
 	}
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(eventBound)
 	for time.Now().Before(deadline) && strings.Count(logs.String(), "level=ERROR") < 2 {
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -474,13 +474,13 @@ func TestARunningGatewayKeepsACriticalExportThroughAFailedFetch(t *testing.T) {
 	go func() { done <- runGateway(ctx, "gateway.yaml", deps) }()
 	select {
 	case <-fb.subscribed:
-	case <-time.After(2 * time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("gateway did not subscribe")
 	}
 	var handler broker.MessageHandler
 	waitFor := func(what string, ok func() bool) {
 		t.Helper()
-		deadline := time.Now().Add(3 * time.Second)
+		deadline := time.Now().Add(eventBound)
 		for !ok() {
 			if time.Now().After(deadline) {
 				t.Fatalf("timed out waiting for %s; registry %#v", what, registry.Snapshot())
@@ -551,7 +551,7 @@ func TestARunningGatewayKeepsACriticalExportThroughAFailedFetch(t *testing.T) {
 		if err != nil {
 			t.Fatalf("runGateway returned %v", err)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("gateway did not stop")
 	}
 }

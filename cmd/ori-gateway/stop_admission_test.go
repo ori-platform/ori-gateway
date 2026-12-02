@@ -85,14 +85,14 @@ func TestNoCallbackIsAdmittedAfterTheDecisionToStop(t *testing.T) {
 	cancel()
 	select {
 	case <-held.stopping:
-	case <-time.After(5 * time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("the stop was never decided")
 	}
 	defer func() {
 		close(held.release)
 		select {
 		case <-done:
-		case <-time.After(5 * time.Second):
+		case <-time.After(eventBound):
 			t.Error("runGateway did not return once the runner was released")
 		}
 	}()
@@ -256,7 +256,7 @@ func TestARunnerFailureDecidesTheStopBeforeTheRunnersAreJoined(t *testing.T) {
 	close(fail)
 	select {
 	case <-held.stopping:
-	case <-time.After(5 * time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("the runner group never cancelled its runners")
 	}
 	defer func() {
@@ -266,7 +266,7 @@ func TestARunnerFailureDecidesTheStopBeforeTheRunnersAreJoined(t *testing.T) {
 			if err == nil {
 				t.Error("runGateway returned no error after a runner failed")
 			}
-		case <-time.After(5 * time.Second):
+		case <-time.After(eventBound):
 			t.Error("runGateway did not return once the runner was released")
 		}
 	}()

@@ -133,13 +133,13 @@ func stopAtTheFailureLimit(t *testing.T, heldCompletes, cancelFirst bool) error 
 		cancel()
 		select {
 		case <-done:
-		case <-time.After(5 * time.Second):
+		case <-time.After(eventBound):
 			t.Error("the gateway did not stop")
 		}
 	}()
 	select {
 	case <-b.entered:
-	case <-time.After(5 * time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("the gateway never reached the held subscribe")
 	}
 	url := "http://" + g.cfg.WebhookBridge.ListenAddr + "/sms"
@@ -222,7 +222,7 @@ func stopAtTheFailureLimit(t *testing.T, heldCompletes, cancelFirst bool) error 
 			t.Fatal("a reasoning request was admitted after the failure limit decided the stop")
 		}
 		return err
-	case <-time.After(5 * time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("the gateway did not stop on its own decision")
 		return nil
 	}
@@ -258,7 +258,7 @@ func TestShutdownJoinsAnAdmittedWebhookRequest(t *testing.T) {
 	go func() { done <- runGateway(ctx, "gateway.yaml", deps) }()
 	select {
 	case <-fb.subscribed:
-	case <-time.After(5 * time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("the gateway did not subscribe")
 	}
 	admit := <-admits
@@ -279,7 +279,7 @@ func TestShutdownJoinsAnAdmittedWebhookRequest(t *testing.T) {
 	release()
 	select {
 	case <-done:
-	case <-time.After(5 * time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("runGateway did not return once the admitted request was released")
 	}
 }
@@ -313,7 +313,7 @@ type joinedDisconnectBroker struct {
 func (b *joinedDisconnectBroker) Disconnect(ctx context.Context) error {
 	select {
 	case <-b.joined:
-	case <-time.After(5 * time.Second):
+	case <-time.After(eventBound):
 	}
 	return b.fakeBroker.Disconnect(ctx)
 }
@@ -370,7 +370,7 @@ func TestAReplyTheStopRefusesIsNotADeliveryFailure(t *testing.T) {
 		if err != nil {
 			t.Fatalf("a clean stop with a request in flight = %v, want nil", err)
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("the gateway did not stop")
 	}
 }
@@ -432,7 +432,7 @@ func TestAReplyFailingAfterTheCallerCancelsIsNotCounted(t *testing.T) {
 		if err != nil {
 			t.Fatalf("a clean stop with a request in flight = %v, want nil", err)
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("the gateway did not stop")
 	}
 }
@@ -466,7 +466,7 @@ func TestARefusalByAClosedClockWhileTheRunIsLiveIsNotCounted(t *testing.T) {
 	cancel()
 	select {
 	case <-done:
-	case <-time.After(10 * time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("the gateway did not stop")
 	}
 }

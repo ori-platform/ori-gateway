@@ -142,7 +142,7 @@ func TestTheConfiguredAuthorityBundleReachesDelivery(t *testing.T) {
 	go func() { done <- runGateway(ctx, "gateway.yaml", deps) }()
 	t.Cleanup(func() { cancel(); <-done })
 
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(eventBound)
 	for evidenceBroker.handlerFor(contracts.EvidenceOutboundTopicFilter) == nil {
 		if time.Now().After(deadline) {
 			t.Fatal("outbound evidence subscription never started")
@@ -156,7 +156,7 @@ func TestTheConfiguredAuthorityBundleReachesDelivery(t *testing.T) {
 	})
 	evidenceBroker.handlerFor(contracts.EvidenceOutboundTopicFilter)("ori/dev-01/evidence/outbound", raw)
 
-	deadline = time.Now().Add(3 * time.Second)
+	deadline = time.Now().Add(eventBound)
 	for delivered.Load() == 0 {
 		if time.Now().After(deadline) {
 			t.Fatal("no delivery reached the authority certified by the configured CA")
@@ -187,7 +187,7 @@ func TestAnUnusableAuthorityBundlePreventsStartup(t *testing.T) {
 			fb := newFakeBroker()
 			deps := baseDeps(t, cfg, fb, &fakeProvider{healthy: true}, newFakeHeartbeat())
 			deps.authorityTrustOwner = tc.owner()
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), eventBound)
 			defer cancel()
 			err := runGateway(ctx, "gateway.yaml", deps)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {

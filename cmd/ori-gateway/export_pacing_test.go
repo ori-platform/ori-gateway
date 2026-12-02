@@ -68,7 +68,7 @@ func TestTheRuntimeExportClientEndsWithTheRun(t *testing.T) {
 	go func() { done <- runGateway(ctx, "gateway.yaml", deps) }()
 	select {
 	case <-fb.subscribed:
-	case <-time.After(2 * time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("gateway did not subscribe")
 	}
 	client := <-built
@@ -77,7 +77,7 @@ func TestTheRuntimeExportClientEndsWithTheRun(t *testing.T) {
 	cancelExport()
 	select {
 	case <-stalling.started:
-	case <-time.After(2 * time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("the export never subscribed")
 	}
 	select {
@@ -91,12 +91,12 @@ func TestTheRuntimeExportClientEndsWithTheRun(t *testing.T) {
 		if err != nil {
 			t.Fatalf("runGateway returned error: %v", err)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("gateway did not stop")
 	}
 	select {
 	case <-stalling.ended:
-	case <-time.After(2 * time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("a stalled export subscribe outlived the run")
 	}
 }
