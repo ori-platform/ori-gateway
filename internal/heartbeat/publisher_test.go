@@ -921,3 +921,60 @@ type persistedMark struct{}
 
 func (persistedMark) Found() (int64, bool) { return 0, false }
 func (persistedMark) Persist(int64) error  { return nil }
+
+// TestHeartbeatIsDegradedWhileThePostureStoreIsUnavailable reports degraded,
+// even before the first publish and with a healthy provider, for exactly as
+// long as the posture store is unavailable (gateway-config/v2 The posture
+// store).
+func TestHeartbeatIsDegradedWhileThePostureStoreIsUnavailable(t *testing.T) {
+	var unavailable atomic.Bool
+	unavailable.Store(true)
+	var payloads [][]byte
+	var mu sync.Mutex
+	publish := func(_ context.Context, payload []byte) error {
+		mu.Lock()
+		payloads = append(payloads, append([]byte(nil), payload...))
+		mu.Unlock()
+		return nil
+	}
+	publisher, err := NewPublisher(publish, stubProvider{name: "echo", healthy: true}, SIMStatus{}, Options{
+		Interval:                20 * time.Millisecond,
+		Logger:                  slog.New(slog.NewTextHandler(io.Discard, nil)),
+		PostureStoreUnavailable: unavailable.Load,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = publisher.Run(t.Context()) }()
+	statusAt := func(i int) string {
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			mu.Lock()
+			if len(payloads) > i {
+				var beat contracts.Heartbeat
+				err := json.Unmarshal(payloads[i], &beat)
+				mu.Unlock()
+				if err != nil {
+					t.Fatal(err)
+				}
+				return beat.Status
+			}
+			mu.Unlock()
+			time.Sleep(5 * time.Millisecond)
+		}
+		t.Fatalf("no heartbeat %d", i)
+		return ""
+	}
+	for i := range 2 {
+		if got := statusAt(i); got != StatusDegraded {
+			t.Fatalf("heartbeat %d status = %q while the store is unavailable, want degraded", i, got)
+		}
+	}
+	unavailable.Store(false)
+	mu.Lock()
+	next := len(payloads) + 1
+	mu.Unlock()
+	if got := statusAt(next); got != StatusHealthy {
+		t.Fatalf("status once the store is available = %q, want healthy", got)
+	}
+}

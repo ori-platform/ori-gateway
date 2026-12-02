@@ -20,6 +20,7 @@ var stateDirectoryRuleMessages = map[string]string{
 	"required_under_auth":           "gateway.state_directory is required when gateway.auth.enabled is true",
 	"absolute":                      "gateway.state_directory must be an absolute path",
 	"separate_from_evidence_queues": "gateway.state_directory must be separate from the evidence queue directories",
+	"required_under_posture":        "gateway.state_directory is required when posture.runtime_keys has an entry",
 }
 
 // TestStateDirectoryVectors loads every gateway-config/v2 state-directory
@@ -85,10 +86,10 @@ func TestStateDirectoryVectors(t *testing.T) {
 				},
 			}
 			if tc.PostureKeys {
-				// One posture key for the configured device: ed25519: and
-				// canonical padded Base64 of 32 raw bytes.
+				// One admitted posture key for the configured device: the
+				// runtime-posture/v1 corpus's test key A.
 				doc["posture"] = map[string]any{"runtime_keys": map[string]any{
-					"site-a-edge-01": "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+					"site-a-edge-01": "ed25519:oFP5/R2BLrQvip3Z6l5J5a58h78zb4/t09QGmWKEJhs=",
 				}}
 			}
 			document, err := yaml.Marshal(doc)

@@ -151,6 +151,15 @@ func RuntimeNodeHeartbeatTopic(deviceID string) (string, error) {
 	return fmt.Sprintf("ori/%s/runtime/heartbeat", deviceID), nil
 }
 
+// RuntimePostureTopic is the device's runtime-posture/v1 record topic
+// (gateway-api/v2 Runtime Posture Record).
+func RuntimePostureTopic(deviceID string) (string, error) {
+	if err := validateMQTTDeviceID(deviceID); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("ori/%s/runtime/posture", deviceID), nil
+}
+
 func EvidenceOutboundTopic(deviceID string) (string, error) {
 	if err := validateMQTTDeviceID(deviceID); err != nil {
 		return "", err

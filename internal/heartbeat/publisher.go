@@ -49,6 +49,7 @@ type Publisher struct {
 	auth         AuthConfig
 	webhook      func() *contracts.WebhookBridgePosture
 	signingClock *mqttauth.SigningClock
+	posture      func() bool
 
 	mu            sync.Mutex
 	everPublished bool
@@ -72,6 +73,10 @@ type Options struct {
 	// gives the publisher its own in-process clock, which never repeats a
 	// value within the process.
 	SigningClock *mqttauth.SigningClock
+	// PostureStoreUnavailable reports whether the runtime-posture/v1 store is
+	// unavailable; while it is, the heartbeat reports degraded. Nil when no
+	// posture key is pinned.
+	PostureStoreUnavailable func() bool
 }
 
 // NewPublisher constructs a supervised heartbeat publisher.
@@ -133,6 +138,7 @@ func NewPublisher(publish PublishFunc, prov ProviderStatus, sim SIMStatus, opts 
 		auth:         opts.Auth,
 		webhook:      opts.WebhookBridge,
 		signingClock: signingClock,
+		posture:      opts.PostureStoreUnavailable,
 	}, nil
 }
 
@@ -302,6 +308,11 @@ func (p *Publisher) status(ctx context.Context) string {
 	// on, and does not stop the heartbeat (gateway-config/v2
 	// gateway.state_directory rule 11).
 	if p.signingClock.Degraded() {
+		return StatusDegraded
+	}
+	// An unavailable posture store is reported, never waited on
+	// (gateway-config/v2 The posture store).
+	if p.posture != nil && p.posture() {
 		return StatusDegraded
 	}
 	if !everPublished {

@@ -23,6 +23,7 @@ const (
 	FamilyEvidenceOutboundAck = "ori/{device_id}/evidence/outbound/ack"
 	FamilyEvidenceInbound     = "ori/{device_id}/evidence/inbound"
 	FamilyEvidenceInboundAck  = "ori/{device_id}/evidence/inbound/ack"
+	FamilyRuntimePosture      = "ori/{device_id}/runtime/posture"
 )
 
 // PayloadMaxima is the Payload Size table: each family's maximum payload
@@ -41,6 +42,7 @@ var PayloadMaxima = map[string]int{
 	FamilyEvidenceOutboundAck: 16384,
 	FamilyEvidenceInbound:     1114112,
 	FamilyEvidenceInboundAck:  16384,
+	FamilyRuntimePosture:      4096,
 }
 
 // ReceivedFamilies are the families the gateway receives, in table order: the
@@ -52,7 +54,13 @@ var ReceivedFamilies = []string{
 	FamilyExportResponse,
 	FamilyEvidenceOutbound,
 	FamilyEvidenceInboundAck,
+	FamilyRuntimePosture,
 }
+
+// RetainedFamilies are the received families gateway-api/v2 publishes
+// retained: a retained message on any other family is refused before its
+// handler runs.
+var RetainedFamilies = []string{FamilyRuntimePosture}
 
 const (
 	// PayloadFloor is the lowest maximum a deployment may configure; every

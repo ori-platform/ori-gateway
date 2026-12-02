@@ -115,6 +115,12 @@ var definedMembers = map[string][]string{
 		"device_id", "encrypted", "encryption", "envelope_digest", "key_id",
 		"local_seq", "mac", "nonce", "scheme", "signature", "signed_at_ms", "v",
 	},
+	FamilyRuntimePosture: {
+		"alert_classes", "auth", "boot_generation", "ciphertext",
+		"commissioned_binding", "deployment_profile", "device_id", "encrypted",
+		"encryption", "issued_at_ms", "key_identity", "nonce", "posture_seq",
+		"release", "scheme", "signature", "signed_at_ms", "v",
+	},
 	FamilyEvidenceInboundAck: {
 		"acknowledged_at_ms", "artifact_digest", "artifact_type", "auth",
 		"ciphertext", "device_id", "encrypted", "encryption", "nonce", "outcome",

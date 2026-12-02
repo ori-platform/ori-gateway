@@ -88,14 +88,14 @@ every consumer reads `HealthSnapshot.Status` (`ok`, `degraded`, `critical`,
 or inconsistent member reads `unknown`, never `ok`.
 
 15. `GW-15` Gateway process startup and shutdown must be ordered and explicit.
-Startup order is config, the gateway state directory (with `gateway.auth`),
-the evidence stores (with evidence), provider, broker connect, optional
+Startup order is config, the gateway state directory (with `gateway.auth` or
+a posture key), the evidence stores (with evidence), provider, broker connect, optional
 modules, heartbeat, dispatcher, then MQTT subscribe; a failed required stage starts
 nothing later. Long-running tasks run under the shared `errgroup` supervisor.
 The decision to stop is one step: it refuses every later broker callback,
-webhook request and posture fetch, stops the signing clock and cancels the
-run; admitted work is then joined. The state directory is released only once
-no mark write is outstanding; at the 5-second quiescence bound the process
+webhook request and posture fetch, stops the signing clock and the posture
+receiver and cancels the run; admitted work is then joined. The state
+directory is released only once no mark or posture store write is outstanding; at the 5-second quiescence bound the process
 exits with status 1 holding it.
 
 16. `GW-16` Public SMS provider ingress must be signed before it reaches
@@ -147,8 +147,8 @@ anywhere but a pin's `Issue` field.
 21. `GW-21` MQTT ingress is bounded before it is read. Every subscription
 belongs to a gateway-api/v2 Payload Size family; the broker wrapper checks
 length, then the device's message and byte rate, before any handler, and a
-refused payload is never parsed or answered. No setting changes a maximum or
-rate. Every required reply fits the 4096-byte floor.
+refused payload is never parsed or answered. Only the runtime posture family
+admits a retained message. No setting changes a maximum or rate. Every required reply fits the 4096-byte floor.
 
 22. `GW-22` A runtime-facing payload has one reading. Every runtime payload,
 and every decrypted export plaintext, is admitted under gateway-api/v2's
@@ -166,6 +166,15 @@ refused stale, future, below the replay floor, then replay, each under its own
 error. Every runtime-gateway envelope outside the evidence path is signed from
 the one shared `mqttauth.SigningClock`, whose mark lives in
 `gateway.state_directory`, owned by `internal/gatewaystate` alone.
+
+25. `GW-25` Runtime posture records are carried, never authored. Each
+runtime-posture/v1 record is judged in `internal/posture` alone, under the key
+`posture.runtime_keys` pins (never learned from MQTT), and its exact bytes are
+carried in site health `posture_record`; it is never re-serialised, re-signed,
+answered, or read as status or authority. Held state lives in the posture
+store in `gateway.state_directory`; while the store is unavailable every
+pinned device reads `unknown(store_unavailable)` and the gateway reports
+`degraded`, but still starts.
 
 ## Verification
 

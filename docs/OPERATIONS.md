@@ -932,3 +932,67 @@ replay floor was raised past the gateway's earlier signing times refuses the
 gateway's messages as `before_replay_floor` until its own clock passes that
 floor, at most 5 minutes.
 
+
+## A runtime's posture record reads unknown or stale
+
+Each node in site health carries `posture_record`, the gateway's view of the
+runtime's signed runtime-posture/v1 record. `record_b64` is the runtime's
+exact bytes; `state`, `reason`, `received_at_ms`, `last_refusal` and
+`last_refusal_at_ms` are the gateway's own assertions. None of it says what
+the runtime may do: a `current` record is not protection, actuation
+availability or authority, and it never changes the node's status.
+
+**Pinning a key.** The gateway verifies a device's records only under the key
+pinned for it in its configuration, and learns no key any other way:
+
+```yaml
+gateway:
+  state_directory: /var/lib/ori-gateway/state # required once a key is pinned
+posture:
+  runtime_keys:
+    site-a-edge-01: "ed25519:<canonical padded Base64 of the 32-byte key>"
+```
+
+Read the key at the runtime device itself, through its operator socket's
+`runtime_device_key` operation, and copy it in. A pin is refused at load
+naming its rule: `unknown_device` (not in `gateway.device_ids`),
+`malformed_key`, `inadmissible_key` (a key no Ed25519 holder can own, such as
+one of small order) or `duplicate_key` (two devices with one key, or a key and
+its negation). A changed pin takes effect at the next start, and changing it
+never resets what the gateway holds under any key.
+
+**What the states mean.**
+
+- `unknown(no_pinned_key)`: no key is pinned for the device.
+- `unknown(no_record)`: no record has been accepted under the pinned key. If
+  `last_refusal` is `key_mismatch`, the runtime signs under another key, as
+  after its evidence key was rotated or its sealed key remade: read the key
+  again at the device and re-pin it.
+- `unknown(lower_tuple_seen)` or `unknown(conflict)`: a validly signed record
+  arrived that is older than, or contradicts, the one held. It holds across
+  restarts until a newer record is accepted under that key. A runtime whose
+  store was restored from a backup shows it until its counters pass the held
+  record's; a broker session that queued records while the gateway was away
+  can show it briefly.
+- `stale`: the held record is older than 15 minutes, or was received before
+  the gateway's last restart. It stays `stale` until a fresh record is
+  accepted. A running runtime's next refresh becomes due no later than 60
+  seconds after its previous submission, but its submission and delivery can
+  come later, and a volume drop or delay can postpone acceptance further, so
+  the contract bounds no interval between records. Check that the runtime
+  runs with evidence and gateway authentication on (no posture key or signing
+  clock, no record), and that its clock is within 5 minutes of the gateway's
+  (`last_refusal` `stale_timestamp` or `future_timestamp`).
+- `unknown(store_unavailable)` for every pinned device, with the gateway
+  `degraded`: the posture store `.ori-runtime-posture-v1` in the state
+  directory cannot be read or written. The log says which:
+  `WARN posture store unavailable: unreadable`, `...: a write failed` or
+  `...: a write is still outstanding at its bound`. The gateway keeps running
+  and retries every second; `INFO posture store available again` ends it. A
+  store that does not parse stays unreadable: the only recovery is to stop the
+  gateway and remove the file, which forgets every held record and sticky
+  reason (a validly signed record from the last 5 minutes it had superseded is
+  then accepted once).
+
+Counts of refusals and verdicts, by reason only, are logged at most once a
+minute as `INFO posture record counts since start`.
