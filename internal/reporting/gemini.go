@@ -160,6 +160,9 @@ func buildGeminiWeeklyPrompt(input WeeklyReportInput) (string, error) {
 		"Write a concise weekly energy report for the business owner. Focus on cost, reliability, likely causes, and practical next actions. " +
 		"If runtime posture warnings are present, explain them as operational reliability risks without exposing secrets or internal implementation details. " +
 		"Do not claim that physical actions were taken unless they appear in the action log. " +
+		"Each sensor row's ProducerTime says what its StartMS and EndMS are: reported means when the value was measured; " +
+		"not_reported means when the value reached the runtime, never when it was measured; unknown means a time of unstated basis. " +
+		"Never say a not_reported or unknown time is when a value was measured. " +
 		"Use plain language and keep it under 350 words.\n\n" +
 		"Structured weekly input JSON:\n" + string(encoded), nil
 }

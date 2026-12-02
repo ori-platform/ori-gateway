@@ -70,11 +70,12 @@ func TestLlamaCppProviderCompletion(t *testing.T) {
 	req := validReasoningRequest()
 	req.Prompt = "Unicode test: ẹrọ ⚡"
 	req.Context = contracts.ReasoningContext{
-		Value:     247.3,
-		Unit:      "A",
-		Timestamp: 1_800_000_000_000,
+		Value:        247.3,
+		Unit:         "A",
+		Timestamp:    1_800_000_000_000,
+		ProducerTime: contracts.ProducerTimeReported,
 		History: []contracts.HistoryPoint{
-			{Value: 220.1, Timestamp: 1_799_999_940_000, ReceivedAtMS: 1_799_999_940_250},
+			{Value: 220.1, Timestamp: 1_799_999_940_000, ReceivedAtMS: 1_799_999_940_250, ProducerTime: contracts.ProducerTimeReported},
 		},
 	}
 	resp, err := p.Reason(context.Background(), req)
