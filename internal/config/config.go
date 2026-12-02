@@ -325,7 +325,7 @@ type fileConfig struct {
 type fileGatewayConfig struct {
 	BrokerURL          string                  `yaml:"broker_url"`
 	DeviceIDs          []string                `yaml:"device_ids"`
-	HeartbeatIntervalS *int                    `yaml:"heartbeat_interval_s"`
+	HeartbeatIntervalS *strictInt              `yaml:"heartbeat_interval_s"`
 	Auth               GatewayAuthConfig       `yaml:"auth"`
 	Custody            GatewayCustodyConfig    `yaml:"custody"`
 	Encryption         GatewayEncryptionConfig `yaml:"encryption"`
@@ -334,42 +334,42 @@ type fileGatewayConfig struct {
 
 type fileProviderConfig struct {
 	Name      string         `yaml:"name"`
-	TimeoutMS *int           `yaml:"timeout_ms"`
+	TimeoutMS *strictInt     `yaml:"timeout_ms"`
 	LlamaCpp  LlamaCppConfig `yaml:"llama_cpp"`
 	CloudLLM  CloudLLMConfig `yaml:"cloud_llm"`
 }
 
 type fileWebhookBridgeConfig struct {
-	Enabled             bool     `yaml:"enabled"`
-	ListenAddr          string   `yaml:"listen_addr"`
-	Path                string   `yaml:"path"`
-	TargetURL           string   `yaml:"target_url"`
-	ProviderSourceCIDRs []string `yaml:"provider_source_cidrs"`
-	RuntimeTokenEnv     string   `yaml:"runtime_token_env"`
-	HMACSecretEnv       string   `yaml:"hmac_secret_env"`
-	RequestTimeoutMS    *int     `yaml:"request_timeout_ms"`
-	MaxBodyBytes        *int64   `yaml:"max_body_bytes"`
-	SenderPerMinute     *int     `yaml:"sender_per_minute"`
-	SenderBurst         *int     `yaml:"sender_burst"`
-	GlobalPerMinute     *int     `yaml:"global_per_minute"`
-	GlobalBurst         *int     `yaml:"global_burst"`
-	MaxSenders          *int     `yaml:"max_senders"`
+	Enabled             bool         `yaml:"enabled"`
+	ListenAddr          string       `yaml:"listen_addr"`
+	Path                string       `yaml:"path"`
+	TargetURL           string       `yaml:"target_url"`
+	ProviderSourceCIDRs []string     `yaml:"provider_source_cidrs"`
+	RuntimeTokenEnv     string       `yaml:"runtime_token_env"`
+	HMACSecretEnv       string       `yaml:"hmac_secret_env"`
+	RequestTimeoutMS    *strictInt   `yaml:"request_timeout_ms"`
+	MaxBodyBytes        *strictInt64 `yaml:"max_body_bytes"`
+	SenderPerMinute     *strictInt   `yaml:"sender_per_minute"`
+	SenderBurst         *strictInt   `yaml:"sender_burst"`
+	GlobalPerMinute     *strictInt   `yaml:"global_per_minute"`
+	GlobalBurst         *strictInt   `yaml:"global_burst"`
+	MaxSenders          *strictInt   `yaml:"max_senders"`
 }
 
 type fileEvidenceConfig struct {
-	Enabled              bool   `yaml:"enabled"`
-	QueueDirectory       string `yaml:"queue_directory"`
-	ReturnQueueDirectory string `yaml:"return_queue_directory"`
-	MaxItems             *int   `yaml:"max_items"`
-	MaxBytes             *int64 `yaml:"max_bytes"`
-	RetryIntervalS       *int   `yaml:"retry_interval_s"`
-	BackoffBaseS         *int   `yaml:"backoff_base_s"`
-	BackoffMaxS          *int   `yaml:"backoff_max_s"`
-	StoreProbeIntervalS  *int   `yaml:"store_probe_interval_s"`
-	EndpointEnv          string `yaml:"endpoint_env"`
-	ClientIDEnv          string `yaml:"client_id_env"`
-	SecretEnv            string `yaml:"secret_env"`
-	AuthorityCAFile      string `yaml:"authority_ca_file"`
+	Enabled              bool         `yaml:"enabled"`
+	QueueDirectory       string       `yaml:"queue_directory"`
+	ReturnQueueDirectory string       `yaml:"return_queue_directory"`
+	MaxItems             *strictInt   `yaml:"max_items"`
+	MaxBytes             *strictInt64 `yaml:"max_bytes"`
+	RetryIntervalS       *strictInt   `yaml:"retry_interval_s"`
+	BackoffBaseS         *strictInt   `yaml:"backoff_base_s"`
+	BackoffMaxS          *strictInt   `yaml:"backoff_max_s"`
+	StoreProbeIntervalS  *strictInt   `yaml:"store_probe_interval_s"`
+	EndpointEnv          string       `yaml:"endpoint_env"`
+	ClientIDEnv          string       `yaml:"client_id_env"`
+	SecretEnv            string       `yaml:"secret_env"`
+	AuthorityCAFile      string       `yaml:"authority_ca_file"`
 	// DeviceCarriage is decoded as supplied; a value that is not a map of
 	// strings fails the decode rather than reading as legacy.
 	DeviceCarriage map[string]string `yaml:"device_carriage"`
@@ -384,6 +384,7 @@ func Load(path string) (Config, error) {
 
 	var raw fileConfig
 	if err := yaml.Unmarshal(data, &raw); err != nil {
+		err = nameStrictIntKey(data, err)
 		return Config{}, fmt.Errorf("parse config %q: %w", path, err)
 	}
 
@@ -514,21 +515,21 @@ func (f *fileConfig) normalize() (Config, error) {
 
 	if f.Gateway.HeartbeatIntervalS == nil {
 		cfg.Gateway.HeartbeatIntervalS = DefaultHeartbeatIntervalS
-	} else if v := *f.Gateway.HeartbeatIntervalS; v < MinHeartbeatIntervalS || v > MaxHeartbeatIntervalS {
+	} else if v := int(*f.Gateway.HeartbeatIntervalS); v < MinHeartbeatIntervalS || v > MaxHeartbeatIntervalS {
 		// gateway-config/v2: an integer from 1 to 30, refused outside that
 		// range and never clamped. The ceiling is a third of the runtime's
 		// 90-second gateway heartbeat TTL floor.
 		return Config{}, fmt.Errorf("gateway.heartbeat_interval_s must be an integer from %d to %d, got %d", MinHeartbeatIntervalS, MaxHeartbeatIntervalS, v)
 	} else {
-		cfg.Gateway.HeartbeatIntervalS = *f.Gateway.HeartbeatIntervalS
+		cfg.Gateway.HeartbeatIntervalS = int(*f.Gateway.HeartbeatIntervalS)
 	}
 
 	if f.Provider.TimeoutMS == nil {
 		cfg.Provider.TimeoutMS = DefaultProviderTimeoutMS
-	} else if *f.Provider.TimeoutMS <= 0 {
+	} else if int(*f.Provider.TimeoutMS) <= 0 {
 		return Config{}, fmt.Errorf("provider.timeout_ms must be positive")
 	} else {
-		cfg.Provider.TimeoutMS = *f.Provider.TimeoutMS
+		cfg.Provider.TimeoutMS = int(*f.Provider.TimeoutMS)
 	}
 
 	if cfg.Provider.Name == "" {
@@ -574,29 +575,29 @@ func (f *fileConfig) normalize() (Config, error) {
 func normalizeEvidence(raw fileEvidenceConfig) EvidenceConfig {
 	maxItems := DefaultEvidenceMaxItems
 	if raw.MaxItems != nil {
-		maxItems = *raw.MaxItems
+		maxItems = int(*raw.MaxItems)
 	}
 	maxBytes := DefaultEvidenceMaxBytes
 	if raw.MaxBytes != nil {
-		maxBytes = *raw.MaxBytes
+		maxBytes = int64(*raw.MaxBytes)
 	}
 	retry := DefaultEvidenceRetryS
 	if raw.RetryIntervalS != nil {
-		retry = *raw.RetryIntervalS
+		retry = int(*raw.RetryIntervalS)
 	}
 	// Unset, the base is the delivery interval and the bound is five minutes
 	// or the base, whichever is longer; set, they are validated as given.
 	base := retry
 	if raw.BackoffBaseS != nil {
-		base = *raw.BackoffBaseS
+		base = int(*raw.BackoffBaseS)
 	}
 	bound := max(DefaultEvidenceBackoffMaxS, base)
 	if raw.BackoffMaxS != nil {
-		bound = *raw.BackoffMaxS
+		bound = int(*raw.BackoffMaxS)
 	}
 	probe := DefaultEvidenceStoreProbeIntervalS
 	if raw.StoreProbeIntervalS != nil {
-		probe = *raw.StoreProbeIntervalS
+		probe = int(*raw.StoreProbeIntervalS)
 	}
 	return EvidenceConfig{
 		StoreProbeIntervalS:  probe,
@@ -791,11 +792,11 @@ func normalizeProviderStrings(provider ProviderConfig) ProviderConfig {
 func normalizeWebhookBridge(raw fileWebhookBridgeConfig) WebhookBridgeConfig {
 	requestTimeoutMS := DefaultWebhookBridgeRequestTimeoutMS
 	if raw.RequestTimeoutMS != nil {
-		requestTimeoutMS = *raw.RequestTimeoutMS
+		requestTimeoutMS = int(*raw.RequestTimeoutMS)
 	}
 	maxBodyBytes := int64(DefaultWebhookBridgeMaxBodyBytes)
 	if raw.MaxBodyBytes != nil {
-		maxBodyBytes = *raw.MaxBodyBytes
+		maxBodyBytes = int64(*raw.MaxBodyBytes)
 	}
 	cidrs := make([]string, 0, len(raw.ProviderSourceCIDRs))
 	for _, cidr := range raw.ProviderSourceCIDRs {
@@ -822,11 +823,11 @@ func normalizeWebhookBridge(raw fileWebhookBridgeConfig) WebhookBridgeConfig {
 	}
 }
 
-func intOrDefault(value *int, fallback int) int {
+func intOrDefault(value *strictInt, fallback int) int {
 	if value == nil {
 		return fallback
 	}
-	return *value
+	return int(*value)
 }
 
 func defaultIfBlank(value string, fallback string) string {
