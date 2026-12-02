@@ -149,7 +149,8 @@ belongs to a gateway-api/v2 Payload Size family; the broker wrapper checks
 length, then the device's message and byte rate, then what the device may
 hold of the family, before the member rule and any handler, and a refused
 payload is never parsed or answered. Only the runtime posture family admits a
-retained message. No setting changes a maximum or rate. Every required reply
+retained message. Provider calls are bounded site-wide per provider, waiting
+inside the request's own timeout. No setting changes a maximum, rate or bound. Every required reply
 fits the 4096-byte floor.
 
 22. `GW-22` A runtime-facing payload has one reading. Every runtime payload,

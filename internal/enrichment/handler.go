@@ -16,9 +16,22 @@ import (
 	"github.com/ori-platform/ori-gateway/internal/broker"
 	"github.com/ori-platform/ori-gateway/internal/contracts"
 	"github.com/ori-platform/ori-gateway/internal/mqttauth"
+	"github.com/ori-platform/ori-gateway/internal/providercap"
 )
 
 const defaultPublishTimeout = 5 * time.Second
+
+// The site-wide bounds on enrichment provider calls, chosen for a Pi-class
+// host and owned by the gateway: no request, payload or configuration raises
+// them. Enrichment follows an operator's Tier C proposal, so it is rarer and
+// slower than reasoning: two calls run at once and eight more may wait, the
+// waiting bound being the gateway's whole backlog for the family. A request
+// that finds both full is answered at once with the correlated error
+// response.
+const (
+	maxProviderCalls   = 2
+	maxWaitingRequests = 8
+)
 
 var (
 	errProviderPanic = errors.New("provider panic")
@@ -60,6 +73,7 @@ type Handler struct {
 	signingSecret  string
 	now            func() time.Time
 	signingClock   *mqttauth.SigningClock
+	limiter        *providercap.Limiter
 }
 
 // NewHandler constructs a Tier C enrichment handler.
@@ -98,6 +112,7 @@ func NewHandler(publisher Publisher, provider Provider, opts Options) (*Handler,
 		signingSecret:  signingSecret,
 		now:            now,
 		signingClock:   signingClockOrOwn(opts.SigningClock, now),
+		limiter:        providercap.New(contracts.FamilyEnrichmentRequest, maxProviderCalls, maxWaitingRequests, logger),
 	}, nil
 }
 
@@ -155,6 +170,8 @@ func (h *Handler) HandleRequest(ctx context.Context, topic string, payload []byt
 
 func (h *Handler) callProvider(ctx context.Context, req contracts.TierCEnrichmentRequest) (resp contracts.TierCEnrichmentResponse, err error) {
 	providerTimeout := time.Duration(req.TimeoutMS) * time.Millisecond
+	// The budget starts here, before a slot is taken: waiting for one and the
+	// call spend the same deadline.
 	providerCtx, cancel := context.WithTimeout(ctx, providerTimeout)
 	defer cancel()
 
@@ -163,6 +180,11 @@ func (h *Handler) callProvider(ctx context.Context, req contracts.TierCEnrichmen
 			err = fmt.Errorf("%w: %v", errProviderPanic, recovered)
 		}
 	}()
+	release, err := h.limiter.Acquire(providerCtx)
+	if err != nil {
+		return contracts.TierCEnrichmentResponse{}, err
+	}
+	defer release()
 	return h.provider.EnrichTierC(providerCtx, req)
 }
 
