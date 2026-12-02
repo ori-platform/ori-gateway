@@ -32,6 +32,7 @@ const (
 	exportTypeTierCDecisionLog = "tier_c_decision_log"
 	exportTypeReasoningLog     = "reasoning_log"
 	maxExportPages             = 100
+	pageTokenInvalid           = "page_token_invalid"
 	// defaultExportWait bounds each export request: from publishing it until
 	// a verified response arrives (gateway-api/v2 Export Auth Envelope). With
 	// maxExportPages it bounds an export as a whole.
@@ -419,11 +420,25 @@ func (c *MQTTClient) exportAll(ctx context.Context, base exportRequest) ([]map[s
 	var all []map[string]any
 	pageToken := ""
 	seenPageTokens := make(map[string]bool)
+	restarted := false
+	// The restart spends this loop's page bound, so it adds no request or
+	// wait beyond the export's own.
 	for range maxExportPages {
 		base.PageToken = pageToken
 		resp, err := c.requestPage(ctx, base)
 		if err != nil {
 			return nil, err
+		}
+		// gateway-api/v2 Page Order: a refused token begins the traversal
+		// again once, from an empty token, with the rows and tokens
+		// collected so far discarded; a second one, or any other error,
+		// fails the export.
+		if resp.Error == pageTokenInvalid && !restarted {
+			restarted = true
+			all = nil
+			pageToken = ""
+			seenPageTokens = make(map[string]bool)
+			continue
 		}
 		if resp.Error != "" {
 			return nil, fmt.Errorf("runtimeclient: runtime export %s failed: %s", base.ExportType, resp.Error)

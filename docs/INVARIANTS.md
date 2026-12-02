@@ -787,7 +787,13 @@ an array of objects, `next_page_token` not a string, `complete` not a boolean,
 or `error` neither null nor a non-empty string (a present `null` has the type
 null) fails it the same way, judged on the page's JSON after decryption. The page count of one export is
 bounded, so no caller waits on an export without a bound (gateway-api/v2
-Export Auth Envelope). Verified by
+Export Auth Envelope). A page whose `error` is exactly `page_token_invalid`
+restarts the traversal once from an empty token, discarding every row and
+token collected; a second one, any other error, or a token already seen since
+the traversal last began fails the export (Page Order). The restart is one
+more page of the same bounded loop and adds no wait. Verified by
+`TestExportTraversalFollowsTheTokensGatewayVectors`,
+`TestTheRestartSpendsTheExportsPageBound`,
 `TestAForgedExportResponseLeavesTheExchangePending`,
 `TestASilentRuntimeEndsTheExportAtItsBound`,
 `TestAStalledSubscribeOrPublishEndsAtTheBound`,
