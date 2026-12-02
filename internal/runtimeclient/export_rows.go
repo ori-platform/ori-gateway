@@ -48,6 +48,12 @@ func readSensorTime(item map[string]any) (basis contracts.ProducerTime, verdict 
 // action_taken is coalesced and dispatch otherwise. A row that fails a check
 // is classified by the first that fails, is no act and resolves nothing.
 func classifyActionRow(item map[string]any) (entry ActionLogEntry) {
+	// A row carries its record_key, once it is a usable string, whatever
+	// check the row fails, its record_kind's included: a key two rows of a
+	// traversal carry resolves nothing.
+	if key, ok := item["record_key"].(string); ok && key != "" {
+		entry.RecordKey = key
+	}
 	rawKind, hasKind := item["record_kind"]
 	if hasKind {
 		kind, ok := rawKind.(string)
@@ -56,11 +62,6 @@ func classifyActionRow(item map[string]any) (entry ActionLogEntry) {
 			return entry
 		}
 		entry.RecordKind = kind
-		// The key is kept once it is a usable string, whatever check the row
-		// fails later: a key two rows of a traversal carry resolves nothing.
-		if key, ok := item["record_key"].(string); ok && key != "" {
-			entry.RecordKey = key
-		}
 		if verdict := checkContributorMembers(item, entry); verdict != "" {
 			entry.RecordKind = ""
 			entry.Verdict = verdict

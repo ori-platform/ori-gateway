@@ -272,3 +272,31 @@ func TestAnAbsentProducerTimeNeverReadsAsReported(t *testing.T) {
 		t.Fatalf("an absent producer_time read as %q", got.ProducerTime)
 	}
 }
+
+// TestARowThatFailsACheckStillCarriesItsRecordKey: a key more than one row of
+// the traversal carries is unresolved, and a row carries its record_key
+// whatever check it fails, an invalid record_kind included, and also when it
+// sends no record_kind at all. No corpus case covers it.
+func TestARowThatFailsACheckStillCarriesItsRecordKey(t *testing.T) {
+	const key = "00000000000000000000000000000001"
+	row := func(fields string) json.RawMessage {
+		return json.RawMessage(`{"action_name":"trip_relay","tier":"D","timestamp":1717000000950,` + fields + `}`)
+	}
+	dispatch := row(`"executed":true,"action_taken":"trip_relay","record_kind":"dispatch","record_key":"` + key + `","contributed_to":null`)
+	contributor := row(`"executed":false,"action_taken":"coalesced","record_kind":"contributor","record_key":"00000000000000000000000000000002","contributed_to":"` + key + `"`)
+	for name, second := range map[string]json.RawMessage{
+		"an invalid record_kind": row(`"executed":true,"action_taken":"trip_relay","record_kind":"bogus","record_key":"` + key + `","contributed_to":null`),
+		"no record_kind":         row(`"executed":true,"action_taken":"trip_relay","record_key":"` + key + `"`),
+	} {
+		t.Run(name, func(t *testing.T) {
+			rows := actionRows(t, []json.RawMessage{dispatch, contributor, second})
+			if resolved := ResolveContributors(rows); len(resolved) != 0 {
+				t.Fatalf("resolved %v; a key two rows carry must stay unresolved", resolved)
+			}
+		})
+	}
+	// Without the second carrier the contributor resolves to its holder.
+	if resolved := ResolveContributors(actionRows(t, []json.RawMessage{dispatch, contributor})); resolved[1] != 0 || len(resolved) != 1 {
+		t.Fatalf("resolved %v, want the contributor's holder", resolved)
+	}
+}
