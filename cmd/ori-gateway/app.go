@@ -326,6 +326,11 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 	// is released last, once every signer has stopped and no write of the
 	// mark is outstanding. When that cannot be reached within the quiescence
 	// bound, the process ends without releasing it (rule 13).
+	// One count of size and volume refusals for every broker client, projected
+	// as the site's mqtt_ingress posture. The posture receiver's own queue
+	// counts its overflow here too.
+	ingress := broker.NewIngressStats(deps.logger)
+
 	signingClock := mqttauth.NewSigningClock(deps.now, deps.logger)
 	stopSigning := func() {}
 	// The posture receiver serves every configured device. With no key
@@ -335,6 +340,7 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 		Pins:   posture.Pins{Devices: cfg.Gateway.DeviceIDs, Keys: cfg.Posture.RuntimeKeys},
 		Logger: deps.logger,
 		Now:    deps.now,
+		Drop:   func(length int) { ingress.Drop(contracts.FamilyRuntimePosture, length) },
 	}
 	var postureService *posture.Service
 	if cfg.Gateway.Auth.Enabled || len(cfg.Posture.RuntimeKeys) > 0 {
@@ -511,9 +517,6 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 	// gateway-config/v2 gateway.state_directory rule 13).
 	callbacks := newCallbackGate()
 
-	// One count of size and volume refusals for every broker client, projected
-	// as the site's mqtt_ingress posture.
-	ingress := broker.NewIngressStats(deps.logger)
 	rawClient, err := deps.newBroker(broker.Options{
 		BrokerURL: cfg.Gateway.BrokerURL,
 		ClientID:  defaultClientID,
