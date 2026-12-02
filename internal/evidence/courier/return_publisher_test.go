@@ -125,11 +125,11 @@ func TestReceiverStateRefusalDoesNotRetireOrShortLoop(t *testing.T) {
 	if err := publisher.HandleAck("ori/site-a-edge-01/evidence/inbound/ack", payload); err != nil {
 		t.Fatal(err)
 	}
-	if sink.Len() != 1 || publisher.heldID == "" {
+	if sink.Len() != 1 || publisher.heldFor("site-a-edge-01") == "" {
 		t.Fatal("receiver-state refusal retired or kept short-looping the artifact")
 	}
 	publisher.ReceiverStateChanged("site-a-edge-01")
-	if publisher.heldID != "" {
+	if publisher.heldFor("site-a-edge-01") != "" {
 		t.Fatal("receiver state change did not make the retained artifact eligible for retry")
 	}
 	select {
@@ -170,11 +170,11 @@ func TestAnOutcomeOutsideTheGrammarIsHeldNeverRetired(t *testing.T) {
 	if err := publisher.HandleAck("ori/site-a-edge-01/evidence/inbound/ack", payload); !errors.Is(err, ErrUnrecognisedInboundReason) {
 		t.Fatalf("HandleAck = %v, want the acknowledgement held", err)
 	}
-	if sink.Len() != 1 || publisher.heldID == "" {
+	if sink.Len() != 1 || publisher.heldFor("site-a-edge-01") == "" {
 		t.Fatal("an acknowledgement outside the grammar retired the head or did not hold it")
 	}
 	publisher.ReceiverStateChanged("site-a-edge-01")
-	if sink.Len() != 1 || publisher.heldID != "" {
+	if sink.Len() != 1 || publisher.heldFor("site-a-edge-01") != "" {
 		t.Fatal("a receiver state change did not release the hold, or retired the head")
 	}
 }
@@ -388,4 +388,11 @@ func TestADecisionWithAnAmbiguousAuthenticatorRetiresNothing(t *testing.T) {
 	if err := publisher.HandleAck("ori/site-a-edge-01/evidence/inbound/ack", payload); err != nil || sink.Len() != 0 {
 		t.Fatalf("the exact decision = %v with %d queued; want it applied", err, sink.Len())
 	}
+}
+
+// heldFor is the queue entry held on deviceID's lane, or "".
+func (p *ReturnPublisher) heldFor(deviceID string) string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.held[deviceID]
 }

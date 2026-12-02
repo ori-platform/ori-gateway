@@ -4,6 +4,7 @@
 package courier
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -151,10 +152,21 @@ func TestAnotherDevicesHandoffNeverReleasesAHold(t *testing.T) {
 	if r.sink.Len() != before+1 {
 		t.Fatal("edge-02's custody return was not queued")
 	}
-	if len(carried) != 0 {
-		t.Fatalf("edge-02's handoff released edge-01's hold and carried %d envelopes", len(carried))
+	// edge-02's own custody return is carried on its own lane; edge-01's held
+	// head is not.
+	if len(carried) != 1 || !bytes.Contains(carried[0], []byte(`"device_id":"`+otherRigDevice+`"`)) {
+		t.Fatalf("edge-02's handoff released edge-01's hold or carried nothing of its own: %d envelopes", len(carried))
 	}
-	r.held()
+	// edge-02's unacknowledged custody return is re-sent on the interval; the
+	// held head of edge-01 is not.
+	for range 3 {
+		for _, payload := range r.interval() {
+			if bytes.Contains(payload, []byte(`"device_id":"`+rigDevice+`"`)) {
+				t.Fatal("a held head was carried on the retry interval")
+			}
+		}
+	}
+	r.headKept()
 	if got := in.lanes.woken(); !slices.Equal(got, []string{otherRigDevice}) {
 		t.Fatalf("lanes woken = %v, want edge-02's alone", got)
 	}

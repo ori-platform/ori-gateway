@@ -707,6 +707,7 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 			return fmt.Errorf("construct evidence return publisher: %w", err)
 		}
 		returnPublisher.SetLogger(deps.logger)
+		returnPublisher.SetDevices(cfg.Gateway.DeviceIDs)
 		evidenceIngress.SetReturnNotifier(returnPublisher.Notify)
 		evidenceIngress.SetHandoff(courier.Handoff(evidenceWorker, returnPublisher))
 		evidenceIngress.SetFaultRecorder(evidenceFaults)

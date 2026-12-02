@@ -465,6 +465,32 @@ holds, retires or classifies an artifact by its declared `v`, so a version it
 does not know is admitted and delivered and the evidence authority alone decides
 version support. Verified by `TestAVersionTheCourierDoesNotKnowIsAdmittedAndDelivered`.
 
+Return order is per device (`gateway-evidence-carriage/v1`). The return
+publisher carries one head for each configured device, the oldest queued
+authority artifact for that `device_id` (`DurableQueue.PeekDevice`), so an
+unacknowledged, held or unencodable head for one device never delays another.
+A non-retiring refusal holds that device's head alone; only a newly admitted
+artifact from that device (`ReceiverStateChanged(deviceID)`) or a restart
+releases it. The duplicate-publish guard and the re-send every
+`evidence.retry_interval_s`, in a newly signed envelope, are per device. An
+acknowledgement is matched to its own device's head by `device_id`,
+`artifact_type` and `artifact_digest` under the publisher's lock. A device
+outside `gateway.device_ids` has a paused lane: its entries, order and head stay
+in the return store, never deleted, and nothing is published from it, retried on
+it or processed for it, including an acknowledgement; an artifact staged for it
+joins the lane after its entries, and when the same `device_id` is configured
+again its lane resumes from its head, an entry published before the removal
+being redelivered in a newly signed envelope. No state is added: the paused lane
+is the queue's own entries. This revision raises no fault for a paused lane, as
+the contract states. Authority artifacts a device's declared carriage contract
+cannot carry, kept outside every lane with `return_path_incompatible`, are not
+implemented, and those return-path sequences run as pinned expected failures.
+Verified by `TestReturnPublisherUnacknowledgedHeadDoesNotDelayAnotherDevice`,
+`TestReturnPublisherRefusalHoldsOnlyItsDevice`,
+`TestReturnPublisherKeepsPerDeviceOrder`,
+`TestARemovedDevicesReturnsAreKeptAndNeverDelayAnother` and
+`TestReturnPathSequencesAreReplayed`.
+
 A head the evidence authority refuses terminally is held and never discarded,
 and the running process never re-sends it. The hold is persisted beside its
 queue record, validated on load, and restored at startup without a delivery

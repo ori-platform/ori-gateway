@@ -175,9 +175,9 @@ func TestAnInboundMessageTheMemberRuleRefusesIsNeverPublished(t *testing.T) {
 }
 
 // TestAHeadThatCanNeverBeCarriedIsLoggedOnce stages, as code before the
-// member rule could, an artifact the rule refuses ahead of a clean one: the
-// publisher carries neither, and logs the stuck head once, with no member
-// value.
+// member rule could, an artifact the rule refuses for one device and a clean
+// one for another: the publisher carries only the clean one, and logs the stuck
+// head once, with no member value.
 func TestAHeadThatCanNeverBeCarriedIsLoggedOnce(t *testing.T) {
 	sink, err := OpenDurableAuthoritySink(QueueOptions{Directory: filepath.Join(t.TempDir(), "ret"), MaxItems: 10, MaxBytes: 1 << 20})
 	if err != nil {
@@ -205,8 +205,9 @@ func TestAHeadThatCanNeverBeCarriedIsLoggedOnce(t *testing.T) {
 			t.Fatalf("publishHead = %v, want the head refused under the member rule", err)
 		}
 	}
-	if published != 0 || sink.Len() != 2 {
-		t.Fatalf("%d published, %d staged; want nothing published and both kept", published, sink.Len())
+	// The stuck head blocks only its own device: dev-b's clean artifact is carried once.
+	if published != 1 || sink.Len() != 2 {
+		t.Fatalf("%d published, %d staged; want only dev-b's carried and both kept", published, sink.Len())
 	}
 	text := logs.String()
 	if strings.Count(text, "can never be carried") != 1 || strings.Contains(text, "secret-value") {
