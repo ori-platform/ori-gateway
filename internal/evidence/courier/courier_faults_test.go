@@ -248,7 +248,7 @@ func TestFaultDegradesWithoutBlocking(t *testing.T) {
 // fields alone, on both hops.
 func TestAcceptanceOfAnUnknownVersionRetiresAndReturnsItsReceipt(t *testing.T) {
 	q := openTestQueue(t, 10, 1<<20)
-	if _, err := q.Enqueue(ArtifactDeliveryEnvelope, []byte(`{"v":2,"device_id":"dev-a","local_seq":1,"new":true}`)); err != nil {
+	if _, err := q.Enqueue(ArtifactDeliveryEnvelope, []byte(`{"v":2,"anchor_epoch_id":"sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a","device_id":"dev-a","local_seq":1,"new":true}`)); err != nil {
 		t.Fatal(err)
 	}
 	sink, err := OpenDurableAuthoritySink(QueueOptions{Directory: filepath.Join(t.TempDir(), "ret"), MaxItems: 10, MaxBytes: 1 << 20})
@@ -283,10 +283,10 @@ func TestAVersionTheCourierDoesNotKnowIsAdmittedAndDelivered(t *testing.T) {
 		kind     string
 		artifact []byte
 	}{
-		{"checkpoint", []byte(`{"v":2,"device_id":"dev-a","high_water_seq":1,"new_field":{"x":1}}`)},
-		{"checkpoint", []byte(`{"v":"two","device_id":"dev-a","high_water_seq":2}`)},
-		{"checkpoint", []byte(`{"device_id":"dev-a","high_water_seq":3}`)},
-		{"delivery_envelope", []byte(`{"v":7,"device_id":"dev-a","local_seq":4}`)},
+		{"checkpoint", []byte(`{"v":2,"anchor_epoch_id":"sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a","device_id":"dev-a","high_water_seq":1,"new_field":{"x":1}}`)},
+		{"checkpoint", []byte(`{"v":"two","anchor_epoch_id":"sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a","device_id":"dev-a","high_water_seq":2}`)},
+		{"checkpoint", []byte(`{"anchor_epoch_id":"sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a","device_id":"dev-a","high_water_seq":3}`)},
+		{"delivery_envelope", []byte(`{"v":7,"anchor_epoch_id":"sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a","device_id":"dev-a","local_seq":4}`)},
 	} {
 		if err := f.handoff(t, tc.kind, tc.artifact); err != nil {
 			t.Fatal(err)
@@ -310,7 +310,7 @@ func TestAVersionTheCourierDoesNotKnowIsAdmittedAndDelivered(t *testing.T) {
 	}
 
 	q := openTestQueue(t, 10, 1<<20)
-	v2 := []byte(`{"v":2,"device_id":"dev-a","high_water_seq":1,"new_field":{"x":1}}`)
+	v2 := []byte(`{"v":2,"anchor_epoch_id":"sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a","device_id":"dev-a","high_water_seq":1,"new_field":{"x":1}}`)
 	if _, err := q.Enqueue(ArtifactCheckpoint, v2); err != nil {
 		t.Fatal(err)
 	}

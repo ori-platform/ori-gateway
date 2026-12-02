@@ -149,7 +149,7 @@ func fakeAuthorityChannel(t *testing.T, authority *fakeAuthority) *HTTPChannel {
 }
 
 func checkpointBytes(highWater int) []byte {
-	return fmt.Appendf(nil, `{"v":1,"device_id":"site-a-edge-01","high_water_seq":%d,"signature":"ed25519:opaque"}`, highWater)
+	return fmt.Appendf(nil, `{"v":1,"anchor_epoch_id":"sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a","device_id":"site-a-edge-01","high_water_seq":%d,"signature":"ed25519:opaque"}`, highWater)
 }
 
 type runningWorker struct {

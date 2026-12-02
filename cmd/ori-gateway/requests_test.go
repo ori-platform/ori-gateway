@@ -334,7 +334,7 @@ func TestABurstOfOutboundCarriagesIsAcknowledgedWithoutStalling(t *testing.T) {
 	var want []string
 	started := time.Now()
 	for i := range burst {
-		artifact := mustJSON(t, map[string]any{"v": 1, "device_id": "dev-01", "high_water_seq": i + 1, "signature": "ed25519:opaque"})
+		artifact := mustJSON(t, map[string]any{"v": 1, "anchor_epoch_id": "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a", "device_id": "dev-01", "high_water_seq": i + 1, "signature": "ed25519:opaque"})
 		digest := sha256.Sum256(artifact)
 		want = append(want, "sha256:"+hex.EncodeToString(digest[:]))
 		peer.publish(t, "ori/dev-01/evidence/outbound", mustJSON(t, map[string]string{
@@ -774,7 +774,7 @@ func TestTheRunningGatewayKeepsEachDevicesEvidenceOrder(t *testing.T) {
 		mu.Lock()
 		acked = i + 1
 		mu.Unlock()
-		artifact := mustJSON(t, map[string]any{"v": 1, "device_id": "dev-01", "high_water_seq": i + 1, "signature": "ed25519:opaque"})
+		artifact := mustJSON(t, map[string]any{"v": 1, "anchor_epoch_id": "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a", "device_id": "dev-01", "high_water_seq": i + 1, "signature": "ed25519:opaque"})
 		carriage("ori/dev-01/evidence/outbound", mustJSON(t, map[string]string{
 			"device_id": "dev-01", "artifact_type": "checkpoint", "artifact_b64": base64.StdEncoding.EncodeToString(artifact),
 		}))

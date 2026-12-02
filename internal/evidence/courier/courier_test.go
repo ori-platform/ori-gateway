@@ -109,7 +109,7 @@ func TestCheckpointAndRegistrationAreQueuedWithoutGatewayAuthentication(t *testi
 		ArtifactCheckpoint,
 		ArtifactAnchorRegistration,
 	} {
-		payload := []byte(`{"v":1,"device_id":"site-a-edge-01","signature":"ed25519:device"}`)
+		payload := []byte(`{"v":1,"anchor_epoch_id":"sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a","device_id":"site-a-edge-01","signature":"ed25519:device"}`)
 		admitted, err := courier.Admit(kind, payload)
 		if err != nil {
 			t.Fatalf("%s: %v", kind, err)
@@ -207,7 +207,7 @@ func (f *fakeAuthoritySink) Store(_ context.Context, artifact AuthorityArtifact)
 
 func TestIndependentChannelForwardsBytesAndRetiresOnlyAfterAcceptance(t *testing.T) {
 	q := openTestQueue(t, 10, 1<<20)
-	payload := []byte("{ \"v\":1, \"device_id\":\"d\", \"signature\":\"ed25519:x\" }")
+	payload := []byte("{ \"v\":1, \"device_id\":\"d\", \"anchor_epoch_id\":\"sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a\", \"signature\":\"ed25519:x\" }")
 	entry, err := q.Enqueue(ArtifactCheckpoint, payload)
 	if err != nil {
 		t.Fatal(err)
@@ -239,7 +239,7 @@ func TestIndependentChannelForwardsBytesAndRetiresOnlyAfterAcceptance(t *testing
 
 func TestChannelFailureLeavesQueuePendingAndLeaksNoIdentity(t *testing.T) {
 	q := openTestQueue(t, 10, 1<<20)
-	if _, err := q.Enqueue(ArtifactCheckpoint, []byte(`{"v":1,"device_id":"d"}`)); err != nil {
+	if _, err := q.Enqueue(ArtifactCheckpoint, []byte(`{"v":1,"anchor_epoch_id":"sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a","device_id":"d"}`)); err != nil {
 		t.Fatal(err)
 	}
 	private := "https://private-store.example/ingest token=secret"
@@ -261,7 +261,7 @@ func TestChannelFailureLeavesQueuePendingAndLeaksNoIdentity(t *testing.T) {
 
 func TestPermanentAuthorityRefusalBlocksWithoutHotRetryOrRetirement(t *testing.T) {
 	q := openTestQueue(t, 10, 1<<20)
-	if _, err := q.Enqueue(ArtifactCheckpoint, []byte(`{"v":1,"device_id":"d"}`)); err != nil {
+	if _, err := q.Enqueue(ArtifactCheckpoint, []byte(`{"v":1,"anchor_epoch_id":"sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a","device_id":"d"}`)); err != nil {
 		t.Fatal(err)
 	}
 	channel := &permanentRefusalChannel{}
@@ -296,7 +296,7 @@ func TestPermanentAuthorityRefusalBlocksWithoutHotRetryOrRetirement(t *testing.T
 func TestAHeldLaneNeverReadsWithoutItsFailure(t *testing.T) {
 	for range 20 {
 		q := openTestQueue(t, 10, 1<<20)
-		if _, err := q.Enqueue(ArtifactCheckpoint, []byte(`{"v":1,"device_id":"d"}`)); err != nil {
+		if _, err := q.Enqueue(ArtifactCheckpoint, []byte(`{"v":1,"anchor_epoch_id":"sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a","device_id":"d"}`)); err != nil {
 			t.Fatal(err)
 		}
 		channel := &permanentRefusalChannel{}
@@ -342,7 +342,7 @@ func (c *receiverStateChannel) Deliver(_ context.Context, _ QueuedArtifact) (Del
 func TestAHandoffBeforeAnAttemptIsNotTheNextHandoff(t *testing.T) {
 	for range 30 {
 		q := openTestQueue(t, 10, 1<<20)
-		if _, err := q.Enqueue(ArtifactCheckpoint, []byte(`{"v":1,"device_id":"d"}`)); err != nil {
+		if _, err := q.Enqueue(ArtifactCheckpoint, []byte(`{"v":1,"anchor_epoch_id":"sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a","device_id":"d"}`)); err != nil {
 			t.Fatal(err)
 		}
 		channel := &receiverStateChannel{}
@@ -388,7 +388,7 @@ func TestALateSignalForAnAlreadySentAdmissionIsNotTheNextHandoff(t *testing.T) {
 	checkPinsExist(t, handoffPins, []string{name})
 	q := openTestQueue(t, 10, 1<<20)
 	// The admission commits; its signal is held back.
-	if _, err := q.Enqueue(ArtifactCheckpoint, []byte(`{"v":1,"device_id":"d"}`)); err != nil {
+	if _, err := q.Enqueue(ArtifactCheckpoint, []byte(`{"v":1,"anchor_epoch_id":"sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a","device_id":"d"}`)); err != nil {
 		t.Fatal(err)
 	}
 	channel := &receiverStateChannel{}
@@ -417,7 +417,7 @@ func TestALateSignalForAnAlreadySentAdmissionIsNotTheNextHandoff(t *testing.T) {
 
 func TestAuthorityRetryAfterOverridesShortLocalRetry(t *testing.T) {
 	q := openTestQueue(t, 10, 1<<20)
-	if _, err := q.Enqueue(ArtifactCheckpoint, []byte(`{"v":1,"device_id":"d"}`)); err != nil {
+	if _, err := q.Enqueue(ArtifactCheckpoint, []byte(`{"v":1,"anchor_epoch_id":"sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a","device_id":"d"}`)); err != nil {
 		t.Fatal(err)
 	}
 	channel := &retryAfterChannel{}
@@ -566,7 +566,7 @@ func TestReceiptForAnotherDeviceOrRangeCannotRetireEnvelope(t *testing.T) {
 
 func TestChannelIndependence(t *testing.T) {
 	q := openTestQueue(t, 10, 1<<20)
-	if _, err := q.Enqueue(ArtifactCheckpoint, []byte(`{"v":1,"device_id":"d"}`)); err != nil {
+	if _, err := q.Enqueue(ArtifactCheckpoint, []byte(`{"v":1,"anchor_epoch_id":"sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a","device_id":"d"}`)); err != nil {
 		t.Fatal(err)
 	}
 	fleetAvailable := false // deliberately irrelevant to the evidence worker
@@ -582,7 +582,7 @@ func TestChannelIndependence(t *testing.T) {
 	// The reverse direction: a failed evidence channel changes only evidence
 	// status. This package has no fleet client, credentials, storage or status to
 	// mutate, which is the structural independence the issue requires.
-	if _, err := q.Enqueue(ArtifactCheckpoint, []byte(`{"v":1,"device_id":"e"}`)); err != nil {
+	if _, err := q.Enqueue(ArtifactCheckpoint, []byte(`{"v":1,"anchor_epoch_id":"sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a","device_id":"e"}`)); err != nil {
 		t.Fatal(err)
 	}
 	channel.err = errors.New("down")
@@ -596,7 +596,7 @@ func TestChannelIndependence(t *testing.T) {
 
 func TestConcurrentDeliveryAttemptsCannotSendOneArtifactTwice(t *testing.T) {
 	q := openTestQueue(t, 10, 1<<20)
-	if _, err := q.Enqueue(ArtifactCheckpoint, []byte(`{"v":1,"device_id":"d"}`)); err != nil {
+	if _, err := q.Enqueue(ArtifactCheckpoint, []byte(`{"v":1,"anchor_epoch_id":"sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a","device_id":"d"}`)); err != nil {
 		t.Fatal(err)
 	}
 	channel := &blockingEvidenceChannel{first: make(chan struct{}), release: make(chan struct{})}

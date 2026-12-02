@@ -150,7 +150,7 @@ func TestEveryAcceptedEvidenceConfigRuns(t *testing.T) {
 			// artifact is queued, or refused only because a share is full.
 			handle := evidenceBroker.handlerFor(contracts.EvidenceOutboundTopicFilter)
 			for _, device := range cfg.Gateway.DeviceIDs {
-				artifact, _ := json.Marshal(map[string]any{"v": 1, "device_id": device, "high_water_seq": 1, "signature": "ed25519:opaque"})
+				artifact, _ := json.Marshal(map[string]any{"v": 1, "anchor_epoch_id": "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a", "device_id": device, "high_water_seq": 1, "signature": "ed25519:opaque"})
 				carriage, _ := json.Marshal(map[string]string{
 					"device_id": device, "artifact_type": "checkpoint",
 					"artifact_b64": base64.StdEncoding.EncodeToString(artifact),

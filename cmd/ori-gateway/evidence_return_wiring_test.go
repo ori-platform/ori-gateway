@@ -99,7 +99,7 @@ func TestRunningGatewayReleasesAHoldOnlyOnItsDevicesHandoff(t *testing.T) {
 		return raw
 	}
 	checkpoint := func(device string) []byte {
-		return carriage(device, "checkpoint", `{"v":1,"device_id":"`+device+`","high_water_seq":1,"signature":"ed25519:opaque"}`)
+		return carriage(device, "checkpoint", `{"v":1,"anchor_epoch_id":"sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a","device_id":"`+device+`","high_water_seq":1,"signature":"ed25519:opaque"}`)
 	}
 	inbound := func() [][]byte {
 		evidenceBroker.mu.Lock()
@@ -114,7 +114,7 @@ func TestRunningGatewayReleasesAHoldOnlyOnItsDevicesHandoff(t *testing.T) {
 	}
 
 	handoff("ori/dev-01/evidence/outbound",
-		carriage("dev-01", "delivery_envelope", `{"v":1,"device_id":"dev-01","local_seq":1,"signature":"ed25519:opaque"}`))
+		carriage("dev-01", "delivery_envelope", `{"v":1,"anchor_epoch_id":"sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a","device_id":"dev-01","local_seq":1,"signature":"ed25519:opaque"}`))
 	waitFor("dev-01's custody return to be carried", func() bool { return len(inbound()) == 1 })
 
 	var envelope struct {

@@ -25,7 +25,6 @@ var requirementIssues = []struct{ Requirement, Issue string }{
 	{Requirement: "missing_requirement:retention-capacity", Issue: "https://github.com/ori-platform/ori-gateway/issues/102"},
 	{Requirement: "missing_requirement:incidents", Issue: "https://github.com/ori-platform/ori-gateway/issues/103"},
 	{Requirement: "missing_requirement:last-error-vocabulary", Issue: "https://github.com/ori-platform/ori-gateway/issues/103"},
-	{Requirement: "missing_requirement:routing-anchor-epoch", Issue: "https://github.com/ori-platform/ori-gateway/issues/104"},
 	{Requirement: "missing_requirement:disposition-carriage", Issue: "https://github.com/ori-platform/ori-gateway/issues/105"},
 	{Requirement: "missing_requirement:stopped-custody-bounds", Issue: "https://github.com/ori-platform/ori-gateway/issues/105"},
 	{Requirement: "missing_requirement:handoff-ordering", Issue: "https://github.com/ori-platform/ori-gateway/issues/106"},

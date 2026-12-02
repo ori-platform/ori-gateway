@@ -455,8 +455,12 @@ and no acknowledgement is published, so the runtime keeps its bytes and
 retries; `queue_full` is only ever a configured device's full share. An artifact over 1,048,576 bytes is refused
 `malformed` at admission, before custody. The courier is opaque to artifact
 versions: it reads only the routing projection (`device_id`; `local_seq` of an
-envelope; `from_seq` and `to_seq` of a returned receipt), each held to its v1
-domain from `evidence-exchange/v1`, and never rejects,
+envelope; `anchor_epoch_id` of an anchor registration, envelope or checkpoint,
+`sha256:` and 64 lowercase hex, present and read for its form only; `from_seq`
+and `to_seq` of a returned receipt), each held to its domain:
+`anchor_epoch_id`'s from `evidence-exchange/v2` *Stable routing projection*,
+every other member's v1 domain from `evidence-exchange/v1`. A routing
+projection that fails its domain is refused `malformed`. The courier never rejects,
 holds, retires or classifies an artifact by its declared `v`, so a version it
 does not know is admitted and delivered and the evidence authority alone decides
 version support. Verified by `TestAVersionTheCourierDoesNotKnowIsAdmittedAndDelivered`.

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/ori-platform/ori-gateway/internal/evidence/custody"
+	"strings"
 	"time"
 
 	"github.com/ori-platform/ori-gateway/internal/contracts"
@@ -148,11 +149,19 @@ func validateArtifactRoutingFields(kind ArtifactType, payload []byte, domain fun
 	// does not know is admitted and delivered; the evidence authority alone
 	// decides version support.
 	var routing struct {
-		DeviceID string `json:"device_id"`
-		LocalSeq int64  `json:"local_seq"`
+		DeviceID      string  `json:"device_id"`
+		LocalSeq      int64   `json:"local_seq"`
+		AnchorEpochID *string `json:"anchor_epoch_id"`
 	}
 	if err := decodeRouting(payload, &routing); err != nil {
 		return fmt.Errorf("evidence: artifact routing fields are missing or unparseable: %w", err)
+	}
+	// anchor_epoch_id is part of the stable routing projection of the three
+	// device artifacts (evidence-exchange/v2): present, and sha256: with 64
+	// lowercase hex. Only its form is checked; it is never used to judge the
+	// artifact.
+	if routing.AnchorEpochID == nil || !validAnchorEpochID(*routing.AnchorEpochID) {
+		return fmt.Errorf("evidence: artifact anchor_epoch_id is missing or outside its routing domain")
 	}
 	if !domain(routing.DeviceID) {
 		return fmt.Errorf("evidence: artifact device_id is outside its routing domain")
@@ -173,6 +182,21 @@ func validateArtifactRoutingFields(kind ArtifactType, payload []byte, domain fun
 // device_id, as a carriage topic segment requires.
 func validRoutingDeviceID(device string) bool {
 	return contracts.ValidEvidenceRoutingDeviceID(device)
+}
+
+// validAnchorEpochID reports whether id is "sha256:" and 64 lowercase hex.
+func validAnchorEpochID(id string) bool {
+	hexPart, ok := strings.CutPrefix(id, "sha256:")
+	if !ok || len(hexPart) != 64 {
+		return false
+	}
+	for i := 0; i < len(hexPart); i++ {
+		c := hexPart[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 // authorityRouting is the stable routing projection of an authority artifact.

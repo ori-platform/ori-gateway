@@ -33,14 +33,14 @@ func openTestQueueAt(t *testing.T, dir string, maxItems int, maxBytes int64) *Du
 }
 
 func validEnvelopeBytes(seq int) []byte {
-	return []byte(`{"v":1,"device_id":"site-a-edge-01","local_seq":` +
+	return []byte(`{"v":1,"anchor_epoch_id":"sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a","device_id":"site-a-edge-01","local_seq":` +
 		strconv.Itoa(seq) +
 		`,"signature":"ed25519:opaque"}`)
 }
 
 func TestEnvelopePassthroughUnaltered(t *testing.T) {
 	q := openTestQueue(t, 10, 1<<20)
-	payload := []byte("{\n  \"v\": 1, \"device_id\": \"dev-01\", \"local_seq\": 1, \"signature\": \"ed25519:x\"\n}")
+	payload := []byte("{\n  \"v\": 1, \"device_id\": \"dev-01\", \"anchor_epoch_id\": \"sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a\", \"local_seq\": 1, \"signature\": \"ed25519:x\"\n}")
 	entry, err := q.Enqueue(ArtifactDeliveryEnvelope, payload)
 	if err != nil {
 		t.Fatal(err)
@@ -90,7 +90,7 @@ func TestQueueExhaustionRefusesExplicitly(t *testing.T) {
 
 func TestQueueByteBoundIncludesDurableRecordOverhead(t *testing.T) {
 	q := openTestQueue(t, 10, 1)
-	_, err := q.Enqueue(ArtifactCheckpoint, []byte(`{"v":1,"device_id":"d"}`))
+	_, err := q.Enqueue(ArtifactCheckpoint, []byte(`{"v":1,"anchor_epoch_id":"sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a","device_id":"d"}`))
 	if !errors.Is(err, ErrQueueFull) {
 		t.Fatalf("byte exhaustion = %v, want ErrQueueFull", err)
 	}
