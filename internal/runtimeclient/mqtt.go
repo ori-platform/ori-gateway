@@ -745,6 +745,9 @@ func (c *MQTTClient) decodeResponsePayload(decoded map[string]any, req exportReq
 	}); err != nil {
 		return exportResponse{}, fmt.Errorf("runtimeclient: malformed export response: %w", err)
 	}
+	if err := checkExportEnvelopeTypes(encoded); err != nil {
+		return exportResponse{}, fmt.Errorf("runtimeclient: malformed export response: %w", err)
+	}
 	var resp exportResponse
 	decoder := json.NewDecoder(bytes.NewReader(encoded))
 	decoder.UseNumber()

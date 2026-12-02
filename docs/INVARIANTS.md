@@ -735,7 +735,10 @@ the release of its pending state, or holds the broker callback that delivers
 responses. An export page missing any
 envelope member (`request_id`, `export_type`, `device_id`, `items`,
 `next_page_token`, `complete`, `error`) fails the export as malformed and is
-never read as complete, empty or successful. The page count of one export is
+never read as complete, empty or successful, and a page whose `items` is not
+an array of objects, `next_page_token` not a string, `complete` not a boolean,
+or `error` neither null nor a non-empty string (a present `null` has the type
+null) fails it the same way, judged on the member's raw bytes. The page count of one export is
 bounded, so no caller waits on an export without a bound (gateway-api/v2
 Export Auth Envelope). Verified by
 `TestAForgedExportResponseLeavesTheExchangePending`,
@@ -750,6 +753,8 @@ Export Auth Envelope). Verified by
 `TestASharedSubscribeThatExpiresEndsEveryWaiterAsATimeout`,
 `TestTheEnforcedEnvelopeIsTheContractsEnvelope`,
 `TestAnExportPageMissingAnEnvelopeMemberFailsTheExport`,
+`TestTheEnforcedEnvelopeTypesAreTheContractsTypes`,
+`TestAnExportPageWithAMistypedEnvelopeMemberFailsTheExport`,
 `TestExportsArePacedPerDeviceAtTheRuntimesRate`,
 `TestAPacingWaitPastTheBoundEndsTheExport`,
 `TestPacedExportsSurviveArrivalJitterAtTheRuntime`,
