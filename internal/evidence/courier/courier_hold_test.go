@@ -4,7 +4,6 @@
 package courier
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -411,13 +410,16 @@ func TestHandoffsFasterThanTheReminderDoNotSuppressIt(t *testing.T) {
 	}
 	startWorker(t, worker)
 	waitFor(t, "the hold", func() bool { return worker.Status().Blocked })
-	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
-	defer cancel()
-	for i := 1; ctx.Err() == nil; i++ {
+	// Keep handing off every 5ms, eight times faster than the reminder,
+	// until two reminders are logged. A handoff that suppressed the reminder
+	// would keep it from ever coming, which fails at the hang guard; a slow
+	// machine only takes longer to get there.
+	deadline := time.Now().Add(eventBound)
+	for i := 1; len(logs.records(t, reminderMessage)) < 2; i++ {
+		if time.Now().After(deadline) {
+			t.Fatalf("handoffs every 5ms suppressed the 40ms reminder: %d reminders after %d handoffs", len(logs.records(t, reminderMessage)), i-1)
+		}
 		handoff(t, courier, worker, checkpointBytes(i))
 		time.Sleep(5 * time.Millisecond)
-	}
-	if n := len(logs.records(t, reminderMessage)); n < 2 {
-		t.Fatalf("handoffs every 5ms suppressed the 40ms reminder: %d reminders in 200ms", n)
 	}
 }
