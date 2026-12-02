@@ -49,7 +49,10 @@ func (b *exportBroker) Publish(_ context.Context, _ string, _ byte, _ bool, payl
 	case "health":
 		items = []any{map[string]any{"device_id": req.DeviceID}}
 	case "action_log":
-		items = b.actionLog
+		// The envelope's items is never null: an empty log is [].
+		if b.actionLog != nil {
+			items = b.actionLog
+		}
 	}
 	encoded, err := json.Marshal(map[string]any{
 		"request_id":      req.RequestID,
