@@ -106,7 +106,7 @@ func TestCustodyConfigurationIsValidatedDuringStartup(t *testing.T) {
 
 			// Bounded, so dropping the validation fails this test on the
 			// returned error rather than hanging in a gateway that started.
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), eventBound)
 			defer cancel()
 
 			err := runGateway(ctx, "gateway.yaml", deps)
@@ -146,7 +146,7 @@ func TestWellFormedCustodyConfigurationStartsTheGateway(t *testing.T) {
 	case <-fb.subscribed:
 	case err := <-done:
 		t.Fatalf("gateway stopped before subscribing: %v", err)
-	case <-time.After(time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("gateway did not subscribe")
 	}
 	cancel()
@@ -156,7 +156,7 @@ func TestWellFormedCustodyConfigurationStartsTheGateway(t *testing.T) {
 		if err != nil {
 			t.Fatalf("runGateway returned %v", err)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("gateway did not stop after cancellation")
 	}
 }

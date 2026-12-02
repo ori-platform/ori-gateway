@@ -101,7 +101,7 @@ func newStallingGateway(t *testing.T, dir string, holdStart bool) *stallingGatew
 		default:
 			close(g.mark.release)
 		}
-		deadline := time.Now().Add(5 * time.Second)
+		deadline := time.Now().Add(eventBound)
 		for g.mark.writing.Load() > 0 {
 			if time.Now().After(deadline) {
 				t.Error("a released write of the mark never landed")
@@ -123,7 +123,7 @@ func (g *stallingGateway) stall(t *testing.T, signer *mqttauth.SigningClock) {
 	}
 	select {
 	case <-g.mark.entered:
-	case <-time.After(5 * time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("no write of the mark was held")
 	}
 	if !signer.Degraded() {
@@ -149,7 +149,7 @@ func TestAStoppingGatewayWithAStalledWriteEndsTheProcessHoldingTheLock(t *testin
 	var err error
 	select {
 	case err = <-done:
-	case <-time.After(5 * time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("stopping waited past the quiescence bound")
 	}
 	if g.exited.Load() != 1 || err == nil || !strings.Contains(err.Error(), "not quiescent") {
@@ -196,7 +196,7 @@ func TestAStoppingGatewayThatReachesQuiescenceReleasesTheLock(t *testing.T) {
 		if err != nil {
 			t.Fatalf("runGateway = %v after quiescence", err)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("runGateway did not return once the write landed")
 	}
 	if g.exited.Load() != 0 {
@@ -505,7 +505,7 @@ func TestABlockedLoggerNeverDelaysTheRequiredExit(t *testing.T) {
 				if late := at.Sub(decided) - g.deps.stateQuiescenceBound; late > 150*time.Millisecond {
 					t.Fatalf("the process ended %v past the quiescence bound", late)
 				}
-			case <-time.After(5 * time.Second):
+			case <-time.After(eventBound):
 				t.Fatal("the process was never ended while the logger blocked")
 			}
 			if g.exited.Load() != 1 {
@@ -513,7 +513,7 @@ func TestABlockedLoggerNeverDelaysTheRequiredExit(t *testing.T) {
 			}
 			select {
 			case <-handler.entered:
-			case <-time.After(time.Second):
+			case <-time.After(eventBound):
 				t.Fatal("no log line reached the blocked logger, so the test proves nothing")
 			}
 			<-done
@@ -565,7 +565,7 @@ func TestAWriteCompletingWithinTheBoundReleasesTheLock(t *testing.T) {
 			} else {
 				select {
 				case <-g.mark.entered:
-				case <-time.After(10 * time.Second):
+				case <-time.After(eventBound):
 					t.Fatal("the start's write of the mark was never held")
 				}
 				// The start is refused once its write has been held for
@@ -578,7 +578,7 @@ func TestAWriteCompletingWithinTheBoundReleasesTheLock(t *testing.T) {
 			var err error
 			select {
 			case err = <-done:
-			case <-time.After(10 * time.Second):
+			case <-time.After(eventBound):
 				t.Fatal("runGateway did not return once the write completed")
 			}
 			if g.exited.Load() != 0 {
@@ -616,7 +616,7 @@ func TestQuiescenceAtTheBoundCountsACompletedWrite(t *testing.T) {
 	}
 	select {
 	case <-signal.warned:
-	case <-time.After(10 * time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("the gateway never warned before ending at the quiescence bound")
 	}
 }

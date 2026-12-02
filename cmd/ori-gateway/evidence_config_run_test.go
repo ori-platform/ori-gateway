@@ -133,7 +133,7 @@ func TestEveryAcceptedEvidenceConfigRuns(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			done := make(chan error, 1)
 			go func() { done <- runGateway(ctx, "gateway.yaml", deps) }()
-			deadline := time.After(2 * time.Second)
+			deadline := time.After(eventBound)
 			for evidenceBroker.handlerFor(contracts.EvidenceOutboundTopicFilter) == nil {
 				select {
 				case err := <-done:
@@ -165,7 +165,7 @@ func TestEveryAcceptedEvidenceConfigRuns(t *testing.T) {
 				}
 				// Carriages are handled off the broker callback, so the
 				// acknowledgement follows the handler's return.
-				for wait := time.Now().Add(5 * time.Second); ack.Outcome == "" && time.Now().Before(wait); time.Sleep(5 * time.Millisecond) {
+				for wait := time.Now().Add(eventBound); ack.Outcome == "" && time.Now().Before(wait); time.Sleep(5 * time.Millisecond) {
 					evidenceBroker.mu.Lock()
 					for _, msg := range evidenceBroker.published[before:] {
 						if msg.topic == "ori/"+device+"/evidence/outbound/ack" {

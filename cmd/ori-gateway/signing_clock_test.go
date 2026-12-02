@@ -66,7 +66,7 @@ func TestASignedAtNeverRepeatsAcrossARestart(t *testing.T) {
 		var signer *mqttauth.SigningClock
 		select {
 		case signer = <-signers:
-		case <-time.After(5 * time.Second):
+		case <-time.After(eventBound):
 			t.Fatal("the heartbeat was not built")
 		}
 		for i := range issue {
@@ -138,7 +138,7 @@ func TestAMarkInTheEvidenceQueueDirectoryIsNeverRead(t *testing.T) {
 				case err := <-done:
 					done <- err
 					t.Fatalf("the start was refused: %v", err)
-				case <-time.After(5 * time.Second):
+				case <-time.After(eventBound):
 					t.Fatal("the heartbeat was not built")
 				}
 				at, err := signer.Next()
@@ -388,7 +388,7 @@ func TestShutdownWaitsForAPostureFetchesSigningWrite(t *testing.T) {
 	fb.handlerFor("ori/dev-01/runtime/heartbeat")("ori/dev-01/runtime/heartbeat", mustJSON(t, beat))
 	select {
 	case <-paused.entered:
-	case <-time.After(5 * time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("the posture fetch never signed")
 	}
 	cancel()
@@ -401,7 +401,7 @@ func TestShutdownWaitsForAPostureFetchesSigningWrite(t *testing.T) {
 	<-paused.wrote
 	select {
 	case <-done:
-	case <-time.After(5 * time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("runGateway did not return once the write was done")
 	}
 }
@@ -503,7 +503,7 @@ func TestShutdownJoinsEveryBrokerCallback(t *testing.T) {
 			go func() { defer close(handled); fb.handlerFor(filter)(topic, payload) }()
 			select {
 			case <-held.entered:
-			case <-time.After(5 * time.Second):
+			case <-time.After(eventBound):
 				t.Fatal("the provider never received the request")
 			}
 			cancel()
@@ -518,7 +518,7 @@ func TestShutdownJoinsEveryBrokerCallback(t *testing.T) {
 			<-handled
 			select {
 			case <-done:
-			case <-time.After(5 * time.Second):
+			case <-time.After(eventBound):
 				t.Fatal("runGateway did not return once the callback finished")
 			}
 			fb.mu.Lock()
@@ -623,7 +623,7 @@ func TestAStateDirectoryThatRefusesStopsTheStartBeforeTheBroker(t *testing.T) {
 				return newFakeBroker(), nil
 			}
 			// A start that is wrongly accepted runs until this bound.
-			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), eventBound)
 			defer cancel()
 			err := runGateway(ctx, "gateway.yaml", deps)
 			if err == nil || !strings.Contains(err.Error(), "gateway state directory") && !strings.Contains(err.Error(), "signing clock") {
@@ -668,7 +668,7 @@ func TestShutdownWaitsForTheGatewaysOwnExtension(t *testing.T) {
 	var signer *mqttauth.SigningClock
 	select {
 	case signer = <-signers:
-	case <-time.After(5 * time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("the heartbeat was not built")
 	}
 	paused.armed.Store(true)
@@ -682,7 +682,7 @@ func TestShutdownWaitsForTheGatewaysOwnExtension(t *testing.T) {
 	}
 	select {
 	case <-paused.entered:
-	case <-time.After(5 * time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("the clock never extended its reservation")
 	}
 	cancel()
@@ -701,7 +701,7 @@ func TestShutdownWaitsForTheGatewaysOwnExtension(t *testing.T) {
 	<-paused.wrote
 	select {
 	case <-done:
-	case <-time.After(5 * time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("runGateway did not return once the write was done")
 	}
 	owner, err := gatewaystate.Acquire(cfg.Gateway.StateDirectory)

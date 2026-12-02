@@ -746,22 +746,28 @@ func clampRecord(t *testing.T, q *DurableQueue, wall *steppedClock, in, retryAft
 
 // clampByPath clamps a back-off after the wall clock moved an hour
 // backwards, either as it is restored or as this process asks, and returns
-// the clamped deadline and the worker that holds it.
-func clampByPath(t *testing.T, q *DurableQueue, wall *steppedClock, path string, retryAfter time.Duration) (*DeliveryWorker, time.Time, BackoffRecord) {
+// the clamped deadline and the worker that holds it, with the readings of the
+// worker's own clock that bracket the moment it was clamped: the clamp is that
+// moment plus the bound, and the moment lies in [from, to], so the test
+// measures the clamp against the clock under test, never against a later read.
+func clampByPath(t *testing.T, q *DurableQueue, wall *steppedClock, path string, retryAfter time.Duration) (_ *DeliveryWorker, clamp time.Time, _ BackoffRecord, from, to time.Time) {
 	t.Helper()
 	var worker *DeliveryWorker
 	var record BackoffRecord
 	switch path {
 	case "restored":
 		record = clampRecord(t, q, wall, time.Hour, retryAfter)
+		from = wall.clock().wall()
 		worker = clampWorker(t, q, wall)
 	case "in process":
 		record = clampRecord(t, q, wall, time.Second, retryAfter)
 		worker = clampWorker(t, q, wall)
 		wall.step(-time.Hour)
+		from = wall.clock().wall()
 		worker.lane(LaneKey{Device: "dev-a", Lane: LaneEvidence}).untilDue()
 	}
-	return worker, worker.nextAttempt("dev-a"), record
+	clamp = worker.nextAttempt("dev-a")
+	return worker, clamp, record, from, wall.clock().wall()
 }
 
 func TestABackwardsClampSurvivesARestart(t *testing.T) {
@@ -771,9 +777,12 @@ func TestABackwardsClampSurvivesARestart(t *testing.T) {
 				dir := filepath.Join(t.TempDir(), "queue")
 				q := openTestQueueAt(t, dir, 10, 1<<20)
 				wall := &steppedClock{}
-				_, clamp, original := clampByPath(t, q, wall, path, tc.retryAfter)
-				if wait := clamp.Sub(wall.clock().wall()); wait > tc.bound+time.Millisecond || wait < tc.bound-100*time.Millisecond {
-					t.Fatalf("clamped to %s, want %s", wait, tc.bound)
+				_, clamp, original, from, to := clampByPath(t, q, wall, path, tc.retryAfter)
+				// Exact: the clamp is the clock's reading when it was clamped,
+				// rounded up to the millisecond, plus the bound, whatever the
+				// machine's load made of the time between.
+				if clamp.Before(from.Add(tc.bound)) || clamp.After(to.Add(tc.bound+time.Millisecond)) {
+					t.Fatalf("clamped to %s, want %s after a reading in [%s, %s]", clamp, tc.bound, from, to)
 				}
 				// The clamp is durable, with the attempts, floor and version
 				// of the record it replaced.

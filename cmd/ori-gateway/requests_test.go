@@ -117,7 +117,7 @@ func TestAHeartbeatIsNotDelayedByAReasoningCall(t *testing.T) {
 	peer.publish(t, "ori/dev-01/reasoning/request", reasoningRequestFrom(t, "dev-01", "held", 300))
 	select {
 	case <-prov.entered:
-	case <-time.After(5 * time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("the reasoning call never reached the provider")
 	}
 	heartbeat := mustJSON(t, contracts.RuntimeNodeHeartbeat{
@@ -246,7 +246,7 @@ func TestShutdownJoinsARequestRunningOffTheCallback(t *testing.T) {
 	close(release)
 	select {
 	case <-closed:
-	case <-time.After(5 * time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("the gate did not close once the request returned")
 	}
 }
@@ -514,7 +514,7 @@ func TestADuplicateInFlightRequestNeitherCountsNorResetsTheFailureCount(t *testi
 	go func() { done <- runGateway(t.Context(), "gateway.yaml", deps) }()
 	select {
 	case <-fb.subscribed:
-	case <-time.After(5 * time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("the gateway did not subscribe")
 	}
 	handler := fb.currentHandler()
@@ -558,7 +558,7 @@ func TestADuplicateInFlightRequestNeitherCountsNorResetsTheFailureCount(t *testi
 		if err == nil || !strings.Contains(err.Error(), "reasoning request failure limit reached") {
 			t.Fatalf("runGateway = %v, want the request failure escalation", err)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(eventBound):
 		t.Fatalf("five delivery failures with a refused repeat between them did not escalate:\n%s", logs.String())
 	}
 }
@@ -844,7 +844,7 @@ func TestTheSameRequestIDFromTwoDevicesIsAnsweredThroughTheGateway(t *testing.T)
 	peer.publish(t, "ori/dev-01/reasoning/request", signed("dev-01"))
 	select {
 	case <-prov.entered:
-	case <-time.After(5 * time.Second):
+	case <-time.After(eventBound):
 		t.Fatal("dev-01's request never reached the provider")
 	}
 	peer.publish(t, "ori/dev-02/reasoning/request", signed("dev-02"))

@@ -68,7 +68,7 @@ func TestOutboundHandoffWakesTheCarriageDevicesLane(t *testing.T) {
 	go func() { done <- runGateway(ctx, "gateway.yaml", deps) }()
 	t.Cleanup(func() { cancel(); <-done })
 
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(eventBound)
 	for evidenceBroker.handlerFor(contracts.EvidenceOutboundTopicFilter) == nil {
 		if time.Now().After(deadline) {
 			t.Fatal("outbound evidence subscription never started")
@@ -90,7 +90,7 @@ func TestOutboundHandoffWakesTheCarriageDevicesLane(t *testing.T) {
 
 	var delivery *site.GatewayEvidenceDeliveryView
 	var body []byte
-	deadline = time.Now().Add(3 * time.Second)
+	deadline = time.Now().Add(eventBound)
 	for {
 		if resp, err := http.Get("http://" + addr + "/health"); err == nil { //nolint:noctx
 			body, _ = io.ReadAll(resp.Body)
@@ -176,7 +176,7 @@ func TestRunningGatewayReservesARegistrationSlotPerDevice(t *testing.T) {
 	go func() { done <- runGateway(ctx, "gateway.yaml", deps) }()
 	t.Cleanup(func() { cancel(); <-done })
 
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(eventBound)
 	for evidenceBroker.handlerFor(contracts.EvidenceOutboundTopicFilter) == nil {
 		if time.Now().After(deadline) {
 			t.Fatal("outbound evidence subscription never started")
@@ -196,7 +196,7 @@ func TestRunningGatewayReservesARegistrationSlotPerDevice(t *testing.T) {
 		before := len(evidenceBroker.published)
 		evidenceBroker.mu.Unlock()
 		handle("ori/"+device+"/evidence/outbound", raw)
-		deadline := time.Now().Add(2 * time.Second)
+		deadline := time.Now().Add(eventBound)
 		for {
 			evidenceBroker.mu.Lock()
 			for _, msg := range evidenceBroker.published[before:] {
