@@ -1,6 +1,6 @@
 {
   "source_repository": "ori-platform/ori-specs",
-  "source_commit": "9705a0d30cccc3238e4f905a82859407a3a98cdb",
+  "source_commit": "8df62e471e47ef3f3fc2c7612f6f99c52ce87540",
   "note": "Vendored copies of the ori-specs vectors the gateway's tests read, in whole or in part, each at its path in the source repository. Digests detect a local edit; the source commit is the provenance trail. Re-vendor from the source commit rather than editing a copy.",
   "files": {
     "ed25519-key-admission/vectors-v1.json": "61417302b3b22ee298c3f060b89085dd7c10ef33d500f9c69e82f4294d1a716b",
@@ -10,7 +10,7 @@
     "evidence-exchange/vectors/routing-projection-v2.json": "e46fe8b8c7a6e6686eaf1ef095f831f86e4b36d8667203c464cf1e9b77e6f34b",
     "evidence-transport/vectors/ingest-auth.json": "88cd580040cecac1e6e23bbad29cd24054d42e1a70360cc22487259db3d65c70",
     "evidence-transport/vectors/refusal-policy-v2.json": "5830cdefced9d9793f9057b9a89c9f730da2901b40a01636a6b01554fd4c2f32",
-    "gateway-api/vectors/export-rows-v2.json": "c5dc1a120a6081197eacdfcdfa0bbdb9dc8b54ad4254bb041a11354c6de52e1a",
+    "gateway-api/vectors/export-rows-v2.json": "81f4102776be52e9b483441ee9298e28caf3751e6d545ce710c310b69227062a",
     "gateway-api/vectors/health-transition-baselines-v2.json": "180d83c7074616d11b4dea4fa5908829b8c9e99b07b9acda26787f5d7d1685f9",
     "gateway-api/vectors/health-transition-v2.json": "9dd7da008ace72e434bbd43093980957a7d476d6686e8d5280b12b0b8de2882f",
     "gateway-api/vectors/heartbeat-evidence-v2.json": "1651206b0244ccc0db7e271443fdaf33c4bed41068d92c9926e7aef0114e2f69",
