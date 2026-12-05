@@ -61,7 +61,12 @@ gateway:
     # keep: an unguessable secret is assumed by every check downstream of it.
     secret_env: "" # env var name only; never put the secret in gateway.yaml
   encryption:
-    enabled: false # decrypt sensitive runtime export responses; requires auth.enabled
+    # Opens sensitive runtime export responses sealed in gateway-api/v2's
+    # ori.gateway_export.v1 format under the auth secrets; requires
+    # auth.enabled. While enabled, the current and any previous secret must
+    # each hold at least 32 bytes once surrounding white space is removed,
+    # and none of U+001C to U+001F, or the gateway refuses to start.
+    enabled: false
 
 evidence:
   enabled: false

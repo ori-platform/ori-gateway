@@ -310,10 +310,40 @@ Verified by
 When `gateway.auth.enabled=true`, export requests must be HMAC-signed and
 export responses must be verified with current-or-previous gateway secrets.
 When `gateway.encryption.enabled=true`, sensitive runtime export responses
-(`sensor_history`, `action_log`, `reasoning_log`, `tier_c_decision_log`) must
-be AES-GCM decrypted after HMAC verification. Health exports may remain
-plaintext but still authenticated. New outbound signatures must use the current
-secret only; previous secrets are verify-only.
+(`sensor_history`, `action_log`, `reasoning_log`, `tier_c_decision_log`) are
+opened after HMAC verification, in gateway-api/v2 Export Encryption's format
+`ori.gateway_export.v1` and no other: the earlier `scheme` envelope is refused
+as `export_format_unknown`, with no fallback to the clear payload, another
+secret or another format. The export key and its `key_id` are derived by
+HKDF-SHA256 from the shared secret, trimmed of the contract's white space
+(exactly what `strings.TrimSpace` removes), for the current secret and, while
+one is held, the previous one; a response is opened under the one secret whose
+`key_id` it names, never a second. The associated data is built from the
+request the gateway sent, never from the envelope. Refusals follow the
+section's order and reasons: `export_format_unknown`, `export_key_unknown`,
+`export_encoding_malformed` (strict unpadded URL-safe Base64, a 12-byte nonce,
+a ciphertext of at least 16 bytes), `export_destination_mismatch`,
+`export_decryption_failed`, the Payload Member Rule, then
+`export_destination_mismatch` on the plaintext. A refusal at the member rule
+drops the response and the request waits until its bound; every other fails
+the export. Reasons appear in logs only, never in a reply, and no log carries
+a key, secret, nonce, ciphertext or plaintext. With encryption enabled, the
+gateway refuses to start in the config stage when the trimmed current or
+previous secret holds fewer than 32 bytes or any of U+001C to U+001F. The
+gateway never seals in this format. Health exports may remain plaintext but
+still authenticated. New outbound signatures must use the current secret only;
+previous secrets verify and open, and never sign.
+Verified by `TestExportEncryptionCorpusThroughTheClient`,
+`TestThePreviousSecretOpensOnlyItsOwnKeyID`,
+`TestExportRequestsAreSignedUnderTheCurrentSecretOnly`,
+`TestTheGatewayOpensPagesUnderItsPreviousSecret`,
+`TestExportOpenerFollowsTheCorpus`, `TestExportKeysAndKeyIDsMatchTheContract`,
+`TestTrimSecretRemovesExactlyTheContractWhiteSpace`, `TestExportSecretFloor`,
+`TestOnlyTheInformationSeparatorsAreRefused`,
+`TestAnExportSecretBelowTheFloorStopsTheStartInTheConfigStage`,
+`TestNoSealedPageValueReachesAnErrorOrALog`,
+`TestOnlyTestsImportTheSealer` (an import, not a copy of sealing code) and
+`TestExportRefusalReasonsReachNoReplyVocabulary`.
 
 ## GW-18: Site health projection is read-only, advisory, and secrets-free
 

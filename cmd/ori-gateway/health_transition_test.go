@@ -6,7 +6,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -20,6 +19,7 @@ import (
 	"github.com/ori-platform/ori-gateway/internal/broker"
 	"github.com/ori-platform/ori-gateway/internal/config"
 	"github.com/ori-platform/ori-gateway/internal/contracts"
+	"github.com/ori-platform/ori-gateway/internal/exportseal"
 	"github.com/ori-platform/ori-gateway/internal/mqttauth"
 	"github.com/ori-platform/ori-gateway/internal/reporting"
 	"github.com/ori-platform/ori-gateway/internal/runtimeclient"
@@ -27,7 +27,7 @@ import (
 	"github.com/ori-platform/ori-gateway/internal/specvectors"
 )
 
-const healthTransitionSecret = "current-secret"
+const healthTransitionSecret = "health-transition-secret-0123456789abcdef"
 
 type healthTransitionCase struct {
 	Name              string          `json:"name"`
@@ -126,13 +126,8 @@ func (r *exportRuntime) Publish(_ context.Context, _ string, _ byte, _ bool, pay
 		}()
 	}
 	if req.ExportType != "health" && r.encrypt {
-		encryptor, err := mqttauth.NewEncryptor(healthTransitionSecret)
-		if err != nil {
-			return err
-		}
-		nonce := make([]byte, 12)
-		_, _ = rand.Read(nonce)
-		if resp, err = encryptor.Encrypt(resp, contracts.ExportResponseMessageType, nonce); err != nil {
+		var err error
+		if resp, err = exportseal.Payload(healthTransitionSecret, resp); err != nil {
 			return err
 		}
 	}

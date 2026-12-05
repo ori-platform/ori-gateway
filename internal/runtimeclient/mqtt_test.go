@@ -16,6 +16,7 @@ import (
 
 	"github.com/ori-platform/ori-gateway/internal/broker"
 	"github.com/ori-platform/ori-gateway/internal/contracts"
+	"github.com/ori-platform/ori-gateway/internal/exportseal"
 	"github.com/ori-platform/ori-gateway/internal/mqttauth"
 )
 
@@ -33,6 +34,10 @@ type publishedMessage struct {
 	retain  bool
 	payload []byte
 }
+
+// exportCurrentSecret is a shared secret long enough to key export
+// encryption (gateway-api/v2 Export Encryption, Secret length).
+const exportCurrentSecret = "export-test-current-secret-0123456789abcdef"
 
 func newFakeBroker() *fakeBroker {
 	return &fakeBroker{
@@ -579,8 +584,8 @@ func TestMQTTRuntimeClientReasoningLogRuntimeError(t *testing.T) {
 	}
 
 	_, err := client.ReasoningLog(context.Background(), ReasoningLogRequest{BoundedWindow: BoundedWindow{DeviceID: "edge-1", SinceMS: 1, Limit: 10}})
-	if err == nil || !strings.Contains(err.Error(), "reasoning log unavailable") {
-		t.Fatalf("expected runtime error, got %v", err)
+	if err == nil || !strings.Contains(err.Error(), "the runtime reported an error") || strings.Contains(err.Error(), "reasoning log unavailable") {
+		t.Fatalf("expected the runtime error without its page text, got %v", err)
 	}
 }
 
@@ -729,8 +734,8 @@ func TestMQTTRuntimeClientRejectsRepeatedPageToken(t *testing.T) {
 	}
 
 	_, err := client.ActionLog(context.Background(), ActionLogRequest{BoundedWindow: BoundedWindow{DeviceID: "edge-1", SinceMS: 1, Limit: 10}})
-	if err == nil || !strings.Contains(err.Error(), "repeated next_page_token") {
-		t.Fatalf("expected repeated page token error, got %v", err)
+	if err == nil || !strings.Contains(err.Error(), "repeated a next_page_token") || strings.Contains(err.Error(), "same-token") {
+		t.Fatalf("expected repeated page token error without the token, got %v", err)
 	}
 }
 
@@ -751,8 +756,8 @@ func TestMQTTRuntimeClientRuntimeError(t *testing.T) {
 	}
 
 	_, err := client.Health(context.Background(), HealthRequest{DeviceID: "edge-1"})
-	if err == nil || !strings.Contains(err.Error(), "state store unavailable") {
-		t.Fatalf("expected runtime error, got %v", err)
+	if err == nil || !strings.Contains(err.Error(), "the runtime reported an error") || strings.Contains(err.Error(), "state store unavailable") {
+		t.Fatalf("expected the runtime error without its page text, got %v", err)
 	}
 }
 
@@ -815,24 +820,20 @@ func TestMQTTRuntimeClientDecryptsSensitiveExportResponse(t *testing.T) {
 	client, err := NewMQTTClient(
 		b,
 		WithRequestIDFunc(func() (string, error) { return "history-secure", nil }),
-		WithMessageAuth("current-secret", "", func() time.Time { return now }),
-		WithMessageEncryption("current-secret"),
+		WithMessageAuth(exportCurrentSecret, "", func() time.Time { return now }),
+		WithMessageEncryption(exportCurrentSecret, ""),
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
 	b.publishHook = func(_ string, _ []byte) {
-		encryptor, err := mqttauth.NewEncryptor("current-secret")
-		if err != nil {
-			t.Fatal(err)
-		}
 		plain := map[string]any{"request_id": "history-secure", "device_id": "edge-1", "export_type": "sensor_history", "complete": true, "items": []any{map[string]any{"sensor_id": "current-main", "value": 4.2}}}
 		plain = withEnvelope(plain)
-		encrypted, err := encryptor.Encrypt(plain, contracts.ExportResponseMessageType, []byte("123456789012"))
+		encrypted, err := exportseal.Payload(exportCurrentSecret, plain)
 		if err != nil {
 			t.Fatal(err)
 		}
-		b.respondRaw("edge-1", "history-secure", signedExportPayload(t, encrypted, "current-secret", now))
+		b.respondRaw("edge-1", "history-secure", signedExportPayload(t, encrypted, exportCurrentSecret, now))
 	}
 	rows, err := client.SensorHistory(context.Background(), SensorHistoryRequest{BoundedWindow: BoundedWindow{DeviceID: "edge-1", SinceMS: 1, UntilMS: 2, Limit: 10}, SensorID: "current-main"})
 	if err != nil {
@@ -849,29 +850,25 @@ func TestMQTTRuntimeClientRejectsTamperedEncryptedExportResponse(t *testing.T) {
 	client, err := NewMQTTClient(
 		b,
 		WithRequestIDFunc(func() (string, error) { return "history-tampered", nil }),
-		WithMessageAuth("current-secret", "", func() time.Time { return now }),
-		WithMessageEncryption("current-secret"),
+		WithMessageAuth(exportCurrentSecret, "", func() time.Time { return now }),
+		WithMessageEncryption(exportCurrentSecret, ""),
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
 	b.publishHook = func(_ string, _ []byte) {
-		encryptor, err := mqttauth.NewEncryptor("current-secret")
-		if err != nil {
-			t.Fatal(err)
-		}
 		plain := map[string]any{"request_id": "history-tampered", "device_id": "edge-1", "export_type": "sensor_history", "complete": true, "items": []any{}}
 		plain = withEnvelope(plain)
-		encrypted, err := encryptor.Encrypt(plain, contracts.ExportResponseMessageType, []byte("123456789012"))
+		encrypted, err := exportseal.Payload(exportCurrentSecret, plain)
 		if err != nil {
 			t.Fatal(err)
 		}
 		envelope := encrypted["encryption"].(map[string]any)
 		envelope["ciphertext"] = "AAAA" + envelope["ciphertext"].(string)
-		b.respondRaw("edge-1", "history-tampered", signedExportPayload(t, encrypted, "current-secret", now))
+		b.respondRaw("edge-1", "history-tampered", signedExportPayload(t, encrypted, exportCurrentSecret, now))
 	}
 	_, err = client.SensorHistory(context.Background(), SensorHistoryRequest{BoundedWindow: BoundedWindow{DeviceID: "edge-1", SinceMS: 1, UntilMS: 2, Limit: 10}, SensorID: "current-main"})
-	if err == nil || !strings.Contains(err.Error(), "decrypt export response") {
+	if err == nil || !strings.Contains(err.Error(), mqttauth.ReasonExportDecryptionFailed) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
@@ -882,8 +879,8 @@ func TestMQTTRuntimeClientRejectsPlainSensitiveExportWhenEncryptionEnabled(t *te
 	client, err := NewMQTTClient(
 		b,
 		WithRequestIDFunc(func() (string, error) { return "history-plain", nil }),
-		WithMessageAuth("current-secret", "", func() time.Time { return now }),
-		WithMessageEncryption("current-secret"),
+		WithMessageAuth(exportCurrentSecret, "", func() time.Time { return now }),
+		WithMessageEncryption(exportCurrentSecret, ""),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -891,17 +888,17 @@ func TestMQTTRuntimeClientRejectsPlainSensitiveExportWhenEncryptionEnabled(t *te
 	b.publishHook = func(_ string, _ []byte) {
 		plain := map[string]any{"request_id": "history-plain", "device_id": "edge-1", "export_type": "sensor_history", "complete": true, "items": []any{}}
 		plain = withEnvelope(plain)
-		b.respondRaw("edge-1", "history-plain", signedExportPayload(t, plain, "current-secret", now))
+		b.respondRaw("edge-1", "history-plain", signedExportPayload(t, plain, exportCurrentSecret, now))
 	}
 	_, err = client.SensorHistory(context.Background(), SensorHistoryRequest{BoundedWindow: BoundedWindow{DeviceID: "edge-1", SinceMS: 1, UntilMS: 2, Limit: 10}, SensorID: "current-main"})
-	if err == nil || !strings.Contains(err.Error(), "not encrypted") {
+	if err == nil || !strings.Contains(err.Error(), mqttauth.ReasonExportFormatUnknown) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
 
 func TestMQTTRuntimeClientEncryptionRequiresAuth(t *testing.T) {
 	b := newFakeBroker()
-	_, err := NewMQTTClient(b, WithMessageEncryption("current-secret"))
+	_, err := NewMQTTClient(b, WithMessageEncryption(exportCurrentSecret, ""))
 	if err == nil || !strings.Contains(err.Error(), "encryption requires message auth") {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -917,8 +914,8 @@ func TestMQTTRuntimeClientPreservesAuthOptionError(t *testing.T) {
 
 func TestMQTTRuntimeClientPreservesEncryptionOptionError(t *testing.T) {
 	b := newFakeBroker()
-	_, err := NewMQTTClient(b, WithMessageEncryption(""))
-	if err == nil || !strings.Contains(err.Error(), "shared secret must not be empty") {
+	_, err := NewMQTTClient(b, WithMessageEncryption("", ""))
+	if err == nil || !strings.Contains(err.Error(), "fewer than 32 bytes") {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }

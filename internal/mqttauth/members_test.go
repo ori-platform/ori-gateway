@@ -10,28 +10,33 @@ import (
 	"time"
 
 	"github.com/ori-platform/ori-gateway/internal/contracts"
+	"github.com/ori-platform/ori-gateway/internal/exportseal"
 )
 
 // TestDecryptedPlaintextIsHeldToTheMemberRule refuses an export plaintext
 // carrying a case variant of a member the export response defines, before
 // any member of it is read.
 func TestDecryptedPlaintextIsHeldToTheMemberRule(t *testing.T) {
-	encryptor, err := NewEncryptor("site-local-secret")
+	const secret = "site-local-export-secret-0123456789abcdef"
+	opener, err := NewExportOpener(secret, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	plain := map[string]any{
-		"request_id": "req-1", "device_id": "dev-01", "export_type": "action_log",
-		"items": []any{}, "COMPLETE": true,
-	}
-	encrypted, err := encryptor.Encrypt(plain, contracts.ExportResponseMessageType, []byte("123456789012"))
-	if err != nil {
-		t.Fatal(err)
+	open := func(plain map[string]any) error {
+		t.Helper()
+		sealed, err := exportseal.Payload(secret, plain)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = opener.Open(sealed, ExportDestination{DeviceID: "dev-01", RequestID: "req-1", ExportType: plain["export_type"].(string)})
+		return err
 	}
 	var refused *contracts.MemberRuleError
-	if _, err := encryptor.Decrypt(encrypted, contracts.ExportResponseMessageType, "dev-01", "req-1"); !errors.As(err, &refused) ||
-		refused.Reason != contracts.ReasonCaseVariantMember {
-		t.Fatalf("Decrypt = %v, want refused as %s", err, contracts.ReasonCaseVariantMember)
+	if err := open(map[string]any{
+		"request_id": "req-1", "device_id": "dev-01", "export_type": "action_log",
+		"items": []any{}, "COMPLETE": true,
+	}); !errors.As(err, &refused) || refused.Reason != contracts.ReasonCaseVariantMember {
+		t.Fatalf("Open = %v, want refused as %s", err, contracts.ReasonCaseVariantMember)
 	}
 	// An item member's variant in an element of items is refused on the
 	// decrypted path too, and the same name nested inside an element is not.
@@ -42,15 +47,10 @@ func TestDecryptedPlaintextIsHeldToTheMemberRule(t *testing.T) {
 		{[]any{map[string]any{"Status": "ok"}}, contracts.ReasonCaseVariantMember},
 		{[]any{map[string]any{"safety": map[string]any{"Status": "ok"}}}, ""},
 	} {
-		plain := map[string]any{
+		err := open(map[string]any{
 			"request_id": "req-1", "device_id": "dev-01", "export_type": "health",
 			"items": tc.items, "next_page_token": "", "complete": true, "error": nil,
-		}
-		encrypted, err := encryptor.Encrypt(plain, contracts.ExportResponseMessageType, []byte("123456789012"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, err = encryptor.Decrypt(encrypted, contracts.ExportResponseMessageType, "dev-01", "req-1")
+		})
 		got := ""
 		if errors.As(err, &refused) {
 			got = refused.Reason

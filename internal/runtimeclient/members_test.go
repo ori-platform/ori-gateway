@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"strings"
 	"sync"
@@ -15,7 +16,7 @@ import (
 
 	"github.com/ori-platform/ori-gateway/internal/contracts"
 	"github.com/ori-platform/ori-gateway/internal/contracts/membertest"
-	"github.com/ori-platform/ori-gateway/internal/mqttauth"
+	"github.com/ori-platform/ori-gateway/internal/exportseal"
 )
 
 func TestExportPayloadStructsNameOnlyDefinedMembers(t *testing.T) {
@@ -37,7 +38,7 @@ func TestExportPayloadStructsNameOnlyDefinedMembers(t *testing.T) {
 // member rule: a producer never emits a payload the rule refuses.
 func TestEveryExportRequestTheClientPublishesIsAdmitted(t *testing.T) {
 	b := newFakeBroker()
-	client, err := NewMQTTClient(b, WithMessageAuth("current-secret", "", time.Now))
+	client, err := NewMQTTClient(b, WithMessageAuth(exportCurrentSecret, "", time.Now))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,8 +87,8 @@ func TestARefusedExportPlaintextChangesNothing(t *testing.T) {
 			b := newFakeBroker()
 			logs := &lockedBuffer{}
 			c, err := NewMQTTClient(b, WithRequestIDFunc(func() (string, error) { return "r", nil }),
-				WithMessageAuth("current-secret", "", func() time.Time { return now }),
-				WithMessageEncryption("current-secret"), WithLogger(slog.New(slog.NewTextHandler(logs, nil))))
+				WithMessageAuth(exportCurrentSecret, "", func() time.Time { return now }),
+				WithMessageEncryption(exportCurrentSecret, ""), WithLogger(slog.New(slog.NewTextHandler(logs, nil))))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -121,22 +122,17 @@ func TestARefusedExportPlaintextChangesNothing(t *testing.T) {
 	}
 }
 
-// sealedExport encrypts plaintext as the runtime does, under the export
-// response envelope, and signs the outer payload.
+// sealedExport seals plaintext as a conforming runtime does, under the
+// current secret with a fresh nonce, for the request r of edge-1's action_log,
+// and signs the outer payload.
 func sealedExport(t *testing.T, plaintext []byte, now time.Time, n byte) []byte {
 	t.Helper()
-	nonce := []byte("123456789012")
-	nonce[0] += n
-	encryptor, err := mqttauth.NewEncryptor("current-secret")
+	sealed, err := exportseal.Bytes(exportCurrentSecret, plaintext,
+		exportseal.Destination{RequestID: "r", DeviceID: "edge-1", ExportType: "action_log"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	sealed, err := encryptor.Seal(plaintext, map[string]string{"request_id": "r", "device_id": "edge-1", "export_type": "action_log"},
-		contracts.ExportResponseMessageType, nonce)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return signedExportPayload(t, sealed, "current-secret", now.Add(time.Duration(n)*time.Millisecond))
+	return signedExportPayload(t, sealed, exportCurrentSecret, now.Add(time.Duration(n)*time.Millisecond))
 }
 
 type lockedBuffer struct {
@@ -165,5 +161,55 @@ func (b *lockedBuffer) once(done func(string) bool) string {
 			return logged
 		}
 		time.Sleep(time.Millisecond)
+	}
+}
+
+// No value from a sealed page reaches an error or a log: neither the
+// runtime's error text nor a repeated page token.
+func TestNoSealedPageValueReachesAnErrorOrALog(t *testing.T) {
+	const marker = "SEALED-PAGE-MARKER"
+	pages := map[string][]string{
+		"error": {`{"request_id":"r","device_id":"edge-1","export_type":"action_log","items":[],"next_page_token":"","complete":true,"error":"` + marker + `"}`},
+		"repeated next_page_token": {
+			`{"request_id":"r","device_id":"edge-1","export_type":"action_log","items":[],"next_page_token":"` + marker + `","complete":false,"error":null}`,
+			`{"request_id":"r","device_id":"edge-1","export_type":"action_log","items":[],"next_page_token":"` + marker + `","complete":false,"error":null}`,
+		},
+	}
+	for name, plaintexts := range pages {
+		t.Run(name, func(t *testing.T) {
+			now := time.UnixMilli(1787000003000)
+			b := newFakeBroker()
+			logs := &lockedBuffer{}
+			c, err := NewMQTTClient(b, WithRequestIDFunc(func() (string, error) { return "r", nil }),
+				WithMessageAuth(exportCurrentSecret, "", func() time.Time { return now }),
+				WithMessageEncryption(exportCurrentSecret, ""), WithLogger(slog.New(slog.NewTextHandler(logs, nil))))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var page int
+			b.publishHook = func(_ string, payload []byte) {
+				var req exportRequest
+				if err := json.Unmarshal(payload, &req); err != nil {
+					t.Error(err)
+					return
+				}
+				if page < len(plaintexts) {
+					b.respondRaw(req.DeviceID, req.RequestID, sealedExport(t, []byte(plaintexts[page]), now, byte(page)))
+					page++
+				}
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			_, err = c.ActionLog(ctx, ActionLogRequest{BoundedWindow: BoundedWindow{DeviceID: "edge-1", SinceMS: 1, Limit: 10}})
+			if err == nil || errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("export = %v, want it failed by the page", err)
+			}
+			if strings.Contains(err.Error(), marker) {
+				t.Fatalf("the error carries a sealed page value: %v", err)
+			}
+			if logged := logs.once(func(string) bool { return false }); strings.Contains(logged, marker) {
+				t.Fatalf("the log carries a sealed page value:\n%s", logged)
+			}
+		})
 	}
 }

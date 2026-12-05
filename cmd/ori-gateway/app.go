@@ -300,6 +300,12 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 	if err != nil {
 		return err
 	}
+	// Export encryption keys from these secrets, so a secret too short to key
+	// it, or one two libraries would trim apart, stops the gateway here,
+	// before anything starts (gateway-api/v2 Export Encryption).
+	if err := checkExportEncryptionSecrets(cfg.Gateway.Encryption, cfg.Gateway.Auth, gatewaySecrets); err != nil {
+		return err
+	}
 	custodySecret, err := resolveCustodySecret(cfg.Gateway.Custody, gatewaySecrets)
 	if err != nil {
 		return err
@@ -1310,6 +1316,29 @@ func gatewayAuthSecretsFromConfig(auth config.GatewayAuthConfig) (gatewayAuthSec
 	return gatewayAuthSecrets{Enabled: true, CurrentSecret: secret, PreviousSecret: previousSecret}, nil
 }
 
+// checkExportEncryptionSecrets refuses to start, while gateway.encryption is
+// enabled, on a current or previous shared secret that cannot key export
+// encryption. Its error names the variable, never the value.
+func checkExportEncryptionSecrets(encryption config.GatewayEncryptionConfig, auth config.GatewayAuthConfig, secrets gatewayAuthSecrets) error {
+	if !encryption.Enabled || !secrets.Enabled {
+		return nil
+	}
+	currentEnv := strings.TrimSpace(auth.SharedSecretEnv)
+	if currentEnv == "" {
+		currentEnv = config.DefaultGatewayAuthSecretEnv
+	}
+	if err := mqttauth.CheckExportSecret(secrets.CurrentSecret); err != nil {
+		return fmt.Errorf("gateway.encryption.enabled is true but environment variable %q cannot key export encryption: %w", currentEnv, err)
+	}
+	if secrets.PreviousSecret != "" {
+		if err := mqttauth.CheckExportSecret(secrets.PreviousSecret); err != nil {
+			return fmt.Errorf("gateway.encryption.enabled is true but environment variable %q cannot key export encryption: %w",
+				strings.TrimSpace(auth.PreviousSharedSecretEnv), err)
+		}
+	}
+	return nil
+}
+
 // resolveCustodySecret returns the secret this gateway signs custody
 // acknowledgements with, or "" when custody is not configured.
 //
@@ -1390,7 +1419,7 @@ func runtimeClientOptionsFromSecrets(
 		runtimeclient.WithMessageAuth(secrets.CurrentSecret, secrets.PreviousSecret, now),
 	}
 	if encryption.Enabled {
-		options = append(options, runtimeclient.WithMessageEncryption(secrets.CurrentSecret))
+		options = append(options, runtimeclient.WithMessageEncryption(secrets.CurrentSecret, secrets.PreviousSecret))
 	}
 	return options, nil
 }
