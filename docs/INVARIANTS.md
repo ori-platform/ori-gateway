@@ -689,9 +689,7 @@ states: one entry per device and lane that is not clean (`held`,
 `waiting_handoff`, `backing_off`), each carrying its `lane`, no two sharing a
 `device_id` and `lane`, `held` present exactly when the state is `held`,
 `blocked` true exactly when pending is positive, every pending artifact is in a
-listed lane and every listed lane is held, a lane's state and the failure that
-set it written under one lock, so a lane is never reported backing off without
-its failure, and `degraded` true exactly when
+listed lane and every listed lane is held, and `degraded` true exactly when
 `faults`, `devices` or `incidents` is not empty. `incidents` is always
 carried, one entry per incident, each its coalescing key (`device_id`,
 `anchor_epoch_id`, `artifact_type`, `refusal_status`, `reason`), `count` of
@@ -699,6 +697,12 @@ distinct member digests, `first_refused_at_ms`, `last_refused_at_ms`,
 `first_digest` and `latest_digest`, all read from the durable incident archive
 under the same lock as the queue counts;
 an archived refusal is never pending, in `devices`, or a reason for `blocked`.
+Beyond the contract, a lane's reported state and its failure are written
+together: a back-off, a wait for a handoff or a hold started by an attempt in
+this process is never visible without that attempt's failure, and a delivered
+or archived head ends its lane's wait in the same step as its outcome. A
+back-off restored at startup carries no failure until the lane's next attempt,
+which the contract permits, since `last_error` is optional.
 `stopped_custody` is not yet projected. `faults` is always carried, and a fault never makes `blocked` true:
 `store_unavailable` per durable store, raised by any failed store operation and
 by a failed store probe, and cleared only by that store's next successful
@@ -725,7 +729,7 @@ Verified by the tests in `internal/evidence/courier`, including
 `TestReceiverStateRefusalRetriesOnNextHandoffAndNeverBlocks`,
 `TestHoldOnOneDeviceNeverDelaysAnother`,
 `TestBackoffOnOneDeviceNeverDelaysAnother`,
-`TestNoStatusShowsABackOffWithoutItsFailure`,
+`TestNoLaneIsReportedWithoutItsFailure`,
 `TestHandoffForOneDeviceNeverRetriesAnother`,
 `TestALateSignalForAnAlreadySentAdmissionIsNotTheNextHandoff`,
 `TestAHandoffDuringTheRefusedAttemptIsTheNextHandoff`,

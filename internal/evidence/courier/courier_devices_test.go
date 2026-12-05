@@ -1155,46 +1155,64 @@ func TestUnrecognisedOutcomesBackOffExponentiallyAndBounded(t *testing.T) {
 	}
 }
 
-// TestNoStatusShowsABackOffWithoutItsFailure polls the status while many
-// lanes fail for the first time at once: a lane reported backing off always
-// carries the failure that started its back-off.
-func TestNoStatusShowsABackOffWithoutItsFailure(t *testing.T) {
+// TestNoLaneIsReportedWithoutItsFailure polls every lane, as Status reads it,
+// while many lanes fail for the first time at once: a lane reported backing
+// off or waiting for a handoff always carries the failure that put it there.
+// The windows it guards are narrow, so it runs several rounds of many lanes.
+func TestNoLaneIsReportedWithoutItsFailure(t *testing.T) {
+	cases := map[string]struct {
+		refusal *fakeRefusal
+		state   string
+	}{
+		"backing_off":     {&fakeRefusal{status: http.StatusServiceUnavailable, reason: "unavailable"}, DeviceBackingOff},
+		"waiting_handoff": {&fakeRefusal{status: http.StatusUnprocessableEntity, reason: "unknown_key"}, DeviceWaitingHandoff},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			for range 4 {
+				noLaneWithoutItsFailure(t, tc.refusal, tc.state)
+			}
+		})
+	}
+}
+
+func noLaneWithoutItsFailure(t *testing.T, refusal *fakeRefusal, state string) {
+	t.Helper()
 	const devices = 50
 	q := openTestQueue(t, 100, 1<<24)
 	authority := newDeviceAuthority()
 	for d := range devices {
 		device := fmt.Sprintf("dev-%02d", d)
-		authority.refuse(device, &fakeRefusal{status: http.StatusServiceUnavailable, reason: "unavailable"})
+		authority.refuse(device, refusal)
 		if _, err := q.Enqueue(ArtifactCheckpoint, deviceCheckpoint(device, 1)); err != nil {
 			t.Fatal(err)
 		}
 	}
 	worker := deviceWorker(t, q, authority, nil, time.Hour)
-	startWorker(t, worker)
+	running := startWorker(t, worker)
+	defer running.stop()
 	deadline := time.Now().Add(eventBound)
 	for {
-		// Each lane is read as Status reads it, under its own lock, and
-		// judged on its own failure, not the worker's latest.
 		worker.mu.Lock()
 		lanes := slices.Collect(maps.Values(worker.lanes))
 		worker.mu.Unlock()
-		backingOff := 0
+		reached := 0
 		for _, l := range lanes {
 			l.mu.Lock()
-			attempts, lastError := l.attempts, l.lastError
+			entry, lastError := l.laneStateLocked(1), l.lastError
 			l.mu.Unlock()
-			if attempts > 0 {
-				backingOff++
-				if lastError == "" {
-					t.Fatalf("%s is backing off with no failure recorded", l.device)
-				}
+			if entry.State != "" && lastError == "" {
+				t.Fatalf("%s is reported %s with no failure recorded", l.device, entry.State)
+			}
+			if entry.State == state {
+				reached++
 			}
 		}
-		if backingOff == devices {
+		if reached == devices {
 			return
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("%d of %d lanes backing off at the deadline", backingOff, devices)
+			t.Fatalf("%d of %d lanes %s at the deadline", reached, devices, state)
 		}
 	}
 }
