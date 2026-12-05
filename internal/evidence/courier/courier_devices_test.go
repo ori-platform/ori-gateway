@@ -1001,6 +1001,40 @@ func TestBackoffSurvivesARestart(t *testing.T) {
 	}
 }
 
+// TestARestoredBackoffKeepsItsAttemptCount refuses the restored head again
+// after a restart: its back-off grows from the persisted attempts, never from
+// the base.
+func TestARestoredBackoffKeepsItsAttemptCount(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "queue")
+	q := openTestQueueAt(t, dir, 100, 1<<24)
+	authority := newDeviceAuthority()
+	authority.refuse("dev-a", &fakeRefusal{status: http.StatusServiceUnavailable, reason: "unavailable"})
+	entry, err := q.Enqueue(ArtifactCheckpoint, deviceCheckpoint("dev-a", 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	clk := &manualClock{}
+	running := startWorker(t, deviceWorker(t, q, authority, nil, time.Second, clk))
+	waitFor(t, "the back-off", func() bool { _, ok := q.BackoffFor(entry.ID); return ok })
+	running.stop()
+	record, _ := q.BackoffFor(entry.ID)
+	if record.Attempts != 1 {
+		t.Fatalf("persisted back-off = %#v, want one attempt", record)
+	}
+
+	reopened := openTestQueueAt(t, dir, 100, 1<<24)
+	startWorker(t, deviceWorker(t, reopened, authority, nil, time.Second, clk))
+	clk.advance(time.UnixMilli(record.NotBeforeMS).Sub(clk.now()))
+	waitFor(t, "the restored head refused again", func() bool { return authority.count("dev-a") == 2 })
+	waitFor(t, "the second back-off persisted", func() bool {
+		next, ok := reopened.BackoffFor(entry.ID)
+		return ok && next.NotBeforeMS > record.NotBeforeMS
+	})
+	if next, _ := reopened.BackoffFor(entry.ID); next.Attempts != 2 {
+		t.Fatalf("restored back-off persisted %d attempts after its retry, want 2: it restarted from the base", next.Attempts)
+	}
+}
+
 func TestInvalidBackoffRefusesTheQueue(t *testing.T) {
 	for name, body := range map[string]string{
 		"corrupt":              "{",

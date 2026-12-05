@@ -608,8 +608,9 @@ func (l *deliveryLane) deliverHead(ctx context.Context) (bool, error) {
 		return false, nil
 	}
 	l.mu.Lock()
-	if l.attempted.ID != queued.ID {
-		// A new head starts its own back-off from the beginning.
+	if l.attempted.ID != queued.ID && l.backoffID != queued.ID {
+		// A new head starts its own back-off from the beginning; a head whose
+		// back-off was restored from disk keeps its persisted attempts.
 		l.attempts = 0
 	}
 	l.attempted, l.attemptReason, l.notBefore, l.monoDue, l.retryAfter, l.backoffID = queued, "", time.Time{}, 0, 0, ""
