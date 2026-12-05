@@ -119,6 +119,11 @@ type GatewayConfig struct {
 	// mark, its posture store and its retained-critical store: a private
 	// directory, required in every configuration.
 	StateDirectory string `yaml:"state_directory"`
+	// BrokerPosture is the operator's attestation of the broker's posture
+	// for outbound evidence (gateway-config/v2 gateway.broker_posture), each
+	// value its default when absent. It is representable, not enforced: no
+	// component reads it to decide anything.
+	BrokerPosture BrokerPosture `yaml:"-"`
 }
 
 type GatewayAuthConfig struct {
@@ -348,6 +353,10 @@ type fileConfig struct {
 	// only for rule password_env_shared: the gateway has no alert-delivery
 	// consumer yet.
 	alertDeliverySecretEnv string
+	// brokerPosture and brokerPostureErr are gateway.broker_posture judged as
+	// written; the refusal is named only after every earlier load rule holds.
+	brokerPosture    BrokerPosture
+	brokerPostureErr error
 
 	Gateway       fileGatewayConfig       `yaml:"gateway"`
 	Provider      fileProviderConfig      `yaml:"provider"`
@@ -456,6 +465,7 @@ func Load(path string) (Config, error) {
 		return Config{}, fmt.Errorf("parse config %q: %w", path, yamlFailure(err))
 	}
 	raw.alertDeliverySecretEnv = alertDeliverySecretEnv(&doc)
+	raw.brokerPosture, raw.brokerPostureErr = readBrokerPosture(&doc)
 
 	cfg, err := raw.normalize()
 	if err != nil {
@@ -548,6 +558,11 @@ func (f *fileConfig) normalize() (Config, error) {
 	cfg.Gateway.BrokerUsername = broker.username
 	cfg.Gateway.BrokerPasswordEnv = broker.passwordEnv
 	cfg.Gateway.TLS = GatewayTLSConfig{CACertFile: broker.caCertFile}
+	// Rule malformed_broker_posture is the last broker load rule.
+	if f.brokerPostureErr != nil {
+		return Config{}, f.brokerPostureErr
+	}
+	cfg.Gateway.BrokerPosture = f.brokerPosture
 	if len(cfg.Gateway.DeviceIDs) == 0 {
 		return Config{}, fmt.Errorf("gateway.device_ids must include at least one runtime device")
 	}

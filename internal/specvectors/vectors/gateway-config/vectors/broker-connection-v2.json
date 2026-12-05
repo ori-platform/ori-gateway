@@ -2,6 +2,11 @@
   "cases": [
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": null,
         "credentials": false,
         "host": "localhost",
@@ -21,6 +26,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": null,
         "credentials": false,
         "host": "127.0.0.1",
@@ -40,6 +50,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": null,
         "credentials": true,
         "host": "localhost",
@@ -61,6 +76,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": null,
         "credentials": false,
         "host": "localhost",
@@ -80,6 +100,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": null,
         "credentials": true,
         "host": "broker.site.example",
@@ -101,6 +126,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": "/etc/ori-gateway/broker-ca.pem",
         "credentials": true,
         "host": "broker.site.example",
@@ -125,6 +155,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": null,
         "credentials": true,
         "host": "192.0.2.10",
@@ -146,6 +181,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": null,
         "credentials": true,
         "host": "2001:db8::10",
@@ -167,6 +207,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": "/etc/ori-gateway/broker-ca.pem",
         "credentials": true,
         "host": "broker.site.example",
@@ -212,6 +257,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": null,
         "credentials": false,
         "host": "localhost",
@@ -229,6 +279,532 @@
       "name": "an empty tls section",
       "secret_envs": {},
       "valid": true
+    },
+    {
+      "effective": {
+        "broker_posture": {
+          "acl_policy": "per_device_required",
+          "anonymous_access": "disabled",
+          "require_credentials": true
+        },
+        "ca_certfile": null,
+        "credentials": true,
+        "host": "broker.site.example",
+        "loopback": false,
+        "port": 8883,
+        "scheme": "mqtts"
+      },
+      "gateway": {
+        "broker_password_env": "ORI_GATEWAY_BROKER_PASSWORD",
+        "broker_posture": {
+          "acl_policy": "per_device_required",
+          "anonymous_access": "disabled",
+          "require_credentials": true
+        },
+        "broker_url": "mqtts://broker.site.example:8883",
+        "broker_username": "ori-gateway",
+        "device_ids": [
+          "site-a-edge-01"
+        ]
+      },
+      "name": "a remote broker attested for outbound evidence",
+      "secret_envs": {},
+      "valid": true
+    },
+    {
+      "effective": {
+        "broker_posture": {
+          "acl_policy": "per_device_required",
+          "anonymous_access": "disabled",
+          "require_credentials": true
+        },
+        "ca_certfile": null,
+        "credentials": false,
+        "host": "localhost",
+        "loopback": true,
+        "port": 1883,
+        "scheme": "tcp"
+      },
+      "gateway": {
+        "broker_posture": {
+          "acl_policy": "per_device_required",
+          "anonymous_access": "disabled",
+          "require_credentials": true
+        },
+        "broker_url": "tcp://localhost:1883",
+        "device_ids": [
+          "site-a-edge-01"
+        ]
+      },
+      "name": "a loopback broker attested for outbound evidence",
+      "secret_envs": {},
+      "valid": true
+    },
+    {
+      "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
+        "ca_certfile": null,
+        "credentials": true,
+        "host": "broker.site.example",
+        "loopback": false,
+        "port": 8883,
+        "scheme": "mqtts"
+      },
+      "gateway": {
+        "broker_password_env": "ORI_GATEWAY_BROKER_PASSWORD",
+        "broker_posture": {},
+        "broker_url": "mqtts://broker.site.example:8883",
+        "broker_username": "ori-gateway",
+        "device_ids": [
+          "site-a-edge-01"
+        ]
+      },
+      "name": "an empty broker_posture section takes every default",
+      "secret_envs": {},
+      "valid": true
+    },
+    {
+      "effective": {
+        "broker_posture": {
+          "acl_policy": "per_device_required",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
+        "ca_certfile": null,
+        "credentials": true,
+        "host": "broker.site.example",
+        "loopback": false,
+        "port": 8883,
+        "scheme": "mqtts"
+      },
+      "gateway": {
+        "broker_password_env": "ORI_GATEWAY_BROKER_PASSWORD",
+        "broker_posture": {
+          "acl_policy": "per_device_required"
+        },
+        "broker_url": "mqtts://broker.site.example:8883",
+        "broker_username": "ori-gateway",
+        "device_ids": [
+          "site-a-edge-01"
+        ]
+      },
+      "name": "a partial broker_posture section takes the other defaults",
+      "secret_envs": {},
+      "valid": true
+    },
+    {
+      "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
+        "ca_certfile": null,
+        "credentials": true,
+        "host": "broker.site.example",
+        "loopback": false,
+        "port": 8883,
+        "scheme": "mqtts"
+      },
+      "gateway": {
+        "broker_password_env": "ORI_GATEWAY_BROKER_PASSWORD",
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
+        "broker_url": "mqtts://broker.site.example:8883",
+        "broker_username": "ori-gateway",
+        "device_ids": [
+          "site-a-edge-01"
+        ]
+      },
+      "name": "broker_posture written with every default",
+      "secret_envs": {},
+      "valid": true
+    },
+    {
+      "gateway": {
+        "broker_password_env": "ORI_GATEWAY_BROKER_PASSWORD",
+        "broker_posture": {
+          "acl_policy": "per_device_required",
+          "anonymous_access": "disabled",
+          "deployment_check": "required",
+          "require_credentials": true
+        },
+        "broker_url": "mqtts://broker.site.example:8883",
+        "broker_username": "ori-gateway",
+        "device_ids": [
+          "site-a-edge-01"
+        ]
+      },
+      "name": "the runtime's deployment_check in broker_posture",
+      "refusal": "unknown_gateway_key",
+      "secret_envs": {},
+      "valid": false
+    },
+    {
+      "gateway": {
+        "broker_password_env": "ORI_GATEWAY_BROKER_PASSWORD",
+        "broker_posture": {
+          "ACL_policy": "per_device_required"
+        },
+        "broker_url": "mqtts://broker.site.example:8883",
+        "broker_username": "ori-gateway",
+        "device_ids": [
+          "site-a-edge-01"
+        ]
+      },
+      "name": "a broker_posture key that differs in case",
+      "refusal": "unknown_gateway_key",
+      "secret_envs": {},
+      "valid": false
+    },
+    {
+      "gateway": {
+        "broker_password_env": "ORI_GATEWAY_BROKER_PASSWORD",
+        "broker_posture": null,
+        "broker_url": "mqtts://broker.site.example:8883",
+        "broker_username": "ori-gateway",
+        "device_ids": [
+          "site-a-edge-01"
+        ]
+      },
+      "name": "broker_posture null",
+      "refusal": "wrong_type",
+      "secret_envs": {},
+      "valid": false
+    },
+    {
+      "gateway": {
+        "broker_password_env": "ORI_GATEWAY_BROKER_PASSWORD",
+        "broker_posture": [
+          {
+            "acl_policy": "per_device_required",
+            "anonymous_access": "disabled",
+            "require_credentials": true
+          }
+        ],
+        "broker_url": "mqtts://broker.site.example:8883",
+        "broker_username": "ori-gateway",
+        "device_ids": [
+          "site-a-edge-01"
+        ]
+      },
+      "name": "broker_posture a list",
+      "refusal": "wrong_type",
+      "secret_envs": {},
+      "valid": false
+    },
+    {
+      "gateway": {
+        "broker_password_env": "ORI_GATEWAY_BROKER_PASSWORD",
+        "broker_posture": "per_device_required",
+        "broker_url": "mqtts://broker.site.example:8883",
+        "broker_username": "ori-gateway",
+        "device_ids": [
+          "site-a-edge-01"
+        ]
+      },
+      "name": "broker_posture a string",
+      "refusal": "wrong_type",
+      "secret_envs": {},
+      "valid": false
+    },
+    {
+      "gateway": {
+        "broker_password_env": "ORI_GATEWAY_BROKER_PASSWORD",
+        "broker_posture": true,
+        "broker_url": "mqtts://broker.site.example:8883",
+        "broker_username": "ori-gateway",
+        "device_ids": [
+          "site-a-edge-01"
+        ]
+      },
+      "name": "broker_posture a boolean",
+      "refusal": "wrong_type",
+      "secret_envs": {},
+      "valid": false
+    },
+    {
+      "gateway": {
+        "broker_password_env": "ORI_GATEWAY_BROKER_PASSWORD",
+        "broker_posture": {
+          "anonymous_access": "enabled"
+        },
+        "broker_url": "mqtts://broker.site.example:8883",
+        "broker_username": "ori-gateway",
+        "device_ids": [
+          "site-a-edge-01"
+        ]
+      },
+      "name": "anonymous_access enabled",
+      "refusal": "malformed_broker_posture",
+      "secret_envs": {},
+      "valid": false
+    },
+    {
+      "gateway": {
+        "broker_password_env": "ORI_GATEWAY_BROKER_PASSWORD",
+        "broker_posture": {
+          "anonymous_access": "Disabled"
+        },
+        "broker_url": "mqtts://broker.site.example:8883",
+        "broker_username": "ori-gateway",
+        "device_ids": [
+          "site-a-edge-01"
+        ]
+      },
+      "name": "anonymous_access in another case",
+      "refusal": "malformed_broker_posture",
+      "secret_envs": {},
+      "valid": false
+    },
+    {
+      "gateway": {
+        "broker_password_env": "ORI_GATEWAY_BROKER_PASSWORD",
+        "broker_posture": {
+          "anonymous_access": " disabled"
+        },
+        "broker_url": "mqtts://broker.site.example:8883",
+        "broker_username": "ori-gateway",
+        "device_ids": [
+          "site-a-edge-01"
+        ]
+      },
+      "name": "anonymous_access with surrounding whitespace",
+      "refusal": "malformed_broker_posture",
+      "secret_envs": {},
+      "valid": false
+    },
+    {
+      "gateway": {
+        "broker_password_env": "ORI_GATEWAY_BROKER_PASSWORD",
+        "broker_posture": {
+          "anonymous_access": ""
+        },
+        "broker_url": "mqtts://broker.site.example:8883",
+        "broker_username": "ori-gateway",
+        "device_ids": [
+          "site-a-edge-01"
+        ]
+      },
+      "name": "anonymous_access empty",
+      "refusal": "malformed_broker_posture",
+      "secret_envs": {},
+      "valid": false
+    },
+    {
+      "gateway": {
+        "broker_password_env": "ORI_GATEWAY_BROKER_PASSWORD",
+        "broker_posture": {
+          "anonymous_access": null
+        },
+        "broker_url": "mqtts://broker.site.example:8883",
+        "broker_username": "ori-gateway",
+        "device_ids": [
+          "site-a-edge-01"
+        ]
+      },
+      "name": "anonymous_access null",
+      "refusal": "malformed_broker_posture",
+      "secret_envs": {},
+      "valid": false
+    },
+    {
+      "gateway": {
+        "broker_password_env": "ORI_GATEWAY_BROKER_PASSWORD",
+        "broker_posture": {
+          "anonymous_access": false
+        },
+        "broker_url": "mqtts://broker.site.example:8883",
+        "broker_username": "ori-gateway",
+        "device_ids": [
+          "site-a-edge-01"
+        ]
+      },
+      "name": "anonymous_access a boolean",
+      "refusal": "malformed_broker_posture",
+      "secret_envs": {},
+      "valid": false
+    },
+    {
+      "gateway": {
+        "broker_password_env": "ORI_GATEWAY_BROKER_PASSWORD",
+        "broker_posture": {
+          "acl_policy": ""
+        },
+        "broker_url": "mqtts://broker.site.example:8883",
+        "broker_username": "ori-gateway",
+        "device_ids": [
+          "site-a-edge-01"
+        ]
+      },
+      "name": "acl_policy empty",
+      "refusal": "malformed_broker_posture",
+      "secret_envs": {},
+      "valid": false
+    },
+    {
+      "gateway": {
+        "broker_password_env": "ORI_GATEWAY_BROKER_PASSWORD",
+        "broker_posture": {
+          "acl_policy": "per_device"
+        },
+        "broker_url": "mqtts://broker.site.example:8883",
+        "broker_username": "ori-gateway",
+        "device_ids": [
+          "site-a-edge-01"
+        ]
+      },
+      "name": "acl_policy shortened",
+      "refusal": "malformed_broker_posture",
+      "secret_envs": {},
+      "valid": false
+    },
+    {
+      "gateway": {
+        "broker_password_env": "ORI_GATEWAY_BROKER_PASSWORD",
+        "broker_posture": {
+          "acl_policy": "PER_DEVICE_REQUIRED"
+        },
+        "broker_url": "mqtts://broker.site.example:8883",
+        "broker_username": "ori-gateway",
+        "device_ids": [
+          "site-a-edge-01"
+        ]
+      },
+      "name": "acl_policy in another case",
+      "refusal": "malformed_broker_posture",
+      "secret_envs": {},
+      "valid": false
+    },
+    {
+      "gateway": {
+        "broker_password_env": "ORI_GATEWAY_BROKER_PASSWORD",
+        "broker_posture": {
+          "acl_policy": "per_device_required\n"
+        },
+        "broker_url": "mqtts://broker.site.example:8883",
+        "broker_username": "ori-gateway",
+        "device_ids": [
+          "site-a-edge-01"
+        ]
+      },
+      "name": "acl_policy with a trailing newline",
+      "refusal": "malformed_broker_posture",
+      "secret_envs": {},
+      "valid": false
+    },
+    {
+      "gateway": {
+        "broker_password_env": "ORI_GATEWAY_BROKER_PASSWORD",
+        "broker_posture": {
+          "acl_policy": null
+        },
+        "broker_url": "mqtts://broker.site.example:8883",
+        "broker_username": "ori-gateway",
+        "device_ids": [
+          "site-a-edge-01"
+        ]
+      },
+      "name": "acl_policy null",
+      "refusal": "malformed_broker_posture",
+      "secret_envs": {},
+      "valid": false
+    },
+    {
+      "gateway": {
+        "broker_password_env": "ORI_GATEWAY_BROKER_PASSWORD",
+        "broker_posture": {
+          "acl_policy": [
+            "per_device_required"
+          ]
+        },
+        "broker_url": "mqtts://broker.site.example:8883",
+        "broker_username": "ori-gateway",
+        "device_ids": [
+          "site-a-edge-01"
+        ]
+      },
+      "name": "acl_policy a list",
+      "refusal": "malformed_broker_posture",
+      "secret_envs": {},
+      "valid": false
+    },
+    {
+      "gateway": {
+        "broker_password_env": "ORI_GATEWAY_BROKER_PASSWORD",
+        "broker_posture": {
+          "require_credentials": "true"
+        },
+        "broker_url": "mqtts://broker.site.example:8883",
+        "broker_username": "ori-gateway",
+        "device_ids": [
+          "site-a-edge-01"
+        ]
+      },
+      "name": "require_credentials the string true",
+      "refusal": "malformed_broker_posture",
+      "secret_envs": {},
+      "valid": false
+    },
+    {
+      "gateway": {
+        "broker_password_env": "ORI_GATEWAY_BROKER_PASSWORD",
+        "broker_posture": {
+          "require_credentials": 1
+        },
+        "broker_url": "mqtts://broker.site.example:8883",
+        "broker_username": "ori-gateway",
+        "device_ids": [
+          "site-a-edge-01"
+        ]
+      },
+      "name": "require_credentials the integer 1",
+      "refusal": "malformed_broker_posture",
+      "secret_envs": {},
+      "valid": false
+    },
+    {
+      "gateway": {
+        "broker_password_env": "ORI_GATEWAY_BROKER_PASSWORD",
+        "broker_posture": {
+          "require_credentials": null
+        },
+        "broker_url": "mqtts://broker.site.example:8883",
+        "broker_username": "ori-gateway",
+        "device_ids": [
+          "site-a-edge-01"
+        ]
+      },
+      "name": "require_credentials null",
+      "refusal": "malformed_broker_posture",
+      "secret_envs": {},
+      "valid": false
+    },
+    {
+      "gateway": {
+        "broker_password_env": "ORI_GATEWAY_BROKER_PASSWORD",
+        "broker_posture": {
+          "acl_policy": "per_device_required",
+          "anonymous_access": "disabled",
+          "require_credentials": "yes"
+        },
+        "broker_url": "mqtts://broker.site.example:8883",
+        "broker_username": "ori-gateway",
+        "device_ids": [
+          "site-a-edge-01"
+        ]
+      },
+      "name": "one malformed key among attested ones",
+      "refusal": "malformed_broker_posture",
+      "secret_envs": {},
+      "valid": false
     },
     {
       "gateway": {
@@ -758,6 +1334,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": null,
         "credentials": false,
         "host": "localhost",
@@ -777,6 +1358,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": null,
         "credentials": true,
         "host": "broker.site.example",
@@ -1096,6 +1682,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": null,
         "credentials": true,
         "host": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
@@ -1131,6 +1722,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": null,
         "credentials": true,
         "host": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
@@ -1166,6 +1762,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": null,
         "credentials": true,
         "host": "broker",
@@ -1187,6 +1788,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": null,
         "credentials": true,
         "host": "BROKER.SITE.EXAMPLE",
@@ -1208,6 +1814,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": null,
         "credentials": true,
         "host": "site-a--broker.example",
@@ -1229,6 +1840,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": null,
         "credentials": true,
         "host": "broker.1.example",
@@ -1644,6 +2260,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": null,
         "credentials": false,
         "host": "LocalHost",
@@ -1663,6 +2284,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": null,
         "credentials": false,
         "host": "LOCALHOST",
@@ -1682,6 +2308,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": null,
         "credentials": false,
         "host": "::1",
@@ -1701,6 +2332,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": null,
         "credentials": false,
         "host": "0:0:0:0:0:0:0:1",
@@ -1720,6 +2356,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": null,
         "credentials": false,
         "host": "0000:0000:0000:0000:0000:0000:0000:0001",
@@ -1739,6 +2380,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": null,
         "credentials": false,
         "host": "0::1",
@@ -1758,6 +2404,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": null,
         "credentials": false,
         "host": "::0:1",
@@ -1777,6 +2428,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": null,
         "credentials": false,
         "host": "::0.0.0.1",
@@ -1796,6 +2452,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": null,
         "credentials": false,
         "host": "127.255.255.254",
@@ -1815,6 +2476,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": null,
         "credentials": false,
         "host": "127.255.255.255",
@@ -1834,6 +2500,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": null,
         "credentials": false,
         "host": "127.0.0.0",
@@ -2093,6 +2764,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": null,
         "credentials": true,
         "host": "::ffff:127.0.0.1",
@@ -2240,6 +2916,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": null,
         "credentials": true,
         "host": "broker.site.example",
@@ -2261,6 +2942,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": "/etc/ori@gateway/broker-ca.pem",
         "credentials": true,
         "host": "broker.site.example",
@@ -2285,6 +2971,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": null,
         "credentials": false,
         "host": "localhost",
@@ -2304,6 +2995,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": null,
         "credentials": true,
         "host": "broker.site.example",
@@ -2325,6 +3021,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": null,
         "credentials": true,
         "host": "broker.site.example",
@@ -2346,6 +3047,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": null,
         "credentials": true,
         "host": "broker.site.example",
@@ -2367,6 +3073,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": "/etc/ori-gateway/broker-ca.pem",
         "credentials": true,
         "host": "broker.site.example",
@@ -2391,6 +3102,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": null,
         "credentials": true,
         "host": "broker.site.example",
@@ -2412,6 +3128,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": null,
         "credentials": true,
         "host": "broker.site.example",
@@ -2433,6 +3154,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": null,
         "credentials": false,
         "host": "localhost",
@@ -2454,6 +3180,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": null,
         "credentials": false,
         "host": "localhost",
@@ -2474,6 +3205,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": null,
         "credentials": false,
         "host": "localhost",
@@ -2496,6 +3232,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": null,
         "credentials": false,
         "host": "localhost",
@@ -2518,6 +3259,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": null,
         "credentials": true,
         "host": "broker.site.example",
@@ -2724,6 +3470,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": null,
         "credentials": true,
         "host": "broker.site.example",
@@ -2745,6 +3496,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": null,
         "credentials": true,
         "host": "broker.site.example",
@@ -2766,6 +3522,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": null,
         "credentials": true,
         "host": "broker.site.example",
@@ -2787,6 +3548,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": null,
         "credentials": true,
         "host": "broker.site.example",
@@ -3085,6 +3851,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": null,
         "credentials": true,
         "host": "broker.site.example",
@@ -3106,6 +3877,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": null,
         "credentials": true,
         "host": "broker.site.example",
@@ -3127,6 +3903,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": null,
         "credentials": true,
         "host": "broker.site.example",
@@ -3148,6 +3929,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": null,
         "credentials": true,
         "host": "broker.site.example",
@@ -3420,6 +4206,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": null,
         "credentials": true,
         "host": "broker.site.example",
@@ -3459,6 +4250,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": null,
         "credentials": true,
         "host": "broker.site.example",
@@ -3496,6 +4292,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": null,
         "credentials": true,
         "host": "broker.site.example",
@@ -3587,6 +4388,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": null,
         "credentials": true,
         "host": "broker.site.example",
@@ -3613,6 +4419,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": null,
         "credentials": true,
         "host": "broker.site.example",
@@ -3636,6 +4447,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": null,
         "credentials": true,
         "host": "broker.site.example",
@@ -3659,6 +4475,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": null,
         "credentials": true,
         "host": "broker.site.example",
@@ -3793,6 +4614,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": "/etc/ori-gateway/broker-ca.pem",
         "credentials": false,
         "host": "localhost",
@@ -4017,6 +4843,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": "/etc/ori-gateway/.broker-ca.pem",
         "credentials": true,
         "host": "broker.site.example",
@@ -4041,6 +4872,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": "/etc/.../broker-ca.pem",
         "credentials": true,
         "host": "broker.site.example",
@@ -4065,6 +4901,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": "/etc/ori gateway/broker-ca.pem",
         "credentials": true,
         "host": "broker.site.example",
@@ -4089,6 +4930,11 @@
     },
     {
       "effective": {
+        "broker_posture": {
+          "acl_policy": "unknown",
+          "anonymous_access": "unknown",
+          "require_credentials": false
+        },
         "ca_certfile": "/broker-ca.pem",
         "credentials": true,
         "host": "broker.site.example",
@@ -4436,8 +5282,95 @@
       "refusal": "ca_without_tls",
       "secret_envs": {},
       "valid": false
+    },
+    {
+      "gateway": {
+        "broker_password_env": "ORI_GATEWAY_BROKER_PASSWORD",
+        "broker_posture": {
+          "acl_policy": "x",
+          "deployment_check": "required"
+        },
+        "broker_url": "mqtts://broker.site.example:8883",
+        "broker_username": "ori-gateway",
+        "device_ids": [
+          "site-a-edge-01"
+        ]
+      },
+      "name": "an unknown broker_posture key is named before a malformed value",
+      "refusal": "unknown_gateway_key",
+      "secret_envs": {},
+      "valid": false
+    },
+    {
+      "gateway": {
+        "broker_password_env": "ORI_GATEWAY_BROKER_PASSWORD",
+        "broker_posture": {
+          "acl_policy": "x"
+        },
+        "broker_url": "mqtts://broker.site.example:8883",
+        "broker_username": 5,
+        "device_ids": [
+          "site-a-edge-01"
+        ]
+      },
+      "name": "a wrong type is named before a malformed broker_posture value",
+      "refusal": "wrong_type",
+      "secret_envs": {},
+      "valid": false
+    },
+    {
+      "gateway": {
+        "broker_password_env": "ORI_GATEWAY_BROKER_PASSWORD",
+        "broker_posture": {
+          "anonymous_access": "enabled"
+        },
+        "broker_url": "mqtts://broker.site.example",
+        "broker_username": "ori-gateway",
+        "device_ids": [
+          "site-a-edge-01"
+        ]
+      },
+      "name": "a malformed endpoint is named before a malformed broker_posture value",
+      "refusal": "malformed_endpoint",
+      "secret_envs": {},
+      "valid": false
+    },
+    {
+      "gateway": {
+        "broker_posture": {
+          "require_credentials": "true"
+        },
+        "broker_url": "mqtts://broker.site.example:8883",
+        "device_ids": [
+          "site-a-edge-01"
+        ]
+      },
+      "name": "anonymous access to a remote host is named before a malformed broker_posture value",
+      "refusal": "anonymous_to_remote",
+      "secret_envs": {},
+      "valid": false
+    },
+    {
+      "gateway": {
+        "broker_password_env": "ORI_GATEWAY_BROKER_PASSWORD",
+        "broker_posture": {
+          "acl_policy": ""
+        },
+        "broker_url": "mqtts://broker.site.example:8883",
+        "broker_username": "ori-gateway",
+        "device_ids": [
+          "site-a-edge-01"
+        ],
+        "tls": {
+          "ca_certfile": "broker-ca.pem"
+        }
+      },
+      "name": "a malformed CA path is named before a malformed broker_posture value",
+      "refusal": "malformed_ca_path",
+      "secret_envs": {},
+      "valid": false
     }
   ],
   "contract": "gateway-config/v2 Broker connection load rules",
-  "note": "Each case is a `gateway` section as written, `device_ids` always holding one valid ID and every key outside the Broker connection rules holding a value the other sections accept, and `secret_envs`, the variable names written in this file for the other secrets of rule `password_env_shared` that live outside the `gateway` section, keyed by their dotted names. A secret key `secret_envs` omits is absent from the file and takes its default, if it has one. Secrets named inside the `gateway` section (`gateway.auth.*`, `gateway.custody.secret_env`) appear in it as written. A valid case names `effective`: the endpoint's scheme, its host as written without IPv6 brackets and not canonicalised, its port, whether the host is loopback, whether both credential keys are present, and the trimmed `gateway.tls.ca_certfile`, null when absent. A refused case names in `refusal` the first load rule it breaks, in the contract's order: `unknown_gateway_key`, `wrong_type`, `credentials_in_endpoint`, `malformed_endpoint`, `malformed_username`, `credentials_incomplete`, `malformed_password_env`, `password_env_shared`, `plaintext_to_remote`, `anonymous_to_remote`, `ca_without_tls`, `malformed_ca_path`. A case whose name says it is named before another rule also breaks that later rule, which shows the order. Startup rules are not load rules and are not represented."
+  "note": "Each case is a `gateway` section as written, `device_ids` always holding one valid ID and every key outside the Broker connection rules holding a value the other sections accept, and `secret_envs`, the variable names written in this file for the other secrets of rule `password_env_shared` that live outside the `gateway` section, keyed by their dotted names. A secret key `secret_envs` omits is absent from the file and takes its default, if it has one. Secrets named inside the `gateway` section (`gateway.auth.*`, `gateway.custody.secret_env`) appear in it as written. A valid case names `effective`: the endpoint's scheme, its host as written without IPv6 brackets and not canonicalised, its port, whether the host is loopback, whether both credential keys are present, the trimmed `gateway.tls.ca_certfile`, null when absent, and `broker_posture`, the three `gateway.broker_posture` values in force, each its default when absent. A refused case names in `refusal` the first load rule it breaks, in the contract's order: `unknown_gateway_key`, `wrong_type`, `credentials_in_endpoint`, `malformed_endpoint`, `malformed_username`, `credentials_incomplete`, `malformed_password_env`, `password_env_shared`, `plaintext_to_remote`, `anonymous_to_remote`, `ca_without_tls`, `malformed_ca_path`, `malformed_broker_posture`. A case whose name says it is named before another rule also breaks that later rule, which shows the order. Startup rules are not load rules and are not represented."
 }

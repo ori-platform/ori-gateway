@@ -20,18 +20,19 @@ import (
 // The load rules of gateway-config/v2 Broker connection, in the order the
 // contract judges them. A configuration is refused for the first it breaks.
 const (
-	RuleUnknownGatewayKey     = "unknown_gateway_key"
-	RuleWrongType             = "wrong_type"
-	RuleCredentialsInEndpoint = "credentials_in_endpoint"
-	RuleMalformedEndpoint     = "malformed_endpoint"
-	RuleMalformedUsername     = "malformed_username"
-	RuleCredentialsIncomplete = "credentials_incomplete"
-	RuleMalformedPasswordEnv  = "malformed_password_env"
-	RulePasswordEnvShared     = "password_env_shared"
-	RulePlaintextToRemote     = "plaintext_to_remote"
-	RuleAnonymousToRemote     = "anonymous_to_remote"
-	RuleCAWithoutTLS          = "ca_without_tls"
-	RuleMalformedCAPath       = "malformed_ca_path"
+	RuleUnknownGatewayKey      = "unknown_gateway_key"
+	RuleWrongType              = "wrong_type"
+	RuleCredentialsInEndpoint  = "credentials_in_endpoint"
+	RuleMalformedEndpoint      = "malformed_endpoint"
+	RuleMalformedUsername      = "malformed_username"
+	RuleCredentialsIncomplete  = "credentials_incomplete"
+	RuleMalformedPasswordEnv   = "malformed_password_env"
+	RulePasswordEnvShared      = "password_env_shared"
+	RulePlaintextToRemote      = "plaintext_to_remote"
+	RuleAnonymousToRemote      = "anonymous_to_remote"
+	RuleCAWithoutTLS           = "ca_without_tls"
+	RuleMalformedCAPath        = "malformed_ca_path"
+	RuleMalformedBrokerPosture = "malformed_broker_posture"
 )
 
 // MaxBrokerCredentialBytes is the MQTT limit on a CONNECT user name and
@@ -88,11 +89,15 @@ var gatewayKeys = map[string]map[string]bool{
 		"broker_url": true, "broker_username": true, "broker_password_env": true,
 		"device_ids": true, "heartbeat_interval_s": true, "state_directory": true,
 		"auth": true, "encryption": true, "custody": true, "tls": true,
+		"broker_posture": true,
 	},
 	"auth":       {"enabled": true, "shared_secret_env": true, "previous_shared_secret_env": true},
 	"encryption": {"enabled": true},
 	"custody":    {"secret_env": true},
 	"tls":        {"ca_certfile": true},
+	"broker_posture": {
+		"anonymous_access": true, "require_credentials": true, "acl_policy": true,
+	},
 }
 
 // gatewayStringKeys are the keys rule wrong_type requires to be strings, by
@@ -104,7 +109,7 @@ var gatewayStringKeys = map[string][]string{
 	"tls":     {"ca_certfile"},
 }
 
-var gatewaySections = []string{"auth", "encryption", "custody", "tls"}
+var gatewaySections = []string{"auth", "encryption", "custody", "tls", "broker_posture"}
 
 // checkGatewayShape applies rules unknown_gateway_key and wrong_type to the
 // gateway section as written, before it is decoded: decoding would coerce a
@@ -481,6 +486,73 @@ func parseBrokerPort(port string) (int, bool) {
 		return 0, false
 	}
 	return n, true
+}
+
+// The values gateway-config/v2 gateway.broker_posture admits.
+const (
+	BrokerPostureUnknown             = "unknown"
+	BrokerAnonymousAccessDisabled    = "disabled"
+	BrokerACLPolicyPerDeviceRequired = "per_device_required"
+)
+
+// BrokerPosture is gateway.broker_posture: the operator's attestation, from
+// commissioning, of the broker's posture for outbound evidence. The gateway
+// asserts it by loading it and does not verify it: no value here changes what
+// the gateway does, and nothing reads it to enforce or skip anything.
+type BrokerPosture struct {
+	AnonymousAccess    string
+	RequireCredentials bool
+	ACLPolicy          string
+}
+
+// defaultBrokerPosture is the posture in force when the block, or a key of
+// it, is absent.
+func defaultBrokerPosture() BrokerPosture {
+	return BrokerPosture{AnonymousAccess: BrokerPostureUnknown, ACLPolicy: BrokerPostureUnknown}
+}
+
+// readBrokerPosture judges gateway.broker_posture as written under rule
+// malformed_broker_posture and returns the values in force. Rules
+// unknown_gateway_key and wrong_type have been applied to the section; the
+// caller names this rule's refusal only after every earlier load rule holds.
+// Strings are compared exactly and never trimmed, and an empty string or null
+// is outside every set. The refusal names the key, never the value.
+func readBrokerPosture(doc *yaml.Node) (BrokerPosture, error) {
+	posture := defaultBrokerPosture()
+	section := resolveAlias(mappingValue(resolveAlias(mappingValue(documentRoot(doc), "gateway")), "broker_posture"))
+	if section == nil || section.Kind != yaml.MappingNode {
+		return posture, nil
+	}
+	malformed := func(key, want string) error {
+		return brokerRefusal(RuleMalformedBrokerPosture, "gateway.broker_posture."+key+" must be "+want)
+	}
+	if value := resolveAlias(mappingValue(section, "anonymous_access")); value != nil {
+		if !postureString(value, BrokerPostureUnknown, BrokerAnonymousAccessDisabled) {
+			return BrokerPosture{}, malformed("anonymous_access", "unknown or disabled")
+		}
+		posture.AnonymousAccess = value.Value
+	}
+	if value := resolveAlias(mappingValue(section, "require_credentials")); value != nil {
+		// A mapping or sequence tagged !!bool does not decode as one.
+		var b bool
+		if value.ShortTag() != "!!bool" || value.Decode(&b) != nil {
+			return BrokerPosture{}, malformed("require_credentials", "a boolean")
+		}
+		posture.RequireCredentials = b
+	}
+	if value := resolveAlias(mappingValue(section, "acl_policy")); value != nil {
+		if !postureString(value, BrokerPostureUnknown, BrokerACLPolicyPerDeviceRequired) {
+			return BrokerPosture{}, malformed("acl_policy", "unknown or per_device_required")
+		}
+		posture.ACLPolicy = value.Value
+	}
+	return posture, nil
+}
+
+// postureString reports whether a value is a string exactly one of allowed.
+// A mapping or sequence holds no Value, so none is one, whatever its tag.
+func postureString(value *yaml.Node, allowed ...string) bool {
+	return value.ShortTag() == "!!str" && slices.Contains(allowed, value.Value)
 }
 
 // alertDeliverySecretEnv returns alert_delivery.secret_env when it is written
