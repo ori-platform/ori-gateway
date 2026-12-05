@@ -188,7 +188,8 @@ type GatewayEvidenceDeliveryView struct {
 	// always present, empty when every lane is clean.
 	Devices []GatewayEvidenceDeliveryDevice `json:"devices"`
 	// Faults is the active courier-level fault set from a closed vocabulary
-	// (store_unavailable, admission_failed). It is always present, empty when
+	// (store_unavailable, admission_failed, device_unconfigured,
+	// reprovisioning_required, stopped_custody_full). It is always present, empty when
 	// none is active. LastError is a one-event summary, not the fault state.
 	Faults []string `json:"faults"`
 	// Incidents has one entry for each incident of archived refusals
@@ -196,6 +197,21 @@ type GatewayEvidenceDeliveryView struct {
 	// is none. This revision defines no acknowledgement, so every incident is
 	// unacknowledged and listed; an archived refusal is never in Devices.
 	Incidents []GatewayEvidenceDeliveryIncident `json:"incidents"`
+	// StoppedCustody has one entry for each device and lane holding stopped
+	// custody (gateway-evidence-carriage/v1). It is always present, empty when
+	// none is held. A stopped entry is never in Devices or Pending and never
+	// makes Blocked true.
+	StoppedCustody []GatewayEvidenceDeliveryStopped `json:"stopped_custody"`
+}
+
+// GatewayEvidenceDeliveryStopped is one device's lane holding stopped
+// custody: Scope is "epoch" or "identity", copied from the verified stop
+// projection governing it, and Count its entries in stopped custody.
+type GatewayEvidenceDeliveryStopped struct {
+	DeviceID string `json:"device_id"`
+	Lane     string `json:"lane"`
+	Scope    string `json:"scope"`
+	Count    int    `json:"count"`
 }
 
 // GatewayEvidenceDeliveryIncident is the archived refusals that share a

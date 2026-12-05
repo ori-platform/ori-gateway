@@ -398,12 +398,11 @@ func (l *deliveryLane) run(ctx context.Context) {
 			}
 		}
 
-		delivered, err := l.deliverHead(ctx)
+		head, delivered, err := l.deliverHead(ctx)
 		if errors.Is(err, errArchived) {
-			// The head left its lane into an incident: a terminal refusal,
-			// recorded as one, and the lane drains on at once
+			// The head left its lane into an incident, settled there as a
+			// terminal refusal, and the lane drains on at once
 			// (gateway-evidence-carriage/v1, evidence_delivery).
-			l.settle(errChannelPermanentRefusal)
 			resetTimer(timer, 0)
 			continue
 		}
@@ -420,14 +419,14 @@ func (l *deliveryLane) run(ctx context.Context) {
 			// in one critical section of the lane lock (see laneStateLocked),
 			// so no status read sees one without the other.
 			if errors.Is(err, errChannelPermanentRefusal) {
-				l.failWithoutBackoff(err, false)
+				l.failWithoutBackoff(head, err, false)
 				resetTimer(timer, l.w.reminder)
 				continue
 			}
 			if errors.Is(err, errChannelReceiverState) {
 				// Retried on the next handoff, never on a timer. The timer
 				// now only reminds.
-				l.failWithoutBackoff(err, true)
+				l.failWithoutBackoff(head, err, true)
 				resetTimer(timer, l.w.reminder)
 				if !l.awaitsHandoff() {
 					// A handoff came after the head was read: the attempt did
@@ -437,12 +436,12 @@ func (l *deliveryLane) run(ctx context.Context) {
 				}
 				continue
 			}
-			delay := l.scheduleBackoff(err)
+			delay := l.scheduleBackoff(head, err)
 			resetTimer(timer, delay)
 			continue
 		}
 		if delivered {
-			l.settle(nil)
+			// The head left the lane and deliverHead settled it.
 			// Drain immediately while work exists. No timer is needed to make
 			// progress, and each successful removal is durably committed first.
 			resetTimer(timer, 0)
@@ -459,12 +458,19 @@ func (l *deliveryLane) run(ctx context.Context) {
 // attempt: bounded exponential back-off, never shorter than a Retry-After the
 // response carried. The stall, the attempt count and the failure are written
 // under one lock, so no status read sees the lane backing off without it.
-func (l *deliveryLane) scheduleBackoff(err error) time.Duration {
+func (l *deliveryLane) scheduleBackoff(attempted string, err error) time.Duration {
 	floor := time.Duration(0)
 	if refusal, ok := errors.AsType[*channelRefusalError](err); ok {
 		floor = refusal.retryAfter
 	}
+	// The clock is read before the lane lock, never under it.
+	wall, mono := l.w.clock.wall(), l.w.clock.mono()
 	l.mu.Lock()
+	if l.attempted.ID != attempted {
+		// The head left the lane while it was attempted: no back-off.
+		l.mu.Unlock()
+		return 0
+	}
 	logStall := l.noteStallLocked(err, time.Now())
 	if l.attempts < maxBackoffAttempts {
 		l.attempts++
@@ -472,17 +478,14 @@ func (l *deliveryLane) scheduleBackoff(err error) time.Duration {
 	l.recordFailureLocked(err)
 	attempts := l.attempts
 	head := l.attempted
-	l.mu.Unlock()
-	logStall()
 	// The wall-clock deadline is the one persisted: whole milliseconds,
 	// rounded up, so this process and a restart hold to the same instant. The
 	// monotonic deadline is taken from the same reading.
 	delay := l.w.backoffDelay(attempts, floor)
-	notBefore := ceilMilli(l.w.clock.wall().Add(delay))
-	monoDue := l.w.clock.mono() + delay
-	l.mu.Lock()
-	l.notBefore, l.monoDue, l.retryAfter, l.backoffID = notBefore, monoDue, floor, head.ID
+	notBefore := ceilMilli(wall.Add(delay))
+	l.notBefore, l.monoDue, l.retryAfter, l.backoffID = notBefore, mono+delay, floor, head.ID
 	l.mu.Unlock()
+	logStall()
 	var retryAfterMS *int64
 	if floor > 0 {
 		ms := floor.Milliseconds()
@@ -492,7 +495,7 @@ func (l *deliveryLane) scheduleBackoff(err error) time.Duration {
 		if err := l.w.queue.SetBackoff(BackoffRecord{
 			QueueRecord: head.ID, NotBeforeMS: notBefore.UnixMilli(), Attempts: attempts,
 			RetryAfterMS: retryAfterMS,
-		}); err != nil && !errors.Is(err, ErrArtifactNotFound) {
+		}); err != nil && !errors.Is(err, ErrArtifactNotFound) && !errors.Is(err, errEntryStopped) {
 			// A back-off that is not persisted is still kept by this process;
 			// a restart would retry the head once, sooner than it should.
 			l.w.log.Warn("evidence delivery back-off was not persisted",
@@ -516,9 +519,14 @@ func (l *deliveryLane) clearBackoff() {
 // clears the lane's back-off under one lock, noting the stall in the same
 // section when stalls is set, so no status read sees the lane waiting without
 // its failure, or the failure beside a back-off it ended.
-func (l *deliveryLane) failWithoutBackoff(err error, stalls bool) {
+func (l *deliveryLane) failWithoutBackoff(attempted string, err error, stalls bool) {
 	logStall := func() {}
 	l.mu.Lock()
+	if l.attempted.ID != attempted {
+		// The head left the lane while it was attempted: nothing to wait on.
+		l.mu.Unlock()
+		return
+	}
 	if stalls {
 		logStall = l.noteStallLocked(err, time.Now())
 	}
@@ -579,7 +587,7 @@ func (l *deliveryLane) persistClamp(id string, notBefore time.Time, attempts int
 		ms := retryAfter.Milliseconds()
 		record.RetryAfterMS = &ms
 	}
-	if err := l.w.queue.SetBackoff(record); err != nil && !errors.Is(err, ErrArtifactNotFound) {
+	if err := l.w.queue.SetBackoff(record); err != nil && !errors.Is(err, ErrArtifactNotFound) && !errors.Is(err, errEntryStopped) {
 		l.w.log.Warn("evidence delivery back-off clamp was not persisted",
 			"queue_record", id, "device_id", l.device, "lane", string(l.lane))
 	}
@@ -617,7 +625,7 @@ func stopTimer(timer *time.Timer) {
 	}
 }
 
-func (l *deliveryLane) deliverHead(ctx context.Context) (bool, error) {
+func (l *deliveryLane) deliverHead(ctx context.Context) (string, bool, error) {
 	l.deliveryMu.Lock()
 	defer l.deliveryMu.Unlock()
 	// This attempt answers every handoff the queue recorded before it reads
@@ -632,12 +640,20 @@ func (l *deliveryLane) deliverHead(ctx context.Context) (bool, error) {
 
 	queued, generation, ok := l.adoptedHeadAt()
 	if l.releaseHeldUnless(queued, ok) {
-		return false, errHeadHeld
+		return "", false, errHeadHeld
 	}
 	if !ok {
-		return false, nil
+		return "", false, nil
 	}
 	l.mu.Lock()
+	if l.w.queue.IsStopped(queued.ID) {
+		// A stop took the head after it was read, and its release found the
+		// lane before this attempt: the head leaves here, never sent.
+		settled := l.settleStoppedLocked()
+		l.mu.Unlock()
+		settled()
+		return queued.ID, true, nil
+	}
 	if l.attempted.ID != queued.ID && l.backoffID != queued.ID {
 		// A new head starts its own back-off from the beginning; a head whose
 		// back-off was restored from disk keeps its persisted attempts.
@@ -655,13 +671,13 @@ func (l *deliveryLane) deliverHead(ctx context.Context) (bool, error) {
 			l.w.log.Warn("evidence delivery not attempted: a local failure before the channel",
 				"cause", local.cause, "artifact_digest", payloadDigest(queued.Payload),
 				"device_id", l.device, "lane", string(l.lane))
-			return false, errLocalDelivery
+			return queued.ID, false, errLocalDelivery
 		}
 		if errors.Is(err, ErrUnrecognisedOutcome) {
 			l.setAttemptReason(refusal.Unrecognised)
-			return false, errMalformedResponse
+			return queued.ID, false, errMalformedResponse
 		}
-		return false, errChannelUnavailable
+		return queued.ID, false, errChannelUnavailable
 	}
 	// Every returned authority artifact is durably staged before the
 	// response's transition is applied, on a refusal as on an acceptance
@@ -670,35 +686,92 @@ func (l *deliveryLane) deliverHead(ctx context.Context) (bool, error) {
 	// what was staged stays staged, and the next attempt stages the rest.
 	if err := l.stageReturned(ctx, queued, result); err != nil {
 		l.setAttemptReason(refusal.Unrecognised)
-		return false, err
+		return queued.ID, false, err
+	}
+	// A verified stop, whose disposition is now staged, moves the custody it
+	// covers into stopped custody before the response's own transition. Its
+	// record not committing stops nothing, and the response is retried.
+	if result.Stop != nil {
+		if err := l.w.queue.ApplyStop(*result.Stop); err != nil {
+			l.setAttemptReason(refusal.Unrecognised)
+			return queued.ID, false, errQueueRetirement
+		}
+		l.w.stopApplied(result.Stop.DeviceID)
+	}
+	// An entry in stopped custody is never retired, archived or held: the
+	// response's transition is not applied to it, and the lane moves on.
+	if l.w.queue.IsStopped(queued.ID) {
+		l.settleStopped()
+		return queued.ID, true, nil
 	}
 	if !result.Accepted {
 		l.setAttemptReason(refusal.RecordedReason(result.RefusalStatus, result.RefusalReason))
 		if result.Retained != nil {
-			return l.archive(queued, result)
+			delivered, err := l.archive(queued, result)
+			return queued.ID, delivered, err
 		}
 		if !result.Retriable {
 			if result.ReceiverState {
-				return false, errChannelReceiverState
+				return queued.ID, false, errChannelReceiverState
 			}
-			l.hold(queued, result.RefusalStatus, result.RefusalReason, true)
-			return false, heldFailure(result.RefusalStatus)
+			if l.hold(queued, result.RefusalStatus, result.RefusalReason, true) {
+				// Another lane's stop moved it into stopped custody.
+				l.settleStopped()
+				return queued.ID, true, nil
+			}
+			return queued.ID, false, heldFailure(result.RefusalStatus)
 		}
 		capacity := result.RefusalStatus == http.StatusServiceUnavailable &&
 			result.RefusalReason == refusal.RetentionCapacityUnavailable
-		return false, &channelRefusalError{
+		return queued.ID, false, &channelRefusalError{
 			retryAfter: result.RetryAfter, capacity: capacity,
 			unavailable: result.RefusalStatus == http.StatusServiceUnavailable && !capacity,
 		}
 	}
 	if err := l.w.queue.Remove(queued.ID); err != nil {
-		return false, errQueueRetirement
+		if errors.Is(err, errEntryStopped) {
+			l.settleStopped()
+			return queued.ID, true, nil
+		}
+		return queued.ID, false, errQueueRetirement
 	}
-	l.mu.Lock()
-	l.attempts, l.attempted = 0, QueuedArtifact{}
-	l.mu.Unlock()
+	l.settle(nil)
 	l.retired(queued)
-	return true, nil
+	return queued.ID, true, nil
+}
+
+// stopApplied re-evaluates both lanes of device after a stop: a lane whose
+// held, stalled or backed-off head is now in stopped custody forgets that
+// state and is woken to offer its next active head. A lane whose head is
+// still active keeps its state.
+func (w *DeliveryWorker) stopApplied(device string) {
+	for _, lane := range []Lane{LaneRegistration, LaneEvidence} {
+		l := w.lane(LaneKey{Device: device, Lane: lane})
+		// The decision and the settle are one section, so a lane that has
+		// moved on to its next head meanwhile keeps that head's state. The
+		// queue lock is never held while the lane lock is taken.
+		settled := func() {}
+		l.mu.Lock()
+		ids := []string{l.attempted.ID, l.backoffID}
+		if l.held != nil {
+			ids = append(ids, l.held.record.QueueRecord)
+		}
+		if l.stall != nil {
+			ids = append(ids, l.stall.id)
+		}
+		stopped := false
+		for _, id := range ids {
+			stopped = stopped || (id != "" && w.queue.IsStopped(id))
+		}
+		if stopped {
+			settled = l.settleStoppedLocked()
+		}
+		l.mu.Unlock()
+		settled()
+		if stopped {
+			l.notify()
+		}
+	}
 }
 
 // archive moves a refused head the authority verifiably retained into its
@@ -710,6 +783,10 @@ func (l *deliveryLane) deliverHead(ctx context.Context) (bool, error) {
 // restart sends it once more until an archive commits.
 func (l *deliveryLane) archive(queued QueuedArtifact, result DeliveryResult) (bool, error) {
 	if err := l.w.queue.Archive(queued.ID, *result.Retained); err != nil {
+		if errors.Is(err, errEntryStopped) {
+			l.settleStopped()
+			return true, nil
+		}
 		l.hold(queued, result.RefusalStatus, result.RefusalReason, false)
 		// The error text may carry a filesystem path; it is not logged.
 		l.w.log.Error("evidence refusal archive did not commit: the refused artifact is held until a restart sends it once more",
@@ -717,9 +794,7 @@ func (l *deliveryLane) archive(queued QueuedArtifact, result DeliveryResult) (bo
 			"refusal_status", result.RefusalStatus, "reason", result.RefusalReason)
 		return false, heldFailure(result.RefusalStatus)
 	}
-	l.mu.Lock()
-	l.attempts, l.attempted = 0, QueuedArtifact{}
-	l.mu.Unlock()
+	l.settle(errChannelPermanentRefusal)
 	l.w.log.Warn("evidence refusal archived: the evidence authority retained the refused artifact",
 		"artifact_digest", payloadDigest(queued.Payload), "artifact_type", string(queued.Type),
 		"refusal_status", result.RefusalStatus, "reason", result.RefusalReason)
@@ -769,6 +844,9 @@ func (l *deliveryLane) stageReturned(ctx context.Context, queued QueuedArtifact,
 			} else if errors.Is(err, errNoCanonicalForm) {
 				l.w.log.Warn("evidence authority artifact has no canonical form; not staged",
 					"artifact_type", string(artifact.Type))
+			} else if errors.Is(err, errDispositionNotCarried) {
+				l.w.log.Warn("evidence disposition for a device that does not declare gateway-evidence-carriage/v1; not staged, and the response is retried",
+					"artifact_type", string(artifact.Type), "device_id", artifact.DeviceID)
 			}
 			return errRuntimeSink
 		}
@@ -786,8 +864,10 @@ func (l *deliveryLane) setAttemptReason(reason string) {
 // record when persist is set, and logs the transition into blocked once. The
 // artifact stays queued, in either lane: without a verified retention a
 // terminal refusal is held (evidence-transport/v2, refusal policy). A head
-// whose archive did not commit is held without persist, in memory only.
-func (l *deliveryLane) hold(queued QueuedArtifact, status int, reason string, persist bool) {
+// whose archive did not commit is held without persist, in memory only. It
+// reports whether the head was found in stopped custody instead, which is
+// never held.
+func (l *deliveryLane) hold(queued QueuedArtifact, status int, reason string, persist bool) bool {
 	record := HoldRecord{
 		V: holdRecordVersion, QueueRecord: queued.ID, ArtifactDigest: payloadDigest(queued.Payload),
 		ArtifactType: queued.Type, RefusalStatus: status,
@@ -804,6 +884,11 @@ func (l *deliveryLane) hold(queued QueuedArtifact, status int, reason string, pe
 	// The hold and its failure are published together, so no status read
 	// sees a held lane without its last_error.
 	l.mu.Lock()
+	if l.attempted.ID != queued.ID {
+		// A stop took the head from the lane while it was attempted.
+		l.mu.Unlock()
+		return true
+	}
 	l.held, l.stall = held, nil
 	l.lastError = safeFailureReason(heldFailure(record.RefusalStatus))
 	l.lastFailureAt = time.UnixMilli(record.FirstHeldAtMS)
@@ -811,6 +896,9 @@ func (l *deliveryLane) hold(queued QueuedArtifact, status int, reason string, pe
 	var persistErr error
 	if persist {
 		persistErr = l.w.queue.Hold(record)
+		if errors.Is(persistErr, errEntryStopped) {
+			return true
+		}
 		l.mu.Lock()
 		held.persisted = persistErr == nil
 		l.mu.Unlock()
@@ -822,6 +910,7 @@ func (l *deliveryLane) hold(queued QueuedArtifact, status int, reason string, pe
 		l.w.log.Error("evidence delivery hold was not persisted: a restart will send the refused artifact once more",
 			held.attrs()...)
 	}
+	return false
 }
 
 // adoptedHead is the lane's head after adopting any durable hold on it.
@@ -866,6 +955,11 @@ func (l *deliveryLane) adoptDurableHold(queued QueuedArtifact) {
 	}
 	held := &heldHead{record: record, deviceID: artifactDeviceID(queued.Payload), persisted: true}
 	l.mu.Lock()
+	if l.w.queue.IsStopped(queued.ID) {
+		// A stop took the head after it was read: it is never held.
+		l.mu.Unlock()
+		return
+	}
 	l.held, l.stall = held, nil
 	l.lastError = safeFailureReason(heldFailure(record.RefusalStatus))
 	l.lastFailureAt = time.UnixMilli(record.FirstHeldAtMS)
@@ -921,9 +1015,10 @@ func (l *deliveryLane) remind() bool {
 }
 
 const (
-	stallMessage         = "evidence delivery stalled: the queue head was not delivered"
-	stallReminderMessage = "evidence delivery still stalled at the queue head"
-	resumedMessage       = "evidence delivery resumed"
+	stallMessage          = "evidence delivery stalled: the queue head was not delivered"
+	stallReminderMessage  = "evidence delivery still stalled at the queue head"
+	resumedMessage        = "evidence delivery resumed"
+	stoppedReleaseMessage = "evidence delivery moved on: its stalled head is in stopped custody"
 )
 
 // noteStallLocked logs a failed attempt once on entry into a stall — the first
@@ -989,22 +1084,56 @@ func (l *deliveryLane) recordFailureLocked(err error) {
 	l.lastError = safeFailureReason(err)
 }
 
-// settle ends the lane's stall after its head left: delivered (err nil),
-// which clears the last failure, or archived, which records its terminal
-// refusal. Both are written under one lock, so no status read sees the lane
-// still waiting beside the outcome that ended the wait.
+// settle is the one way a head leaves the lane: delivered or moved into
+// stopped custody (err nil), which clears the last failure, or archived,
+// which records its terminal refusal. The outcome, and the lane forgetting
+// the head's hold, stall, attempts and back-off, are written under one lock,
+// so no status read sees the lane still waiting beside the outcome that ended
+// the wait, and a failure of an attempt on that head applies no transition.
 func (l *deliveryLane) settle(err error) {
 	l.mu.Lock()
+	settled := l.settleLocked(err)
+	l.mu.Unlock()
+	settled()
+}
+
+// settleLocked is settle's section, run under l.mu; it returns what settle
+// does once the lock is released: clear the head's durable back-off and log
+// the end of its stall.
+func (l *deliveryLane) settleLocked(err error) func() {
+	return l.releaseLocked(err, resumedMessage)
+}
+
+// settleStopped is settle for a head a stop took: the same release, logged as
+// the stop it is rather than as delivery resuming.
+func (l *deliveryLane) settleStopped() {
+	l.mu.Lock()
+	settled := l.settleStoppedLocked()
+	l.mu.Unlock()
+	settled()
+}
+
+func (l *deliveryLane) settleStoppedLocked() func() {
+	return l.releaseLocked(nil, stoppedReleaseMessage)
+}
+
+func (l *deliveryLane) releaseLocked(err error, message string) func() {
 	if err == nil {
 		l.lastError = ""
 	} else {
 		l.recordFailureLocked(err)
 	}
 	stall := l.stall
-	l.stall = nil
-	l.mu.Unlock()
-	if stall != nil {
-		l.w.log.Info(resumedMessage, append(stall.attrs(), "queued", l.queued())...)
+	l.held, l.stall = nil, nil
+	head := l.clearBackoffLocked()
+	l.attempted = QueuedArtifact{}
+	return func() {
+		if head.ID != "" {
+			_ = l.w.queue.ClearBackoff(head.ID)
+		}
+		if stall != nil {
+			l.w.log.Info(message, append(stall.attrs(), "queued", l.queued())...)
+		}
 	}
 }
 
@@ -1057,8 +1186,8 @@ const (
 // credentials, implementation identity, or authority details.
 type DeliveryStatus struct {
 	Pending int
-	// Degraded is true exactly when Faults, Devices or Incidents is not
-	// empty.
+	// Degraded is true exactly when Faults, Devices, Incidents or
+	// StoppedCustody is not empty.
 	Degraded bool
 	// Blocked is true exactly when Pending is positive, every pending
 	// artifact is in a lane Devices lists, and every listed lane is held.
@@ -1079,6 +1208,10 @@ type DeliveryStatus struct {
 	// Blocked is true. This revision defines no acknowledgement, so every
 	// incident is listed.
 	Incidents []IncidentStatus
+	// StoppedCustody has one entry for each device and lane holding stopped
+	// custody, in device and lane order. A stopped entry is never pending,
+	// in Devices, or a reason Blocked is true.
+	StoppedCustody []StoppedCustodyStatus
 }
 
 // IncidentStatus is one incident as gateway-evidence-carriage/v1 projects it:
@@ -1127,7 +1260,8 @@ func (w *DeliveryWorker) Status() DeliveryStatus {
 	}
 	// One snapshot of the counts, so the listed lanes never sum to more than
 	// the total.
-	total, counts, incidents := w.queue.statusSnapshot()
+	snapshot := w.queue.statusSnapshot()
+	total, counts := snapshot.pending, snapshot.lanes
 	status := DeliveryStatus{Pending: total}
 	w.mu.Lock()
 	lanes := make([]*deliveryLane, 0, len(w.lanes))
@@ -1165,7 +1299,19 @@ func (w *DeliveryWorker) Status() DeliveryStatus {
 	// and the gateway is not blocked.
 	status.Blocked = total > 0 && listed == total && heldAll
 	status.Faults = w.faults.Active()
-	status.Incidents = incidents
-	status.Degraded = len(status.Faults) > 0 || len(status.Devices) > 0 || len(status.Incidents) > 0
+	// reprovisioning_required and stopped_custody_full are read from the
+	// queue's durable state: raised exactly while stopped custody is held,
+	// and while it is at or beyond a bound (gateway-evidence-carriage/v1).
+	if len(snapshot.stopped) > 0 {
+		status.Faults = append(status.Faults, faults.ReprovisioningRequired)
+	}
+	if snapshot.stoppedFull {
+		status.Faults = append(status.Faults, faults.StoppedCustodyFull)
+	}
+	sort.Strings(status.Faults)
+	status.Incidents = snapshot.incidents
+	status.StoppedCustody = snapshot.stopped
+	status.Degraded = len(status.Faults) > 0 || len(status.Devices) > 0 || len(status.Incidents) > 0 ||
+		len(status.StoppedCustody) > 0
 	return status
 }

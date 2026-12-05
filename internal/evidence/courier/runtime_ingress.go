@@ -169,6 +169,14 @@ func (h *RuntimeIngress) Handle(ctx context.Context, topic string, payload []byt
 			_ = h.courier.queue.NoteUnconfiguredDevice(deviceID)
 			return err
 		}
+		if errors.Is(err, ErrStoppedCustodyFull) {
+			// A stop covers it and stopped custody is at its bound: it
+			// receives no custody and neither acknowledgement, the runtime
+			// keeps its bytes, and nothing is evicted
+			// (gateway-evidence-carriage/v1). Not admission_failed: the
+			// courier refused it by a defined bound.
+			return err
+		}
 		if errors.Is(err, ErrQueueFull) {
 			// A defined, retriable refusal of a full share, not a failure,
 			// and a handoff for the device's lanes.
@@ -185,36 +193,39 @@ func (h *RuntimeIngress) Handle(ctx context.Context, topic string, payload []byt
 		h.faults.Note(faults.AdmissionFailed, admissionQueueSource, err)
 		return err
 	}
-	// Durable outbound queueing completed. What follows — publishing the
-	// acknowledgement — is not admission, and its failure is not
-	// admission_failed: the runtime republishes and the idempotent queue
-	// recovers the same entry.
+	// Durable outbound queueing completed, into active or stopped custody.
 	h.faults.Note(faults.AdmissionFailed, admissionQueueSource, nil)
+	if admission.Custody != nil {
+		// A delivery envelope's custody acknowledgement is staged durably
+		// before queued is published, so queued never leads the runtime to
+		// expect proof of custody that is not yet durable
+		// (gateway-evidence-carriage/v1, Outbound Evidence Carriage).
+		// Canonical bytes, because the runtime acknowledges by a digest over
+		// the artifact's canonical form and the queue retires by the bytes it
+		// holds.
+		artifact, err := mqttauth.CanonicalJSONWithoutAuth(admission.Custody)
+		if err != nil {
+			h.faults.Note(faults.AdmissionFailed, admissionCustodySource, err)
+			return fmt.Errorf("evidence: encode custody artifact: %w", err)
+		}
+		if err := h.returns.Store(ctx, AuthorityArtifact{
+			Type: InboundCustodyAcknowledgement, DeviceID: deviceID, Payload: artifact,
+		}); err != nil {
+			h.faults.Note(faults.AdmissionFailed, admissionCustodySource, err)
+			return fmt.Errorf("evidence: queue custody acknowledgement: %w", err)
+		}
+		h.faults.Note(faults.AdmissionFailed, admissionCustodySource, nil)
+		if h.notify != nil {
+			h.notify()
+		}
+	}
+	// What follows, publishing the acknowledgement, is not admission, and its
+	// failure is not admission_failed: the runtime republishes and the
+	// idempotent queue recovers the same entry.
 	if err := h.publishOutboundAck(ctx, deviceID, carriage.ArtifactType, artifactBytes, "queued", "", admission.Queued.EnqueuedAtMS); err != nil {
 		return err
 	}
-	if admission.Custody == nil {
-		h.courier.queue.NoteAdmittedDevice(deviceID)
-		return nil
-	}
-	// Canonical bytes, because the runtime acknowledges by a digest over the
-	// artifact's canonical form and the queue retires by the bytes it holds.
-	artifact, err := mqttauth.CanonicalJSONWithoutAuth(admission.Custody)
-	if err != nil {
-		h.faults.Note(faults.AdmissionFailed, admissionCustodySource, err)
-		return fmt.Errorf("evidence: encode custody artifact: %w", err)
-	}
-	if err := h.returns.Store(ctx, AuthorityArtifact{
-		Type: InboundCustodyAcknowledgement, DeviceID: deviceID, Payload: artifact,
-	}); err != nil {
-		h.faults.Note(faults.AdmissionFailed, admissionCustodySource, err)
-		return fmt.Errorf("evidence: queue custody acknowledgement: %w", err)
-	}
-	h.faults.Note(faults.AdmissionFailed, admissionCustodySource, nil)
 	h.courier.queue.NoteAdmittedDevice(deviceID)
-	if h.notify != nil {
-		h.notify()
-	}
 	return nil
 }
 

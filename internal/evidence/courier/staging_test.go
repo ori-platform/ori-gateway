@@ -330,13 +330,14 @@ func TestAReturnSetRidesOnlyOnAnAuthorisedRefusal(t *testing.T) {
 	}
 }
 
-// TestADispositionTheCourierCannotCarryDiscardsNothing holds the boundary a
-// device's gateway-evidence-carriage/v1 declaration relies on until
-// evidence_disposition carriage lands: a response returning a disposition,
-// whether it accepts or refuses, is an unrecognised outcome. The envelope
-// stays queued in its lane and backs off; nothing is staged, retired or
-// routed anywhere else.
-func TestADispositionTheCourierCannotCarryDiscardsNothing(t *testing.T) {
+// TestADispositionForALegacyDeviceDiscardsNothing holds the boundary for a
+// device that does not declare gateway-evidence-carriage/v1: an evidence
+// disposition never enters its return lane, and nothing here keeps one outside
+// every lane, so a response returning one, whether it accepts or refuses, is a
+// response carrying an artifact the gateway cannot stage. The envelope stays
+// queued in its lane and backs off; nothing is staged, retired or routed
+// anywhere else.
+func TestADispositionForALegacyDeviceDiscardsNothing(t *testing.T) {
 	const device = "site-a-edge-01"
 	disposition := fmt.Appendf(nil, `{"v":1,"device_id":%q,"scope":"epoch","stop":true,"signature":"ed25519:opaque"}`, device)
 	for _, outcome := range []string{"accepted", "refused"} {
@@ -368,7 +369,12 @@ func TestADispositionTheCourierCannotCarryDiscardsNothing(t *testing.T) {
 			if _, err := q.Enqueue(ArtifactDeliveryEnvelope, payload); err != nil {
 				t.Fatal(err)
 			}
-			sink := &stagingSink{}
+			// The real sink, with no device declaring
+			// gateway-evidence-carriage/v1.
+			sink, err := OpenDurableAuthoritySink(QueueOptions{Directory: t.TempDir() + "/return", MaxItems: 10, MaxBytes: 1 << 24})
+			if err != nil {
+				t.Fatal(err)
+			}
 			worker, err := NewDeliveryWorker(q, channel, sink, DeliveryWorkerOptions{
 				RetryInterval: time.Hour, BlockedReminderInterval: time.Hour, Logger: slog.New(slog.DiscardHandler),
 			})
@@ -379,12 +385,12 @@ func TestADispositionTheCourierCannotCarryDiscardsNothing(t *testing.T) {
 			waitFor(t, "the response answered", func() bool { return worker.Status().LastError != "" })
 			running.stop()
 			entry, ok := laneState(worker, device)
-			if q.Len() != 1 || sink.count() != 0 || !ok || entry.State != DeviceBackingOff {
+			if q.Len() != 1 || sink.Len() != 0 || !ok || entry.State != DeviceBackingOff {
 				t.Fatalf("queued %d, staged %d, state %+v; want the envelope kept, backing off, nothing staged",
-					q.Len(), sink.count(), entry)
+					q.Len(), sink.Len(), entry)
 			}
-			if got := worker.Status().LastError; got != "malformed_channel_response" {
-				t.Fatalf("last_error = %s, want malformed_channel_response", got)
+			if got := worker.Status().LastError; got != "runtime_sink_unavailable" {
+				t.Fatalf("last_error = %s, want runtime_sink_unavailable", got)
 			}
 		})
 	}

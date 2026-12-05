@@ -27,7 +27,7 @@ var evidenceRuleMessages = map[string]string{
 	"env":         "must be an environment variable name",
 	"device_id":   "gateway.device_ids",
 	"ca_file":     "evidence.authority_ca_file",
-	// The loader enforces neither rule yet; a refusal must name its key.
+	// A refusal must name its key.
 	"carriage": "evidence.device_carriage",
 	"stopped":  "evidence.stopped",
 }
@@ -59,7 +59,7 @@ func TestEvidenceConfigVectors(t *testing.T) {
 				// Its default is empty: the system trust store.
 				AuthorityCAFile string `json:"authority_ca_file"`
 				// gateway-config/v2's evidence-carriage and stopped-custody
-				// keys, which the loader does not yet produce.
+				// keys.
 				DeviceCarriage        map[string]string `json:"device_carriage"`
 				StoppedMaxItems       int               `json:"stopped_max_items"`
 				StoppedMaxBytes       int64             `json:"stopped_max_bytes"`
@@ -147,8 +147,11 @@ func TestEvidenceConfigVectors(t *testing.T) {
 				report("device_carriage = %v, corpus = %v", got.DeviceCarriage, e.DeviceCarriage)
 				return
 			}
-			if e.StoppedMaxItems != 0 || e.StoppedMaxBytes != 0 || e.StoppedDeviceMaxItems != 0 || e.StoppedDeviceMaxBytes != 0 {
-				report("the loader produces no stopped-custody bounds")
+			if got.StoppedMaxItems != e.StoppedMaxItems || got.StoppedMaxBytes != e.StoppedMaxBytes ||
+				got.StoppedDeviceMaxItems != e.StoppedDeviceMaxItems || got.StoppedDeviceMaxBytes != e.StoppedDeviceMaxBytes {
+				report("stopped-custody bounds = %d, %d, %d, %d; corpus = %d, %d, %d, %d",
+					got.StoppedMaxItems, got.StoppedMaxBytes, got.StoppedDeviceMaxItems, got.StoppedDeviceMaxBytes,
+					e.StoppedMaxItems, e.StoppedMaxBytes, e.StoppedDeviceMaxItems, e.StoppedDeviceMaxBytes)
 				return
 			}
 			report("")

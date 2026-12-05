@@ -226,8 +226,8 @@ held artifact once* below.
 
 ### Authority artifacts returned to the runtime
 
-Receipts, epoch confirmations and custody acknowledgements the gateway carries
-back to a runtime retire only on the runtime's authenticated acknowledgement,
+Receipts, epoch confirmations, evidence dispositions and custody
+acknowledgements the gateway carries back to a runtime retire only on the runtime's authenticated acknowledgement,
 as `gateway-evidence-carriage/v1` defines it. `applied` with an empty `reason`
 retires. A refusal for
 `malformed`, `bad_authenticator`, `binding_mismatch`, `non_contiguous_range`,
@@ -309,6 +309,64 @@ in health. Configuring the same device ID again and restarting resumes its lane
 from its head, in order; a device configured under another device ID never
 inherits the lane. No procedure removes a paused lane yet.
 
+### Stopped custody
+
+The evidence authority can stop a device: it returns an evidence disposition
+with a stop projection, MACed under the gateway's ingest secret. The gateway
+carries the disposition to the runtime byte for byte and never reads it. Only
+when the stop verifies, binds the request it answers and names a disposition
+the same response carries does the gateway move custody; anything else is an
+unrecognised outcome, logged as a stalled head, and moves nothing. A
+disposition for a device that does not declare
+`gateway-evidence-carriage/v1` cannot be carried: it is not staged, the
+outbound entry stays and backs off, and `last_error` reads
+`runtime_sink_unavailable`.
+
+A verified stop is kept as `.ori-evidence-stop-<SHA-256 of its scope>` in the
+outbound queue directory, owner-only. An `identity` stop covers every queued
+artifact of the device, in both lanes; an `epoch` stop covers those whose
+`anchor_epoch_id` is the stopped epoch. Covered artifacts stay in the queue,
+in order, with their bytes, but are never sent, retired, archived or held
+again, and a restart reads the same state back. The device's other entries
+keep delivering. The gateway never clears a stop: the device must be
+reprovisioned, and no procedure in this document removes a stop record or
+the artifacts it covers. A stop also ends any back-off, wait or hold on the
+artifacts it covers, and their lane's `last_error`.
+
+If a stop covers an artifact whose last attempt was answered but whose
+response could not be staged, that response's own authority artifacts, such
+as a `delivery_receipt`, are never staged or carried to the runtime: the
+stopped artifact is never sent again, so nothing asks for them again. This is
+a limit of the contract. The artifact's own bytes stay in stopped custody,
+and the evidence authority holds what it returned.
+
+Stopped custody has its own bounds, outside `max_items` and `max_bytes`:
+`evidence.stopped_max_items` (default 10000), `evidence.stopped_max_bytes`
+(default 268435456), and per device `evidence.stopped_device_max_items` and
+`evidence.stopped_device_max_bytes`, each defaulting to its total divided
+equally across `gateway.device_ids`. Once a device declares
+`gateway-evidence-carriage/v1` the configuration is refused at startup unless
+each is positive and each per-device bound is at most its total. Artifacts
+already queued move into stopped custody whatever the bound. A later artifact
+the stop covers is admitted into stopped custody while within every bound;
+beyond one it receives no custody and no acknowledgement, so the runtime keeps
+its bytes, and nothing is evicted. A queue that opens above a bound still
+opens. `stopped_custody_full` reflects only the stopped custody retained, so
+an artifact refused because it alone would pass a byte bound, while what is
+retained is below every bound, raises no fault: it shows only in the runtime's
+kept bytes and the gateway's log.
+
+Declare `gateway-evidence-carriage/v1` for a device in
+`evidence.device_carriage` only once that device's runtime implements it,
+evidence dispositions included. The declaration states the runtime's inbound
+contract; the gateway does not check it. A runtime that does not apply
+dispositions refuses each one `unknown_key`, which does not retire it: if v1 is
+declared too early, that device's return lane stays held at the disposition,
+carried again on every runtime handoff, and its receipts, epoch confirmations
+and custody acknowledgements wait behind it. Nothing is lost: they stay
+queued in order and are delivered once the runtime is upgraded and applies
+the disposition.
+
 ### How to see it
 
 The gateway log carries the state whether or not `site_health` is enabled.
@@ -381,7 +439,11 @@ device and lane, as `gateway-evidence-carriage/v1` defines it:
     be durably staged. It clears only when a later admission of the same kind
     completes; a probe never clears it. A failure to publish the
     acknowledgement after the artifact is durably queued is not this fault:
-    the runtime republishes and receives the same entry;
+    the runtime republishes and receives the same entry. For every
+    admission, the custody acknowledgement is staged durably before `queued`
+    is published, so a runtime never sees `queued` for an admission whose
+    custody return could not be staged: it sees no answer, keeps its bytes and
+    re-offers;
   - `device_unconfigured` while the gateway has seen outbound carriage for a
     device it is not configured for. The device is not named in site health;
     it is recorded, owner-only, in `.ori-evidence-unconfigured` in the outbound
@@ -389,6 +451,9 @@ device and lane, as `gateway-evidence-carriage/v1` defines it:
     configured and a later handoff for it is admitted. Past 256 distinct
     devices the record only counts overflow, which no admission clears; remove
     the file with the gateway stopped once the topic ACLs are corrected;
+  - `reprovisioning_required` exactly while any stopped custody is held;
+  - `stopped_custody_full` while stopped custody is at or beyond any of its
+    bounds;
   - `delivery_impaired` is never raised by this gateway, because it always
     reports `devices` in full;
 - `blocked` is true only when every pending artifact is in a listed lane and
@@ -402,8 +467,13 @@ device and lane, as `gateway-evidence-carriage/v1` defines it:
   `devices` and `pending`; a later re-offer of the same bytes is queued and
   counted like any other, and leaves its incident unchanged. No acknowledgement exists yet, so every incident stays
   listed and keeps the gateway degraded;
-- `degraded` is true whenever `faults`, `devices` or `incidents` is not empty;
-- `stopped_custody` is not projected yet.
+- `stopped_custody` lists one entry for each device and lane holding stopped
+  custody, empty when none: its `device_id`, `lane`, `scope` (`identity` when
+  an identity stop covers the device, otherwise `epoch`) and `count`. Stopped
+  artifacts are not counted in `pending` or `devices` and never make
+  `blocked` true;
+- `degraded` is true whenever `faults`, `devices`, `incidents` or
+  `stopped_custody` is not empty.
 
 It also keeps `last_error` and `last_failure_at_ms`, a one-event summary of the
 most recent delivery failure on any device. `last_error` is not the fault state:
@@ -426,12 +496,18 @@ before archival refuses to open a queue directory that contains
 `.ori-evidence-incident-*`. The archived artifacts are already out of the
 queue, and the evidence authority holds their bytes, so moving the incident
 files out lets it open; they are the gateway's only record of those incidents,
-so keep them.
+so keep them. A gateway built before stopped custody refuses to open a queue
+directory that contains `.ori-evidence-stop-*`, and one that holds a staged
+evidence disposition in its return queue directory. Moving a stop record out
+makes the older gateway send the stopped artifacts again; the stop records are
+the gateway's only record of the stop, so keep them.
 
 The return queue directory also holds a staged-digest ledger for each device,
 `.ori-evidence-staged-<SHA-256 of the device_id>`, owner-only, one 33-byte
-record for every distinct receipt or epoch confirmation the evidence authority
-has returned to the device. It is what keeps an artifact the runtime has
+record for every distinct receipt, epoch confirmation or evidence disposition
+the evidence authority has returned to the device. A record's first byte is
+its type: 1 for a receipt, 2 for an epoch confirmation, 3 for an evidence
+disposition. It is what keeps an artifact the runtime has
 already acknowledged from being forwarded to it again when a later response
 repeats it in the device's return set. It is never trimmed, and grows by 33
 bytes for each distinct artifact returned; at one artifact a minute that is
@@ -445,7 +521,8 @@ own file, not a ledger, so a failure that reaches only a ledger can show
 `store_unavailable` clearing at a probe and raised again at the next
 acknowledgement; check the return queue directory's free space and the
 ledgers' ownership and permissions. A gateway built before the ledger refuses
-to open a return queue directory that holds one. Moving the ledgers out lets
+to open a return queue directory that holds one, and a gateway built before
+evidence dispositions refuses to open a ledger holding a type-3 record. Moving the ledgers out lets
 it open, and it forwards again every returned artifact a later response
 repeats. Moved back, the ledgers do not record what the older gateway staged
 and the runtime acknowledged meanwhile, so this gateway forwards each of those

@@ -167,7 +167,9 @@ func TestCanonicalNumberJudgesBothReadings(t *testing.T) {
 
 // returnPathCompatibilityPin is the pin of every unreplayed return-path
 // sequence that needs the declared inbound carriage contract
-// (gateway-config evidence.device_carriage): the courier does not read it, keep
+// (gateway-config evidence.device_carriage): the courier reads it only to stage
+// no evidence disposition for a device that does not declare
+// gateway-evidence-carriage/v1, backing that response off; it does not keep
 // an artifact its contract cannot carry outside every lane, raise
 // return_path_incompatible, move an entry a changed declaration cannot carry out
 // of its lane, or count kept artifacts toward the return store's capacity. The
@@ -178,7 +180,7 @@ func TestCanonicalNumberJudgesBothReadings(t *testing.T) {
 var returnPathCompatibilityPin = vectorPin{
 	Requirement: "missing_requirement:return-path-compatibility",
 	Issue:       "https://github.com/ori-platform/ori-gateway/issues/207",
-	Observed:    "not replayed: the courier does not read a device's declared carriage contract, keep an artifact its contract cannot carry outside every lane, raise return_path_incompatible, move an entry a changed declaration cannot carry out of its lane, or count kept artifacts toward the return store's capacity",
+	Observed:    "not replayed: the courier reads a device's declared carriage contract only to stage no evidence disposition for a device that does not declare gateway-evidence-carriage/v1, backing that response off; it does not keep an artifact its contract cannot carry outside every lane, raise return_path_incompatible, move an entry a changed declaration cannot carry out of its lane, or count kept artifacts toward the return store's capacity",
 }
 
 var returnPathSequenceNames = []string{

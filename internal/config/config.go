@@ -37,6 +37,11 @@ const (
 	MinEvidenceStoreProbeIntervalS     = 300
 	MaxEvidenceStoreProbeIntervalS     = 900
 	DefaultEvidenceRetryS              = 5
+	// DefaultEvidenceStoppedMaxItems and DefaultEvidenceStoppedMaxBytes are
+	// the stopped-custody totals; each per-device bound defaults to its total
+	// divided equally across gateway.device_ids (gateway-config/v2).
+	DefaultEvidenceStoppedMaxItems = 10000
+	DefaultEvidenceStoppedMaxBytes = int64(256 << 20)
 
 	DefaultWebhookBridgeListenAddr       = "127.0.0.1:8090"
 	DefaultSiteHealthListenAddr          = "127.0.0.1:8765"
@@ -180,6 +185,15 @@ type EvidenceConfig struct {
 	// carriage, every configured device named, after defaults
 	// (gateway-config/v2). Nil while the courier is disabled.
 	DeviceCarriage map[string]string
+	// The stopped-custody bounds (gateway-config/v2): entries and encoded
+	// bytes in stopped custody, in total and for one device identity. They
+	// are held to their rules only when a device declares
+	// gateway-evidence-carriage/v1; only such a device's responses can stop
+	// custody.
+	StoppedMaxItems       int
+	StoppedMaxBytes       int64
+	StoppedDeviceMaxItems int
+	StoppedDeviceMaxBytes int64
 }
 
 // The two evidence-carriage contracts a device may declare in
@@ -426,7 +440,11 @@ type fileEvidenceConfig struct {
 	AuthorityCAFile      string       `yaml:"authority_ca_file"`
 	// DeviceCarriage is decoded as supplied; a value that is not a map of
 	// strings fails the decode rather than reading as legacy.
-	DeviceCarriage map[string]string `yaml:"device_carriage"`
+	DeviceCarriage        map[string]string `yaml:"device_carriage"`
+	StoppedMaxItems       *strictInt        `yaml:"stopped_max_items"`
+	StoppedMaxBytes       *strictInt64      `yaml:"stopped_max_bytes"`
+	StoppedDeviceMaxItems *strictInt        `yaml:"stopped_device_max_items"`
+	StoppedDeviceMaxBytes *strictInt64      `yaml:"stopped_device_max_bytes"`
 }
 
 // Load reads and validates gateway configuration from path.
@@ -542,7 +560,7 @@ func (f *fileConfig) normalize() (Config, error) {
 		SIM:           f.SIM,
 		Fleet:         f.Fleet,
 		SiteHealth:    normalizeSiteHealth(f.SiteHealth),
-		Evidence:      normalizeEvidence(f.Evidence),
+		Evidence:      normalizeEvidence(f.Evidence, len(normalizeGatewayDeviceIDs(f.Gateway.DeviceIDs))),
 	}
 
 	// The broker connection's load rules come first among the gateway's, so
@@ -681,7 +699,10 @@ func (f *fileConfig) normalize() (Config, error) {
 	return cfg, nil
 }
 
-func normalizeEvidence(raw fileEvidenceConfig) EvidenceConfig {
+// normalizeEvidence applies the evidence defaults. devices is the number of
+// configured devices, across which each per-device stopped-custody bound's
+// default divides its total equally.
+func normalizeEvidence(raw fileEvidenceConfig, devices int) EvidenceConfig {
 	maxItems := DefaultEvidenceMaxItems
 	if raw.MaxItems != nil {
 		maxItems = int(*raw.MaxItems)
@@ -708,21 +729,42 @@ func normalizeEvidence(raw fileEvidenceConfig) EvidenceConfig {
 	if raw.StoreProbeIntervalS != nil {
 		probe = int(*raw.StoreProbeIntervalS)
 	}
+	stoppedItems := DefaultEvidenceStoppedMaxItems
+	if raw.StoppedMaxItems != nil {
+		stoppedItems = int(*raw.StoppedMaxItems)
+	}
+	stoppedBytes := DefaultEvidenceStoppedMaxBytes
+	if raw.StoppedMaxBytes != nil {
+		stoppedBytes = int64(*raw.StoppedMaxBytes)
+	}
+	devices = max(devices, 1)
+	stoppedDeviceItems := stoppedItems / devices
+	if raw.StoppedDeviceMaxItems != nil {
+		stoppedDeviceItems = int(*raw.StoppedDeviceMaxItems)
+	}
+	stoppedDeviceBytes := stoppedBytes / int64(devices)
+	if raw.StoppedDeviceMaxBytes != nil {
+		stoppedDeviceBytes = int64(*raw.StoppedDeviceMaxBytes)
+	}
 	return EvidenceConfig{
-		StoreProbeIntervalS:  probe,
-		BackoffBaseS:         base,
-		BackoffMaxS:          bound,
-		Enabled:              raw.Enabled,
-		QueueDirectory:       strings.TrimSpace(raw.QueueDirectory),
-		ReturnQueueDirectory: strings.TrimSpace(raw.ReturnQueueDirectory),
-		MaxItems:             maxItems,
-		MaxBytes:             maxBytes,
-		RetryIntervalS:       retry,
-		EndpointEnv:          strings.TrimSpace(raw.EndpointEnv),
-		ClientIDEnv:          strings.TrimSpace(raw.ClientIDEnv),
-		SecretEnv:            strings.TrimSpace(raw.SecretEnv),
-		AuthorityCAFile:      raw.AuthorityCAFile,
-		DeviceCarriage:       raw.DeviceCarriage,
+		StoppedMaxItems:       stoppedItems,
+		StoppedMaxBytes:       stoppedBytes,
+		StoppedDeviceMaxItems: stoppedDeviceItems,
+		StoppedDeviceMaxBytes: stoppedDeviceBytes,
+		StoreProbeIntervalS:   probe,
+		BackoffBaseS:          base,
+		BackoffMaxS:           bound,
+		Enabled:               raw.Enabled,
+		QueueDirectory:        strings.TrimSpace(raw.QueueDirectory),
+		ReturnQueueDirectory:  strings.TrimSpace(raw.ReturnQueueDirectory),
+		MaxItems:              maxItems,
+		MaxBytes:              maxBytes,
+		RetryIntervalS:        retry,
+		EndpointEnv:           strings.TrimSpace(raw.EndpointEnv),
+		ClientIDEnv:           strings.TrimSpace(raw.ClientIDEnv),
+		SecretEnv:             strings.TrimSpace(raw.SecretEnv),
+		AuthorityCAFile:       raw.AuthorityCAFile,
+		DeviceCarriage:        raw.DeviceCarriage,
 	}
 }
 
@@ -792,6 +834,14 @@ func validateEvidence(cfg *EvidenceConfig, deviceIDs []string) error {
 	if cfg.StoreProbeIntervalS < MinEvidenceStoreProbeIntervalS || cfg.StoreProbeIntervalS > MaxEvidenceStoreProbeIntervalS {
 		return fmt.Errorf("evidence.store_probe_interval_s must be %d through %d seconds (got %d)",
 			MinEvidenceStoreProbeIntervalS, MaxEvidenceStoreProbeIntervalS, cfg.StoreProbeIntervalS)
+	}
+	if cfg.StoppedMaxItems <= 0 || cfg.StoppedMaxBytes <= 0 || cfg.StoppedDeviceMaxItems <= 0 || cfg.StoppedDeviceMaxBytes <= 0 {
+		return fmt.Errorf("evidence.stopped_max_items, evidence.stopped_max_bytes, evidence.stopped_device_max_items and evidence.stopped_device_max_bytes must be positive (got %d, %d, %d, %d)",
+			cfg.StoppedMaxItems, cfg.StoppedMaxBytes, cfg.StoppedDeviceMaxItems, cfg.StoppedDeviceMaxBytes)
+	}
+	if cfg.StoppedDeviceMaxItems > cfg.StoppedMaxItems || cfg.StoppedDeviceMaxBytes > cfg.StoppedMaxBytes {
+		return fmt.Errorf("evidence.stopped_device_max_items and evidence.stopped_device_max_bytes must each be at most its total (got %d of %d, %d of %d)",
+			cfg.StoppedDeviceMaxItems, cfg.StoppedMaxItems, cfg.StoppedDeviceMaxBytes, cfg.StoppedMaxBytes)
 	}
 	return nil
 }

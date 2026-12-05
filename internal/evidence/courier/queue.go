@@ -33,6 +33,7 @@ const (
 	artifactDeliveryReceipt        ArtifactType = "delivery_receipt"
 	artifactEpochConfirmation      ArtifactType = "epoch_confirmation"
 	artifactCustodyAcknowledgement ArtifactType = "custody_acknowledgement"
+	artifactEvidenceDisposition    ArtifactType = "evidence_disposition"
 
 	queueRecordVersion = 1
 	queueFileSuffix    = ".json"
@@ -108,6 +109,15 @@ type QueueOptions struct {
 	Faults      *faults.Recorder
 	FaultSource string
 	Now         func() time.Time
+	// The stopped-custody bounds (gateway-config/v2): entries and encoded
+	// bytes in stopped custody, in total and for one device identity. Zero is
+	// the contract default: 10000 entries and 256 MiB in total, and each
+	// per-device bound its total divided equally across Devices. Stopped
+	// custody never counts toward MaxItems or MaxBytes.
+	StoppedMaxItems       int
+	StoppedMaxBytes       int64
+	StoppedDeviceMaxItems int
+	StoppedDeviceMaxBytes int64
 }
 
 // DurableQueue stores artifacts as independently atomic records. A committed
@@ -131,8 +141,24 @@ type DurableQueue struct {
 	incidents map[string]IncidentRecord
 	sizes     map[string]int64
 	order     []string
-	bytes     int64
-	nextSeq   int64
+	// bytes and activeItems are the encoded bytes and entries charged to
+	// active-delivery capacity: every entry not in stopped custody.
+	bytes       int64
+	activeItems int
+	nextSeq     int64
+
+	// Stopped custody (stopped.go): the durable stop records by file name,
+	// the entries they cover, each entry's routing anchor_epoch_id, and what
+	// stopped custody holds per lane, per device and in total.
+	stops              map[string]StopRecord
+	stopped            map[string]bool
+	epochOf            map[string]string
+	stoppedLane        map[LaneKey]int
+	stoppedDeviceItems map[string]int
+	stoppedDeviceBytes map[string]int64
+	stoppedItems       int
+	stoppedBytes       int64
+	stoppedBounds      stoppedBounds
 
 	// Per-lane delivery order and per-device reserved capacity. laneOf is
 	// derived from each record's routing device_id and carriage artifact type;
@@ -234,6 +260,14 @@ func openDurableQueue(opts QueueOptions, returnStore bool) (*DurableQueue, error
 		faultSource:  opts.FaultSource,
 		unconfigured: make(map[string]bool),
 		returnStore:  returnStore,
+
+		stops:              make(map[string]StopRecord),
+		stopped:            make(map[string]bool),
+		epochOf:            make(map[string]string),
+		stoppedLane:        make(map[LaneKey]int),
+		stoppedDeviceItems: make(map[string]int),
+		stoppedDeviceBytes: make(map[string]int64),
+		stoppedBounds:      newStoppedBounds(opts),
 	}
 	if len(opts.Devices) > 0 {
 		q.configured = make(map[string]bool, len(opts.Devices))
@@ -318,18 +352,39 @@ func recordLane(record queueRecord) LaneKey {
 	return LaneKey{Device: recordDevice(record.Payload), Lane: LaneOf(record.Type)}
 }
 
+// indexLocked counts a record toward stopped custody when a stop record
+// covers it, and toward active-delivery capacity otherwise.
 func (q *DurableQueue) indexLocked(record queueRecord, size int64) {
 	key := recordLane(record)
 	q.laneOf[record.ID] = key
+	if !q.returnStore {
+		q.epochOf[record.ID] = recordEpoch(record.Payload)
+	}
+	if q.coveredLocked(key.Device, q.epochOf[record.ID]) {
+		q.indexStoppedLocked(record.ID, key, size)
+		return
+	}
 	q.laneItems[key]++
 	q.laneBytes[key] += size
 	q.deviceItems[key.Device]++
 	q.deviceBytes[key.Device] += size
+	q.activeItems++
+	q.bytes += size
 }
 
+// unindexLocked forgets a retired record. Only an active record is ever
+// retired.
 func (q *DurableQueue) unindexLocked(id string, size int64) {
-	key := q.laneOf[id]
+	q.unindexActiveLocked(id, size)
 	delete(q.laneOf, id)
+	delete(q.epochOf, id)
+}
+
+// unindexActiveLocked releases an active record's capacity.
+func (q *DurableQueue) unindexActiveLocked(id string, size int64) {
+	key := q.laneOf[id]
+	q.activeItems--
+	q.bytes -= size
 	q.laneItems[key]--
 	q.laneBytes[key] -= size
 	if q.laneItems[key] <= 0 {
@@ -424,7 +479,12 @@ func (q *DurableQueue) insertLocked(kind ArtifactType, payload []byte, id string
 		// Not queue_full: an unconfigured device holds no share to be full.
 		return QueuedArtifact{}, faults.ErrUnconfiguredDevice
 	}
-	if len(q.entries) >= q.maxItems {
+	if !q.returnStore && q.coveredLocked(device, recordEpoch(payload)) {
+		// A stop covers it: it enters stopped custody directly and never
+		// becomes sendable, within the stopped-custody bounds alone.
+		return q.insertStoppedLocked(kind, payload, id, device)
+	}
+	if q.activeItems >= q.maxItems {
 		return QueuedArtifact{}, &QueueFullError{Limit: "item"}
 	}
 	key := LaneKey{Device: device, Lane: LaneOf(kind)}
@@ -432,9 +492,28 @@ func (q *DurableQueue) insertLocked(kind ArtifactType, payload []byte, id string
 		return QueuedArtifact{}, err
 	}
 
+	record, encoded, err := q.newRecordLocked(kind, payload, id)
+	if err != nil {
+		return QueuedArtifact{}, err
+	}
+	if q.bytes+int64(len(encoded)) > q.maxBytes {
+		return QueuedArtifact{}, &QueueFullError{Limit: "byte"}
+	}
+	if err := q.laneShareRefusalLocked(key, int64(len(encoded))); err != nil {
+		return QueuedArtifact{}, err
+	}
+	if err := q.writeRecord(record, encoded); err != nil {
+		return QueuedArtifact{}, err
+	}
+	q.commitLocked(record, int64(len(encoded)))
+	return recordArtifact(record), nil
+}
+
+// newRecordLocked builds the queue record of a new entry and its encoding.
+func (q *DurableQueue) newRecordLocked(kind ArtifactType, payload []byte, id string) (queueRecord, []byte, error) {
 	enqueuedAtMS := q.now().UnixMilli()
 	if enqueuedAtMS <= 0 {
-		return QueuedArtifact{}, fmt.Errorf("evidence: queue clock must produce a positive timestamp")
+		return queueRecord{}, nil, fmt.Errorf("evidence: queue clock must produce a positive timestamp")
 	}
 	record := queueRecord{
 		V:            queueRecordVersion,
@@ -446,24 +525,37 @@ func (q *DurableQueue) insertLocked(kind ArtifactType, payload []byte, id string
 	}
 	encoded, err := json.Marshal(record)
 	if err != nil {
-		return QueuedArtifact{}, fmt.Errorf("evidence: encode queue record: %w", err)
+		return queueRecord{}, nil, fmt.Errorf("evidence: encode queue record: %w", err)
 	}
-	if q.bytes+int64(len(encoded)) > q.maxBytes {
-		return QueuedArtifact{}, &QueueFullError{Limit: "byte"}
+	return record, encoded, nil
+}
+
+// commitLocked adds a record already durable on disk to the queue's state.
+func (q *DurableQueue) commitLocked(record queueRecord, size int64) {
+	q.entries[record.ID] = record
+	q.sizes[record.ID] = size
+	q.indexLocked(record, size)
+	q.order = append(q.order, record.ID)
+	q.sortOrder()
+	q.nextSeq++
+}
+
+// insertStoppedLocked admits an artifact a stop covers into stopped custody,
+// or refuses it ErrStoppedCustodyFull beyond a stopped-custody bound, evicting
+// nothing. Its record is durable before it returns, so the caller may then
+// stage its custody acknowledgement and acknowledge it.
+func (q *DurableQueue) insertStoppedLocked(kind ArtifactType, payload []byte, id, device string) (QueuedArtifact, error) {
+	record, encoded, err := q.newRecordLocked(kind, payload, id)
+	if err != nil {
+		return QueuedArtifact{}, err
 	}
-	if err := q.laneShareRefusalLocked(key, int64(len(encoded))); err != nil {
+	if err := q.stoppedRefusalLocked(device, int64(len(encoded))); err != nil {
 		return QueuedArtifact{}, err
 	}
 	if err := q.writeRecord(record, encoded); err != nil {
 		return QueuedArtifact{}, err
 	}
-	q.entries[id] = record
-	q.sizes[id] = int64(len(encoded))
-	q.indexLocked(record, int64(len(encoded)))
-	q.order = append(q.order, id)
-	q.sortOrder()
-	q.bytes += int64(len(encoded))
-	q.nextSeq++
+	q.commitLocked(record, int64(len(encoded)))
 	return recordArtifact(record), nil
 }
 
@@ -511,7 +603,7 @@ func (q *DurableQueue) peekLaneAt(key LaneKey) (QueuedArtifact, uint64, bool) {
 	defer q.mu.Unlock()
 	generation := q.handoffs[key.Device]
 	for _, id := range q.order {
-		if q.laneOf[id] == key {
+		if q.laneOf[id] == key && !q.stopped[id] {
 			return recordArtifact(q.entries[id]), generation, true
 		}
 	}
@@ -526,7 +618,7 @@ func (q *DurableQueue) PeekDevice(device string) (QueuedArtifact, bool) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	for _, id := range q.order {
-		if q.laneOf[id].Device == device {
+		if q.laneOf[id].Device == device && !q.stopped[id] {
 			return recordArtifact(q.entries[id]), true
 		}
 	}
@@ -599,10 +691,12 @@ func (q *DurableQueue) Peek() (QueuedArtifact, bool) {
 	}
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	if len(q.order) == 0 {
-		return QueuedArtifact{}, false
+	for _, id := range q.order {
+		if !q.stopped[id] {
+			return recordArtifact(q.entries[id]), true
+		}
 	}
-	return recordArtifact(q.entries[q.order[0]]), true
+	return QueuedArtifact{}, false
 }
 
 // Remove durably retires one artifact. It is called only after the independent
@@ -632,6 +726,10 @@ func (q *DurableQueue) removeLocked(id string, handoff bool) error {
 	record, ok := q.entries[id]
 	if !ok {
 		return ErrArtifactNotFound
+	}
+	if q.stopped[id] {
+		// A stopped entry is never retired or archived.
+		return errEntryStopped
 	}
 	path := q.recordPath(id)
 	encoded, err := json.Marshal(record)
@@ -668,7 +766,6 @@ func (q *DurableQueue) removeLocked(id string, handoff bool) error {
 			break
 		}
 	}
-	q.bytes -= storedSize
 	if handoff && record.Type == ArtifactAnchorRegistration {
 		q.handoffLocked(recordDevice(record.Payload))
 	}
@@ -685,7 +782,8 @@ func (q *DurableQueue) Len() int {
 	return len(q.entries)
 }
 
-// StoredBytes is the number of encoded record bytes charged to the queue bound.
+// StoredBytes is the number of encoded record bytes charged to the queue
+// bound: every entry not in stopped custody.
 func (q *DurableQueue) StoredBytes() int64 {
 	if q == nil {
 		return 0
@@ -699,6 +797,9 @@ func (q *DurableQueue) load() error {
 	entries, err := os.ReadDir(q.dir)
 	if err != nil {
 		return fmt.Errorf("evidence: read durable queue: %w", err)
+	}
+	if err := q.loadStops(entries); err != nil {
+		return err
 	}
 	seenQueueSeq := make(map[int64]struct{})
 	var holdNames, backoffNames, incidentNames []string
@@ -714,6 +815,10 @@ func (q *DurableQueue) load() error {
 		}
 		if !q.returnStore && isIncidentFile(name) {
 			incidentNames = append(incidentNames, name)
+			continue
+		}
+		if !q.returnStore && strings.HasPrefix(name, stopFilePrefix) {
+			// Read by loadStops.
 			continue
 		}
 		if q.returnStore && strings.HasPrefix(name, stagedLedgerPrefix) {
@@ -777,13 +882,15 @@ func (q *DurableQueue) load() error {
 		q.sizes[record.ID] = int64(len(raw))
 		q.indexLocked(record, int64(len(raw)))
 		q.order = append(q.order, record.ID)
-		q.bytes += int64(len(raw))
 		if record.QueueSeq >= q.nextSeq {
 			q.nextSeq = record.QueueSeq + 1
 		}
 	}
 	q.sortOrder()
-	if len(q.entries) > q.maxItems || q.bytes > q.maxBytes {
+	// Stopped custody is bounded apart: a queue whose retained stopped
+	// custody is above a stopped-custody bound still opens, reports it, and
+	// refuses additional stopped custody (gateway-evidence-carriage/v1).
+	if q.activeItems > q.maxItems || q.bytes > q.maxBytes {
 		return fmt.Errorf("evidence: existing durable queue exceeds configured bounds")
 	}
 	// Per-device shares gate new admissions only. A queue written while
@@ -947,7 +1054,8 @@ func validOutboundArtifactType(kind ArtifactType) bool {
 }
 
 func validQueueArtifactType(kind ArtifactType) bool {
-	return validOutboundArtifactType(kind) || kind == artifactDeliveryReceipt || kind == artifactEpochConfirmation || kind == artifactCustodyAcknowledgement
+	return validOutboundArtifactType(kind) || kind == artifactDeliveryReceipt || kind == artifactEpochConfirmation ||
+		kind == artifactCustodyAcknowledgement || kind == artifactEvidenceDisposition
 }
 
 func artifactID(kind ArtifactType, payload []byte) string {

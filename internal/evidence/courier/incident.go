@@ -104,6 +104,10 @@ func (q *DurableQueue) Archive(id string, retained Retention) error {
 	if !ok {
 		return ErrArtifactNotFound
 	}
+	if q.stopped[id] {
+		// Stopping performs no archive (evidence-transport/v2).
+		return errEntryStopped
+	}
 	digest := payloadDigest(record.Payload)
 	if retained.ArtifactDigest != digest || retained.ArtifactType != record.Type || retained.DeviceID != recordDevice(record.Payload) {
 		return fmt.Errorf("evidence: retention does not name the queued artifact")
@@ -143,8 +147,11 @@ func (q *DurableQueue) Archive(id string, retained Retention) error {
 // of a member's bytes is queued like any admission and counted as pending
 // while the incident stays unchanged (gateway-evidence-carriage/v1: archiving
 // a digest that is already a member changes no field). It reads count and
-// first and latest members without copying the member list.
-func (q *DurableQueue) statusSnapshot() (int, map[LaneKey]int, []IncidentStatus) {
+// first and latest members without copying the member list. Pending and
+// the lane counts are active entries only; stopped custody is reported
+// apart, with whether it is at or beyond a stopped-custody bound, under the
+// same lock.
+func (q *DurableQueue) statusSnapshot() queueSnapshot {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	counts := make(map[LaneKey]int, len(q.laneItems))
@@ -164,7 +171,19 @@ func (q *DurableQueue) statusSnapshot() (int, map[LaneKey]int, []IncidentStatus)
 			FirstDigest: incident.Members[0], LatestDigest: incident.Members[len(incident.Members)-1],
 		})
 	}
-	return len(q.entries), counts, incidents
+	stopped, full := q.stoppedStatusLocked()
+	return queueSnapshot{
+		pending: q.activeItems, lanes: counts, incidents: incidents, stopped: stopped, stoppedFull: full,
+	}
+}
+
+// queueSnapshot is what statusSnapshot reads under one lock.
+type queueSnapshot struct {
+	pending     int
+	lanes       map[LaneKey]int
+	incidents   []IncidentStatus
+	stopped     []StoppedCustodyStatus
+	stoppedFull bool
 }
 
 // sortIncidentNames orders incidents by first refusal time, then by name.

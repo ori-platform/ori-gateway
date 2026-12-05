@@ -492,21 +492,17 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 		// Once any device declares gateway-evidence-carriage/v1, capacity is
 		// reserved per configured device: each holds an equal share of
 		// max_items and max_bytes, so one device cannot exhaust another's. A
-		// site that declares nothing keeps one gateway-wide share.
+		// site that declares nothing keeps one gateway-wide share. Stopped
+		// custody is bounded apart from that capacity by the stopped-custody
+		// bounds; only a device that declares gateway-evidence-carriage/v1
+		// has evidence dispositions staged, so only its responses can stop
+		// custody.
 		evidenceFaults = faults.NewRecorder()
-		evidenceQueue, err = courier.OpenDurableQueue(courier.QueueOptions{
-			Directory: cfg.Evidence.QueueDirectory, MaxItems: cfg.Evidence.MaxItems, MaxBytes: cfg.Evidence.MaxBytes,
-			Devices: cfg.Gateway.DeviceIDs, ReserveDeviceShares: cfg.Evidence.DeclaresVersionedCarriage(),
-			VersionedDevices: cfg.Evidence.VersionedDevices(),
-			Faults:           evidenceFaults, FaultSource: "outbound", Now: deps.now,
-		})
+		evidenceQueue, err = courier.OpenDurableQueue(outboundQueueOptions(cfg, evidenceFaults, deps.now))
 		if err != nil {
 			return fmt.Errorf("open evidence outbound queue: %w", err)
 		}
-		authoritySink, err = courier.OpenDurableAuthoritySink(courier.QueueOptions{
-			Directory: cfg.Evidence.ReturnQueueDirectory, MaxItems: cfg.Evidence.MaxItems, MaxBytes: cfg.Evidence.MaxBytes,
-			Faults: evidenceFaults, FaultSource: "return", Now: deps.now,
-		})
+		authoritySink, err = courier.OpenDurableAuthoritySink(returnQueueOptions(cfg, evidenceFaults, deps.now))
 		if err != nil {
 			return fmt.Errorf("open evidence return queue: %w", err)
 		}
@@ -1136,6 +1132,12 @@ func evidenceDeliveryView(worker *courier.DeliveryWorker) *site.GatewayEvidenceD
 			FirstDigest: incident.FirstDigest, LatestDigest: incident.LatestDigest,
 		})
 	}
+	view.StoppedCustody = make([]site.GatewayEvidenceDeliveryStopped, 0, len(status.StoppedCustody))
+	for _, stopped := range status.StoppedCustody {
+		view.StoppedCustody = append(view.StoppedCustody, site.GatewayEvidenceDeliveryStopped{
+			DeviceID: stopped.DeviceID, Lane: string(stopped.Lane), Scope: stopped.Scope, Count: stopped.Count,
+		})
+	}
 	return view
 }
 
@@ -1232,6 +1234,29 @@ func evictStaleRuntimeNodes(
 					"device_id", node.DeviceID, "gateway_seen_ms", node.GatewaySeen, "last_seen_ms", node.LastSeenMS)
 			}
 		}
+	}
+}
+
+// outboundQueueOptions are the evidence outbound queue's options from cfg.
+func outboundQueueOptions(cfg config.Config, recorder *faults.Recorder, now func() time.Time) courier.QueueOptions {
+	return courier.QueueOptions{
+		Directory: cfg.Evidence.QueueDirectory, MaxItems: cfg.Evidence.MaxItems, MaxBytes: cfg.Evidence.MaxBytes,
+		Devices: cfg.Gateway.DeviceIDs, ReserveDeviceShares: cfg.Evidence.DeclaresVersionedCarriage(),
+		VersionedDevices: cfg.Evidence.VersionedDevices(),
+		Faults:           recorder, FaultSource: "outbound", Now: now,
+		StoppedMaxItems: cfg.Evidence.StoppedMaxItems, StoppedMaxBytes: cfg.Evidence.StoppedMaxBytes,
+		StoppedDeviceMaxItems: cfg.Evidence.StoppedDeviceMaxItems, StoppedDeviceMaxBytes: cfg.Evidence.StoppedDeviceMaxBytes,
+	}
+}
+
+// returnQueueOptions are the evidence return queue's options from cfg: only
+// a device that declares gateway-evidence-carriage/v1 has evidence
+// dispositions staged.
+func returnQueueOptions(cfg config.Config, recorder *faults.Recorder, now func() time.Time) courier.QueueOptions {
+	return courier.QueueOptions{
+		Directory: cfg.Evidence.ReturnQueueDirectory, MaxItems: cfg.Evidence.MaxItems, MaxBytes: cfg.Evidence.MaxBytes,
+		VersionedDevices: cfg.Evidence.VersionedDevices(),
+		Faults:           recorder, FaultSource: "return", Now: now,
 	}
 }
 

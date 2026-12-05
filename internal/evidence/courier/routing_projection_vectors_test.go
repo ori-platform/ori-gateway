@@ -13,23 +13,7 @@ import (
 
 // routingProjectionPins are the routing-projection cases this gateway does not
 // yet satisfy.
-var routingProjectionPins = map[string]vectorPin{
-	"a v1 evidence disposition": {
-		Requirement: "missing_requirement:disposition-carriage",
-		Issue:       "https://github.com/ori-platform/ori-gateway/issues/105",
-		Observed:    "artifact type evidence_disposition is not carried",
-	},
-	"an evidence disposition naming device_id twice": {
-		Requirement: "missing_requirement:disposition-carriage",
-		Issue:       "https://github.com/ori-platform/ori-gateway/issues/105",
-		Observed:    "artifact type evidence_disposition is not carried",
-	},
-	"an evidence disposition without device_id": {
-		Requirement: "missing_requirement:disposition-carriage",
-		Issue:       "https://github.com/ori-platform/ori-gateway/issues/105",
-		Observed:    "artifact type evidence_disposition is not carried",
-	},
-}
+var routingProjectionPins = map[string]vectorPin{}
 
 // TestRoutingProjectionVectors holds both hops to the evidence-exchange/v2
 // stable routing projection: routability is decided by the routing fields
@@ -78,7 +62,7 @@ func TestRoutingProjectionVectors(t *testing.T) {
 			switch tc.ArtifactType {
 			case string(ArtifactDeliveryEnvelope), string(ArtifactCheckpoint), string(ArtifactAnchorRegistration):
 				err = validateArtifactRoutingFields(ArtifactType(tc.ArtifactType), tc.Artifact, validRoutingDeviceID)
-			case string(AuthorityDeliveryReceipt), string(AuthorityEpochConfirmation):
+			case string(AuthorityDeliveryReceipt), string(AuthorityEpochConfirmation), string(AuthorityEvidenceDisposition):
 				_, err = authorityRoutingProjection(AuthorityArtifactType(tc.ArtifactType), tc.Artifact, validRoutingDeviceID)
 			default:
 				checkPin(t, routingProjectionPins, tc.Name, fmt.Sprintf("artifact type %s is not carried", tc.ArtifactType))

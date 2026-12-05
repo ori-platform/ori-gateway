@@ -144,7 +144,10 @@ ordered per device and lane, refusals are decided only in `refusal.Policy`
 retires only on an authenticated acknowledgement from its own device. The
 courier is opaque to artifact versions and never rejects, holds, retires or
 classifies an artifact by its declared `v`; an artifact over 1,048,576 bytes
-is refused `malformed` at admission, before custody. The
+is refused `malformed` at admission, before custody. Only a verified stop
+projection naming an evidence disposition the same response carries moves
+entries into stopped custody, which is bounded apart from active capacity and
+never sent, retired, archived or evicted. The
 evidence channel shares nothing with fleet, and transport errors are reduced
 before logs or status.
 

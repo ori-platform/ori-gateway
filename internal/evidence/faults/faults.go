@@ -27,6 +27,14 @@ const (
 	// DeviceUnconfigured: an outbound carriage was observed for a device
 	// that is not configured. The device ID is never projected.
 	DeviceUnconfigured = "device_unconfigured"
+	// ReprovisioningRequired: the gateway holds stopped custody. It is
+	// raised exactly while stopped custody is held, from the durable queue's
+	// state, never through a Recorder.
+	ReprovisioningRequired = "reprovisioning_required"
+	// StoppedCustodyFull: retained stopped custody has reached or exceeds a
+	// stopped-custody bound. It is raised exactly while it does, from the
+	// durable queue's state, never through a Recorder.
+	StoppedCustodyFull = "stopped_custody_full"
 )
 
 // ErrUnconfiguredDevice is returned for a carriage whose topic names a device

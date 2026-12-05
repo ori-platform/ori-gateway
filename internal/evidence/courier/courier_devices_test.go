@@ -396,7 +396,7 @@ func TestRestartNeverRestoresAnEarlierBackoff(t *testing.T) {
 	// first back-off, well inside the restore's bound.
 	for range 20 {
 		lane.clearBackoff()
-		lane.scheduleBackoff(errChannelRefused)
+		lane.scheduleBackoff(head.ID, errChannelRefused)
 		scheduled := worker.nextAttempt("dev-a")
 		restored := deviceWorker(t, q, newDeviceAuthority(), nil, time.Second).nextAttempt("dev-a")
 		if restored.Before(scheduled) {

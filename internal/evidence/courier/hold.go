@@ -56,6 +56,9 @@ func (q *DurableQueue) Hold(record HoldRecord) error {
 	if !ok {
 		return ErrArtifactNotFound
 	}
+	if q.stopped[record.QueueRecord] {
+		return errEntryStopped
+	}
 	record.V = holdRecordVersion
 	if err := validateHoldRecord(record, queued); err != nil {
 		return err
@@ -176,6 +179,10 @@ func (q *DurableQueue) SetBackoff(record BackoffRecord) error {
 	defer q.mu.Unlock()
 	if _, ok := q.entries[record.QueueRecord]; !ok {
 		return ErrArtifactNotFound
+	}
+	if q.stopped[record.QueueRecord] {
+		// A stopped entry is never sent, so it never backs off.
+		return errEntryStopped
 	}
 	record.V = backoffRecordV1
 	if record.RetryAfterMS != nil {

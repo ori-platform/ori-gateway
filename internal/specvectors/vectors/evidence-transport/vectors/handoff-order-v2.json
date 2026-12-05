@@ -1,0 +1,278 @@
+{
+  "contract": "evidence-transport/v2 and evidence-exchange/v2 checkpoint handoff order and stop projections",
+  "warning": "The secret below is the published ingest test value and must never authenticate anything real.",
+  "note": "checkpoint_sequences replay one identity's runtime and gateway: `produce` seals an artifact, `drain` hands off everything eligible, `ack` is a verified `queued` acknowledgement and `ack_lost` one the runtime never received. `handed_off` lists a drain's handoffs in order, `gateway_order` the gateway's admitted order, `local_waiting` the checkpoints the gateway has never admitted and that are neither stopped nor refused, `local_stopped` the unacknowledged artifacts in a stopped scope, and `delivery_failures` the checkpoints whose verified terminal admission refusal the runtime durably recorded (`recorded`; `authenticated: false` marks an acknowledgement or refusal that did not verify); `custody_move` moves the runtime's stored copy of a checkpoint out of the active offer loop into `damaged` or `foreign_identity` custody, `durable` saying whether the move committed, and `moved_custody` lists the checkpoints so moved. stop_cases are projections with the request's device and the digests of the authority artifacts the same response carries; stop_sequences apply them to a gateway queue, where `stopped` lists covered entries, `order` the queue order, `archived` what was archived, `sendable` what the courier may still send, and `registration_slot_free` the devices whose reserved registration slot no active entry occupies. `retained_bytes`, `active_bytes` and `stopped_bytes` are the gateway's retained byte totals, `entries` its count of retained entries in both states, and `interrupt_after` a crash after that many covered entries have moved. In a stop sequence, `admit` is a later outbound admission of `entry`, and `admission` says whether it entered the active queue (`queued`), stopped custody (`stopped_custody`), or no custody at all (`no_custody`, with no acknowledgement); `stopped_bound` is the per-device and total stopped-custody item bound in force, set on the sequence or lowered by a `gateway_restart`, and `faults` carries `stopped_custody_full` while stopped custody is at or above a bound. `artifact_type` names an admitted entry's outbound type, and `effects` lists, in order, what a stopped-scope admission makes durable and publishes: `stopped_bytes_durable` once the stopped bytes and their return obligation are durable, `custody_acknowledgement_staged` once a delivery envelope's custody acknowledgement is durably staged, and `queued` when the outbound acknowledgement is published; it is empty for an admission that receives no custody.",
+  "secret": "published-test-evidence-ingest-secret-with-256-bit-entropy-do-not-use",
+  "key_id": "hkdf-sha256:169ab7dc3fdf30297687df61205d72ac",
+  "domain_ascii": "ori.evidence_ingest_stop.v1",
+  "stop_cases": [
+    {"name": "a verified identity stop", "stop": {"v": 1, "device_id": "site-a-edge-01", "scope": "identity", "anchor_epoch_id": "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a", "artifact_digest": "sha256:e06f8cfc39f12aa98dffbc04587ed1a5cf4d65889ec9b02d4cf4b9b94df22e69", "disposition_digest": "sha256:93e150a6823f3950f85afa205ad92a7fd0aef3d35fb7c3c2c01f51185c1a95fe", "decided_at_ms": 1787000003000, "key_id": "hkdf-sha256:169ab7dc3fdf30297687df61205d72ac", "mac": "hmac-sha256:5dd176b9eb9446b1942db35ce8efdb1d902bf4edcba2f505ae1da6ef944d7cb0"}, "request_device_id": "site-a-edge-01", "response_artifact_digest": "sha256:e06f8cfc39f12aa98dffbc04587ed1a5cf4d65889ec9b02d4cf4b9b94df22e69", "response_artifact_digests": ["sha256:93e150a6823f3950f85afa205ad92a7fd0aef3d35fb7c3c2c01f51185c1a95fe"], "expected": "applies"},
+    {"name": "a verified epoch stop", "stop": {"v": 1, "device_id": "site-a-edge-01", "scope": "epoch", "anchor_epoch_id": "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a", "artifact_digest": "sha256:e06f8cfc39f12aa98dffbc04587ed1a5cf4d65889ec9b02d4cf4b9b94df22e69", "disposition_digest": "sha256:69e98f1657deb9b58f66b0a1345c0f715a7d12bf200485160f34d72717c9a8a6", "decided_at_ms": 1787000003000, "key_id": "hkdf-sha256:169ab7dc3fdf30297687df61205d72ac", "mac": "hmac-sha256:f97460076a1ab82d6ada6b4e569186590b781e05feee253ce06d7e882c9692b0"}, "request_device_id": "site-a-edge-01", "response_artifact_digest": "sha256:e06f8cfc39f12aa98dffbc04587ed1a5cf4d65889ec9b02d4cf4b9b94df22e69", "response_artifact_digests": ["sha256:69e98f1657deb9b58f66b0a1345c0f715a7d12bf200485160f34d72717c9a8a6"], "expected": "applies"},
+    {"name": "a stop whose MAC does not verify", "stop": {"v": 1, "device_id": "site-a-edge-01", "scope": "identity", "anchor_epoch_id": "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a", "artifact_digest": "sha256:e06f8cfc39f12aa98dffbc04587ed1a5cf4d65889ec9b02d4cf4b9b94df22e69", "disposition_digest": "sha256:93e150a6823f3950f85afa205ad92a7fd0aef3d35fb7c3c2c01f51185c1a95fe", "decided_at_ms": 1787000003000, "key_id": "hkdf-sha256:169ab7dc3fdf30297687df61205d72ac", "mac": "hmac-sha256:0000000000000000000000000000000000000000000000000000000000000000"}, "request_device_id": "site-a-edge-01", "response_artifact_digest": "sha256:e06f8cfc39f12aa98dffbc04587ed1a5cf4d65889ec9b02d4cf4b9b94df22e69", "response_artifact_digests": ["sha256:93e150a6823f3950f85afa205ad92a7fd0aef3d35fb7c3c2c01f51185c1a95fe"], "expected": "unrecognised"},
+    {"name": "an epoch stop widened to identity after the MAC", "stop": {"v": 1, "device_id": "site-a-edge-01", "scope": "identity", "anchor_epoch_id": "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a", "artifact_digest": "sha256:e06f8cfc39f12aa98dffbc04587ed1a5cf4d65889ec9b02d4cf4b9b94df22e69", "disposition_digest": "sha256:69e98f1657deb9b58f66b0a1345c0f715a7d12bf200485160f34d72717c9a8a6", "decided_at_ms": 1787000003000, "key_id": "hkdf-sha256:169ab7dc3fdf30297687df61205d72ac", "mac": "hmac-sha256:f97460076a1ab82d6ada6b4e569186590b781e05feee253ce06d7e882c9692b0"}, "request_device_id": "site-a-edge-01", "response_artifact_digest": "sha256:e06f8cfc39f12aa98dffbc04587ed1a5cf4d65889ec9b02d4cf4b9b94df22e69", "response_artifact_digests": ["sha256:69e98f1657deb9b58f66b0a1345c0f715a7d12bf200485160f34d72717c9a8a6"], "expected": "unrecognised"},
+    {"name": "a stop for another device than the request's", "stop": {"v": 1, "device_id": "site-a-edge-01", "scope": "identity", "anchor_epoch_id": "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a", "artifact_digest": "sha256:e06f8cfc39f12aa98dffbc04587ed1a5cf4d65889ec9b02d4cf4b9b94df22e69", "disposition_digest": "sha256:93e150a6823f3950f85afa205ad92a7fd0aef3d35fb7c3c2c01f51185c1a95fe", "decided_at_ms": 1787000003000, "key_id": "hkdf-sha256:169ab7dc3fdf30297687df61205d72ac", "mac": "hmac-sha256:5dd176b9eb9446b1942db35ce8efdb1d902bf4edcba2f505ae1da6ef944d7cb0"}, "request_device_id": "site-b-edge-02", "response_artifact_digest": "sha256:e06f8cfc39f12aa98dffbc04587ed1a5cf4d65889ec9b02d4cf4b9b94df22e69", "response_artifact_digests": ["sha256:93e150a6823f3950f85afa205ad92a7fd0aef3d35fb7c3c2c01f51185c1a95fe"], "expected": "unrecognised"},
+    {"name": "a stop naming a disposition the response does not carry", "stop": {"v": 1, "device_id": "site-a-edge-01", "scope": "identity", "anchor_epoch_id": "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a", "artifact_digest": "sha256:e06f8cfc39f12aa98dffbc04587ed1a5cf4d65889ec9b02d4cf4b9b94df22e69", "disposition_digest": "sha256:93e150a6823f3950f85afa205ad92a7fd0aef3d35fb7c3c2c01f51185c1a95fe", "decided_at_ms": 1787000003000, "key_id": "hkdf-sha256:169ab7dc3fdf30297687df61205d72ac", "mac": "hmac-sha256:5dd176b9eb9446b1942db35ce8efdb1d902bf4edcba2f505ae1da6ef944d7cb0"}, "request_device_id": "site-a-edge-01", "response_artifact_digest": "sha256:e06f8cfc39f12aa98dffbc04587ed1a5cf4d65889ec9b02d4cf4b9b94df22e69", "response_artifact_digests": ["sha256:d9298a10d1b0735837dc4bd85dac641b0f3cef27a47e5d53a54f2f3f5b2fcffa"], "expected": "unrecognised"},
+    {"name": "a stop carrying a field the projection does not define", "stop": {"v": 1, "device_id": "site-a-edge-01", "scope": "identity", "anchor_epoch_id": "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a", "artifact_digest": "sha256:e06f8cfc39f12aa98dffbc04587ed1a5cf4d65889ec9b02d4cf4b9b94df22e69", "disposition_digest": "sha256:93e150a6823f3950f85afa205ad92a7fd0aef3d35fb7c3c2c01f51185c1a95fe", "decided_at_ms": 1787000003000, "key_id": "hkdf-sha256:169ab7dc3fdf30297687df61205d72ac", "mac": "hmac-sha256:5dd176b9eb9446b1942db35ce8efdb1d902bf4edcba2f505ae1da6ef944d7cb0", "reason": "operator note"}, "request_device_id": "site-a-edge-01", "response_artifact_digest": "sha256:e06f8cfc39f12aa98dffbc04587ed1a5cf4d65889ec9b02d4cf4b9b94df22e69", "response_artifact_digests": ["sha256:93e150a6823f3950f85afa205ad92a7fd0aef3d35fb7c3c2c01f51185c1a95fe"], "expected": "unrecognised"},
+    {"name": "a stop of artifact scope", "stop": {"v": 1, "device_id": "site-a-edge-01", "scope": "artifact", "anchor_epoch_id": "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a", "artifact_digest": "sha256:e06f8cfc39f12aa98dffbc04587ed1a5cf4d65889ec9b02d4cf4b9b94df22e69", "disposition_digest": "sha256:93e150a6823f3950f85afa205ad92a7fd0aef3d35fb7c3c2c01f51185c1a95fe", "decided_at_ms": 1787000003000, "key_id": "hkdf-sha256:169ab7dc3fdf30297687df61205d72ac", "mac": "hmac-sha256:67d9fc788d65f83046eac85935026486f615ec8a250530f5c78bfbfe0fafc145"}, "request_device_id": "site-a-edge-01", "response_artifact_digest": "sha256:e06f8cfc39f12aa98dffbc04587ed1a5cf4d65889ec9b02d4cf4b9b94df22e69", "response_artifact_digests": ["sha256:93e150a6823f3950f85afa205ad92a7fd0aef3d35fb7c3c2c01f51185c1a95fe"], "expected": "unrecognised"},
+    {"name": "a verified stop replayed from another response of the same device", "stop": {"v": 1, "device_id": "site-a-edge-01", "scope": "identity", "anchor_epoch_id": "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a", "artifact_digest": "sha256:e06f8cfc39f12aa98dffbc04587ed1a5cf4d65889ec9b02d4cf4b9b94df22e69", "disposition_digest": "sha256:93e150a6823f3950f85afa205ad92a7fd0aef3d35fb7c3c2c01f51185c1a95fe", "decided_at_ms": 1787000003000, "key_id": "hkdf-sha256:169ab7dc3fdf30297687df61205d72ac", "mac": "hmac-sha256:5dd176b9eb9446b1942db35ce8efdb1d902bf4edcba2f505ae1da6ef944d7cb0"}, "request_device_id": "site-a-edge-01", "response_artifact_digest": "sha256:9c8f5b2dcf873fccb2f04227586e86600a2fdfedcb3603c73791c5ca79466d34", "response_artifact_digests": ["sha256:93e150a6823f3950f85afa205ad92a7fd0aef3d35fb7c3c2c01f51185c1a95fe"], "expected": "unrecognised"}
+  ],
+  "checkpoint_sequences": [
+    {
+      "name": "a lost acknowledgement holds the next checkpoint local until the first is acknowledged",
+      "steps": [
+        {"event": "produce", "kind": "checkpoint", "id": "A", "expect": {"local_waiting": ["A"]}},
+        {"event": "drain", "expect": {"handed_off": ["A"], "gateway_order": ["A"]}},
+        {"event": "ack_lost", "id": "A", "expect": {"gateway_order": ["A"]}},
+        {"event": "runtime_restart", "expect": {}},
+        {"event": "produce", "kind": "checkpoint", "id": "B", "expect": {"local_waiting": ["B"]}},
+        {"event": "drain", "expect": {"handed_off": ["A"], "gateway_order": ["A"], "local_waiting": ["B"]}},
+        {"event": "ack", "id": "A", "expect": {"local_waiting": ["B"]}},
+        {"event": "drain", "expect": {"handed_off": ["B"], "gateway_order": ["A", "B"], "local_waiting": []}}
+      ]
+    },
+    {
+      "name": "a retry followed by the next checkpoint reaches the gateway in order, the retry keeping its first position",
+      "steps": [
+        {"event": "produce", "kind": "checkpoint", "id": "A", "expect": {}},
+        {"event": "drain", "expect": {"handed_off": ["A"]}},
+        {"event": "produce", "kind": "checkpoint", "id": "B", "expect": {}},
+        {"event": "drain", "expect": {"handed_off": ["A"], "gateway_order": ["A"]}},
+        {"event": "ack", "id": "A", "expect": {}},
+        {"event": "drain", "expect": {"handed_off": ["B"], "gateway_order": ["A", "B"]}}
+      ]
+    },
+    {
+      "name": "a gateway restart preserves checkpoint order",
+      "steps": [
+        {"event": "produce", "kind": "checkpoint", "id": "A", "expect": {}},
+        {"event": "drain", "expect": {"handed_off": ["A"]}},
+        {"event": "ack", "id": "A", "expect": {}},
+        {"event": "produce", "kind": "checkpoint", "id": "B", "expect": {}},
+        {"event": "drain", "expect": {"handed_off": ["B"], "gateway_order": ["A", "B"]}},
+        {"event": "gateway_restart", "expect": {"gateway_order": ["A", "B"]}}
+      ]
+    },
+    {
+      "name": "envelopes continue while a checkpoint waits",
+      "steps": [
+        {"event": "produce", "kind": "checkpoint", "id": "A", "expect": {}},
+        {"event": "drain", "expect": {"handed_off": ["A"]}},
+        {"event": "produce", "kind": "checkpoint", "id": "B", "expect": {}},
+        {"event": "produce", "kind": "envelope", "id": "e1", "expect": {}},
+        {"event": "produce", "kind": "envelope", "id": "e2", "expect": {}},
+        {"event": "drain", "expect": {"handed_off": ["A", "e1", "e2"], "gateway_order": ["A", "e1", "e2"], "local_waiting": ["B"]}}
+      ]
+    },
+    {
+      "name": "a stopped epoch's checkpoint holds no checkpoint of another epoch",
+      "steps": [
+        {"event": "produce", "kind": "checkpoint", "id": "A", "epoch": "E1", "expect": {}},
+        {"event": "drain", "expect": {"handed_off": ["A"]}},
+        {"event": "produce", "kind": "checkpoint", "id": "B", "epoch": "E1", "expect": {"local_waiting": ["B"]}},
+        {"event": "stop_epoch", "epoch": "E1", "expect": {"local_stopped": ["A", "B"], "local_waiting": []}},
+        {"event": "produce", "kind": "checkpoint", "id": "C", "epoch": "E2", "expect": {}},
+        {"event": "produce", "kind": "envelope", "id": "e-e1", "epoch": "E1", "expect": {}},
+        {"event": "drain", "expect": {"handed_off": ["C"], "gateway_order": ["A", "C"], "local_stopped": ["A", "B", "e-e1"]}}
+      ]
+    },
+    {
+      "name": "a terminally refused checkpoint stops being a predecessor and is kept as a delivery failure",
+      "steps": [
+        {"event": "produce", "kind": "checkpoint", "id": "A", "expect": {}},
+        {"event": "drain", "expect": {"handed_off": ["A"]}},
+        {"event": "gateway_refused", "id": "A", "reason": "malformed", "recorded": true, "expect": {"delivery_failures": ["A"], "gateway_order": []}},
+        {"event": "produce", "kind": "checkpoint", "id": "B", "expect": {}},
+        {"event": "drain", "expect": {"handed_off": ["B"], "gateway_order": ["B"], "local_waiting": []}}
+      ]
+    },
+    {
+      "name": "a binding_mismatch refusal releases the next checkpoint only after its durable failure record",
+      "steps": [
+        {"event": "produce", "kind": "checkpoint", "id": "A", "expect": {}},
+        {"event": "drain", "expect": {"handed_off": ["A"]}},
+        {"event": "gateway_refused", "id": "A", "reason": "binding_mismatch", "recorded": true, "expect": {"delivery_failures": ["A"], "gateway_order": []}},
+        {"event": "produce", "kind": "checkpoint", "id": "B", "expect": {}},
+        {"event": "drain", "expect": {"handed_off": ["B"], "gateway_order": ["B"], "local_waiting": []}}
+      ]
+    },
+    {
+      "name": "a crash before the durable failure record leaves the refused checkpoint a predecessor",
+      "steps": [
+        {"event": "produce", "kind": "checkpoint", "id": "A", "expect": {}},
+        {"event": "drain", "expect": {"handed_off": ["A"]}},
+        {"event": "produce", "kind": "checkpoint", "id": "B", "expect": {}},
+        {"event": "gateway_refused", "id": "A", "reason": "malformed", "recorded": false, "expect": {"delivery_failures": [], "gateway_order": []}},
+        {"event": "runtime_restart", "expect": {"delivery_failures": [], "local_waiting": ["A", "B"]}},
+        {"event": "produce", "kind": "envelope", "id": "e1", "expect": {}},
+        {"event": "drain", "expect": {"handed_off": ["A", "e1"], "gateway_order": ["A", "e1"], "local_waiting": ["B"]}}
+      ]
+    },
+    {
+      "name": "a checkpoint moved to damaged custody releases its successor and is never offered again",
+      "steps": [
+        {"event": "produce", "kind": "checkpoint", "id": "A", "expect": {}},
+        {"event": "drain", "expect": {"handed_off": ["A"]}},
+        {"event": "gateway_refused", "id": "A", "reason": "queue_full", "expect": {"delivery_failures": [], "gateway_order": []}},
+        {"event": "produce", "kind": "checkpoint", "id": "B", "expect": {}},
+        {"event": "drain", "expect": {"handed_off": ["A"], "local_waiting": ["B"]}},
+        {"event": "gateway_refused", "id": "A", "reason": "queue_full", "expect": {"gateway_order": [], "local_waiting": ["A", "B"]}},
+        {"event": "custody_move", "id": "A", "custody": "damaged", "durable": true, "expect": {"moved_custody": ["A"], "local_waiting": ["B"], "delivery_failures": []}},
+        {"event": "drain", "expect": {"handed_off": ["B"], "gateway_order": ["B"], "local_waiting": []}},
+        {"event": "runtime_restart", "expect": {"moved_custody": ["A"], "local_waiting": []}},
+        {"event": "drain", "expect": {"handed_off": ["B"], "gateway_order": ["B"]}}
+      ]
+    },
+    {
+      "name": "a checkpoint moved to foreign-identity custody releases its successor",
+      "steps": [
+        {"event": "produce", "kind": "checkpoint", "id": "A", "expect": {}},
+        {"event": "drain", "expect": {"handed_off": ["A"]}},
+        {"event": "gateway_refused", "id": "A", "reason": "queue_full", "expect": {"gateway_order": []}},
+        {"event": "produce", "kind": "checkpoint", "id": "B", "expect": {}},
+        {"event": "custody_move", "id": "A", "custody": "foreign_identity", "durable": true, "expect": {"moved_custody": ["A"], "local_waiting": ["B"]}},
+        {"event": "drain", "expect": {"handed_off": ["B"], "gateway_order": ["B"], "local_waiting": []}}
+      ]
+    },
+    {
+      "name": "a crash before the durable custody move leaves the checkpoint a predecessor",
+      "steps": [
+        {"event": "produce", "kind": "checkpoint", "id": "A", "expect": {}},
+        {"event": "drain", "expect": {"handed_off": ["A"]}},
+        {"event": "gateway_refused", "id": "A", "reason": "queue_full", "expect": {"gateway_order": []}},
+        {"event": "produce", "kind": "checkpoint", "id": "B", "expect": {}},
+        {"event": "custody_move", "id": "A", "custody": "damaged", "durable": false, "expect": {"moved_custody": []}},
+        {"event": "runtime_restart", "expect": {"moved_custody": [], "local_waiting": ["A", "B"]}},
+        {"event": "drain", "expect": {"handed_off": ["A"], "gateway_order": ["A"], "local_waiting": ["B"]}}
+      ]
+    },
+    {
+      "name": "a forged acknowledgement releases nothing",
+      "steps": [
+        {"event": "produce", "kind": "checkpoint", "id": "A", "expect": {}},
+        {"event": "drain", "expect": {"handed_off": ["A"]}},
+        {"event": "produce", "kind": "checkpoint", "id": "B", "expect": {}},
+        {"event": "ack", "id": "A", "authenticated": false, "expect": {"local_waiting": ["B"]}},
+        {"event": "drain", "expect": {"handed_off": ["A"], "gateway_order": ["A"], "local_waiting": ["B"]}},
+        {"event": "gateway_refused", "id": "A", "reason": "malformed", "recorded": true, "authenticated": false, "expect": {"delivery_failures": [], "gateway_order": ["A"]}},
+        {"event": "drain", "expect": {"handed_off": ["A"], "local_waiting": ["B"]}}
+      ]
+    },
+    {
+      "name": "a queue_full refusal keeps the checkpoint a predecessor, retried before the next",
+      "steps": [
+        {"event": "produce", "kind": "checkpoint", "id": "A", "expect": {}},
+        {"event": "drain", "expect": {"handed_off": ["A"]}},
+        {"event": "gateway_refused", "id": "A", "reason": "queue_full", "expect": {"gateway_order": [], "delivery_failures": []}},
+        {"event": "produce", "kind": "checkpoint", "id": "B", "expect": {}},
+        {"event": "drain", "expect": {"handed_off": ["A"], "gateway_order": ["A"], "local_waiting": ["B"]}},
+        {"event": "ack", "id": "A", "expect": {}},
+        {"event": "drain", "expect": {"handed_off": ["B"], "gateway_order": ["A", "B"]}}
+      ]
+    }
+  ],
+  "stop_sequences": [
+    {
+      "name": "an identity stop keeps every queued entry in order and archives nothing, across a restart",
+      "queue": [{"id": "reg-e1", "device_id": "site-a-edge-01", "lane": "registration", "anchor_epoch_id": "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a", "bytes": 812}, {"id": "cp-e1", "device_id": "site-a-edge-01", "lane": "evidence", "anchor_epoch_id": "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a", "bytes": 377}, {"id": "env-e2", "device_id": "site-a-edge-01", "lane": "evidence", "anchor_epoch_id": "sha256:2222222222222222222222222222222222222222222222222222222222222222", "bytes": 1405}, {"id": "env-other-device", "device_id": "site-b-edge-02", "lane": "evidence", "anchor_epoch_id": "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a", "bytes": 990}],
+      "steps": [
+        {"event": "response", "stop_case": "a verified identity stop", "expect": {"stopped": ["reg-e1", "cp-e1", "env-e2"], "order": ["reg-e1", "cp-e1", "env-e2", "env-other-device"], "archived": [], "sendable": ["env-other-device"]}},
+        {"event": "gateway_restart", "expect": {"stopped": ["reg-e1", "cp-e1", "env-e2"], "order": ["reg-e1", "cp-e1", "env-e2", "env-other-device"], "archived": []}},
+        {"event": "delivery_interval", "expect": {"sendable": ["env-other-device"]}}
+      ]
+    },
+    {
+      "name": "an epoch stop covers only that epoch's entries",
+      "queue": [{"id": "reg-e1", "device_id": "site-a-edge-01", "lane": "registration", "anchor_epoch_id": "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a", "bytes": 812}, {"id": "cp-e1", "device_id": "site-a-edge-01", "lane": "evidence", "anchor_epoch_id": "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a", "bytes": 377}, {"id": "env-e2", "device_id": "site-a-edge-01", "lane": "evidence", "anchor_epoch_id": "sha256:2222222222222222222222222222222222222222222222222222222222222222", "bytes": 1405}, {"id": "env-other-device", "device_id": "site-b-edge-02", "lane": "evidence", "anchor_epoch_id": "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a", "bytes": 990}],
+      "steps": [
+        {"event": "response", "stop_case": "a verified epoch stop", "expect": {"stopped": ["reg-e1", "cp-e1"], "sendable": ["env-e2", "env-other-device"], "order": ["reg-e1", "cp-e1", "env-e2", "env-other-device"]}}
+      ]
+    },
+    {
+      "name": "a stopped registration frees the reserved registration slot for another epoch's re-provisioning",
+      "queue": [{"id": "reg-e1", "device_id": "site-a-edge-01", "lane": "registration", "anchor_epoch_id": "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a", "bytes": 812}, {"id": "cp-e1", "device_id": "site-a-edge-01", "lane": "evidence", "anchor_epoch_id": "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a", "bytes": 377}, {"id": "env-e2", "device_id": "site-a-edge-01", "lane": "evidence", "anchor_epoch_id": "sha256:2222222222222222222222222222222222222222222222222222222222222222", "bytes": 1405}, {"id": "env-other-device", "device_id": "site-b-edge-02", "lane": "evidence", "anchor_epoch_id": "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a", "bytes": 990}],
+      "steps": [
+        {"event": "delivery_interval", "expect": {"registration_slot_free": ["site-b-edge-02"]}},
+        {"event": "response", "stop_case": "a verified epoch stop", "expect": {"registration_slot_free": ["site-a-edge-01", "site-b-edge-02"], "stopped": ["reg-e1", "cp-e1"]}},
+        {"event": "gateway_restart", "expect": {"registration_slot_free": ["site-a-edge-01", "site-b-edge-02"]}}
+      ]
+    },
+    {
+      "name": "a forged or widened stop projection stops nothing",
+      "queue": [{"id": "reg-e1", "device_id": "site-a-edge-01", "lane": "registration", "anchor_epoch_id": "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a", "bytes": 812}, {"id": "cp-e1", "device_id": "site-a-edge-01", "lane": "evidence", "anchor_epoch_id": "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a", "bytes": 377}, {"id": "env-e2", "device_id": "site-a-edge-01", "lane": "evidence", "anchor_epoch_id": "sha256:2222222222222222222222222222222222222222222222222222222222222222", "bytes": 1405}, {"id": "env-other-device", "device_id": "site-b-edge-02", "lane": "evidence", "anchor_epoch_id": "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a", "bytes": 990}],
+      "steps": [
+        {"event": "response", "stop_case": "a stop whose MAC does not verify", "expect": {"stopped": [], "sendable": ["reg-e1", "cp-e1", "env-e2", "env-other-device"]}},
+        {"event": "response", "stop_case": "an epoch stop widened to identity after the MAC", "expect": {"stopped": []}},
+        {"event": "response", "stop_case": "a stop for another device than the request's", "expect": {"stopped": []}},
+        {"event": "response", "stop_case": "a verified stop replayed from another response of the same device", "expect": {"stopped": [], "sendable": ["reg-e1", "cp-e1", "env-e2", "env-other-device"]}}
+      ]
+    },
+    {
+      "name": "stopped custody counts toward its own bound, never active capacity, and active plus stopped loses no artifact",
+      "queue": [{"id": "reg-e1", "device_id": "site-a-edge-01", "lane": "registration", "anchor_epoch_id": "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a", "bytes": 812}, {"id": "cp-e1", "device_id": "site-a-edge-01", "lane": "evidence", "anchor_epoch_id": "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a", "bytes": 377}, {"id": "env-e2", "device_id": "site-a-edge-01", "lane": "evidence", "anchor_epoch_id": "sha256:2222222222222222222222222222222222222222222222222222222222222222", "bytes": 1405}, {"id": "env-other-device", "device_id": "site-b-edge-02", "lane": "evidence", "anchor_epoch_id": "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a", "bytes": 990}],
+      "steps": [
+        {"event": "delivery_interval", "expect": {"retained_bytes": [3584], "stopped_bytes": [0], "entries": [4]}},
+        {"event": "response", "stop_case": "a verified identity stop", "expect": {"retained_bytes": [3584], "stopped_bytes": [2594], "active_bytes": [990], "entries": [4]}},
+        {"event": "gateway_restart", "expect": {"retained_bytes": [3584], "entries": [4]}}
+      ]
+    },
+    {
+      "name": "a crash during the move to stopped custody leaves each artifact in exactly one durable state",
+      "queue": [{"id": "reg-e1", "device_id": "site-a-edge-01", "lane": "registration", "anchor_epoch_id": "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a", "bytes": 812}, {"id": "cp-e1", "device_id": "site-a-edge-01", "lane": "evidence", "anchor_epoch_id": "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a", "bytes": 377}, {"id": "env-e2", "device_id": "site-a-edge-01", "lane": "evidence", "anchor_epoch_id": "sha256:2222222222222222222222222222222222222222222222222222222222222222", "bytes": 1405}, {"id": "env-other-device", "device_id": "site-b-edge-02", "lane": "evidence", "anchor_epoch_id": "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a", "bytes": 990}],
+      "steps": [
+        {"event": "response", "stop_case": "a verified identity stop", "interrupt_after": 1, "expect": {"stopped": ["reg-e1"], "sendable": ["cp-e1", "env-e2", "env-other-device"], "order": ["reg-e1", "cp-e1", "env-e2", "env-other-device"], "retained_bytes": [3584], "entries": [4]}},
+        {"event": "gateway_restart", "expect": {"stopped": ["reg-e1"], "retained_bytes": [3584], "entries": [4]}},
+        {"event": "response", "stop_case": "a verified identity stop", "expect": {"stopped": ["reg-e1", "cp-e1", "env-e2"], "sendable": ["env-other-device"], "retained_bytes": [3584], "entries": [4]}}
+      ]
+    },
+    {
+      "name": "a later admission in a stopped scope enters stopped custody and never becomes sendable",
+      "queue": [{"id": "reg-e1", "device_id": "site-a-edge-01", "lane": "registration", "anchor_epoch_id": "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a", "bytes": 812}, {"id": "cp-e1", "device_id": "site-a-edge-01", "lane": "evidence", "anchor_epoch_id": "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a", "bytes": 377}, {"id": "env-e2", "device_id": "site-a-edge-01", "lane": "evidence", "anchor_epoch_id": "sha256:2222222222222222222222222222222222222222222222222222222222222222", "bytes": 1405}, {"id": "env-other-device", "device_id": "site-b-edge-02", "lane": "evidence", "anchor_epoch_id": "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a", "bytes": 990}],
+      "steps": [
+        {"event": "response", "stop_case": "a verified epoch stop", "expect": {"stopped": ["reg-e1", "cp-e1"], "sendable": ["env-e2", "env-other-device"]}},
+        {"event": "admit", "entry": {"id": "env-e1-late", "device_id": "site-a-edge-01", "lane": "evidence", "artifact_type": "delivery_envelope", "anchor_epoch_id": "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a", "bytes": 500}, "expect": {"admission": "stopped_custody", "effects": ["stopped_bytes_durable", "custody_acknowledgement_staged", "queued"], "stopped": ["reg-e1", "cp-e1", "env-e1-late"], "sendable": ["env-e2", "env-other-device"]}},
+        {"event": "admit", "entry": {"id": "env-e2-late", "device_id": "site-a-edge-01", "lane": "evidence", "anchor_epoch_id": "sha256:2222222222222222222222222222222222222222222222222222222222222222", "bytes": 500}, "expect": {"admission": "queued", "sendable": ["env-e2", "env-other-device", "env-e2-late"]}},
+        {"event": "gateway_restart", "expect": {"stopped": ["reg-e1", "cp-e1", "env-e1-late"], "archived": []}}
+      ]
+    },
+    {
+      "name": "an admission beyond a stopped-custody bound receives no custody and evicts nothing",
+      "queue": [{"id": "reg-e1", "device_id": "site-a-edge-01", "lane": "registration", "anchor_epoch_id": "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a", "bytes": 812}, {"id": "cp-e1", "device_id": "site-a-edge-01", "lane": "evidence", "anchor_epoch_id": "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a", "bytes": 377}, {"id": "env-e2", "device_id": "site-a-edge-01", "lane": "evidence", "anchor_epoch_id": "sha256:2222222222222222222222222222222222222222222222222222222222222222", "bytes": 1405}, {"id": "env-other-device", "device_id": "site-b-edge-02", "lane": "evidence", "anchor_epoch_id": "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a", "bytes": 990}],
+      "stopped_bound": {"device_items": 2, "total_items": 10},
+      "steps": [
+        {"event": "response", "stop_case": "a verified epoch stop", "expect": {"stopped": ["reg-e1", "cp-e1"], "faults": ["stopped_custody_full"]}},
+        {"event": "admit", "entry": {"id": "env-e1-late", "device_id": "site-a-edge-01", "lane": "evidence", "artifact_type": "delivery_envelope", "anchor_epoch_id": "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a", "bytes": 500}, "expect": {"admission": "no_custody", "effects": [], "stopped": ["reg-e1", "cp-e1"], "entries": [4], "sendable": ["env-e2", "env-other-device"], "faults": ["stopped_custody_full"]}},
+        {"event": "admit", "entry": {"id": "env-other-late", "device_id": "site-b-edge-02", "lane": "evidence", "anchor_epoch_id": "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a", "bytes": 500}, "expect": {"admission": "queued", "sendable": ["env-e2", "env-other-device", "env-other-late"]}}
+      ]
+    },
+    {
+      "name": "a courier opening above a lowered bound opens, reports the fault and delivers unrelated lanes",
+      "queue": [{"id": "reg-e1", "device_id": "site-a-edge-01", "lane": "registration", "anchor_epoch_id": "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a", "bytes": 812}, {"id": "cp-e1", "device_id": "site-a-edge-01", "lane": "evidence", "anchor_epoch_id": "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a", "bytes": 377}, {"id": "env-e2", "device_id": "site-a-edge-01", "lane": "evidence", "anchor_epoch_id": "sha256:2222222222222222222222222222222222222222222222222222222222222222", "bytes": 1405}, {"id": "env-other-device", "device_id": "site-b-edge-02", "lane": "evidence", "anchor_epoch_id": "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a", "bytes": 990}],
+      "steps": [
+        {"event": "response", "stop_case": "a verified epoch stop", "expect": {"stopped": ["reg-e1", "cp-e1"], "faults": []}},
+        {"event": "gateway_restart", "stopped_bound": {"device_items": 1, "total_items": 1}, "expect": {"stopped": ["reg-e1", "cp-e1"], "sendable": ["env-e2", "env-other-device"], "faults": ["stopped_custody_full"], "archived": []}},
+        {"event": "admit", "entry": {"id": "env-e1-late", "device_id": "site-a-edge-01", "lane": "evidence", "anchor_epoch_id": "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a", "bytes": 500}, "expect": {"admission": "no_custody", "stopped": ["reg-e1", "cp-e1"]}}
+      ]
+    },
+    {
+      "name": "a stopped-custody envelope admission stages its custody acknowledgement before queued, and a checkpoint admission publishes queued alone",
+      "queue": [{"id": "reg-e1", "device_id": "site-a-edge-01", "lane": "registration", "anchor_epoch_id": "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a", "bytes": 812}, {"id": "cp-e1", "device_id": "site-a-edge-01", "lane": "evidence", "anchor_epoch_id": "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a", "bytes": 377}, {"id": "env-e2", "device_id": "site-a-edge-01", "lane": "evidence", "anchor_epoch_id": "sha256:2222222222222222222222222222222222222222222222222222222222222222", "bytes": 1405}, {"id": "env-other-device", "device_id": "site-b-edge-02", "lane": "evidence", "anchor_epoch_id": "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a", "bytes": 990}],
+      "steps": [
+        {"event": "response", "stop_case": "a verified epoch stop", "expect": {"stopped": ["reg-e1", "cp-e1"], "faults": []}},
+        {"event": "admit", "entry": {"id": "env-e1-late", "device_id": "site-a-edge-01", "lane": "evidence", "artifact_type": "delivery_envelope", "anchor_epoch_id": "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a", "bytes": 500}, "expect": {"admission": "stopped_custody", "effects": ["stopped_bytes_durable", "custody_acknowledgement_staged", "queued"], "stopped": ["reg-e1", "cp-e1", "env-e1-late"]}},
+        {"event": "admit", "entry": {"id": "cp-e1-late", "device_id": "site-a-edge-01", "lane": "evidence", "artifact_type": "checkpoint", "anchor_epoch_id": "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a", "bytes": 377}, "expect": {"admission": "stopped_custody", "effects": ["stopped_bytes_durable", "queued"], "stopped": ["reg-e1", "cp-e1", "env-e1-late", "cp-e1-late"]}},
+        {"event": "admit", "entry": {"id": "env-e1-over", "device_id": "site-a-edge-01", "lane": "evidence", "artifact_type": "delivery_envelope", "anchor_epoch_id": "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a", "bytes": 500}, "expect": {"admission": "no_custody", "effects": [], "stopped": ["reg-e1", "cp-e1", "env-e1-late", "cp-e1-late"], "faults": ["stopped_custody_full"]}}
+      ],
+      "stopped_bound": {"device_items": 4, "total_items": 10}
+    },
+    {
+      "name": "an entry already in custody moves to stopped custody even beyond the bound, and a new admission beyond it gets neither acknowledgement",
+      "queue": [{"id": "reg-e1", "device_id": "site-a-edge-01", "lane": "registration", "anchor_epoch_id": "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a", "bytes": 812}, {"id": "cp-e1", "device_id": "site-a-edge-01", "lane": "evidence", "anchor_epoch_id": "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a", "bytes": 377}, {"id": "env-e2", "device_id": "site-a-edge-01", "lane": "evidence", "anchor_epoch_id": "sha256:2222222222222222222222222222222222222222222222222222222222222222", "bytes": 1405}, {"id": "env-other-device", "device_id": "site-b-edge-02", "lane": "evidence", "anchor_epoch_id": "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a", "bytes": 990}],
+      "stopped_bound": {"device_items": 1, "total_items": 10},
+      "steps": [
+        {"event": "response", "stop_case": "a verified identity stop", "expect": {"stopped": ["reg-e1", "cp-e1", "env-e2"], "sendable": ["env-other-device"], "entries": [4], "faults": ["stopped_custody_full"], "archived": []}},
+        {"event": "admit", "entry": {"id": "env-e1-late", "device_id": "site-a-edge-01", "lane": "evidence", "artifact_type": "delivery_envelope", "anchor_epoch_id": "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a", "bytes": 500}, "expect": {"admission": "no_custody", "effects": [], "stopped": ["reg-e1", "cp-e1", "env-e2"], "entries": [4]}},
+        {"event": "gateway_restart", "expect": {"stopped": ["reg-e1", "cp-e1", "env-e2"], "sendable": ["env-other-device"], "faults": ["stopped_custody_full"]}}
+      ]
+    }
+  ]
+}

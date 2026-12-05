@@ -246,6 +246,11 @@ type AuthorityArtifactType string
 const (
 	AuthorityDeliveryReceipt   AuthorityArtifactType = "delivery_receipt"
 	AuthorityEpochConfirmation AuthorityArtifactType = "epoch_confirmation"
+	// AuthorityEvidenceDisposition is carried, never read: the courier stages
+	// and forwards its exact bytes and reads only its routing projection
+	// (gateway-evidence-carriage/v1). Only a verified stop projection moves
+	// custody, never a disposition.
+	AuthorityEvidenceDisposition AuthorityArtifactType = "evidence_disposition"
 	// InboundCustodyAcknowledgement is gateway-issued, not authority-issued: it
 	// rides the same durable return queue so the runtime's acknowledgement
 	// retires it, but the authority channel never returns one.
@@ -283,6 +288,10 @@ type DeliveryResult struct {
 	// authority holds the refused bytes, and the entry is archived. Nil on
 	// every other response.
 	Retained *Retention
+	// Stop is the verified stop projection of a response whose
+	// authority_artifacts carry the disposition it names. Nil on every other
+	// response.
+	Stop *Stop
 }
 
 // EvidenceChannel is deliberately not the fleet client. Implementations own
@@ -301,7 +310,7 @@ type AuthoritySink interface {
 }
 
 func validAuthorityArtifactType(kind AuthorityArtifactType) bool {
-	return kind == AuthorityDeliveryReceipt || kind == AuthorityEpochConfirmation
+	return kind == AuthorityDeliveryReceipt || kind == AuthorityEpochConfirmation || kind == AuthorityEvidenceDisposition
 }
 
 func validateAuthorityRouting(queued QueuedArtifact, artifact AuthorityArtifact, domain func(string) bool) (string, bool, error) {

@@ -30,12 +30,17 @@ import (
 // Custody acknowledgements are gateway-issued, not authority artifacts, and
 // are never recorded: a re-admitted artifact may need its acknowledgement
 // again.
+//
+// An evidence disposition is recorded under the third type byte. A gateway
+// built before dispositions were carried knows only the first two and refuses
+// to open a ledger holding the third.
 const (
 	stagedLedgerPrefix = ".ori-evidence-staged-"
 	stagedRecordSize   = 1 + sha256.Size
 
 	stagedReceipt      byte = 1
 	stagedConfirmation byte = 2
+	stagedDisposition  byte = 3
 )
 
 type stagedKey struct {
@@ -62,6 +67,8 @@ func stagedKind(kind ArtifactType) (byte, bool) {
 		return stagedReceipt, true
 	case artifactEpochConfirmation:
 		return stagedConfirmation, true
+	case artifactEvidenceDisposition:
+		return stagedDisposition, true
 	default:
 		return 0, false
 	}
@@ -113,7 +120,7 @@ func openStagedLedger(dir string) (*stagedLedger, error) {
 		file := &stagedFile{keys: make(map[stagedKey]struct{}, whole/stagedRecordSize), size: int64(whole)}
 		for offset := 0; offset < whole; offset += stagedRecordSize {
 			record := raw[offset : offset+stagedRecordSize]
-			if record[0] != stagedReceipt && record[0] != stagedConfirmation {
+			if record[0] != stagedReceipt && record[0] != stagedConfirmation && record[0] != stagedDisposition {
 				return nil, fmt.Errorf("evidence: staged-digest ledger record has an unknown type")
 			}
 			var key stagedKey

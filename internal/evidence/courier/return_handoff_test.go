@@ -529,6 +529,14 @@ func TestAHandoffSurvivesAFailureAfterDurableAdmission(t *testing.T) {
 				t.Fatalf("the repeat handed off again: lanes woken = %v", got)
 			}
 			acks := in.published()
+			if c.failCustody {
+				// queued is published only once the custody acknowledgement is
+				// staged durably (gateway-evidence-carriage/v1).
+				if len(acks) != 0 {
+					t.Fatalf("acknowledgements = %+v before custody was staged", acks)
+				}
+				return
+			}
 			if len(acks) == 0 {
 				t.Fatal("no acknowledgement was published")
 			}

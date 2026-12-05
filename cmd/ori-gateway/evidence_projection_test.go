@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -26,6 +27,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/ori-platform/ori-gateway/internal/evidence/courier"
+	"github.com/ori-platform/ori-gateway/internal/site"
 )
 
 // projectionRefusal names the gateway-evidence-carriage/v1 rule a projection
@@ -793,5 +795,70 @@ func TestHealthReportsRegistrationConflict(t *testing.T) {
 		if strings.Contains(string(raw), forbidden) {
 			t.Fatalf("projection carries %q: %s", forbidden, raw)
 		}
+	}
+}
+
+// TestARealProjectionWithStoppedCustody holds the real projection of stopped
+// custody to the contract oracle: a device whose epoch is stopped is listed
+// in stopped_custody per lane with its scope and count, raises
+// reprovisioning_required, is degraded, and counts toward neither pending nor
+// devices nor blocked; at a stopped-custody bound stopped_custody_full is
+// raised beside it.
+func TestARealProjectionWithStoppedCustody(t *testing.T) {
+	const epoch = "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a"
+	for _, tc := range []struct {
+		name        string
+		deviceItems int
+		wantFull    bool
+	}{{"within its bounds", 0, false}, {"at a bound", 2, true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			q, err := courier.OpenDurableQueue(courier.QueueOptions{
+				Directory: filepath.Join(t.TempDir(), "queue"), MaxItems: 100, MaxBytes: 1 << 26,
+				Devices: []string{"dev-a", "dev-b"}, VersionedDevices: []string{"dev-a", "dev-b"},
+				StoppedDeviceMaxItems: tc.deviceItems,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i := 1; i <= 2; i++ {
+				if _, err := q.Enqueue(courier.ArtifactCheckpoint, checkpointFor("dev-a", i)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := q.ApplyStop(courier.Stop{DeviceID: "dev-a", Scope: courier.StopScopeEpoch, AnchorEpochID: epoch}); err != nil {
+				t.Fatal(err)
+			}
+			channel, err := courier.NewHTTPChannel(courier.HTTPChannelOptions{
+				Endpoint: "https://authority.invalid/v1/evidence/artifacts", ClientID: "site-a-gateway",
+				Secret:     "evidence-ingest-secret-with-at-least-32-bytes",
+				HTTPClient: &http.Client{Transport: &projectionAuthority{stalled: map[string]chan struct{}{}}},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			worker, err := courier.NewDeliveryWorker(q, channel, nil, courier.DeliveryWorkerOptions{
+				RetryInterval: time.Hour, Logger: slog.New(slog.DiscardHandler),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			view := evidenceDeliveryView(worker)
+			raw, err := json.Marshal(view)
+			if err != nil {
+				t.Fatal(err)
+			}
+			projection := decodeProjection(t, raw)
+			if err := validateProjection(projection); err != nil {
+				t.Fatalf("real projection breaks the contract: %v\n%s", err, raw)
+			}
+			want := []site.GatewayEvidenceDeliveryStopped{{DeviceID: "dev-a", Lane: "evidence", Scope: "epoch", Count: 2}}
+			if fmt.Sprint(view.StoppedCustody) != fmt.Sprint(want) || view.Pending != 0 || len(view.Devices) != 0 ||
+				view.Blocked || !view.Degraded {
+				t.Fatalf("projection = %s", raw)
+			}
+			if !slices.Contains(view.Faults, faults.ReprovisioningRequired) || slices.Contains(view.Faults, faults.StoppedCustodyFull) != tc.wantFull {
+				t.Fatalf("faults = %v", view.Faults)
+			}
+		})
 	}
 }
