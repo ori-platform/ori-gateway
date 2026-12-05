@@ -585,6 +585,47 @@ releasing it with an explicit operator command, is an open decision and not
 current behaviour. No acknowledgement command exists yet, so `acknowledged` is
 always `false`.
 
+## No production claim for evidence registration
+
+A party that submits a validly self-signed anchor registration for a device,
+naming that device's commissioning reference, before the device's genuine
+registration reaches the evidence authority, can delay the genuine one: the
+authority keeps the first registration pending under that reference and
+refuses the genuine one `409 pending_registration_conflict` until the
+commissioning authorisation resolves it. The first registration is never
+confirmed. On this hop, submitting it takes the device's own broker
+credential.
+`evidence-transport/v2` *Registration reservation* therefore lets a deployment
+claim production evidence security for registration only once it has
+established all five of:
+
+1. every evidence device publishes through its own authenticated broker
+   principal, with no anonymous, shared or wildcard publisher;
+2. that principal can publish only to its own device's outbound evidence
+   topic, shown by a cross-device publish attempt that the broker refuses;
+3. a carriage whose topic, carriage and artifact `device_id` disagree creates
+   no queue entry and no custody;
+4. the evidence authority holds the commissioning authorisation, received
+   through the commissioning path, before its reference is installed at the
+   device;
+5. a registration refused `409 pending_registration_conflict` is audited by
+   the authority, reported by the courier, never confirmed, and delays no lane
+   but its own.
+
+The gateway's posture check must assert the first three. This gateway behaves
+as the third and its part of the fifth require: a mismatched carriage is answered `refused`
+`binding_mismatch` and nothing is queued, given custody or handed off, and a
+conflicting registration backs off in its device's `registration` lane,
+reported there in site health without its digest or commissioning reference,
+while the device's evidence lane keeps delivering. It has no posture check for
+the first two: it connects with its own broker principal only and cannot see
+the broker's ACLs or another client's principal. The fourth is the
+commissioning ceremony's, and the authority's audit is the authority's.
+
+**Without a passing posture check, a deployment of this gateway makes no
+production claim for evidence registration**, whatever the broker's ACLs
+actually are. Until the check exists, no deployment has one.
+
 ## A runtime node stays critical after it goes silent
 
 A runtime node whose last accepted heartbeat was `critical` keeps that status

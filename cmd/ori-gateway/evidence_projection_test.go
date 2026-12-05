@@ -706,3 +706,92 @@ func TestRealProjectionsSatisfyTheContract(t *testing.T) {
 		})
 	}
 }
+
+// TestHealthReportsRegistrationConflict drives the real courier and HTTP
+// channel through a registration the evidence authority refuses 409
+// pending_registration_conflict (evidence-transport/v2 *Registration
+// reservation*, its fifth condition). Site health reports the device's
+// registration lane backing off, and only that lane: the same device's
+// checkpoints queued behind the registration are delivered, so the conflict
+// delays no lane but its own. The projection names neither the commissioning
+// digest the registration carries nor the registration's own digest.
+func TestHealthReportsRegistrationConflict(t *testing.T) {
+	const commissioning = "sha256:c0ffee0000000000000000000000000000000000000000000000000000c0ffee"
+	q, err := courier.OpenDurableQueue(courier.QueueOptions{
+		Directory: filepath.Join(t.TempDir(), "queue"), MaxItems: 100, MaxBytes: 1 << 26,
+		Devices: []string{"dev-a", "dev-b"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	registration := fmt.Appendf(nil,
+		`{"v":1,"device_id":"dev-a","anchor_epoch_id":"sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a","commissioning_digest":%q,"signature":"ed25519:opaque"}`,
+		commissioning)
+	if _, err := q.Enqueue(courier.ArtifactAnchorRegistration, registration); err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i <= 3; i++ {
+		if _, err := q.Enqueue(courier.ArtifactCheckpoint, checkpointFor("dev-a", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	authority := &projectionAuthority{answer: map[string][3]any{
+		"dev-a:registration": {409, "refused", "pending_registration_conflict"},
+	}}
+	channel, err := courier.NewHTTPChannel(courier.HTTPChannelOptions{
+		Endpoint: "https://authority.invalid/v1/evidence/artifacts", ClientID: "site-a-gateway",
+		Secret: "evidence-ingest-secret-with-at-least-32-bytes", HTTPClient: &http.Client{Transport: authority},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	worker, err := courier.NewDeliveryWorker(q, channel, nil, courier.DeliveryWorkerOptions{
+		RetryInterval: time.Hour, Logger: slog.New(slog.DiscardHandler),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- worker.Run(ctx) }()
+	defer func() { cancel(); <-done }()
+	settled := func(s courier.DeliveryStatus) bool {
+		return s.Pending == 1 && len(s.Devices) == 1 && s.Devices[0].State == courier.DeviceBackingOff
+	}
+	deadline := time.Now().Add(eventBound)
+	for !settled(worker.Status()) && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if status := worker.Status(); !settled(status) {
+		t.Fatalf("the conflict did not settle into one backing-off registration lane: %+v", status)
+	}
+	view := evidenceDeliveryView(worker)
+	raw, err := json.Marshal(view)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := validateProjection(decodeProjection(t, raw)); err != nil {
+		t.Fatalf("projection breaks the contract: %v\n%s", err, raw)
+	}
+	if view.Pending != 1 || !view.Degraded || view.Blocked || len(view.Devices) != 1 {
+		t.Fatalf("projection = %s", raw)
+	}
+	entry := view.Devices[0]
+	if entry.DeviceID != "dev-a" || entry.Lane != "registration" || entry.Pending != 1 ||
+		entry.State != "backing_off" || entry.Held != nil {
+		t.Fatalf("the conflict is not reported in the registration lane: %s", raw)
+	}
+	// Every checkpoint behind the registration was delivered and retired.
+	if q.Len() != 1 {
+		t.Fatalf("the registration conflict delayed the evidence lane: %d queued, %s", q.Len(), raw)
+	}
+	sum := sha256.Sum256(registration)
+	for _, forbidden := range []string{
+		commissioning, strings.TrimPrefix(commissioning, "sha256:"), hex.EncodeToString(sum[:]),
+		"authority.invalid", "https",
+	} {
+		if strings.Contains(string(raw), forbidden) {
+			t.Fatalf("projection carries %q: %s", forbidden, raw)
+		}
+	}
+}
