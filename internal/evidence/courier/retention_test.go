@@ -4,18 +4,24 @@
 package courier
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"log/slog"
 	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/ori-platform/ori-gateway/internal/evidence/faults"
 	"github.com/ori-platform/ori-gateway/internal/evidence/refusal"
 	"github.com/ori-platform/ori-gateway/internal/specvectors"
 )
@@ -115,7 +121,7 @@ func TestARetentionBindsEveryMemberItNames(t *testing.T) {
 	for _, variant := range []string{
 		"verified", "bad_mac", "digest_mismatch", "type_mismatch", "device_mismatch", "status_mismatch",
 		"reason_mismatch", "extra_field", "wrong_version", "malformed_epoch", "missing_member", "duplicate_member",
-		"uppercase_digest", "not_an_object",
+		"uppercase_digest", "uppercase_epoch", "not_an_object",
 	} {
 		t.Run(variant, func(t *testing.T) {
 			raw := signedRetention(t, variant, http.StatusConflict, "conflict", ArtifactCheckpoint, payload, secret)
@@ -203,6 +209,8 @@ func signedRetention(t testing.TB, variant string, status int, reason string, ki
 		wire.V = 2
 	case "malformed_epoch":
 		wire.AnchorEpochID = "epoch-1"
+	case "uppercase_epoch":
+		wire.AnchorEpochID = strings.ToUpper(wire.AnchorEpochID)
 	default:
 		t.Fatalf("retention variant %q the harness cannot express", variant)
 	}
@@ -389,4 +397,129 @@ func TestAnIncidentFileThatDoesNotValidateFailsTheOpen(t *testing.T) {
 			t.Fatal("the queue opened over a world-readable incident record")
 		}
 	})
+}
+
+func TestAnArchivedRegistrationIsNoHandoff(t *testing.T) {
+	q := openTestQueue(t, 10, 1<<20)
+	payload := deviceRegistration("site-a-edge-01", 1)
+	queued, err := q.Enqueue(ArtifactAnchorRegistration, payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	generation := q.HandoffGeneration("site-a-edge-01")
+	if err := q.Archive(queued.ID, Retention{
+		ArtifactDigest: payloadDigest(payload), ArtifactType: ArtifactAnchorRegistration, DeviceID: "site-a-edge-01",
+		RefusalStatus: http.StatusUnprocessableEntity, Reason: "commissioning_digest_mismatch",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if q.Len() != 0 {
+		t.Fatal("the registration was not archived")
+	}
+	if got := q.HandoffGeneration("site-a-edge-01"); got != generation {
+		t.Fatalf("handoff generation %d after archiving a registration, want %d unchanged", got, generation)
+	}
+}
+
+// TestAnArchiveWhoseIncidentCannotBeWrittenHoldsOnlyInMemory fails the
+// incident write alone, leaving the directory writable, so a durable hold
+// could be written if the worker tried.
+func TestAnArchiveWhoseIncidentCannotBeWrittenHoldsOnlyInMemory(t *testing.T) {
+	const secret = "evidence-ingest-secret-with-at-least-32-bytes"
+	dir := filepath.Join(t.TempDir(), "queue")
+	recorder := faults.NewRecorder()
+	q, err := OpenDurableQueue(QueueOptions{
+		Directory: dir, MaxItems: 10, MaxBytes: 1 << 20, Faults: recorder, FaultSource: "queue",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload := deviceCheckpoint("site-a-edge-01", 1)
+	queued, err := q.Enqueue(ArtifactCheckpoint, payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	retention := signedRetention(t, "verified", http.StatusConflict, "conflict", ArtifactCheckpoint, payload, secret)
+	var epoch struct {
+		AnchorEpochID string `json:"anchor_epoch_id"`
+	}
+	_ = json.Unmarshal(retention, &epoch)
+	// A directory, holding a file, where the incident's file must go.
+	blocker := filepath.Join(dir, incidentName("site-a-edge-01", epoch.AnchorEpochID, ArtifactCheckpoint, http.StatusConflict, "conflict"))
+	if err := os.MkdirAll(filepath.Join(blocker, "x"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	outcome := "refused_retained"
+	var calls atomic.Int64
+	channel, err := NewHTTPChannel(HTTPChannelOptions{
+		Endpoint: fakeAuthorityURL, ClientID: "site-a-gateway", Secret: secret,
+		HTTPClient: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+			calls.Add(1)
+			return vectorHTTPResponse(http.StatusConflict, "json", &outcome, "conflict", true, false, "",
+				payloadDigest(payload), nil, nil, retention), nil
+		})},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	worker, err := NewDeliveryWorker(q, channel, &fakeAuthoritySink{}, DeliveryWorkerOptions{
+		RetryInterval: time.Second, BlockedReminderInterval: time.Hour, Logger: slog.New(slog.DiscardHandler),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	running := startWorker(t, worker)
+	waitFor(t, "the head held", func() bool { return worker.Status().Held != nil })
+	for range 5 {
+		worker.NotifyDevice("site-a-edge-01")
+	}
+	time.Sleep(50 * time.Millisecond)
+	running.stop()
+	status := worker.Status()
+	if status.Held.Persisted || status.LastError != "channel_permanent_refusal" {
+		t.Fatalf("held %#v, last error %q: want an unpersisted hold recorded as a terminal refusal", status.Held, status.LastError)
+	}
+	if _, ok := q.HoldFor(queued.ID); ok {
+		t.Fatal("a durable hold was recorded for a head whose archive failed")
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), ".ori-evidence-hold-") {
+			t.Fatalf("hold file %s written for a head whose archive failed", entry.Name())
+		}
+	}
+	if q.Len() != 1 || calls.Load() != 1 {
+		t.Fatalf("queue %d, attempts %d: want the head kept and sent once in this process", q.Len(), calls.Load())
+	}
+	if !slices.Contains(recorder.Active(), faults.StoreUnavailable) {
+		t.Fatalf("faults %v, want %s", recorder.Active(), faults.StoreUnavailable)
+	}
+}
+
+func TestAnAcceptanceCarryingARetentionIsUnrecognised(t *testing.T) {
+	const secret = "evidence-ingest-secret-with-at-least-32-bytes"
+	q := openTestQueue(t, 10, 1<<20)
+	payload := deviceCheckpoint("site-a-edge-01", 1)
+	queued, err := q.Enqueue(ArtifactCheckpoint, payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	retention := signedRetention(t, "verified", http.StatusConflict, "conflict", ArtifactCheckpoint, payload, secret)
+	accepted := "accepted"
+	channel, err := NewHTTPChannel(HTTPChannelOptions{
+		Endpoint: fakeAuthorityURL, ClientID: "site-a-gateway", Secret: secret,
+		HTTPClient: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+			return vectorHTTPResponse(http.StatusOK, "json", &accepted, "", true, false, "",
+				payloadDigest(payload), nil, nil, retention), nil
+		})},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := channel.Deliver(context.Background(), queued); !errors.Is(err, ErrUnrecognisedOutcome) {
+		t.Fatalf("a 200 carrying a retention: %v, want an unrecognised outcome", err)
+	}
 }

@@ -133,8 +133,10 @@ opened and no goroutine is started.
 19. `GW-19` The gateway is a blind, durable evidence courier. Evidence is
 queued byte-for-byte before custody is acknowledged; custody is never an
 authority receipt; signed artifacts are never verified, rewritten or
-re-signed; and evidence is never discarded. Delivery is ordered per device and
-lane, refusals are decided only in `refusal.Policy`, and an authority artifact
+re-signed; and evidence is never discarded: the gateway releases a refused
+artifact's copy only by archiving it on a verified retention. Delivery is
+ordered per device and lane, refusals are decided only in `refusal.Policy`
+(with `refusal.Archives`, derived from it), and an authority artifact
 retires only on an authenticated acknowledgement from its own device. The
 courier is opaque to artifact versions and never rejects, holds, retires or
 classifies an artifact by its declared `v`; an artifact over 1,048,576 bytes

@@ -392,6 +392,15 @@ func (l *deliveryLane) run(ctx context.Context) {
 		}
 
 		delivered, err := l.deliverHead(ctx)
+		if errors.Is(err, errArchived) {
+			// The head left its lane into an incident: a terminal refusal,
+			// recorded as one, and the lane drains on at once
+			// (gateway-evidence-carriage/v1, evidence_delivery).
+			l.recordFailure(errChannelPermanentRefusal)
+			l.clearStall()
+			resetTimer(timer, 0)
+			continue
+		}
 		if err != nil {
 			if errors.Is(err, context.Canceled) && ctx.Err() != nil {
 				return
@@ -424,13 +433,16 @@ func (l *deliveryLane) run(ctx context.Context) {
 			resetTimer(timer, l.scheduleBackoff(err))
 			continue
 		}
-		l.clearFailure()
 		if delivered {
+			l.clearFailure()
 			// Drain immediately while work exists. No timer is needed to make
 			// progress, and each successful removal is durably committed first.
 			resetTimer(timer, 0)
 			continue
 		}
+		// An empty lane ends any stall, but only a delivery clears the last
+		// failure: a lane emptied by an archive keeps its terminal refusal.
+		l.clearStall()
 		resetTimer(timer, l.w.retry)
 	}
 }
@@ -664,7 +676,7 @@ func (l *deliveryLane) archive(queued QueuedArtifact, result DeliveryResult) (bo
 	l.w.log.Warn("evidence refusal archived: the evidence authority retained the refused artifact",
 		"artifact_digest", payloadDigest(queued.Payload), "artifact_type", string(queued.Type),
 		"refusal_status", result.RefusalStatus, "reason", result.RefusalReason)
-	return true, nil
+	return true, errArchived
 }
 
 // stageReturned routes and durably stages, in order, every authority artifact
@@ -931,8 +943,16 @@ func (l *deliveryLane) recordFailure(err error) {
 
 func (l *deliveryLane) clearFailure() {
 	l.mu.Lock()
+	l.lastError = ""
+	l.mu.Unlock()
+	l.clearStall()
+}
+
+// clearStall ends a stall, logging that the lane resumed.
+func (l *deliveryLane) clearStall() {
+	l.mu.Lock()
 	stall := l.stall
-	l.lastError, l.stall = "", nil
+	l.stall = nil
 	l.mu.Unlock()
 	if stall != nil {
 		l.w.log.Info(resumedMessage, append(stall.attrs(), "queued", l.queued())...)

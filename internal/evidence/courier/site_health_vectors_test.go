@@ -133,32 +133,32 @@ var incidentSequencePins = map[string]vectorPin{
 	"79 distinct refusals coalesce into one incident with count 79, every member enumerable": {
 		Requirement: "missing_requirement:incidents",
 		Issue:       "https://github.com/ori-platform/ori-gateway/issues/103",
-		Observed:    "no incident reported; the refusal was recorded malformed_channel_response and 1 artifact stays queued",
+		Observed:    "archived into 1 incident and recorded channel_permanent_refusal; DeliveryStatus reports no incident",
 	},
 	"a different epoch, type or class never coalesces": {
 		Requirement: "missing_requirement:incidents",
 		Issue:       "https://github.com/ori-platform/ori-gateway/issues/103",
-		Observed:    "no incident reported; the refusal was recorded malformed_channel_response and 1 artifact stays queued",
+		Observed:    "archived into 1 incident and recorded channel_permanent_refusal; DeliveryStatus reports no incident",
 	},
 	"a new refusal after acknowledgement reopens the incident with its first fields unchanged": {
 		Requirement: "missing_requirement:incidents",
 		Issue:       "https://github.com/ori-platform/ori-gateway/issues/103",
-		Observed:    "no incident reported; the refusal was recorded malformed_channel_response and 1 artifact stays queued",
+		Observed:    "archived into 1 incident and recorded channel_permanent_refusal; DeliveryStatus reports no incident",
 	},
 	"acknowledgement changes alert visibility only": {
 		Requirement: "missing_requirement:incidents",
 		Issue:       "https://github.com/ori-platform/ori-gateway/issues/103",
-		Observed:    "no incident reported; the refusal was recorded malformed_channel_response and 1 artifact stays queued",
+		Observed:    "archived into 1 incident and recorded channel_permanent_refusal; DeliveryStatus reports no incident",
 	},
 	"an identical retry never increments the count or moves the latest fields": {
 		Requirement: "missing_requirement:incidents",
 		Issue:       "https://github.com/ori-platform/ori-gateway/issues/103",
-		Observed:    "no incident reported; the refusal was recorded malformed_channel_response and 1 artifact stays queued",
+		Observed:    "archived into 1 incident and recorded channel_permanent_refusal; DeliveryStatus reports no incident",
 	},
 	"restart preserves aggregation": {
 		Requirement: "missing_requirement:incidents",
 		Issue:       "https://github.com/ori-platform/ori-gateway/issues/103",
-		Observed:    "no incident reported; the refusal was recorded malformed_channel_response and 1 artifact stays queued",
+		Observed:    "archived into 1 incident and recorded channel_permanent_refusal; DeliveryStatus reports no incident",
 	},
 }
 
@@ -191,11 +191,14 @@ func TestIncidentSequences(t *testing.T) {
 			}
 			digest := payloadDigest(payload)
 			retained := "refused_retained"
+			const secret = "evidence-ingest-secret-with-at-least-32-bytes"
+			// The authority retained the refusal: its retention verifies.
+			retention := signedRetention(t, "verified", step.RefusalStatus, step.Reason, kind, payload, secret)
 			channel, err := NewHTTPChannel(HTTPChannelOptions{
 				Endpoint: fakeAuthorityURL, ClientID: "site-a-gateway",
-				Secret: "evidence-ingest-secret-with-at-least-32-bytes",
+				Secret: secret,
 				HTTPClient: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
-					return vectorHTTPResponse(step.RefusalStatus, "json", &retained, step.Reason, true, false, "", digest, nil, nil, nil), nil
+					return vectorHTTPResponse(step.RefusalStatus, "json", &retained, step.Reason, true, false, "", digest, nil, nil, retention), nil
 				})},
 			})
 			if err != nil {
@@ -214,9 +217,13 @@ func TestIncidentSequences(t *testing.T) {
 			running := startWorker(t, worker)
 			waitFor(t, "the retained refusal answered", func() bool { return worker.Status().LastError != "" })
 			running.stop()
-			// DeliveryStatus has no incidents: the courier cannot report one.
-			observed := fmt.Sprintf("no incident reported; the refusal was recorded %s and %d artifact stays queued",
-				worker.Status().LastError, q.Len())
+			// The courier archives the artifact into an incident, but
+			// DeliveryStatus has no incidents: it cannot report one.
+			observed := fmt.Sprintf("archived into %d incident and recorded %s; DeliveryStatus reports no incident",
+				len(q.Incidents()), worker.Status().LastError)
+			if q.Len() != 0 {
+				observed = fmt.Sprintf("%d artifact stays queued; recorded %s", q.Len(), worker.Status().LastError)
+			}
 			checkPin(t, incidentSequencePins, seq.Name, observed)
 		})
 	}

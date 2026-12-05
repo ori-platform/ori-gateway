@@ -601,20 +601,24 @@ Verified by `TestAStalledPublicationForOneDeviceDoesNotDelayAnother`,
 `TestARemovedDevicesReturnsAreKeptAndNeverDelayAnother` and
 `TestReturnPathSequencesAreReplayed`.
 
-A head the evidence authority refuses terminally is held and never discarded,
-and the running process never re-sends it. The hold is persisted beside its
+A head the evidence authority refuses terminally without a verified retention
+is held and never discarded, and the running process never re-sends it. The
+gateway releases its copy of a refused artifact only by archiving it on a
+verified retention, the authority then holding its exact bytes. The hold is persisted beside its
 queue record, validated on load, and restored at startup without a delivery
 attempt. The bound is per process: each process that starts without a durable
 hold — because an earlier one died, or its hold write failed, between the
 refusal and the durable hold — sends the head once and is refused again; once a
 hold is durably written, no later start sends it. A back-off is persisted the
 same way, so a restart never resends a backed-off head early. Evidence is never
-discarded in any case.
+discarded in any case: an archived artifact's bytes are the authority's to
+hold.
 
 What a refusal does is decided in one place, `refusal.Policy`, which is the
 refusal policy table of `ori-specs/evidence-transport/v2.md`; nothing about
 this hop is taken from `gateway-api/v1`. The `retriable` flag is never used to
-select a well-formed refusal's class. `400` holds; `409` holds, except
+select a well-formed refusal's class; `refusal.Archives`, derived from it,
+names the rows a verified retention archives instead of holding. `400` holds; `409` holds, except
 `409 pending_registration_conflict`, which is retained and backed off; `401` and `403` are
 retried on the next handoff only, never on a timer; `422` holds for
 `bad_authenticator`, `binding_mismatch` and `commissioning_digest_mismatch` and

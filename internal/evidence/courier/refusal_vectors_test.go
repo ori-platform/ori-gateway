@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net/http"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -354,6 +355,12 @@ func TestRefusalPolicyVectorCases(t *testing.T) {
 					report("device state %s after an archive", entry.State)
 					return
 				}
+				// An archive is a terminal refusal, recorded as one
+				// (gateway-evidence-carriage/v1, evidence_delivery).
+				if got := worker.Status().LastError; got != "channel_permanent_refusal" {
+					report("recorded %q after an archive, want channel_permanent_refusal", got)
+					return
+				}
 				if calls != 1 {
 					report("%d attempts to archive", calls)
 					return
@@ -420,9 +427,10 @@ func TestRefusalPolicyVectorCases(t *testing.T) {
 				return
 			}
 			// The unadmitted reason reaching the log is the reason as a whole
-			// JSON string, never a word inside another value such as
+			// token, wherever it stands, never part of a longer word such as
 			// malformed_channel_response.
-			if tc.Reason != "" && tc.Reason != recorded && strings.Contains(logs.String(), strconv.Quote(tc.Reason)) {
+			if tc.Reason != "" && tc.Reason != recorded &&
+				regexp.MustCompile(`(^|[^A-Za-z0-9_])`+regexp.QuoteMeta(tc.Reason)+`($|[^A-Za-z0-9_])`).MatchString(logs.String()) {
 				report("unadmitted reason %q reached the log", tc.Reason)
 				return
 			}
