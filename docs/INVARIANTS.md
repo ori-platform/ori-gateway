@@ -447,8 +447,40 @@ Custody is authenticated under the dedicated `gateway_custody` secret and must
 never be treated as an authority receipt. Delivery envelopes, registrations,
 commissioning authorisations, and checkpoints remain end-to-end signed; the
 gateway does not verify, rewrite, or re-sign them. Authority receipts and epoch
-confirmations remain opaque and must be durably staged before outbound queue
-retirement. The gateway carries them to the runtime re-encoded as canonical
+confirmations remain opaque, and every one a response returns is durably
+staged before the response's transition is applied: before a `200` retires
+its entry, and before an authenticated refusal (a `400` bound to its digest,
+`409`, `422` or `507`), which carries the device's return set, holds, backs off
+or waits for a handoff. A return set on an unauthenticated `400`, on a `403`,
+which failed device authorisation, or on a `pending` response is a malformed
+response.
+A response whose staging does not complete is an unrecognised outcome for that
+attempt: the entry stays and backs off, what was staged stays staged, and the
+next attempt stages the rest. Staging is idempotent by digest for the life of
+the identity: the return store keeps, per device, a ledger of the type and
+SHA-256 of every authority artifact it has staged, written after the artifact
+is durably queued and before staging reports success, recorded again at open
+for every artifact still queued, and recorded before the runtime's
+acknowledgement retires it; an acknowledgement whose record cannot be written
+retires nothing. An artifact the ledger holds, even one the runtime has since
+acknowledged, is neither queued nor forwarded again, and is looked up before
+any staging check, so its repetition is never a staging failure. An artifact
+the return queue refuses is not recorded.
+Nothing is removed from a ledger: it grows by 33 bytes for each distinct
+authority artifact returned to the device, a limit of this gateway. Custody
+acknowledgements are the gateway's own and are not recorded. Verified by
+`TestARefusalStagesItsReturnSetBeforeItsPolicyApplies`,
+`TestAReturnSetStagedInPartIsCompletedByTheNextAttempt`,
+`TestAHoldFollowsOnlyAStagedReturnSet`,
+`TestAReturnSetRidesOnlyOnAnAuthorisedRefusal`,
+`TestAStagedArtifactIsNeverStagedAgainOnceRetired`,
+`TestAQueuedArtifactWhoseRecordWasLostIsRecordedAtOpen`,
+`TestATornLedgerRecordIsReplaced`, `TestALedgerThatIsNotItsOwnFailsTheOpen`,
+`TestTheOutboundQueueRefusesALedger`, `TestAnArtifactIsNeverRetiredUnrecorded`,
+`TestAnArtifactTheQueueRefusedIsNotRecorded`,
+`TestACustodyAcknowledgementIsNeverLedgered`,
+`TestALedgerWriteFailureRaisesStoreUnavailable` and
+`TestARefusedEnvelopesReturnSetNeedsNoReceiptCoveringIt`. The gateway carries them to the runtime re-encoded as canonical
 JSON, which changes no value (gateway-api/v2 Artifact Bytes), and an inbound
 acknowledgement names one by the SHA-256 of those canonical bytes. The evidence channel shares no authority, keys, storage,
 acknowledgement, or failure status with fleet management, and transport errors
@@ -657,7 +689,7 @@ through `TestInboundRetirementCorpus`, and by `TestUnknownInboundReasonIsHeld`,
 `TestACarriageOfAnArtifactAlreadyQueuedIsNotAHandoff`,
 `TestAHandoffSurvivesAFailureAfterDurableAdmission`,
 `TestAStaleDecisionNeverReplacesAnotherHeadsHold`,
-`TestARetiredHeldEntryStagedAgainIsCarried` and
+`TestARetiredHeldEntryQueuedAgainIsCarried` and
 `TestAnIllTypedAcknowledgementIsNoDecision`, and in `cmd/ori-gateway` by
 `TestRunningGatewayReleasesAHoldOnlyOnItsDevicesHandoff`. An acknowledgement member that is
 absent, null or of another JSON type is no decision: a null or absent `reason`

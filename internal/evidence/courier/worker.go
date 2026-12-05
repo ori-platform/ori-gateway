@@ -605,6 +605,15 @@ func (l *deliveryLane) deliverHead(ctx context.Context) (bool, error) {
 		}
 		return false, errChannelUnavailable
 	}
+	// Every returned authority artifact is durably staged before the
+	// response's transition is applied, on a refusal as on an acceptance
+	// (evidence-transport/v2). A response whose staging does not complete is
+	// an unrecognised outcome for this attempt: the head stays and backs off,
+	// what was staged stays staged, and the next attempt stages the rest.
+	if err := l.stageReturned(ctx, queued, result); err != nil {
+		l.setAttemptReason(refusal.Unrecognised)
+		return false, err
+	}
 	if !result.Accepted {
 		l.setAttemptReason(refusal.RecordedReason(result.RefusalStatus, result.RefusalReason))
 		if !result.Retriable {
@@ -620,33 +629,50 @@ func (l *deliveryLane) deliverHead(ctx context.Context) (bool, error) {
 				result.RefusalReason == refusal.RetentionCapacityUnavailable,
 		}
 	}
+	if err := l.w.queue.Remove(queued.ID); err != nil {
+		return false, errQueueRetirement
+	}
+	l.mu.Lock()
+	l.attempts, l.attempted = 0, QueuedArtifact{}
+	l.mu.Unlock()
+	l.retired(queued)
+	return true, nil
+}
+
+// stageReturned routes and durably stages, in order, every authority artifact
+// result returned for queued. Every artifact is checked before any is staged,
+// and an acceptance of an envelope must return a receipt covering it.
+func (l *deliveryLane) stageReturned(ctx context.Context, queued QueuedArtifact, result DeliveryResult) error {
+	if len(result.AuthorityArtifacts) == 0 {
+		if result.Accepted && queued.Type == ArtifactDeliveryEnvelope {
+			return errMalformedResponse
+		}
+		return nil
+	}
 	sink := l.w.sink
-	if len(result.AuthorityArtifacts) > 0 && sink == nil {
-		return false, errRuntimeSink
+	if sink == nil {
+		return errRuntimeSink
 	}
 	routed := make([]AuthorityArtifact, 0, len(result.AuthorityArtifacts))
 	hasCoveringReceipt := false
 	for _, artifact := range result.AuthorityArtifacts {
 		if len(artifact.Payload) == 0 || !validAuthorityArtifactType(artifact.Type) {
-			l.setAttemptReason(refusal.Unrecognised)
-			return false, errMalformedResponse
+			return errMalformedResponse
 		}
 		deviceID, coversEnvelope, err := validateAuthorityRouting(queued, artifact, l.w.queue.RoutingDeviceID)
 		if err != nil {
-			l.setAttemptReason(refusal.Unrecognised)
-			return false, errMalformedResponse
+			return errMalformedResponse
 		}
 		hasCoveringReceipt = hasCoveringReceipt || coversEnvelope
 		routed = append(routed, AuthorityArtifact{
 			Type: artifact.Type, DeviceID: deviceID, Payload: append([]byte(nil), artifact.Payload...),
 		})
 	}
-	if queued.Type == ArtifactDeliveryEnvelope && !hasCoveringReceipt {
+	if result.Accepted && queued.Type == ArtifactDeliveryEnvelope && !hasCoveringReceipt {
 		// An acceptance that lacks the receipt it requires is not a clean
 		// acceptance: an unrecognised outcome, kept for an idempotent retry that
 		// can recover the correct receipt.
-		l.setAttemptReason(refusal.Unrecognised)
-		return false, errMalformedResponse
+		return errMalformedResponse
 	}
 	for _, artifact := range routed {
 		if err := sink.Store(ctx, artifact); err != nil {
@@ -657,21 +683,10 @@ func (l *deliveryLane) deliverHead(ctx context.Context) (bool, error) {
 				l.w.log.Warn("evidence authority artifact has no canonical form; not staged",
 					"artifact_type", string(artifact.Type))
 			}
-			// An acceptance whose returned artifacts are not durably staged
-			// is not an acceptance yet: the head stays and backs off, and the
-			// outcome is recorded unrecognised.
-			l.setAttemptReason(refusal.Unrecognised)
-			return false, errRuntimeSink
+			return errRuntimeSink
 		}
 	}
-	if err := l.w.queue.Remove(queued.ID); err != nil {
-		return false, errQueueRetirement
-	}
-	l.mu.Lock()
-	l.attempts, l.attempted = 0, QueuedArtifact{}
-	l.mu.Unlock()
-	l.retired(queued)
-	return true, nil
+	return nil
 }
 
 func (l *deliveryLane) setAttemptReason(reason string) {

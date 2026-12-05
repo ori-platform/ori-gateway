@@ -449,6 +449,11 @@ func (p *ReturnPublisher) decideAck(deviceID string, payload []byte) (bool, erro
 		}
 		return true, nil
 	}
+	// Never retired unrecorded: a retired artifact the ledger did not hold
+	// would be staged and forwarded again when the return set repeats it.
+	if err := p.sink.ensureStaged(queued); err != nil {
+		return false, err
+	}
 	if err := p.sink.queue.Remove(queued.ID); err != nil {
 		return false, err
 	}

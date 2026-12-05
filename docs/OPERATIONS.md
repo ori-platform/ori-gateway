@@ -384,6 +384,31 @@ that record out makes it resend the head, which the evidence authority answers
 `507` again and the older gateway backs off as unrecognised. This gateway writes
 no archive record, and refuses to open a queue directory that contains one.
 
+The return queue directory also holds a staged-digest ledger for each device,
+`.ori-evidence-staged-<SHA-256 of the device_id>`, owner-only, one 33-byte
+record for every distinct receipt or epoch confirmation the evidence authority
+has returned to the device. It is what keeps an artifact the runtime has
+already acknowledged from being forwarded to it again when a later response
+repeats it in the device's return set. It is never trimmed, and grows by 33
+bytes for each distinct artifact returned; at one artifact a minute that is
+about 17 MB a year for each device. A receipt or confirmation is recorded in it before the
+runtime's acknowledgement retires it: while its device's ledger cannot be
+written, that acknowledgement retires nothing, the artifact stays at the head
+of its device's return lane and is carried again on every retry interval, and
+the runtime receives it again each time. Other devices are unaffected.
+`store_unavailable` is raised on each failed write. The store probe writes its
+own file, not a ledger, so a failure that reaches only a ledger can show
+`store_unavailable` clearing at a probe and raised again at the next
+acknowledgement; check the return queue directory's free space and the
+ledgers' ownership and permissions. A gateway built before the ledger refuses
+to open a return queue directory that holds one. Moving the ledgers out lets
+it open, and it forwards again every returned artifact a later response
+repeats. Moved back, the ledgers do not record what the older gateway staged
+and the runtime acknowledged meanwhile, so this gateway forwards each of those
+once more when a response repeats it; the runtime receives it as a duplicate. Never edit a
+ledger: a record whose type the gateway does not know, or a ledger that is
+readable by anyone but its owner, stops the gateway from starting.
+
 ### The hold survives a restart
 
 When the head is refused, the courier writes a refused-head record beside the

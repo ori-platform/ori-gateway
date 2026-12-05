@@ -157,6 +157,10 @@ type DurableQueue struct {
 	// It lives only in this process: a process start is itself a handoff,
 	// which every lane's first attempt answers.
 	handoffs map[string]uint64
+
+	// returnStore is whether this is the authority return queue, whose
+	// directory also holds the staged-digest ledger (stagedLedger).
+	returnStore bool
 }
 
 // noteStore records the outcome of one durable-store operation: a failure
@@ -173,7 +177,7 @@ func (q *DurableQueue) noteStore(err error) {
 // than being skipped: silently skipping one would turn evidence loss into a
 // healthy empty queue.
 func OpenDurableQueue(opts QueueOptions) (*DurableQueue, error) {
-	queue, err := openDurableQueue(opts)
+	queue, err := openDurableQueue(opts, false)
 	if err != nil {
 		return nil, err
 	}
@@ -185,7 +189,9 @@ func OpenDurableQueue(opts QueueOptions) (*DurableQueue, error) {
 	return queue, nil
 }
 
-func openDurableQueue(opts QueueOptions) (*DurableQueue, error) {
+// openDurableQueue opens a queue. returnStore admits the staged-digest
+// ledger files beside the records; only the authority return queue keeps one.
+func openDurableQueue(opts QueueOptions, returnStore bool) (*DurableQueue, error) {
 	dir := filepath.Clean(strings.TrimSpace(opts.Directory))
 	if dir == "." || dir == "" {
 		return nil, fmt.Errorf("evidence: queue directory must not be empty")
@@ -224,6 +230,7 @@ func openDurableQueue(opts QueueOptions) (*DurableQueue, error) {
 		faults:       opts.Faults,
 		faultSource:  opts.FaultSource,
 		unconfigured: make(map[string]bool),
+		returnStore:  returnStore,
 	}
 	if len(opts.Devices) > 0 {
 		q.configured = make(map[string]bool, len(opts.Devices))
@@ -709,6 +716,10 @@ func (q *DurableQueue) load() error {
 		}
 		if name == unconfiguredFileName {
 			unconfiguredPresent = true
+			continue
+		}
+		if q.returnStore && strings.HasPrefix(name, stagedLedgerPrefix) {
+			// Read and checked by the return sink's ledger.
 			continue
 		}
 		if strings.HasPrefix(name, holdFilePrefix) {
