@@ -772,10 +772,23 @@ members (`broker_hardening`, `encryption`, `alert_outbox`) are still replaced
 by each heartbeat and filled again by the next fetch. So a node whose export
 read `critical` stays `critical` while later exports fail, with only `WARN
 runtime health fetch failed for posture update` in the log, until an export
-reads otherwise or the gateway restarts. A critical reading that arrives
+reads otherwise. A critical reading that arrives
 after its node was dropped for silence is kept too: the node shows unobserved,
 `stale` and `critical`, and stays `critical` when it reports again, until an
 export reads otherwise.
+
+Both a heartbeat status retained `critical` and a `critical` export reading
+survive a gateway restart, through the retained-critical store
+`.ori-retained-critical-v1` in `gateway.state_directory`. After the restart
+such a node shows unobserved, `stale` and `critical`, with no
+`degradation_reasons`, until its next heartbeat (for the heartbeat source) or
+a later export reading (for the export source) replaces it. A `critical`
+set just before the gateway stopped is kept only once a write of the store
+has completed. When the store cannot be read or written the gateway still
+runs, reports itself `degraded`, and logs `WARN retained-critical store
+unavailable`; it never replaces a store it cannot read, so fix or move the
+file and the gateway reads it again within a second. Removing a device from
+`gateway.device_ids` discards its entry at the next start.
 
 - `WARN runtime health export severity unreadable; reported unknown`, with the
   `device_id` and a `fault` naming why, such as `member_absent:uptime_s`,
@@ -973,7 +986,7 @@ pinned for it in its configuration, and learns no key any other way:
 
 ```yaml
 gateway:
-  state_directory: /var/lib/ori-gateway/state # required once a key is pinned
+  state_directory: /var/lib/ori-gateway/state # required; the posture store lives here
 posture:
   runtime_keys:
     site-a-edge-01: "ed25519:<canonical padded Base64 of the 32-byte key>"

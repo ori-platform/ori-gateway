@@ -95,8 +95,8 @@ type GatewayConfig struct {
 	Custody            GatewayCustodyConfig    `yaml:"custody"`
 	Encryption         GatewayEncryptionConfig `yaml:"encryption"`
 	// StateDirectory is the gateway's own durable state, its signing clock's
-	// mark and its posture store: a private directory, required when Auth is
-	// enabled or a posture key is pinned.
+	// mark, its posture store and its retained-critical store: a private
+	// directory, required in every configuration.
 	StateDirectory string `yaml:"state_directory"`
 }
 
@@ -529,6 +529,12 @@ func (f *fileConfig) normalize() (Config, error) {
 	// gateway.state_directory, required_under_posture).
 	if len(f.Posture.RuntimeKeys) > 0 && cfg.Gateway.StateDirectory == "" {
 		return Config{}, fmt.Errorf("gateway.state_directory is required when posture.runtime_keys has an entry")
+	}
+	// Every gateway serves at least one device, and the retained-critical
+	// store lives in the state directory (gateway-config/v2
+	// gateway.state_directory, required).
+	if cfg.Gateway.StateDirectory == "" {
+		return Config{}, fmt.Errorf("gateway.state_directory is required in every configuration")
 	}
 	if cfg.Gateway.StateDirectory != "" && !filepath.IsAbs(cfg.Gateway.StateDirectory) {
 		return Config{}, fmt.Errorf("gateway.state_directory must be an absolute path")

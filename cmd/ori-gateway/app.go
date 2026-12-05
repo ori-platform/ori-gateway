@@ -97,6 +97,9 @@ type appDependencies struct {
 	// signingMark, when set by a test, wraps the state directory's mark
 	// before the signing clock uses it, as a slow disk would.
 	signingMark func(mqttauth.DurableMark) mqttauth.DurableMark
+	// retainedStore, when set by a test, wraps the state directory's
+	// retained-critical store before it is read, as a slow disk would.
+	retainedStore func(site.RetainedStore) site.RetainedStore
 	// stateQuiescenceBound is how long stopping waits for an outstanding
 	// write of the signing clock's mark before the process ends without
 	// releasing the state directory (gateway-config/v2 rule 13).
@@ -343,87 +346,116 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 		Drop:   func(length int) { ingress.Drop(contracts.FamilyRuntimePosture, length) },
 	}
 	var postureService *posture.Service
-	if cfg.Gateway.Auth.Enabled || len(cfg.Posture.RuntimeKeys) > 0 {
-		// A gateway that signs reads its mark under the lock; one that only
-		// keeps posture state never reads it (gateway-config/v2: the mark's
-		// rules bind only with authentication enabled).
-		acquire := gatewaystate.AcquireUnsigned
-		if cfg.Gateway.Auth.Enabled {
-			acquire = gatewaystate.Acquire
+	// Every gateway keeps a state directory (gateway-config/v2
+	// gateway.state_directory, required): its retained-critical store lives
+	// there whatever else is configured.
+	if cfg.Gateway.StateDirectory == "" {
+		return fmt.Errorf("gateway.state_directory is required")
+	}
+	siteRegistry := deps.newSiteRegistry()
+	var retained *site.RetainedCritical
+	// A gateway that signs reads its mark under the lock; one that only
+	// keeps posture state never reads it (gateway-config/v2: the mark's
+	// rules bind only with authentication enabled).
+	acquire := gatewaystate.AcquireUnsigned
+	if cfg.Gateway.Auth.Enabled {
+		acquire = gatewaystate.Acquire
+	}
+	owner, err := acquire(cfg.Gateway.StateDirectory)
+	if err != nil {
+		return fmt.Errorf("open gateway state directory: %w", err)
+	}
+	if cfg.Gateway.Auth.Enabled {
+		var mark mqttauth.DurableMark = owner.Mark()
+		if deps.signingMark != nil {
+			mark = deps.signingMark(mark)
 		}
-		owner, err := acquire(cfg.Gateway.StateDirectory)
-		if err != nil {
-			return fmt.Errorf("open gateway state directory: %w", err)
-		}
-		if cfg.Gateway.Auth.Enabled {
-			var mark mqttauth.DurableMark = owner.Mark()
-			if deps.signingMark != nil {
-				mark = deps.signingMark(mark)
-			}
-			signingClock, err = mqttauth.NewDurableSigningClock(deps.now, mark, deps.logger)
-			var stalled *mqttauth.StartWriteError
-			switch {
-			case errors.As(err, &stalled):
-				// The bound runs from the decision to refuse.
-				if !awaitQuiescence(deps, stalled.Done(), time.Now()) {
-					return abandonStateDirectory(deps, owner, err)
-				}
-				_ = owner.Close()
-				return fmt.Errorf("open gateway signing clock: %w", err)
-			case err != nil:
-				_ = owner.Close()
-				return fmt.Errorf("open gateway signing clock: %w", err)
-			}
-		}
-		if len(cfg.Posture.RuntimeKeys) > 0 {
-			// The posture store is read once here, under the lock; one that
-			// cannot be read leaves the pinned devices unknown and is retried
-			// off the receive path, and the gateway still starts.
-			postureOpts.Store = owner.PostureStore()
-			if postureService, err = posture.NewService(postureOpts); err != nil {
-				signingClock.Stop()
-				_ = owner.Close()
-				return fmt.Errorf("open posture receiver: %w", err)
-			}
-		}
-		// Deciding to stop stops the clock and the posture store's writes at
-		// once, and the quiescence bound runs from that decision, once for the
-		// whole stop: past it with a write of either outstanding, the process
-		// ends even while callbacks are still being joined.
-		quiescent := make(chan error, 1)
-		var stopOnce sync.Once
-		auth := cfg.Gateway.Auth.Enabled
-		service := postureService
-		stopSigning = func() {
-			stopOnce.Do(func() {
-				decided := time.Now()
-				var idles []<-chan struct{}
-				if auth {
-					idles = append(idles, signingClock.Stop())
-				}
-				if service != nil {
-					idles = append(idles, service.Stop())
-				}
-				idle := allClosed(idles...)
-				go func() {
-					if awaitQuiescence(deps, idle, decided) {
-						quiescent <- nil
-						return
-					}
-					quiescent <- abandonStateDirectory(deps, owner, errStateWriteOutstanding)
-				}()
-			})
-		}
-		// Registered first, so it runs last: after every signer has stopped.
-		defer func() {
-			stopSigning()
-			if err := <-quiescent; err != nil {
-				runErr = errors.Join(runErr, err)
-				return
+		signingClock, err = mqttauth.NewDurableSigningClock(deps.now, mark, deps.logger)
+		var stalled *mqttauth.StartWriteError
+		switch {
+		case errors.As(err, &stalled):
+			// The bound runs from the decision to refuse.
+			if !awaitQuiescence(deps, stalled.Done(), time.Now()) {
+				return abandonStateDirectory(deps, owner, err)
 			}
 			_ = owner.Close()
-		}()
+			return fmt.Errorf("open gateway signing clock: %w", err)
+		case err != nil:
+			_ = owner.Close()
+			return fmt.Errorf("open gateway signing clock: %w", err)
+		}
 	}
+	if len(cfg.Posture.RuntimeKeys) > 0 {
+		// The posture store is read once here, under the lock; one that
+		// cannot be read leaves the pinned devices unknown and is retried
+		// off the receive path, and the gateway still starts.
+		postureOpts.Store = owner.PostureStore()
+		if postureService, err = posture.NewService(postureOpts); err != nil {
+			signingClock.Stop()
+			_ = owner.Close()
+			return fmt.Errorf("open posture receiver: %w", err)
+		}
+	}
+	// The retained-critical store is read once here, under the lock, and
+	// what it holds is restored before any heartbeat can be accepted. One
+	// that cannot be read leaves the gateway degraded and is retried off the
+	// receive path; the gateway still starts (gateway-config/v2 The
+	// retained-critical store).
+	var retainedStore site.RetainedStore = owner.RetainedCriticalStore()
+	if deps.retainedStore != nil {
+		retainedStore = deps.retainedStore(retainedStore)
+	}
+	retained, err = site.NewRetainedCritical(site.RetainedCriticalOptions{
+		Registry: siteRegistry,
+		Store:    retainedStore,
+		Devices:  cfg.Gateway.DeviceIDs,
+		Logger:   deps.logger,
+		Now:      deps.now,
+	})
+	if err != nil {
+		signingClock.Stop()
+		_ = owner.Close()
+		return fmt.Errorf("open retained-critical store: %w", err)
+	}
+	// Deciding to stop stops the clock and the writes of the posture and
+	// retained-critical stores at once, and the quiescence bound runs from
+	// that decision, once for the whole stop: past it with a write of any of
+	// them outstanding, the process ends even while callbacks are still being
+	// joined.
+	quiescent := make(chan error, 1)
+	var stopOnce sync.Once
+	auth := cfg.Gateway.Auth.Enabled
+	service := postureService
+	stopSigning = func() {
+		stopOnce.Do(func() {
+			decided := time.Now()
+			var idles []<-chan struct{}
+			if auth {
+				idles = append(idles, signingClock.Stop())
+			}
+			if service != nil {
+				idles = append(idles, service.Stop())
+			}
+			idles = append(idles, retained.Stop())
+			idle := allClosed(idles...)
+			go func() {
+				if awaitQuiescence(deps, idle, decided) {
+					quiescent <- nil
+					return
+				}
+				quiescent <- abandonStateDirectory(deps, owner, errStateWriteOutstanding)
+			}()
+		})
+	}
+	// Registered first, so it runs last: after every signer has stopped.
+	defer func() {
+		stopSigning()
+		if err := <-quiescent; err != nil {
+			runErr = errors.Join(runErr, err)
+			return
+		}
+		_ = owner.Close()
+	}()
 	if postureService == nil {
 		var err error
 		if postureService, err = posture.NewService(postureOpts); err != nil {
@@ -733,7 +765,6 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 
 	heartbeatAuth := heartbeatAuthFromSecrets(gatewaySecrets)
 
-	siteRegistry := deps.newSiteRegistry()
 	runtimeHeartbeatHandler, err := runtimeHeartbeatHandlerFromSecrets(gatewaySecrets, siteRegistry, deps.now, deps.logger)
 	if err != nil {
 		shutdownRunners()
@@ -752,14 +783,15 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 			},
 		},
 		heartbeat.Options{
-			Interval:                time.Duration(cfg.Gateway.HeartbeatIntervalS) * time.Second,
-			StartedAt:               deps.now(),
-			Now:                     deps.now,
-			Logger:                  deps.logger,
-			Auth:                    heartbeatAuth,
-			WebhookBridge:           webhookBridgePostureProbe(cfg.WebhookBridge, webhookBridgeReady.Load),
-			SigningClock:            signingClock,
-			PostureStoreUnavailable: postureService.Unavailable,
+			Interval:                         time.Duration(cfg.Gateway.HeartbeatIntervalS) * time.Second,
+			StartedAt:                        deps.now(),
+			Now:                              deps.now,
+			Logger:                           deps.logger,
+			Auth:                             heartbeatAuth,
+			WebhookBridge:                    webhookBridgePostureProbe(cfg.WebhookBridge, webhookBridgeReady.Load),
+			SigningClock:                     signingClock,
+			PostureStoreUnavailable:          postureService.Unavailable,
+			RetainedCriticalStoreUnavailable: retained.Unavailable,
 		},
 	)
 	if err != nil {
@@ -768,6 +800,7 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 	}
 	runners.start("heartbeat", hb.Run)
 	runners.start("posture receiver", postureService.Run)
+	runners.start("retained-critical store", retained.Run)
 
 	// Supervised like every long-running task, so it stops with the others
 	// and never outlives runGateway (GW-15).
@@ -1003,7 +1036,7 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 		gatewayViewFn := func() site.GatewayView {
 			status := site.SiteStatusHealthy
 			evidenceDelivery := evidenceDeliveryView(evidenceWorker)
-			if !providerStatus.Healthy(runCtx) || signingClock.Degraded() || !hb.Publishing() || postureService.Unavailable() ||
+			if !providerStatus.Healthy(runCtx) || signingClock.Degraded() || !hb.Publishing() || postureService.Unavailable() || retained.Unavailable() ||
 				(evidenceDelivery != nil && (evidenceDelivery.Degraded || evidenceDelivery.Blocked)) {
 				status = site.SiteStatusDegraded
 			}

@@ -922,11 +922,20 @@ type persistedMark struct{}
 func (persistedMark) Found() (int64, bool) { return 0, false }
 func (persistedMark) Persist(int64) error  { return nil }
 
-// TestHeartbeatIsDegradedWhileThePostureStoreIsUnavailable reports degraded,
+// TestHeartbeatIsDegradedWhileAStateStoreIsUnavailable reports degraded,
 // even before the first publish and with a healthy provider, for exactly as
-// long as the posture store is unavailable (gateway-config/v2 The posture
-// store).
-func TestHeartbeatIsDegradedWhileThePostureStoreIsUnavailable(t *testing.T) {
+// long as the posture store, or the retained-critical store, is unavailable
+// (gateway-config/v2 The posture store, The retained-critical store).
+func TestHeartbeatIsDegradedWhileAStateStoreIsUnavailable(t *testing.T) {
+	for name, set := range map[string]func(*Options, func() bool){
+		"posture":           func(o *Options, f func() bool) { o.PostureStoreUnavailable = f },
+		"retained-critical": func(o *Options, f func() bool) { o.RetainedCriticalStoreUnavailable = f },
+	} {
+		t.Run(name, func(t *testing.T) { testHeartbeatDegradedWhileUnavailable(t, set) })
+	}
+}
+
+func testHeartbeatDegradedWhileUnavailable(t *testing.T, set func(*Options, func() bool)) {
 	var unavailable atomic.Bool
 	unavailable.Store(true)
 	var payloads [][]byte
@@ -937,11 +946,12 @@ func TestHeartbeatIsDegradedWhileThePostureStoreIsUnavailable(t *testing.T) {
 		mu.Unlock()
 		return nil
 	}
-	publisher, err := NewPublisher(publish, stubProvider{name: "echo", healthy: true}, SIMStatus{}, Options{
-		Interval:                20 * time.Millisecond,
-		Logger:                  slog.New(slog.NewTextHandler(io.Discard, nil)),
-		PostureStoreUnavailable: unavailable.Load,
-	})
+	opts := Options{
+		Interval: 20 * time.Millisecond,
+		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}
+	set(&opts, unavailable.Load)
+	publisher, err := NewPublisher(publish, stubProvider{name: "echo", healthy: true}, SIMStatus{}, opts)
 	if err != nil {
 		t.Fatal(err)
 	}

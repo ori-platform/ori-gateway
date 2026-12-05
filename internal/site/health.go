@@ -257,7 +257,7 @@ func NewProjector(registry *Registry, opts ProjectOptions) *Projector {
 // Project returns a point-in-time SiteHealth snapshot.
 func (p *Projector) Project(now time.Time, gateway GatewayView) SiteHealth {
 	nowMS := now.UnixMilli()
-	snapshot, exportSeverity, receiptNow := p.registry.snapshotWithExportSeverity()
+	snapshot, exportSeverity, restoredCritical, receiptNow := p.registry.snapshotWithExportSeverity()
 	ttl := p.opts.NodeTTL
 	observed := make(map[string]NodeHeartbeat, len(snapshot))
 	for _, n := range snapshot {
@@ -280,9 +280,14 @@ func (p *Projector) Project(now time.Time, gateway GatewayView) SiteHealth {
 		n, seen := observed[deviceID]
 		if !seen {
 			// An unobserved node is degraded, and critical when its health
-			// export last read critical: a reading recorded before or after
-			// its eviction is never folded by the node's silence.
+			// export last read critical, or when its heartbeat status was
+			// restored critical at this start: a reading recorded before or
+			// after its eviction, or before a gateway restart, is never folded
+			// by the node's silence.
 			status := max(severityDegraded, exportSeverityFloor(exportSeverity[deviceID]))
+			if restoredCritical[deviceID] {
+				status = severityCritical
+			}
 			nodes = append(nodes, SiteNode{
 				DeviceID:        deviceID,
 				Status:          siteStatusName(status),

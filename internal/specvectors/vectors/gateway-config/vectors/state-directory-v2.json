@@ -1,6 +1,6 @@
 {
   "contract": "gateway-config/v2 gateway.state_directory",
-  "note": "Each case is the value of `gateway.auth.enabled`, whether `posture.runtime_keys` has an entry, the `gateway.state_directory` value as written (absent when the key is `null`), and the courier's `enabled` flag and two queue directories, every other courier key holding a valid value. A valid case names `effective`, the state directory after surrounding whitespace is removed, empty when absent; a refused case names the first load rule it breaks: `required_under_auth`, `required_under_posture`, `absolute`, or `separate_from_evidence_queues`. Start rules are not load rules and are not represented.",
+  "note": "Each case is the value of `gateway.auth.enabled`, whether `posture.runtime_keys` has an entry, the `gateway.state_directory` value as written (absent when the key is `null`), and the courier's `enabled` flag and two queue directories, every other courier key holding a valid value. A valid case names `effective`, the state directory after surrounding whitespace is removed; a refused case names the first load rule it breaks: `required_under_auth`, `required_under_posture`, `required`, `absolute`, or `separate_from_evidence_queues`. Start rules are not load rules and are not represented.",
   "cases": [
     {
       "name": "auth enabled, a private state directory, courier disabled",
@@ -38,8 +38,8 @@
         "queue_directory": "/var/lib/ori-gateway/evidence-outbound",
         "return_queue_directory": "/var/lib/ori-gateway/evidence-return"
       },
-      "valid": true,
-      "effective": ""
+      "valid": false,
+      "rule": "required"
     },
     {
       "name": "auth disabled and the key empty",
@@ -51,8 +51,8 @@
         "queue_directory": "/var/lib/ori-gateway/evidence-outbound",
         "return_queue_directory": "/var/lib/ori-gateway/evidence-return"
       },
-      "valid": true,
-      "effective": ""
+      "valid": false,
+      "rule": "required"
     },
     {
       "name": "auth disabled, an absolute state directory is accepted and unused",
@@ -324,8 +324,8 @@
         "queue_directory": "/var/lib/ori-gateway/evidence-outbound",
         "return_queue_directory": "/var/lib/ori-gateway/evidence-return"
       },
-      "valid": true,
-      "effective": ""
+      "valid": false,
+      "rule": "required"
     },
     {
       "name": "auth disabled, surrounding whitespace is removed",

@@ -21,6 +21,7 @@ var stateDirectoryRuleMessages = map[string]string{
 	"absolute":                      "gateway.state_directory must be an absolute path",
 	"separate_from_evidence_queues": "gateway.state_directory must be separate from the evidence queue directories",
 	"required_under_posture":        "gateway.state_directory is required when posture.runtime_keys has an entry",
+	"required":                      "gateway.state_directory is required in every configuration",
 }
 
 // TestStateDirectoryVectors loads every gateway-config/v2 state-directory

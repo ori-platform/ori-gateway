@@ -88,14 +88,15 @@ every consumer reads `HealthSnapshot.Status` (`ok`, `degraded`, `critical`,
 or inconsistent member reads `unknown`, never `ok`.
 
 15. `GW-15` Gateway process startup and shutdown must be ordered and explicit.
-Startup order is config, the gateway state directory (with `gateway.auth` or
-a posture key), the evidence stores (with evidence), provider, broker connect, optional
+Startup order is config, the gateway state directory (required in every
+configuration), the evidence stores (with evidence), provider, broker connect, optional
 modules, heartbeat, dispatcher, then MQTT subscribe; a failed required stage starts
 nothing later. Long-running tasks run under the shared `errgroup` supervisor.
 The decision to stop is one step: it refuses every later broker callback,
 webhook request and posture fetch, stops the signing clock and the posture
 receiver and cancels the run; admitted work is then joined. The state
-directory is released only once no mark or posture store write is outstanding; at the 5-second quiescence bound the process
+directory is released only once no write of the mark, the posture store or the
+retained-critical store is outstanding; at the 5-second quiescence bound the process
 exits with status 1 holding it.
 
 16. `GW-16` Public SMS provider ingress must be signed before it reaches
@@ -120,7 +121,9 @@ secret only; previous secrets are verify-only.
 authority, never imports `internal/runtimeclient`, and exposes no secrets,
 URLs, env var names, phone numbers, paths or trigger names. Severity is never
 folded: `critical` stays `critical`, and a node silent after a critical
-heartbeat or export is retained. Liveness, eviction and staleness are judged
+heartbeat or export is retained, across a gateway restart too, through the
+retained-critical store in `gateway.state_directory` (severity only; an
+unavailable store reads `degraded`). Liveness, eviction and staleness are judged
 on the gateway's monotonic receipt clock, never a wall clock, against one
 fixed 90-second TTL, `site.NodeTTL`, never derived from `heartbeat_interval_s`.
 The optional `site_health` server exposes `GET /health` on a loopback address

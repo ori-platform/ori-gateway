@@ -183,9 +183,11 @@ posture, the site health projection and the weekly report input), and by
 
 ## GW-15: Gateway process startup and shutdown must be ordered and explicit
 
-Startup order is config, the gateway state directory (when `gateway.auth` is
-enabled or a posture key is pinned, with the posture store read once under its
-lock), the evidence stores (when evidence is enabled), provider, broker
+Startup order is config, the gateway state directory (in every configuration,
+gateway-config/v2 `gateway.state_directory` rule `required`, with the
+retained-critical store, and the posture store when a posture key is pinned,
+each read once under its lock), the evidence stores (when evidence is
+enabled), provider, broker
 connect, optional modules, heartbeat,
 dispatcher, then MQTT subscribe. Failure at any required stage must prevent
 later stages from starting. Shutdown must cancel background work and disconnect
@@ -206,7 +208,8 @@ the bridge answers 503 without reading it, and every later posture fetch,
 stops the signing clock, which from then on refuses to sign and starts no
 write of its mark, so a callback still running sends no reply, stops the
 posture receiver, which from then on admits no record and starts no read or
-write of the posture store, and cancels the run. It is taken where the stop happens: when the supervised runners' context ends, on the
+write of the posture store, stops the retained-critical store, which from
+then on starts no read or write, and cancels the run. It is taken where the stop happens: when the supervised runners' context ends, on the
 parent's cancellation or a runner's failure, and in the callback that reaches
 the request failure limit, as well as on every other stop path; it always
 comes before any callback is joined or the state directory released. Every
@@ -216,8 +219,8 @@ while runGateway is still in a startup step, and a startup step that then
 fails, or a caller that cancels before it is noticed, reports the request
 failure escalation, not its own cancellation;
 callbacks, webhook requests and fetches already admitted are joined after
-that. The state directory is released only once no write of the mark or of
-the posture store is outstanding; when one still is at the quiescence bound, 5 seconds measured once
+that. The state directory is released only once no write of the mark, of
+the posture store or of the retained-critical store is outstanding; when one still is at the quiescence bound, 5 seconds measured once
 from the decision to stop, the process ends with status 1 without releasing it,
 and no further run begins in that process. A start refused while its first
 write is outstanding ends the same way. Quiescence is awaited for the whole
@@ -244,6 +247,8 @@ Verified by `TestMainStartupMissingConfig`,
 `TestShutdownWaitsForTheGatewaysOwnExtension`, `TestAClosedClockRefusesToSign`,
 `TestAStoppingGatewayWithAStalledWriteEndsTheProcessHoldingTheLock`,
 `TestAStoppingGatewayThatReachesQuiescenceReleasesTheLock`,
+`TestAStalledRetainedCriticalWriteHoldsTheStateDirectoryAtAStop`,
+`TestAGatewayWithoutAStateDirectoryRefusesToStart`,
 `TestAStartWhoseFirstWriteStallsIsRefusedHoldingTheLock`,
 `TestAStalledWriteHoldsTheLockUntilTheProcessEnds` (a child process),
 `TestABlockedLoggerNeverDelaysTheRequiredExit`,
@@ -363,7 +368,39 @@ Verified by `TestAReportingNodeIsNeverEvictedWhateverItsClockSays`,
 `TestAWallClockStepNeitherSilencesNorHidesANodeThroughGetHealth` and
 `TestRuntimeHeartbeatHandlerUpdatesRegistry`.
 An expected node the registry does not hold is degraded, and critical when
-its recorded export severity is critical.
+its recorded export severity is critical or its heartbeat status was restored
+critical.
+Both sources, a heartbeat status retained `critical` and a `critical` export
+floor, survive a gateway restart through the retained-critical store
+(`.ori-retained-critical-v1` in `gateway.state_directory`, gateway-config/v2
+The retained-critical store), read and written under the posture store's
+storage rules: never through a symbolic link, at most 16,777,217 bytes read,
+staged writes, a 1,000 ms write bound and retry cadence, one read or write
+outstanding, every configured device in each write, and never an unreadable
+store replaced. Only the severity is restored, never reasons; a restored
+device is not observed and is stale until a heartbeat is accepted. A restored
+heartbeat source lasts until the device's next accepted heartbeat and a
+restored export source until a later export reading, and neither replaces an
+observation accepted since the start. An entry for a device not in
+`gateway.device_ids` is discarded and logged. Projection never waits on the
+store. While it is unreadable or unwritten the gateway still runs and reports
+`degraded` in its heartbeat and site health. A `critical` source no completed
+write covers is not guaranteed across a restart (the contract's limit).
+Verified by `TestACriticalNodeStaysCriticalAcrossAGatewayRestart`,
+`TestARemovedDeviceIsNotRestored`,
+`TestAnUnreadableRetainedCriticalStoreDegradesTheGatewayButStartsIt`,
+`TestRetainedSourcesAreRestoredSeverityOnlyAndUnobserved`,
+`TestEachRestoredSourceEndsOnlyByItsOwnReplacementRule`,
+`TestARestoreNeverReplacesAnObservationAcceptedSinceTheStart`,
+`TestNoWriteStartsWhileTheStoreIsUnreadable`,
+`TestAFailedWriteLeavesTheStoreUnwrittenUntilAWriteOfTheStateCompletes`,
+`TestAWriteOutstandingPastItsBoundMakesTheStoreUnwritten`,
+`TestAWriteOfAnOlderStateDoesNotEndUnwritten`,
+`TestEveryWriteCarriesEveryConfiguredDevicesSources`,
+`TestStopWaitsForTheOutstandingWrite`, `TestACorruptStoreIsUnreadable`,
+`TestAStoreThatIsNotARegularFileIsUnavailable`,
+`TestAStoreOverItsBoundIsUnavailable` and
+`TestHeartbeatIsDegradedWhileAStateStoreIsUnavailable`.
 Verified by `TestCriticalHeartbeatKeptThroughGetHealth`,
 `TestExportSeverityOnlyRaisesANode`,
 `TestExportSeverityOutlivesEveryHeartbeat`,
@@ -1032,9 +1069,9 @@ Verified by `TestRecordVectors`, `TestReceiverSequences`,
 `TestAFailedWriteIsRetriedNoSoonerThanItsPacing`,
 `TestAnUnreadableStoreIsReadAgainOffTheReceivePath`,
 `TestNoPinNeedsNoStore`,
-`TestAPostureStoreThatIsNotARegularFileIsUnavailable`,
-`TestAPostureStoreOverItsBoundIsUnavailable`,
-`TestAPostureStoreWriteIsReadBackAndLeavesNoStagedFile`,
-`TestHeartbeatIsDegradedWhileThePostureStoreIsUnavailable`,
+`TestAStoreThatIsNotARegularFileIsUnavailable`,
+`TestAStoreOverItsBoundIsUnavailable`,
+`TestAStoreWriteIsReadBackAndLeavesNoStagedFile`,
+`TestHeartbeatIsDegradedWhileAStateStoreIsUnavailable`,
 `TestAPinnedDevicesPostureRecordIsCarriedInSiteHealth` and
 `TestAnUnreadablePostureStoreDegradesTheGatewayButStartsIt`.
