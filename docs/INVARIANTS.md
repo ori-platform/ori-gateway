@@ -626,7 +626,8 @@ its device in both lanes, an epoch stop every entry whose routing
 stop record covers it, so the move is that one write and a restart reads the
 same state back. A stopped entry keeps its record, bytes and order; it is
 never sent, retired, archived or held, the response the stop rode on applies
-no transition to it, and it counts toward the stopped-custody bounds
+no transition to it, nor does any failure of an attempt whose head a stop
+moved meanwhile, by its own response or another lane's, and it counts toward the stopped-custody bounds
 (`evidence.stopped_max_items`, `stopped_max_bytes`,
 `stopped_device_max_items`, `stopped_device_max_bytes`), never toward active
 capacity. Entries already in custody move whatever the bound. A later
@@ -641,6 +642,10 @@ A delivery envelope's custody acknowledgement is durably staged before
 `TestAStopBeyondTheBoundStillMovesCustody`,
 `TestAnAdmissionInAStoppedScopeThroughTheIngress`,
 `TestAStoppedEntryIsNeverRetiredArchivedOrHeld`,
+`TestAStopOnAHandoffOrBackoffRefusalMovesTheLaneOn`,
+`TestAFailureOnAHeadAnotherLaneStoppedMovesTheLaneOn`,
+`TestAByteBoundRefusalBelowEveryBoundRaisesNoFault`,
+`TestTheEvidenceStoresAreOpenedWithTheirConfiguration`,
 `TestAnUnwritableStopRecordMovesNothing`, `TestAStopRecordIsReadBack`,
 `TestADispositionIsForwardedByteForByteAndRetiredOnce`,
 `TestADispositionForALegacyDeviceDiscardsNothing` and

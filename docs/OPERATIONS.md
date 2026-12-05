@@ -343,7 +343,21 @@ already queued move into stopped custody whatever the bound. A later artifact
 the stop covers is admitted into stopped custody while within every bound;
 beyond one it receives no custody and no acknowledgement, so the runtime keeps
 its bytes, and nothing is evicted. A queue that opens above a bound still
-opens.
+opens. `stopped_custody_full` reflects only the stopped custody retained, so
+an artifact refused because it alone would pass a byte bound, while what is
+retained is below every bound, raises no fault: it shows only in the runtime's
+kept bytes and the gateway's log.
+
+Declare `gateway-evidence-carriage/v1` for a device in
+`evidence.device_carriage` only once that device's runtime implements it,
+evidence dispositions included. The declaration states the runtime's inbound
+contract; the gateway does not check it. A runtime that does not apply
+dispositions refuses each one `unknown_key`, which does not retire it: if v1 is
+declared too early, that device's return lane stays held at the disposition,
+carried again on every runtime handoff, and its receipts, epoch confirmations
+and custody acknowledgements wait behind it. Nothing is lost: they stay
+queued in order and are delivered once the runtime is upgraded and applies
+the disposition.
 
 ### How to see it
 

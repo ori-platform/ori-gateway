@@ -133,7 +133,9 @@ evidence:
   authority_ca_file: ""
   # Each device's declared inbound evidence carriage, gateway-api/v1 when a
   # device is not named. Declaring gateway-evidence-carriage/v1 activates that
-  # carriage's load-time rules above. This gateway implements it partially:
+  # carriage's load-time rules above. Declare it only once the device's runtime
+  # applies evidence dispositions, or its return lane stalls on unknown_key.
+  # This gateway implements it partially:
   # no incident can be acknowledged, and an authority artifact a device's
   # declared carriage cannot carry is not yet kept outside its lanes.
   # device_carriage:

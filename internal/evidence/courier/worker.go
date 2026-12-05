@@ -617,7 +617,7 @@ func stopTimer(timer *time.Timer) {
 	}
 }
 
-func (l *deliveryLane) deliverHead(ctx context.Context) (bool, error) {
+func (l *deliveryLane) deliverHead(ctx context.Context) (delivered bool, err error) {
 	l.deliveryMu.Lock()
 	defer l.deliveryMu.Unlock()
 	// This attempt answers every handoff the queue recorded before it reads
@@ -646,6 +646,15 @@ func (l *deliveryLane) deliverHead(ctx context.Context) (bool, error) {
 	l.attempted, l.attemptReason, l.notBefore, l.monoDue, l.retryAfter, l.backoffID = queued, "", time.Time{}, 0, 0, ""
 	l.attemptGeneration = generation
 	l.mu.Unlock()
+	// A head a stop moved into stopped custody, by this response or by
+	// another lane's while it was in flight, takes no failure transition,
+	// whichever return reports it: the lane moves on as past a retirement.
+	defer func() {
+		if err != nil && !(errors.Is(err, context.Canceled) && ctx.Err() != nil) && l.w.queue.IsStopped(queued.ID) {
+			l.leftForStoppedCustody()
+			delivered, err = true, nil
+		}
+	}()
 	result, err := l.w.channel.Deliver(ctx, queued)
 	if err != nil {
 		if local, ok := errors.AsType[*localDeliveryError](err); ok {
@@ -863,6 +872,9 @@ func (l *deliveryLane) setAttemptReason(reason string) {
 // reports whether the head was found in stopped custody instead, which is
 // never held.
 func (l *deliveryLane) hold(queued QueuedArtifact, status int, reason string, persist bool) bool {
+	if l.w.queue.IsStopped(queued.ID) {
+		return true
+	}
 	record := HoldRecord{
 		V: holdRecordVersion, QueueRecord: queued.ID, ArtifactDigest: payloadDigest(queued.Payload),
 		ArtifactType: queued.Type, RefusalStatus: status,
