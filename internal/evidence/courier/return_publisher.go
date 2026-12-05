@@ -595,6 +595,8 @@ func authorityQueueRouting(queued QueuedArtifact) (string, AuthorityArtifactType
 		return value.DeviceID, AuthorityEpochConfirmation, nil
 	case artifactCustodyAcknowledgement:
 		return value.DeviceID, InboundCustodyAcknowledgement, nil
+	case artifactEvidenceDisposition:
+		return value.DeviceID, AuthorityEvidenceDisposition, nil
 	default:
 		return "", "", fmt.Errorf("evidence: invalid authority return queue type")
 	}

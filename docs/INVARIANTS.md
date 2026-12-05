@@ -476,8 +476,8 @@ acknowledged, and queue exhaustion must be an explicit retriable refusal.
 Custody is authenticated under the dedicated `gateway_custody` secret and must
 never be treated as an authority receipt. Delivery envelopes, registrations,
 commissioning authorisations, and checkpoints remain end-to-end signed; the
-gateway does not verify, rewrite, or re-sign them. Authority receipts and epoch
-confirmations remain opaque, and every one a response returns is durably
+gateway does not verify, rewrite, or re-sign them. Authority receipts, epoch
+confirmations and evidence dispositions remain opaque, and every one a response returns is durably
 staged before the response's transition is applied: before a `200` retires
 its entry, and before an authenticated refusal (a `400` bound to its digest,
 `409`, `422` or `507`), which carries the device's return set, holds, backs off
@@ -497,7 +497,10 @@ acknowledged, is neither queued nor forwarded again, and is looked up before
 any staging check, so its repetition is never a staging failure. An artifact
 the return queue refuses is not recorded.
 Nothing is removed from a ledger: it grows by 33 bytes for each distinct
-authority artifact returned to the device, a limit of this gateway. Custody
+authority artifact returned to the device, a limit of this gateway. A record's
+type byte is 1 for a receipt, 2 for an epoch confirmation and 3 for an evidence
+disposition; a gateway built before the third refuses to open a ledger holding
+one. Custody
 acknowledgements are the gateway's own and are not recorded. Verified by
 `TestARefusalStagesItsReturnSetBeforeItsPolicyApplies`,
 `TestAReturnSetStagedInPartIsCompletedByTheNextAttempt`,
@@ -564,9 +567,8 @@ more. A re-offer of an archived artifact's bytes is queued, counted and held
 like any admission, and archiving it again changes no field of its incident;
 so does the resend of a head whose incident committed but whose record could
 not be removed. Every incident is projected in site health, and none can be
-acknowledged: this revision defines no acknowledgement surface. Stopped
-custody is not implemented. The acknowledgement and stopped-custody contract
-cases run as pinned expected failures. Lane capacity, lane head
+acknowledged: this revision defines no acknowledgement surface. The
+acknowledgement contract cases run as pinned expected failures. Lane capacity, lane head
 selection and the retirement handoff's signal are each decided in one place
 (`laneShareRefusalLocked`, `deliveryLane.head`, `deliveryLane.retired`); the
 handoffs the queue records are decided where an admission commits
@@ -600,6 +602,49 @@ projection that fails its domain is refused `malformed`. The courier never rejec
 holds, retires or classifies an artifact by its declared `v`, so a version it
 does not know is admitted and delivered and the evidence authority alone decides
 version support. Verified by `TestAVersionTheCourierDoesNotKnowIsAdmittedAndDelivered`.
+
+Stopped custody follows `evidence-transport/v2` *Stopped scopes* and
+`gateway-evidence-carriage/v1`. An evidence disposition the authority returns
+is staged and carried to the runtime byte for byte like any authority
+artifact, and never read. Only a verified stop projection moves custody: one
+carrying exactly its members, `v` 1, scope `epoch` or `identity`, a MAC under
+the request's ingest secret that verifies in constant time, `device_id`,
+`artifact_digest` and `key_id` equal to the request's, and a
+`disposition_digest` naming an evidence disposition the same response
+carries. It can ride only on a response that carries a return set, a `200`
+or an authenticated refusal (a `400` bound to its digest, `409`, `422` or
+`507`); anything else, including a stop on a `401`, `403`, `429` or `503`, is
+an unrecognised outcome that moves nothing (`verifyStop`). The
+disposition is staged before the stop is applied, so a response whose staging
+does not complete moves nothing. A disposition for a device that does not
+declare `gateway-evidence-carriage/v1` is not staged and its response is an
+unrecognised outcome. The stop is then kept as a durable stop record,
+`.ori-evidence-stop-<SHA-256 of its scope>` in the outbound queue directory,
+written atomically and never removed; an identity stop covers every entry of
+its device in both lanes, an epoch stop every entry whose routing
+`anchor_epoch_id` is that epoch. An entry is in stopped custody exactly when a
+stop record covers it, so the move is that one write and a restart reads the
+same state back. A stopped entry keeps its record, bytes and order; it is
+never sent, retired, archived or held, the response the stop rode on applies
+no transition to it, and it counts toward the stopped-custody bounds
+(`evidence.stopped_max_items`, `stopped_max_bytes`,
+`stopped_device_max_items`, `stopped_device_max_bytes`), never toward active
+capacity. Entries already in custody move whatever the bound. A later
+admission a stop covers enters stopped custody directly; beyond any bound it
+is refused with no custody and no acknowledgement, and nothing is evicted. A
+queue that opens above a bound still opens and reports `stopped_custody_full`.
+A delivery envelope's custody acknowledgement is durably staged before
+`queued` is published, for every admission. Verified by
+`TestStopProjectionVectors`, `TestStopSequencesAreReplayed`,
+`TestAVerifiedStopWithItsDispositionMovesCustody`,
+`TestNothingButAVerifiedStopWithItsDispositionMovesCustody`,
+`TestAStopBeyondTheBoundStillMovesCustody`,
+`TestAnAdmissionInAStoppedScopeThroughTheIngress`,
+`TestAStoppedEntryIsNeverRetiredArchivedOrHeld`,
+`TestAnUnwritableStopRecordMovesNothing`, `TestAStopRecordIsReadBack`,
+`TestADispositionIsForwardedByteForByteAndRetiredOnce`,
+`TestADispositionForALegacyDeviceDiscardsNothing` and
+`TestARealProjectionWithStoppedCustody`.
 
 Return order is per device (`gateway-evidence-carriage/v1`). The return
 publisher carries one head for each configured device, the oldest queued
@@ -690,7 +735,7 @@ states: one entry per device and lane that is not clean (`held`,
 `device_id` and `lane`, `held` present exactly when the state is `held`,
 `blocked` true exactly when pending is positive, every pending artifact is in a
 listed lane and every listed lane is held, and `degraded` true exactly when
-`faults`, `devices` or `incidents` is not empty. `incidents` is always
+`faults`, `devices`, `incidents` or `stopped_custody` is not empty. `incidents` is always
 carried, one entry per incident, each its coalescing key (`device_id`,
 `anchor_epoch_id`, `artifact_type`, `refusal_status`, `reason`), `count` of
 distinct member digests, `first_refused_at_ms`, `last_refused_at_ms`,
@@ -704,7 +749,11 @@ or archived head ends its lane's wait in the same step as it records its
 outcome. A
 back-off restored at startup carries no failure until the lane's next attempt,
 which the contract permits, since `last_error` is optional.
-`stopped_custody` is not yet projected. `faults` is always carried, and a fault never makes `blocked` true:
+`stopped_custody` is always carried, one entry per device and lane holding
+stopped custody, each its `device_id`, `lane`, `scope` (`identity` when an
+identity stop covers the device, otherwise `epoch`) and `count`, read under
+the same lock as the queue counts; a stopped entry is never pending, in
+`devices`, or a reason for `blocked`. `faults` is always carried, and a fault never makes `blocked` true:
 `store_unavailable` per durable store, raised by any failed store operation and
 by a failed store probe, and cleared only by that store's next successful
 probe, never by a successful operation; `admission_failed` per admission form (durable outbound queueing, and
@@ -713,7 +762,10 @@ completed admission of the same form and never by a probe, and never raised by
 a failure to publish the acknowledgement after durable admission;
 `device_unconfigured` when a carriage names an unconfigured device, persisted
 without the device ID ever being projected, and cleared only when that device
-is configured and a later handoff for it is admitted. `delivery_impaired` is
+is configured and a later handoff for it is admitted;
+`reprovisioning_required` exactly while stopped custody is held; and
+`stopped_custody_full` while stopped custody is at or beyond any of its
+bounds. `delivery_impaired` is
 never raised, because `devices` is always projected and complete. Each store is
 probed right after opening and then every `store_probe_interval_s` (300 to 900,
 refused outside the range at load) once a device declares

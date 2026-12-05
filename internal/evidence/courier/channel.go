@@ -209,7 +209,29 @@ func (c *HTTPChannel) Deliver(ctx context.Context, artifact QueuedArtifact) (Del
 	if err != nil {
 		return DeliveryResult{}, err
 	}
-	return DeliveryResult{Accepted: true, AuthorityArtifacts: authority}, nil
+	stop, err := c.verifiedStop(wire.Stop, artifact, artifactDigest, authority)
+	if err != nil {
+		return DeliveryResult{}, err
+	}
+	return DeliveryResult{Accepted: true, AuthorityArtifacts: authority, Stop: stop}, nil
+}
+
+// verifiedStop verifies a response's stop member, when present, against the
+// request and the authority artifacts the same response carries
+// (evidence-transport/v2, Stopped scopes). A stop that does not verify makes
+// the response an unrecognised outcome, which stops nothing.
+func (c *HTTPChannel) verifiedStop(raw json.RawMessage, artifact QueuedArtifact, artifactDigest string, authority []AuthorityArtifact) (*Stop, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	stop, err := verifyStop(raw, stopBinding{
+		deviceID: recordDevice(artifact.Payload), artifactDigest: artifactDigest, keyID: c.keyID,
+		dispositions: dispositionDigests(authority),
+	}, c.secret)
+	if err != nil {
+		return nil, unrecognised("stop does not verify")
+	}
+	return &stop, nil
 }
 
 // decodeAuthorityArtifacts decodes a response's authority_artifacts to their
@@ -320,14 +342,21 @@ func (c *HTTPChannel) refusedDeliveryResult(resp *http.Response, wire channelRes
 			}
 			result.AuthorityArtifacts = authority
 		}
+		// A stop accompanies a disposition in authority_artifacts, so it is
+		// verified against them; with none, it names nothing and fails.
+		stop, err := c.verifiedStop(wire.Stop, artifact, artifactDigest, result.AuthorityArtifacts)
+		if err != nil {
+			return DeliveryResult{}, err
+		}
+		result.Stop = stop
 	case http.StatusUnauthorized:
-		if wire.Outcome != "refused" || wire.ArtifactDigest != "" || len(wire.AuthorityArtifacts) != 0 {
+		if wire.Outcome != "refused" || wire.ArtifactDigest != "" || len(wire.AuthorityArtifacts) != 0 || wire.Stop != nil {
 			return DeliveryResult{}, unrecognised("malformed authentication refusal")
 		}
 	case http.StatusTooManyRequests, http.StatusServiceUnavailable:
 		digestBound := wire.ArtifactDigest == artifactDigest
 		preAuthUnavailable := resp.StatusCode == http.StatusServiceUnavailable && wire.ArtifactDigest == ""
-		if wire.Outcome != "pending" || (!digestBound && !preAuthUnavailable) || len(wire.AuthorityArtifacts) != 0 {
+		if wire.Outcome != "pending" || (!digestBound && !preAuthUnavailable) || len(wire.AuthorityArtifacts) != 0 || wire.Stop != nil {
 			return DeliveryResult{}, unrecognised("malformed backpressure")
 		}
 		if resp.StatusCode == http.StatusTooManyRequests {
@@ -368,6 +397,8 @@ type channelResponse struct {
 	AuthorityArtifacts []channelAuthorityArtifact `json:"authority_artifacts"`
 	// Retention is the raw retention member, nil when absent.
 	Retention json.RawMessage `json:"retention"`
+	// Stop is the raw stop projection member, nil when absent.
+	Stop json.RawMessage `json:"stop"`
 }
 
 type channelAuthorityArtifact struct {

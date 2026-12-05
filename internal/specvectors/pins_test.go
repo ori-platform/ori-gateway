@@ -21,8 +21,6 @@ import (
 // requirements listed against it here.
 var requirementIssues = []struct{ Requirement, Issue string }{
 	{Requirement: "missing_requirement:incident-acknowledgement", Issue: "https://github.com/ori-platform/ori-gateway/issues/101"},
-	{Requirement: "missing_requirement:disposition-carriage", Issue: "https://github.com/ori-platform/ori-gateway/issues/105"},
-	{Requirement: "missing_requirement:stopped-custody-bounds", Issue: "https://github.com/ori-platform/ori-gateway/issues/105"},
 	{Requirement: "missing_requirement:lan-disclosure", Issue: "https://github.com/ori-platform/ori-gateway/issues/117"},
 	{Requirement: "missing_requirement:lan-reply-relay", Issue: "https://github.com/ori-platform/ori-gateway/issues/119"},
 	{Requirement: "missing_requirement:return-path-compatibility", Issue: "https://github.com/ori-platform/ori-gateway/issues/207"},

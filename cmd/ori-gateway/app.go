@@ -492,20 +492,27 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 		// Once any device declares gateway-evidence-carriage/v1, capacity is
 		// reserved per configured device: each holds an equal share of
 		// max_items and max_bytes, so one device cannot exhaust another's. A
-		// site that declares nothing keeps one gateway-wide share.
+		// site that declares nothing keeps one gateway-wide share. Stopped
+		// custody is bounded apart from that capacity by the stopped-custody
+		// bounds; only a device that declares gateway-evidence-carriage/v1
+		// has evidence dispositions staged, so only its responses can stop
+		// custody.
 		evidenceFaults = faults.NewRecorder()
 		evidenceQueue, err = courier.OpenDurableQueue(courier.QueueOptions{
 			Directory: cfg.Evidence.QueueDirectory, MaxItems: cfg.Evidence.MaxItems, MaxBytes: cfg.Evidence.MaxBytes,
 			Devices: cfg.Gateway.DeviceIDs, ReserveDeviceShares: cfg.Evidence.DeclaresVersionedCarriage(),
 			VersionedDevices: cfg.Evidence.VersionedDevices(),
 			Faults:           evidenceFaults, FaultSource: "outbound", Now: deps.now,
+			StoppedMaxItems: cfg.Evidence.StoppedMaxItems, StoppedMaxBytes: cfg.Evidence.StoppedMaxBytes,
+			StoppedDeviceMaxItems: cfg.Evidence.StoppedDeviceMaxItems, StoppedDeviceMaxBytes: cfg.Evidence.StoppedDeviceMaxBytes,
 		})
 		if err != nil {
 			return fmt.Errorf("open evidence outbound queue: %w", err)
 		}
 		authoritySink, err = courier.OpenDurableAuthoritySink(courier.QueueOptions{
 			Directory: cfg.Evidence.ReturnQueueDirectory, MaxItems: cfg.Evidence.MaxItems, MaxBytes: cfg.Evidence.MaxBytes,
-			Faults: evidenceFaults, FaultSource: "return", Now: deps.now,
+			VersionedDevices: cfg.Evidence.VersionedDevices(),
+			Faults:           evidenceFaults, FaultSource: "return", Now: deps.now,
 		})
 		if err != nil {
 			return fmt.Errorf("open evidence return queue: %w", err)
@@ -1134,6 +1141,12 @@ func evidenceDeliveryView(worker *courier.DeliveryWorker) *site.GatewayEvidenceD
 			ArtifactType: string(incident.ArtifactType), RefusalStatus: incident.RefusalStatus, Reason: incident.Reason,
 			Count: incident.Count, FirstRefusedAtMS: incident.FirstRefusedAtMS, LastRefusedAtMS: incident.LastRefusedAtMS,
 			FirstDigest: incident.FirstDigest, LatestDigest: incident.LatestDigest,
+		})
+	}
+	view.StoppedCustody = make([]site.GatewayEvidenceDeliveryStopped, 0, len(status.StoppedCustody))
+	for _, stopped := range status.StoppedCustody {
+		view.StoppedCustody = append(view.StoppedCustody, site.GatewayEvidenceDeliveryStopped{
+			DeviceID: stopped.DeviceID, Lane: string(stopped.Lane), Scope: stopped.Scope, Count: stopped.Count,
 		})
 	}
 	return view

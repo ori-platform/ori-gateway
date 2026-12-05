@@ -19,11 +19,21 @@ var (
 	errInboundOverMaximum           = errors.New("evidence: inbound message exceeds its topic maximum")
 	errQueuedArtifactNotCanonical   = errors.New("evidence: queued authority artifact is not canonicalisable")
 	errInboundRefusedByMemberRule   = errors.New("evidence: inbound message refused under the payload member rule")
+	// errDispositionNotCarried is an evidence disposition for a device that
+	// does not declare gateway-evidence-carriage/v1. It never enters that
+	// device's return lane (gateway-evidence-carriage/v1, Return order is per
+	// device), and nothing here keeps it outside every lane, so it is not
+	// staged: the response carrying it is an unrecognised outcome, retained
+	// and backed off, and nothing is discarded.
+	errDispositionNotCarried = errors.New("evidence: evidence disposition for a device that does not declare gateway-evidence-carriage/v1")
 )
 
 // DurableAuthoritySink stages exact authority artifacts in a queue separate
 // from outbound evidence. Store returning nil is the durability boundary the
-// delivery worker requires before retiring its outbound entry.
+// delivery worker requires before retiring its outbound entry. The devices
+// its QueueOptions.VersionedDevices name are those that declare
+// gateway-evidence-carriage/v1, the only ones it stages an evidence
+// disposition for.
 type DurableAuthoritySink struct {
 	queue  *DurableQueue
 	staged *stagedLedger
@@ -41,7 +51,8 @@ func OpenDurableAuthoritySink(opts QueueOptions) (*DurableAuthoritySink, error) 
 		return nil, err
 	}
 	for _, id := range queue.order {
-		if record := queue.entries[id]; record.Type != artifactDeliveryReceipt && record.Type != artifactEpochConfirmation && record.Type != artifactCustodyAcknowledgement {
+		if record := queue.entries[id]; record.Type != artifactDeliveryReceipt && record.Type != artifactEpochConfirmation &&
+			record.Type != artifactCustodyAcknowledgement && record.Type != artifactEvidenceDisposition {
 			return nil, fmt.Errorf("evidence: authority return queue contains an outbound artifact")
 		}
 	}
@@ -77,6 +88,8 @@ func (s *DurableAuthoritySink) Store(_ context.Context, artifact AuthorityArtifa
 		kind = artifactEpochConfirmation
 	case InboundCustodyAcknowledgement:
 		kind = artifactCustodyAcknowledgement
+	case AuthorityEvidenceDisposition:
+		kind = artifactEvidenceDisposition
 	default:
 		return fmt.Errorf("evidence: unsupported authority artifact type %q", artifact.Type)
 	}
@@ -103,6 +116,9 @@ func (s *DurableAuthoritySink) Store(_ context.Context, artifact AuthorityArtifa
 		if s.staged.has(artifact.DeviceID, key) {
 			return nil
 		}
+	}
+	if kind == artifactEvidenceDisposition && !s.queue.versioned[artifact.DeviceID] {
+		return errDispositionNotCarried
 	}
 	// Staging admits no artifact with no canonical form under
 	// evidence-exchange/v2: a number outside its zone or an unpaired surrogate

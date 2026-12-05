@@ -56,6 +56,9 @@ func (q *DurableQueue) Hold(record HoldRecord) error {
 	if !ok {
 		return ErrArtifactNotFound
 	}
+	if q.stopped[record.QueueRecord] {
+		return errEntryStopped
+	}
 	record.V = holdRecordVersion
 	if err := validateHoldRecord(record, queued); err != nil {
 		return err

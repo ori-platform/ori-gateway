@@ -1,0 +1,616 @@
+// Copyright 2026 Ori Nexus Systems LTD
+// SPDX-License-Identifier: Apache-2.0
+
+package courier
+
+import (
+	"bytes"
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"maps"
+	"net/http"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/ori-platform/ori-gateway/internal/contracts"
+	"github.com/ori-platform/ori-gateway/internal/evidence/custody"
+	"github.com/ori-platform/ori-gateway/internal/evidence/faults"
+	"github.com/ori-platform/ori-gateway/internal/mqttauth"
+)
+
+const (
+	stopDeviceA   = "site-a-edge-01"
+	stopDeviceB   = "site-b-edge-02"
+	stopSecret    = "evidence-ingest-secret-with-at-least-32-bytes"
+	otherEpoch    = "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+	stopDecidedAt = 1787000003000
+)
+
+// stopDisposition is an evidence disposition as the authority returns it: the
+// courier reads only its routing projection.
+func stopDisposition(device, scope string) []byte {
+	return fmt.Appendf(nil, `{"anchor_epoch_id":%q,"decided_at_ms":%d,"device_id":%q,"key_id":"ed25519:authority","scope":%q,"signature":"ed25519:authority","v":1}`,
+		testEpoch, stopDecidedAt, device, scope)
+}
+
+// signedStop is a stop projection under secret, MACed as evidence-transport/v2
+// defines; its exact MAC is held to the corpus by TestStopProjectionVectors.
+func signedStop(t *testing.T, secret string, fields map[string]any) map[string]any {
+	t.Helper()
+	keyID, err := DeriveIngestKeyID(secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stop := map[string]any{"v": 1, "decided_at_ms": stopDecidedAt, "key_id": keyID}
+	maps.Copy(stop, fields)
+	raw, _ := json.Marshal(stop)
+	var wire wireStop
+	if err := json.Unmarshal(raw, &wire); err != nil {
+		t.Fatal(err)
+	}
+	preimage, err := stopPreimage(wire)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mac := hmac.New(sha256.New, []byte(secret))
+	_, _ = mac.Write(preimage)
+	stop["mac"] = "hmac-sha256:" + hex.EncodeToString(mac.Sum(nil))
+	return stop
+}
+
+// stopAuthority answers the one target request with its scenario response,
+// every other request of device A 503 pending (so it backs off), and every
+// other device's request 200 accepted.
+type stopAuthority struct {
+	mu       sync.Mutex
+	target   string
+	respond  func(digest string) map[string]any
+	status   int
+	answered map[string]int
+}
+
+func (a *stopAuthority) RoundTrip(req *http.Request) (*http.Response, error) {
+	body, _ := io.ReadAll(req.Body)
+	sum := sha256.Sum256(body)
+	digest := "sha256:" + hex.EncodeToString(sum[:])
+	a.mu.Lock()
+	a.answered[digest]++
+	a.mu.Unlock()
+	status, out := http.StatusOK, map[string]any{"v": 1, "outcome": "accepted", "reason": "", "retriable": false, "artifact_digest": digest, "authority_artifacts": []any{}}
+	switch {
+	case digest == a.target:
+		status, out = a.status, a.respond(digest)
+	case bytes.Contains(body, []byte(stopDeviceA)):
+		status, out = http.StatusServiceUnavailable, map[string]any{"v": 1, "outcome": "pending", "reason": "unavailable", "retriable": true, "artifact_digest": digest}
+	}
+	raw, _ := json.Marshal(out)
+	return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": []string{"application/json"}},
+		Body: io.NopCloser(bytes.NewReader(raw))}, nil
+}
+
+func (a *stopAuthority) times(digest string) int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.answered[digest]
+}
+
+type stopRig struct {
+	t         *testing.T
+	dir       string
+	q         *DurableQueue
+	sink      *DurableAuthoritySink
+	worker    *DeliveryWorker
+	authority *stopAuthority
+	cpE1      []byte
+	envE2     []byte
+	cpB       []byte
+}
+
+// newStopRig queues device A's checkpoint of epoch E1 and envelope of epoch E2
+// and device B's checkpoint, declaring versioned the devices given.
+func newStopRig(t *testing.T, versioned []string, bounds QueueOptions) *stopRig {
+	t.Helper()
+	r := &stopRig{t: t, dir: filepath.Join(t.TempDir(), "queue")}
+	r.cpE1 = deviceCheckpoint(stopDeviceA, 1)
+	r.envE2 = fmt.Appendf(nil, `{"v":1,"anchor_epoch_id":%q,"device_id":%q,"local_seq":2,"signature":"ed25519:opaque"}`, otherEpoch, stopDeviceA)
+	r.cpB = deviceCheckpoint(stopDeviceB, 1)
+	r.q = r.open(versioned, bounds)
+	for _, item := range []struct {
+		kind    ArtifactType
+		payload []byte
+	}{{ArtifactCheckpoint, r.cpE1}, {ArtifactDeliveryEnvelope, r.envE2}, {ArtifactCheckpoint, r.cpB}} {
+		if _, err := r.q.Enqueue(item.kind, item.payload); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sink, err := OpenDurableAuthoritySink(QueueOptions{
+		Directory: filepath.Join(t.TempDir(), "return"), MaxItems: 10, MaxBytes: 1 << 24, VersionedDevices: versioned,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.sink = sink
+	return r
+}
+
+func (r *stopRig) open(versioned []string, bounds QueueOptions) *DurableQueue {
+	r.t.Helper()
+	q, err := OpenDurableQueue(QueueOptions{
+		Directory: r.dir, MaxItems: 100, MaxBytes: 1 << 26, Devices: []string{stopDeviceA, stopDeviceB},
+		VersionedDevices: versioned, StoppedMaxItems: bounds.StoppedMaxItems, StoppedDeviceMaxItems: bounds.StoppedDeviceMaxItems,
+	})
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return q
+}
+
+// run answers cp-e1 with status and the body respond builds, then runs the
+// worker until cp-e1 is answered and device B's checkpoint retired.
+func (r *stopRig) run(status int, respond func(digest string) map[string]any) {
+	r.t.Helper()
+	r.authority = &stopAuthority{target: payloadDigest(r.cpE1), status: status, respond: respond, answered: map[string]int{}}
+	channel, err := NewHTTPChannel(HTTPChannelOptions{
+		Endpoint: fakeAuthorityURL, ClientID: "site-a-gateway", Secret: stopSecret,
+		HTTPClient: &http.Client{Transport: r.authority},
+	})
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	r.worker, err = NewDeliveryWorker(r.q, channel, r.sink, DeliveryWorkerOptions{
+		RetryInterval: time.Hour, BlockedReminderInterval: time.Hour, Logger: slog.New(slog.DiscardHandler),
+	})
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	running := startWorker(r.t, r.worker)
+	waitFor(r.t, "cp-e1 answered and device B delivered", func() bool {
+		return r.authority.times(payloadDigest(r.cpE1)) > 0 && r.q.LenDevice(stopDeviceB) == 0
+	})
+	// Device A's remaining lane work settles: its envelope is attempted, or
+	// stopped, before anything is read.
+	waitFor(r.t, "device A settled", func() bool {
+		if r.q.IsStopped(artifactID(ArtifactDeliveryEnvelope, r.envE2)) {
+			return true
+		}
+		entry, ok := laneState(r.worker, stopDeviceA)
+		return ok && entry.State != ""
+	})
+	running.stop()
+}
+
+func refusedWith(artifacts []AuthorityArtifact, stop map[string]any) func(string) map[string]any {
+	return func(digest string) map[string]any {
+		entries := []any{}
+		for _, a := range artifacts {
+			entries = append(entries, map[string]any{"artifact_type": string(a.Type), "artifact_b64": base64.StdEncoding.EncodeToString(a.Payload)})
+		}
+		out := map[string]any{"v": 1, "outcome": "refused", "reason": "conflict", "retriable": false, "artifact_digest": digest, "authority_artifacts": entries}
+		if stop != nil {
+			out["stop"] = stop
+		}
+		return out
+	}
+}
+
+// TestAVerifiedStopWithItsDispositionMovesCustody drives the real worker,
+// HTTP channel, return sink and queue: a 409 refusal carrying an evidence
+// disposition and a verified stop projection naming it. The disposition is
+// staged byte for byte; the entries the stop covers move into stopped custody
+// in order, are never archived, held or sent again, and survive a restart;
+// every entry outside the scope keeps delivering; and the projection reports
+// the stopped lanes, reprovisioning_required, and nothing pending for them.
+func TestAVerifiedStopWithItsDispositionMovesCustody(t *testing.T) {
+	for _, tc := range []struct {
+		scope       string
+		wantStopped []string
+		wantPending int
+	}{
+		{StopScopeEpoch, []string{"evidence"}, 1},
+		{StopScopeIdentity, []string{"evidence"}, 0},
+	} {
+		t.Run(tc.scope, func(t *testing.T) {
+			r := newStopRig(t, []string{stopDeviceA, stopDeviceB}, QueueOptions{})
+			disposition := stopDisposition(stopDeviceA, tc.scope)
+			stop := signedStop(t, stopSecret, map[string]any{
+				"device_id": stopDeviceA, "scope": tc.scope, "anchor_epoch_id": testEpoch,
+				"artifact_digest": payloadDigest(r.cpE1), "disposition_digest": payloadDigest(disposition),
+			})
+			r.run(http.StatusConflict, refusedWith([]AuthorityArtifact{{Type: AuthorityEvidenceDisposition, Payload: disposition}}, stop))
+
+			// Staged byte for byte, and nothing else.
+			head, ok := r.sink.queue.Peek()
+			if r.sink.Len() != 1 || !ok || head.Type != artifactEvidenceDisposition || !bytes.Equal(head.Payload, disposition) {
+				t.Fatalf("staged %d, head %+v; want the disposition's exact bytes", r.sink.Len(), head)
+			}
+			status := r.worker.Status()
+			if len(status.StoppedCustody) != len(tc.wantStopped) || status.Pending != tc.wantPending {
+				t.Fatalf("status %+v", status)
+			}
+			got := status.StoppedCustody[0]
+			wantCount := 1
+			if tc.scope == StopScopeIdentity {
+				wantCount = 2
+			}
+			if got.DeviceID != stopDeviceA || string(got.Lane) != tc.wantStopped[0] || got.Scope != tc.scope || got.Count != wantCount {
+				t.Fatalf("stopped custody %+v", got)
+			}
+			if !slices.Contains(status.Faults, faults.ReprovisioningRequired) || slices.Contains(status.Faults, faults.StoppedCustodyFull) ||
+				!status.Degraded || status.Blocked {
+				t.Fatalf("status %+v", status)
+			}
+			// Stopped, never archived or held, and sent exactly once.
+			if len(r.q.Incidents()) != 0 || r.q.Len() != 2 {
+				t.Fatalf("incidents %v, %d retained", r.q.Incidents(), r.q.Len())
+			}
+			if _, held := r.q.HoldFor(artifactID(ArtifactCheckpoint, r.cpE1)); held {
+				t.Fatal("the stopped entry was held")
+			}
+			// The 409 the stop rode on reports no refusal of the stopped head.
+			if status.LastError == "channel_permanent_refusal" || (tc.scope == StopScopeIdentity && status.LastError != "") {
+				t.Fatalf("last_error %q after the head moved into stopped custody", status.LastError)
+			}
+			if n := r.authority.times(payloadDigest(r.cpE1)); n != 1 {
+				t.Fatalf("cp-e1 sent %d times", n)
+			}
+			for _, entry := range status.Devices {
+				if entry.DeviceID == stopDeviceA && entry.Pending != tc.wantPending {
+					t.Fatalf("device entry %+v counts stopped custody", entry)
+				}
+			}
+			// A restart reads the same stopped custody back.
+			reopened := r.open([]string{stopDeviceA, stopDeviceB}, QueueOptions{})
+			s := reopened.statusSnapshot()
+			if len(s.stopped) != 1 || s.stopped[0] != got || s.pending != tc.wantPending || reopened.Len() != 2 {
+				t.Fatalf("after a restart %+v", s)
+			}
+		})
+	}
+}
+
+// TestNothingButAVerifiedStopWithItsDispositionMovesCustody holds the
+// negatives through the same real path: a stop whose MAC does not verify, one
+// naming a disposition the response does not carry, one under another
+// gateway's secret, one with no disposition at all, a stop for a device that
+// does not declare gateway-evidence-carriage/v1, and a disposition alone. None
+// moves custody. A response the stop makes unrecognised stages nothing and
+// backs off; a disposition alone is staged and the response's own outcome
+// applies.
+func TestNothingButAVerifiedStopWithItsDispositionMovesCustody(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		versioned []string
+		build     func(t *testing.T, r *stopRig, disposition []byte) ([]AuthorityArtifact, map[string]any)
+		staged    int
+		lastError string
+	}{
+		{"a stop whose MAC does not verify", []string{stopDeviceA}, func(t *testing.T, r *stopRig, d []byte) ([]AuthorityArtifact, map[string]any) {
+			stop := signedStop(t, stopSecret, map[string]any{"device_id": stopDeviceA, "scope": StopScopeIdentity, "anchor_epoch_id": testEpoch,
+				"artifact_digest": payloadDigest(r.cpE1), "disposition_digest": payloadDigest(d)})
+			stop["mac"] = "hmac-sha256:" + strings.Repeat("0", 64)
+			return []AuthorityArtifact{{Type: AuthorityEvidenceDisposition, Payload: d}}, stop
+		}, 0, "malformed_channel_response"},
+		{"an epoch stop widened to identity after the MAC", []string{stopDeviceA}, func(t *testing.T, r *stopRig, d []byte) ([]AuthorityArtifact, map[string]any) {
+			stop := signedStop(t, stopSecret, map[string]any{"device_id": stopDeviceA, "scope": StopScopeEpoch, "anchor_epoch_id": testEpoch,
+				"artifact_digest": payloadDigest(r.cpE1), "disposition_digest": payloadDigest(d)})
+			stop["scope"] = StopScopeIdentity
+			return []AuthorityArtifact{{Type: AuthorityEvidenceDisposition, Payload: d}}, stop
+		}, 0, "malformed_channel_response"},
+		{"a stop naming a disposition the response does not carry", []string{stopDeviceA}, func(t *testing.T, r *stopRig, d []byte) ([]AuthorityArtifact, map[string]any) {
+			stop := signedStop(t, stopSecret, map[string]any{"device_id": stopDeviceA, "scope": StopScopeIdentity, "anchor_epoch_id": testEpoch,
+				"artifact_digest": payloadDigest(r.cpE1), "disposition_digest": payloadDigest(stopDisposition(stopDeviceA, StopScopeEpoch))})
+			return []AuthorityArtifact{{Type: AuthorityEvidenceDisposition, Payload: d}}, stop
+		}, 0, "malformed_channel_response"},
+		{"a stop naming a disposition digest carried as another type", []string{stopDeviceA}, func(t *testing.T, r *stopRig, d []byte) ([]AuthorityArtifact, map[string]any) {
+			receipt := validReceiptBytes(stopDeviceA, 1, 1)
+			stop := signedStop(t, stopSecret, map[string]any{"device_id": stopDeviceA, "scope": StopScopeIdentity, "anchor_epoch_id": testEpoch,
+				"artifact_digest": payloadDigest(r.cpE1), "disposition_digest": payloadDigest(receipt)})
+			return []AuthorityArtifact{{Type: AuthorityDeliveryReceipt, Payload: receipt}}, stop
+		}, 0, "malformed_channel_response"},
+		{"a stop with no disposition", []string{stopDeviceA}, func(t *testing.T, r *stopRig, d []byte) ([]AuthorityArtifact, map[string]any) {
+			stop := signedStop(t, stopSecret, map[string]any{"device_id": stopDeviceA, "scope": StopScopeIdentity, "anchor_epoch_id": testEpoch,
+				"artifact_digest": payloadDigest(r.cpE1), "disposition_digest": payloadDigest(d)})
+			return nil, stop
+		}, 0, "malformed_channel_response"},
+		{"a stop MACed over another key_id", []string{stopDeviceA}, func(t *testing.T, r *stopRig, d []byte) ([]AuthorityArtifact, map[string]any) {
+			stop := signedStop(t, stopSecret, map[string]any{"device_id": stopDeviceA, "scope": StopScopeIdentity, "anchor_epoch_id": testEpoch,
+				"artifact_digest": payloadDigest(r.cpE1), "disposition_digest": payloadDigest(d), "key_id": "sha256:" + strings.Repeat("3", 64)})
+			return []AuthorityArtifact{{Type: AuthorityEvidenceDisposition, Payload: d}}, stop
+		}, 0, "malformed_channel_response"},
+		{"a stop under another gateway's secret", []string{stopDeviceA}, func(t *testing.T, r *stopRig, d []byte) ([]AuthorityArtifact, map[string]any) {
+			stop := signedStop(t, "another-gateways-ingest-secret-with-32-bytes", map[string]any{"device_id": stopDeviceA, "scope": StopScopeIdentity,
+				"anchor_epoch_id": testEpoch, "artifact_digest": payloadDigest(r.cpE1), "disposition_digest": payloadDigest(d)})
+			return []AuthorityArtifact{{Type: AuthorityEvidenceDisposition, Payload: d}}, stop
+		}, 0, "malformed_channel_response"},
+		{"a verified stop for a device that does not declare gateway-evidence-carriage/v1", nil, func(t *testing.T, r *stopRig, d []byte) ([]AuthorityArtifact, map[string]any) {
+			stop := signedStop(t, stopSecret, map[string]any{"device_id": stopDeviceA, "scope": StopScopeIdentity, "anchor_epoch_id": testEpoch,
+				"artifact_digest": payloadDigest(r.cpE1), "disposition_digest": payloadDigest(d)})
+			return []AuthorityArtifact{{Type: AuthorityEvidenceDisposition, Payload: d}}, stop
+		}, 0, "runtime_sink_unavailable"},
+		{"a disposition alone", []string{stopDeviceA}, func(t *testing.T, r *stopRig, d []byte) ([]AuthorityArtifact, map[string]any) {
+			return []AuthorityArtifact{{Type: AuthorityEvidenceDisposition, Payload: d}}, nil
+		}, 1, "channel_permanent_refusal"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newStopRig(t, tc.versioned, QueueOptions{})
+			disposition := stopDisposition(stopDeviceA, StopScopeIdentity)
+			artifacts, stop := tc.build(t, r, disposition)
+			r.run(http.StatusConflict, refusedWith(artifacts, stop))
+			status := r.worker.Status()
+			if len(status.StoppedCustody) != 0 || slices.Contains(status.Faults, faults.ReprovisioningRequired) || r.q.IsStopped(artifactID(ArtifactCheckpoint, r.cpE1)) {
+				t.Fatalf("custody moved: %+v", status)
+			}
+			if r.sink.Len() != tc.staged {
+				t.Fatalf("staged %d, want %d", r.sink.Len(), tc.staged)
+			}
+			if status.Pending != 2 || r.q.Len() != 2 {
+				t.Fatalf("pending %d, retained %d; want device A's two entries active", status.Pending, r.q.Len())
+			}
+			if status.LastError != tc.lastError {
+				t.Fatalf("last_error %q, want %q", status.LastError, tc.lastError)
+			}
+		})
+	}
+}
+
+// TestAStopBeyondTheBoundStillMovesCustody holds custody already accepted
+// moving into stopped custody whatever the bound: an identity stop over two
+// entries under a one-entry device bound moves both and raises
+// stopped_custody_full.
+func TestAStopBeyondTheBoundStillMovesCustody(t *testing.T) {
+	r := newStopRig(t, []string{stopDeviceA, stopDeviceB}, QueueOptions{StoppedDeviceMaxItems: 1, StoppedMaxItems: 10})
+	disposition := stopDisposition(stopDeviceA, StopScopeIdentity)
+	stop := signedStop(t, stopSecret, map[string]any{"device_id": stopDeviceA, "scope": StopScopeIdentity, "anchor_epoch_id": testEpoch,
+		"artifact_digest": payloadDigest(r.cpE1), "disposition_digest": payloadDigest(disposition)})
+	r.run(http.StatusConflict, refusedWith([]AuthorityArtifact{{Type: AuthorityEvidenceDisposition, Payload: disposition}}, stop))
+	status := r.worker.Status()
+	if len(status.StoppedCustody) != 1 || status.StoppedCustody[0].Count != 2 ||
+		!slices.Contains(status.Faults, faults.StoppedCustodyFull) || !slices.Contains(status.Faults, faults.ReprovisioningRequired) {
+		t.Fatalf("status %+v", status)
+	}
+}
+
+// stopIngress is a runtime ingress over a queue device A's epoch E1 is
+// stopped in, recording what it publishes and how many custody returns the
+// sink held at each publication.
+type stopIngress struct {
+	*RuntimeIngress
+	q    *DurableQueue
+	sink *DurableAuthoritySink
+	mu   sync.Mutex
+	acks []struct {
+		ack    outboundAck
+		staged int
+	}
+}
+
+func newStopIngress(t *testing.T, totalItems, deviceItems int) *stopIngress {
+	t.Helper()
+	q, err := OpenDurableQueue(QueueOptions{
+		Directory: filepath.Join(t.TempDir(), "outbound"), MaxItems: 100, MaxBytes: 1 << 24,
+		Devices: []string{stopDeviceA, stopDeviceB}, VersionedDevices: []string{stopDeviceA, stopDeviceB},
+		StoppedMaxItems: totalItems, StoppedDeviceMaxItems: deviceItems,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := q.ApplyStop(Stop{DeviceID: stopDeviceA, Scope: StopScopeEpoch, AnchorEpochID: testEpoch}); err != nil {
+		t.Fatal(err)
+	}
+	sink, err := OpenDurableAuthoritySink(QueueOptions{Directory: filepath.Join(t.TempDir(), "return"), MaxItems: 100, MaxBytes: 1 << 24})
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := custody.NewSigner("published-test-custody-secret-with-enough-entropy-0123456789")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := NewCourier(q, signer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	si := &stopIngress{q: q, sink: sink}
+	now := func() time.Time { return time.UnixMilli(1787000000900) }
+	h, err := NewRuntimeIngress(c, sink, testAckClock(t, now), func(_ context.Context, _ string, _ byte, _ bool, payload []byte) error {
+		var ack outboundAck
+		if err := json.Unmarshal(payload, &ack); err != nil {
+			t.Error(err)
+		}
+		si.mu.Lock()
+		si.acks = append(si.acks, struct {
+			ack    outboundAck
+			staged int
+		}{ack, sink.Len()})
+		si.mu.Unlock()
+		return nil
+	}, rigSecret, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	si.RuntimeIngress = h
+	return si
+}
+
+// TestAnAdmissionInAStoppedScopeThroughTheIngress drives later admissions
+// through the real runtime ingress into a device whose epoch is stopped. An
+// envelope in the scope enters stopped custody, never sendable, and its
+// custody acknowledgement is staged before queued is published; a checkpoint
+// in the scope publishes queued alone; an admission outside the scope is
+// active; and an admission beyond the device's stopped-custody bound receives
+// neither acknowledgement, no custody, and evicts nothing. The bound reached
+// is the device's in one case and the total in the other.
+func TestAnAdmissionInAStoppedScopeThroughTheIngress(t *testing.T) {
+	for _, bounds := range []struct {
+		name          string
+		total, device int
+	}{{"device bound", 10, 2}, {"total bound", 2, 10}} {
+		t.Run(bounds.name, func(t *testing.T) { testAdmissionInAStoppedScope(t, bounds.total, bounds.device) })
+	}
+}
+
+func testAdmissionInAStoppedScope(t *testing.T, total, device int) {
+	in := newStopIngress(t, total, device)
+	ctx := context.Background()
+	envelope := deviceEnvelope(stopDeviceA, 1)
+	if err := in.Handle(ctx, outboundTopic(stopDeviceA), carriageOf(stopDeviceA, ArtifactDeliveryEnvelope, envelope)); err != nil {
+		t.Fatal(err)
+	}
+	if !in.q.IsStopped(artifactID(ArtifactDeliveryEnvelope, envelope)) {
+		t.Fatal("the envelope in the stopped scope is not in stopped custody")
+	}
+	if _, ok := in.q.PeekLane(LaneKey{Device: stopDeviceA, Lane: LaneEvidence}); ok {
+		t.Fatal("a stopped admission is sendable")
+	}
+	if len(in.acks) != 1 || in.acks[0].ack.Outcome != "queued" || in.acks[0].staged != 1 {
+		t.Fatalf("acknowledgements %+v; want queued published after the custody acknowledgement was staged", in.acks)
+	}
+	checkpoint := deviceCheckpoint(stopDeviceA, 2)
+	if err := in.Handle(ctx, outboundTopic(stopDeviceA), carriageOf(stopDeviceA, ArtifactCheckpoint, checkpoint)); err != nil {
+		t.Fatal(err)
+	}
+	if len(in.acks) != 2 || in.acks[1].ack.Outcome != "queued" || in.acks[1].staged != 1 || !in.q.IsStopped(artifactID(ArtifactCheckpoint, checkpoint)) {
+		t.Fatalf("acknowledgements %+v; want the checkpoint stopped and queued alone", in.acks)
+	}
+	// At the bound now: the next in-scope admission gets nothing.
+	if !in.q.statusSnapshot().stoppedFull {
+		t.Fatal("stopped custody at its bound is not reported full")
+	}
+	over := deviceEnvelope(stopDeviceA, 3)
+	err := in.Handle(ctx, outboundTopic(stopDeviceA), carriageOf(stopDeviceA, ArtifactDeliveryEnvelope, over))
+	if !errors.Is(err, ErrStoppedCustodyFull) {
+		t.Fatalf("an admission beyond the bound = %v", err)
+	}
+	if len(in.acks) != 2 || in.sink.Len() != 1 || in.q.Len() != 2 {
+		t.Fatalf("beyond the bound: %d acknowledgements, %d custody returns, %d retained", len(in.acks), in.sink.Len(), in.q.Len())
+	}
+	// Outside the scope: another epoch of the same device is active.
+	active := fmt.Appendf(nil, `{"v":1,"anchor_epoch_id":%q,"device_id":%q,"local_seq":4,"signature":"ed25519:opaque"}`, otherEpoch, stopDeviceA)
+	if err := in.Handle(ctx, outboundTopic(stopDeviceA), carriageOf(stopDeviceA, ArtifactDeliveryEnvelope, active)); err != nil {
+		t.Fatal(err)
+	}
+	if head, ok := in.q.PeekLane(LaneKey{Device: stopDeviceA, Lane: LaneEvidence}); !ok || !bytes.Equal(head.Payload, active) {
+		t.Fatal("an admission outside the stopped scope is not sendable")
+	}
+}
+
+// TestADispositionIsForwardedByteForByteAndRetiredOnce stages a disposition
+// for a device that declares gateway-evidence-carriage/v1, carries it to the
+// runtime on the inbound route unchanged under its own artifact type, retires
+// it on the runtime's applied acknowledgement, and never stages it again when
+// a later response repeats it.
+func TestADispositionIsForwardedByteForByteAndRetiredOnce(t *testing.T) {
+	sink, err := OpenDurableAuthoritySink(QueueOptions{
+		Directory: filepath.Join(t.TempDir(), "return"), MaxItems: 10, MaxBytes: 1 << 24, VersionedDevices: []string{stopDeviceA},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	disposition := stopDisposition(stopDeviceA, "artifact")
+	artifact := AuthorityArtifact{Type: AuthorityEvidenceDisposition, DeviceID: stopDeviceA, Payload: disposition}
+	if err := sink.Store(context.Background(), artifact); err != nil {
+		t.Fatal(err)
+	}
+	now := func() time.Time { return time.UnixMilli(1787000001000) }
+	var published [][]byte
+	publisher, err := NewReturnPublisher(sink, testAckClock(t, now), func(_ context.Context, topic string, _ byte, _ bool, payload []byte) error {
+		if want, _ := contracts.EvidenceInboundTopic(stopDeviceA); topic != want {
+			t.Errorf("published on %s", topic)
+		}
+		published = append(published, payload)
+		return nil
+	}, rigSecret, "", now, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := publisher.publishDeviceHead(context.Background(), stopDeviceA); err != nil || len(published) != 1 {
+		t.Fatalf("published %d: %v", len(published), err)
+	}
+	var inbound struct {
+		DeviceID     string          `json:"device_id"`
+		ArtifactType string          `json:"artifact_type"`
+		Artifact     json.RawMessage `json:"artifact"`
+	}
+	if err := json.Unmarshal(published[0], &inbound); err != nil {
+		t.Fatal(err)
+	}
+	if inbound.DeviceID != stopDeviceA || inbound.ArtifactType != "evidence_disposition" || !bytes.Equal(inbound.Artifact, disposition) {
+		t.Fatalf("carried %s; want the disposition's exact bytes", published[0])
+	}
+	digest := sha256.Sum256(disposition)
+	ack := inboundAck{
+		DeviceID: stopDeviceA, ArtifactType: "evidence_disposition", ArtifactDigest: "sha256:" + hex.EncodeToString(digest[:]),
+		Outcome: "applied", AcknowledgedAtMS: now().UnixMilli(),
+	}
+	auth, err := mqttauth.Sign(ack, contracts.EvidenceInboundAckMessageType, stopDeviceA, "", now().UnixMilli(), rigSecret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ack.Auth = &auth
+	raw, _ := json.Marshal(ack)
+	topic, _ := contracts.EvidenceInboundAckTopic(stopDeviceA)
+	if err := publisher.HandleAck(topic, raw); err != nil {
+		t.Fatal(err)
+	}
+	if sink.Len() != 0 {
+		t.Fatal("the applied disposition was not retired")
+	}
+	if err := sink.Store(context.Background(), artifact); err != nil || sink.Len() != 0 {
+		t.Fatalf("a repeated disposition was staged again: %v, %d", err, sink.Len())
+	}
+	// The ledger holds it under its own record type, read back on open.
+	reopened, err := OpenDurableAuthoritySink(QueueOptions{Directory: sink.queue.dir, MaxItems: 10, MaxBytes: 1 << 24, VersionedDevices: []string{stopDeviceA}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reopened.staged.has(stopDeviceA, newStagedKey(stagedDisposition, disposition)) {
+		t.Fatal("the reopened ledger lost the disposition")
+	}
+}
+
+// TestAStoppedEntryIsNeverRetiredArchivedOrHeld holds the queue's own refusal,
+// whatever the caller: an entry in stopped custody cannot be removed, archived
+// or held, and stays queued unchanged.
+func TestAStoppedEntryIsNeverRetiredArchivedOrHeld(t *testing.T) {
+	q, err := OpenDurableQueue(QueueOptions{
+		Directory: filepath.Join(t.TempDir(), "outbound"), MaxItems: 10, MaxBytes: 1 << 24,
+		Devices: []string{stopDeviceA}, VersionedDevices: []string{stopDeviceA},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cp := deviceCheckpoint(stopDeviceA, 1)
+	queued, err := q.Enqueue(ArtifactCheckpoint, cp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := q.ApplyStop(Stop{DeviceID: stopDeviceA, Scope: StopScopeIdentity, AnchorEpochID: testEpoch}); err != nil {
+		t.Fatal(err)
+	}
+	digest := payloadDigest(cp)
+	if err := q.Remove(queued.ID); !errors.Is(err, errEntryStopped) {
+		t.Fatalf("Remove = %v", err)
+	}
+	if err := q.Archive(queued.ID, Retention{ArtifactDigest: digest, ArtifactType: ArtifactCheckpoint, DeviceID: stopDeviceA,
+		AnchorEpochID: testEpoch, RefusalStatus: http.StatusConflict, Reason: "conflict"}); !errors.Is(err, errEntryStopped) {
+		t.Fatalf("Archive = %v", err)
+	}
+	if err := q.Hold(HoldRecord{QueueRecord: queued.ID, ArtifactDigest: digest, ArtifactType: ArtifactCheckpoint,
+		RefusalStatus: http.StatusConflict, Reason: "conflict", FirstHeldAtMS: 1}); !errors.Is(err, errEntryStopped) {
+		t.Fatalf("Hold = %v", err)
+	}
+	if _, held := q.HoldFor(queued.ID); held || q.Len() != 1 || len(q.Incidents()) != 0 || !q.IsStopped(queued.ID) {
+		t.Fatalf("held %v, %d retained, incidents %v", held, q.Len(), q.Incidents())
+	}
+}
