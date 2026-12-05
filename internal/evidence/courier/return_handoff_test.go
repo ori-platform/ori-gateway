@@ -373,11 +373,13 @@ func TestAStaleDecisionNeverReplacesAnotherHeadsHold(t *testing.T) {
 	r.carriedAgain(r.stateChange(), next)
 }
 
-// TestARetiredHeldEntryStagedAgainIsCarried holds the head, retires it on a
-// later applied decision, and stages the same bytes again, which the queue
-// files under the same content-derived ID. The new entry carries no hold and
-// is carried on the retry interval.
-func TestARetiredHeldEntryStagedAgainIsCarried(t *testing.T) {
+// TestARetiredHeldEntryQueuedAgainIsCarried holds the head and retires it on
+// a later applied decision. The sink never stages those bytes again: staging
+// is idempotent by digest for the life of the identity (evidence-transport/v2).
+// A record the queue files again under the same content-derived ID, as a
+// custody acknowledgement can be, carries no hold and is carried on the retry
+// interval.
+func TestARetiredHeldEntryQueuedAgainIsCarried(t *testing.T) {
 	r := newReturnRig(t)
 	if err := r.handle(rigTopic, r.decision(rigDevice, "refused", "unknown_key", nil)); err != nil {
 		t.Fatal(err)
@@ -388,11 +390,14 @@ func TestARetiredHeldEntryStagedAgainIsCarried(t *testing.T) {
 	}
 	if err := r.sink.Store(context.Background(), AuthorityArtifact{
 		Type: AuthorityDeliveryReceipt, DeviceID: rigDevice, Payload: r.artifact,
-	}); err != nil {
+	}); err != nil || r.sink.Len() != 0 {
+		t.Fatalf("staging the retired receipt again = %v with %d queued, want nothing staged", err, r.sink.Len())
+	}
+	if _, err := r.sink.queue.enqueue(artifactDeliveryReceipt, r.artifact); err != nil {
 		t.Fatal(err)
 	}
 	if head, ok := r.sink.queue.Peek(); !ok || head.ID != r.headID {
-		t.Fatal("the restaged bytes were not filed under the retired entry's ID")
+		t.Fatal("the queued bytes were not filed under the retired entry's ID")
 	}
 	r.carriedAgain(r.interval(), r.artifact)
 }

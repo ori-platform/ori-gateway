@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	canonicaljson "github.com/ori-platform/ori-canonicaljson"
@@ -24,11 +25,16 @@ var (
 // from outbound evidence. Store returning nil is the durability boundary the
 // delivery worker requires before retiring its outbound entry.
 type DurableAuthoritySink struct {
-	queue *DurableQueue
+	queue  *DurableQueue
+	staged *stagedLedger
+	// stageMu makes an authority artifact's ledger check, enqueue and record
+	// one step, so a copy staged on one lane cannot be retired and then
+	// queued again by the same artifact arriving on another.
+	stageMu sync.Mutex
 }
 
 func OpenDurableAuthoritySink(opts QueueOptions) (*DurableAuthoritySink, error) {
-	queue, err := openDurableQueue(opts)
+	queue, err := openDurableQueue(opts, true)
 	if err != nil {
 		return nil, err
 	}
@@ -37,7 +43,24 @@ func OpenDurableAuthoritySink(opts QueueOptions) (*DurableAuthoritySink, error) 
 			return nil, fmt.Errorf("evidence: authority return queue contains an outbound artifact")
 		}
 	}
-	return &DurableAuthoritySink{queue: queue}, nil
+	staged, err := openStagedLedger(queue.dir)
+	if err != nil {
+		return nil, err
+	}
+	// Every queued authority artifact is staged. One whose ledger record a
+	// crash lost, between its durable enqueue and its record, is recorded
+	// before anything is forwarded, so its retirement cannot erase it.
+	for _, id := range queue.order {
+		record := queue.entries[id]
+		kind, ok := stagedKind(record.Type)
+		if !ok {
+			continue
+		}
+		if err := staged.record(recordDevice(record.Payload), newStagedKey(kind, record.Payload)); err != nil {
+			return nil, err
+		}
+	}
+	return &DurableAuthoritySink{queue: queue, staged: staged}, nil
 }
 
 func (s *DurableAuthoritySink) Store(_ context.Context, artifact AuthorityArtifact) error {
@@ -86,7 +109,29 @@ func (s *DurableAuthoritySink) Store(_ context.Context, artifact AuthorityArtifa
 	if len(canonical) > contracts.MaxAuthorityArtifactBytes {
 		return errAuthorityArtifactOverMaximum
 	}
-	_, err = s.queue.enqueue(kind, artifact.Payload)
+	// Staging is idempotent by digest for the life of the identity
+	// (evidence-transport/v2): an authority artifact already staged, even one
+	// since retired on the runtime's acknowledgement, is neither queued nor
+	// forwarded again. It is queued before it is recorded, so a crash between
+	// the two leaves it queued and recorded at the next open.
+	staged, ledgered := stagedKind(kind)
+	var key stagedKey
+	if ledgered {
+		s.stageMu.Lock()
+		defer s.stageMu.Unlock()
+		key = newStagedKey(staged, artifact.Payload)
+		if s.staged.has(artifact.DeviceID, key) {
+			return nil
+		}
+	}
+	if _, err = s.queue.enqueue(kind, artifact.Payload); err != nil {
+		return err
+	}
+	if !ledgered {
+		return nil
+	}
+	err = s.staged.record(artifact.DeviceID, key)
+	s.queue.noteStore(err)
 	return err
 }
 

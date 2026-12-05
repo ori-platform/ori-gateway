@@ -205,19 +205,29 @@ func (c *HTTPChannel) Deliver(ctx context.Context, artifact QueuedArtifact) (Del
 	if wire.Outcome != "accepted" || wire.Reason != "" || wire.Retriable || wire.ArtifactDigest != artifactDigest {
 		return DeliveryResult{}, unrecognised("malformed acceptance")
 	}
-	authority := make([]AuthorityArtifact, 0, len(wire.AuthorityArtifacts))
-	for _, returned := range wire.AuthorityArtifacts {
-		kind := AuthorityArtifactType(returned.ArtifactType)
+	authority, err := decodeAuthorityArtifacts(wire.AuthorityArtifacts)
+	if err != nil {
+		return DeliveryResult{}, err
+	}
+	return DeliveryResult{Accepted: true, AuthorityArtifacts: authority}, nil
+}
+
+// decodeAuthorityArtifacts decodes a response's authority_artifacts to their
+// exact bytes, in order.
+func decodeAuthorityArtifacts(returned []channelAuthorityArtifact) ([]AuthorityArtifact, error) {
+	authority := make([]AuthorityArtifact, 0, len(returned))
+	for _, entry := range returned {
+		kind := AuthorityArtifactType(entry.ArtifactType)
 		if !validAuthorityArtifactType(kind) {
-			return DeliveryResult{}, unrecognised("unknown authority artifact type")
+			return nil, unrecognised("unknown authority artifact type")
 		}
-		payload, err := base64.StdEncoding.Strict().DecodeString(returned.ArtifactB64)
+		payload, err := base64.StdEncoding.Strict().DecodeString(entry.ArtifactB64)
 		if err != nil || len(payload) == 0 {
-			return DeliveryResult{}, unrecognised("malformed authority artifact bytes")
+			return nil, unrecognised("malformed authority artifact bytes")
 		}
 		authority = append(authority, AuthorityArtifact{Type: kind, Payload: payload})
 	}
-	return DeliveryResult{Accepted: true, AuthorityArtifacts: authority}, nil
+	return authority, nil
 }
 
 func unrecognised(detail string) error {
@@ -243,8 +253,21 @@ func refusedDeliveryResult(resp *http.Response, wire channelResponse, artifactDi
 		// it. Every other refusal here is authenticated and bound to the digest.
 		digestBound := wire.ArtifactDigest == artifactDigest ||
 			(resp.StatusCode == http.StatusBadRequest && wire.ArtifactDigest == "")
-		if wire.Outcome != "refused" || !digestBound || len(wire.AuthorityArtifacts) != 0 {
+		if wire.Outcome != "refused" || !digestBound {
 			return DeliveryResult{}, unrecognised("malformed refusal")
+		}
+		// The device's return set rides on an authenticated refusal that
+		// passed device authorisation: never on an unauthenticated 400,
+		// which carries no digest, nor on a 403, which failed it.
+		if len(wire.AuthorityArtifacts) != 0 {
+			if wire.ArtifactDigest == "" || resp.StatusCode == http.StatusForbidden {
+				return DeliveryResult{}, unrecognised("malformed refusal")
+			}
+			authority, err := decodeAuthorityArtifacts(wire.AuthorityArtifacts)
+			if err != nil {
+				return DeliveryResult{}, err
+			}
+			result.AuthorityArtifacts = authority
 		}
 	case http.StatusUnauthorized:
 		if wire.Outcome != "refused" || wire.ArtifactDigest != "" || len(wire.AuthorityArtifacts) != 0 {

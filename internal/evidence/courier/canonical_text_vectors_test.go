@@ -181,20 +181,6 @@ var returnPathCompatibilityPin = vectorPin{
 	Observed:    "not replayed: the courier does not read a device's declared carriage contract, keep an artifact its contract cannot carry outside every lane, raise return_path_incompatible, move an entry a changed declaration cannot carry out of its lane, or count kept artifacts toward the return store's capacity",
 }
 
-// returnPathResponseSetSequence is the one sequence that also needs a bound
-// on staging an authority response's artifacts, which waits on the refusal
-// return set.
-const returnPathResponseSetSequence = "a response that cannot be kept leaves its lane entry unadvanced and retried, and another device is unaffected"
-
-// returnPathSequencePin is the pin of an unreplayed sequence.
-func returnPathSequencePin(name string) vectorPin {
-	pin := returnPathCompatibilityPin
-	if name == returnPathResponseSetSequence {
-		pin.Observed += "; it also needs response-set staging when the return store cannot keep a response's artifacts, which waits on missing_requirement:refusal-return-set"
-	}
-	return pin
-}
-
 var returnPathSequenceNames = []string{
 	"a mixed site: legacy device A never acknowledges and device B still receives its receipt and confirmation",
 	"a disposition for a legacy device is kept outside its lane and raises return_path_incompatible",
@@ -241,7 +227,7 @@ func TestReturnPathSequencesArePinned(t *testing.T) {
 		if replayed[s.Name] {
 			continue
 		}
-		pin := returnPathSequencePin(s.Name)
+		pin := returnPathCompatibilityPin
 		t.Logf("expected failure, %s (%s): %s: %s", pin.Requirement, pin.Issue, s.Name, pin.Observed)
 	}
 	for name := range listed {

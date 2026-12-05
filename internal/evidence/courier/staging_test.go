@@ -19,15 +19,19 @@ import (
 // stagingSink is an authority sink whose durable write can be made to fail
 // and then recover while the worker runs.
 type stagingSink struct {
-	mu     sync.Mutex
-	fail   bool
+	mu   sync.Mutex
+	fail bool
+	// failAt fails the failAt'th write once, counting from 1.
+	failAt int
+	calls  int
 	stored []AuthorityArtifact
 }
 
 func (s *stagingSink) Store(_ context.Context, artifact AuthorityArtifact) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.fail {
+	s.calls++
+	if s.fail || s.calls == s.failAt {
 		return errors.New("the staging store refused the write")
 	}
 	s.stored = append(s.stored, artifact)
@@ -38,6 +42,16 @@ func (s *stagingSink) setFail(fail bool) {
 	s.mu.Lock()
 	s.fail = fail
 	s.mu.Unlock()
+}
+
+func (s *stagingSink) types() []AuthorityArtifactType {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]AuthorityArtifactType, 0, len(s.stored))
+	for _, artifact := range s.stored {
+		out = append(out, artifact.Type)
+	}
+	return out
 }
 
 func (s *stagingSink) count() int {
@@ -109,34 +123,30 @@ func TestAnAcceptanceIsNotRetiredUntilItsReturnedArtifactsAreStaged(t *testing.T
 	}
 }
 
-// targetedPins are the targeted cases beside the corpus that this gateway does
-// not yet satisfy.
-var targetedPins = map[string]vectorPin{
-	"a 422 unknown_key carrying a return set stages it, then waits for a handoff": {
-		Requirement: "missing_requirement:refusal-return-set",
-		Issue:       "https://github.com/ori-platform/ori-gateway/issues/102",
-		Observed:    "state backing_off, 0 staged, 1 queued; want waiting_handoff, 1 staged, 1 queued",
-	},
+// refusalWithReturnSet is an authenticated refusal of digest carrying the
+// given authority artifacts in order.
+func refusalWithReturnSet(status int, reason, digest string, artifacts ...AuthorityArtifact) *http.Response {
+	entries := make([]string, 0, len(artifacts))
+	for _, artifact := range artifacts {
+		entries = append(entries, fmt.Sprintf(`{"artifact_type":%q,"artifact_b64":%q}`, artifact.Type, base64Std(artifact.Payload)))
+	}
+	body := fmt.Sprintf(`{"v":1,"outcome":"refused","reason":%q,"retriable":false,"artifact_digest":%q,"authority_artifacts":[%s]}`,
+		reason, digest, strings.Join(entries, ","))
+	return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": []string{"application/json"}},
+		Body: io.NopCloser(strings.NewReader(body))}
 }
 
-// TestARefusalStagesItsReturnSetBeforeItsPolicyApplies covers a rule the
-// refusal-policy corpus does not: evidence-transport/v2 carries authority
-// artifacts on any response and requires every one to be durably staged
-// before the response is acted on. A 422 unknown_key carrying a receipt must
-// stage it, then keep the envelope for the next handoff.
-func TestARefusalStagesItsReturnSetBeforeItsPolicyApplies(t *testing.T) {
-	const name = "a 422 unknown_key carrying a return set stages it, then waits for a handoff"
-	checkPinsExist(t, targetedPins, []string{name})
-	const device = "site-a-edge-01"
-	payload := deviceEnvelope(device, 1)
+// returnSetRig runs a worker over one queued envelope whose every attempt is
+// answered by respond.
+func returnSetRig(t *testing.T, sink AuthoritySink, retry time.Duration, respond func(digest string) *http.Response) (*DeliveryWorker, *DurableQueue, *runningWorker) {
+	t.Helper()
+	payload := deviceEnvelope("site-a-edge-01", 1)
 	digest := payloadDigest(payload)
-	refused := "refused"
 	channel, err := NewHTTPChannel(HTTPChannelOptions{
 		Endpoint: fakeAuthorityURL, ClientID: "site-a-gateway",
 		Secret: "evidence-ingest-secret-with-at-least-32-bytes",
 		HTTPClient: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
-			return vectorHTTPResponse(http.StatusUnprocessableEntity, "json", &refused, "unknown_key", true, false,
-				"", digest, nil, validReceiptBytes(device, 1, 1)), nil
+			return respond(digest), nil
 		})},
 	})
 	if err != nil {
@@ -146,23 +156,146 @@ func TestARefusalStagesItsReturnSetBeforeItsPolicyApplies(t *testing.T) {
 	if _, err := q.Enqueue(ArtifactDeliveryEnvelope, payload); err != nil {
 		t.Fatal(err)
 	}
-	sink := &stagingSink{}
 	worker, err := NewDeliveryWorker(q, channel, sink, DeliveryWorkerOptions{
-		RetryInterval: time.Hour, BlockedReminderInterval: time.Hour, Logger: slog.New(slog.DiscardHandler),
+		RetryInterval: retry, BlockedReminderInterval: time.Hour, Logger: slog.New(slog.DiscardHandler),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	running := startWorker(t, worker)
+	return worker, q, startWorker(t, worker)
+}
+
+// TestARefusalStagesItsReturnSetBeforeItsPolicyApplies: evidence-transport/v2
+// carries the device's return set on an authenticated refusal that passed
+// device authorisation, and requires every artifact to be durably staged
+// before the response is acted on. A 422 unknown_key carrying a receipt
+// stages it, then keeps the envelope for the next handoff.
+func TestARefusalStagesItsReturnSetBeforeItsPolicyApplies(t *testing.T) {
+	const device = "site-a-edge-01"
+	receipt := AuthorityArtifact{Type: AuthorityDeliveryReceipt, Payload: validReceiptBytes(device, 1, 1)}
+	sink := &stagingSink{}
+	worker, q, running := returnSetRig(t, sink, time.Hour, func(digest string) *http.Response {
+		return refusalWithReturnSet(http.StatusUnprocessableEntity, "unknown_key", digest, receipt)
+	})
 	waitFor(t, "the refusal", func() bool { return worker.Status().LastError != "" })
 	running.stop()
 	entry, _ := laneState(worker, device)
-	observed := ""
 	if entry.State != DeviceWaitingHandoff || sink.count() != 1 || q.Len() != 1 {
-		observed = fmt.Sprintf("state %s, %d staged, %d queued; want waiting_handoff, 1 staged, 1 queued",
-			entry.State, sink.count(), q.Len())
+		t.Fatalf("state %s, %d staged, %d queued; want waiting_handoff, 1 staged, 1 queued", entry.State, sink.count(), q.Len())
 	}
-	checkPin(t, targetedPins, name, observed)
+	if got := worker.Status().LastError; got != "channel_receiver_state_refusal" {
+		t.Fatalf("last_error = %s, want channel_receiver_state_refusal", got)
+	}
+}
+
+// TestAReturnSetStagedInPartIsCompletedByTheNextAttempt: when artifact N of a
+// refusal's return set cannot be staged, the artifacts before it stay staged,
+// the envelope stays queued and backs off as an unrecognised outcome, and no
+// refusal transition follows. The next attempt stages what remains, and only
+// then is the refusal applied.
+func TestAReturnSetStagedInPartIsCompletedByTheNextAttempt(t *testing.T) {
+	const device = "site-a-edge-01"
+	receipt := AuthorityArtifact{Type: AuthorityDeliveryReceipt, Payload: validReceiptBytes(device, 1, 1)}
+	confirmation := AuthorityArtifact{Type: AuthorityEpochConfirmation, Payload: validEpochConfirmationBytes(device)}
+	sink := &stagingSink{failAt: 2}
+	worker, q, running := returnSetRig(t, sink, 200*time.Millisecond, func(digest string) *http.Response {
+		return refusalWithReturnSet(http.StatusUnprocessableEntity, "unknown_key", digest, receipt, confirmation)
+	})
+	waitFor(t, "the staging failure", func() bool { return worker.Status().LastError != "" })
+	entry, _ := laneState(worker, device)
+	if entry.State != DeviceBackingOff || q.Len() != 1 || worker.Status().LastError != "runtime_sink_unavailable" {
+		t.Fatalf("after artifact 2 failed: state %s, %d queued, last_error %s; want backing_off, 1 queued, runtime_sink_unavailable",
+			entry.State, q.Len(), worker.Status().LastError)
+	}
+	if staged := sink.types(); len(staged) != 1 || staged[0] != AuthorityDeliveryReceipt {
+		t.Fatalf("staged %v, want the receipt before the failure kept", staged)
+	}
+	waitFor(t, "the refusal applied after staging completes", func() bool {
+		entry, _ := laneState(worker, device)
+		return entry.State == DeviceWaitingHandoff
+	})
+	running.stop()
+	if staged := sink.types(); len(staged) < 2 || staged[len(staged)-1] != AuthorityEpochConfirmation {
+		t.Fatalf("staged %v, want the confirmation staged by the next attempt", staged)
+	}
+	if q.Len() != 1 {
+		t.Fatal("a refusal retired the envelope")
+	}
+}
+
+// TestAHoldFollowsOnlyAStagedReturnSet: a 507 retention_capacity_exhausted
+// carrying a return set that cannot be staged is not held; it backs off as an
+// unrecognised outcome, writes no hold, and is held once the retry stages it.
+func TestAHoldFollowsOnlyAStagedReturnSet(t *testing.T) {
+	const device = "site-a-edge-01"
+	receipt := AuthorityArtifact{Type: AuthorityDeliveryReceipt, Payload: validReceiptBytes(device, 1, 1)}
+	sink := &stagingSink{fail: true}
+	worker, q, running := returnSetRig(t, sink, 200*time.Millisecond, func(digest string) *http.Response {
+		return refusalWithReturnSet(http.StatusInsufficientStorage, "retention_capacity_exhausted", digest, receipt)
+	})
+	waitFor(t, "the staging failure", func() bool { return worker.Status().LastError != "" })
+	entry, _ := laneState(worker, device)
+	head, _ := q.Peek()
+	if _, held := q.HoldFor(head.ID); entry.State != DeviceBackingOff || entry.Held != nil || held {
+		t.Fatalf("state %s, held %+v, hold record %v; want backing off and no hold", entry.State, entry.Held, held)
+	}
+	sink.setFail(false)
+	waitFor(t, "the hold after staging", func() bool {
+		entry, _ := laneState(worker, device)
+		return entry.State == DeviceHeld
+	})
+	running.stop()
+	if sink.count() != 1 || q.Len() != 1 || worker.Status().LastError != "channel_capacity_exhausted" {
+		t.Fatalf("%d staged, %d queued, last_error %s; want 1, 1, channel_capacity_exhausted",
+			sink.count(), q.Len(), worker.Status().LastError)
+	}
+}
+
+// TestAReturnSetRidesOnlyOnAnAuthorisedRefusal decodes the return set on every
+// authenticated refusal that passed device authorisation, and refuses one on
+// an unauthenticated 400, which carries no digest, and on a 403, which failed
+// device authorisation, as a malformed response.
+func TestAReturnSetRidesOnlyOnAnAuthorisedRefusal(t *testing.T) {
+	const device = "site-a-edge-01"
+	payload := deviceEnvelope(device, 1)
+	digest := payloadDigest(payload)
+	receipt := AuthorityArtifact{Type: AuthorityDeliveryReceipt, Payload: validReceiptBytes(device, 1, 1)}
+	for _, tc := range []struct {
+		status        int
+		reason, bound string
+		carried       bool
+	}{
+		{http.StatusBadRequest, "malformed", digest, true},
+		{http.StatusConflict, "conflict", digest, true},
+		{http.StatusUnprocessableEntity, "unknown_key", digest, true},
+		{http.StatusInsufficientStorage, "retention_capacity_exhausted", digest, true},
+		{http.StatusBadRequest, "malformed", "", false},
+		{http.StatusForbidden, "forbidden", digest, false},
+	} {
+		t.Run(fmt.Sprintf("%d %q", tc.status, tc.bound), func(t *testing.T) {
+			channel, err := NewHTTPChannel(HTTPChannelOptions{
+				Endpoint: fakeAuthorityURL, ClientID: "site-a-gateway",
+				Secret: "evidence-ingest-secret-with-at-least-32-bytes",
+				HTTPClient: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+					return refusalWithReturnSet(tc.status, tc.reason, tc.bound, receipt), nil
+				})},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, err := channel.Deliver(context.Background(), QueuedArtifact{Type: ArtifactDeliveryEnvelope, Payload: payload})
+			if !tc.carried {
+				if !errors.Is(err, ErrUnrecognisedOutcome) {
+					t.Fatalf("Deliver = %+v, %v; want an unrecognised outcome", result, err)
+				}
+				return
+			}
+			if err != nil || result.Accepted || result.RefusalStatus != tc.status || len(result.AuthorityArtifacts) != 1 ||
+				string(result.AuthorityArtifacts[0].Payload) != string(receipt.Payload) {
+				t.Fatalf("Deliver = %+v, %v; want the refusal with its return set", result, err)
+			}
+		})
+	}
 }
 
 // TestADispositionTheCourierCannotCarryDiscardsNothing holds the boundary a
