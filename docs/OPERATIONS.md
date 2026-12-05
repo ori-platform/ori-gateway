@@ -886,6 +886,45 @@ same 30 seconds.
   exports still complete point to another client publishing on runtime topics;
   check the broker's ACLs.
 
+### Encrypted exports refused
+
+With `gateway.encryption.enabled`, a sensitive export page (`sensor_history`,
+`action_log`, `reasoning_log`, `tier_c_decision_log`) is opened only in
+gateway-api/v2's `ori.gateway_export.v1` format, under the secret whose
+`key_id` it names.
+
+- `WARN runtime export response refused; export failed`, with the
+  `device_id`, `export_type`, `request_id` and a `reason`; the export fails
+  and the next refresh or report asks again under new requests:
+  - `export_format_unknown`: the page is not in this format. A runtime that
+    still seals in the earlier `scheme` envelope causes it; update the
+    runtime.
+  - `export_key_unknown`: the page names a `key_id` neither the gateway's
+    current nor its previous secret derives. The two sides hold different
+    secrets, or the runtime rotated to a secret the gateway lacks.
+  - `export_encoding_malformed`, `export_destination_mismatch`,
+    `export_decryption_failed`: the page is malformed, was sealed for another
+    request, export type or device, or does not open under the key it names.
+    A misbehaving runtime, or another client publishing on runtime topics,
+    causes it; check the runtime and the broker's ACLs.
+- `WARN runtime export response refused under the payload member rule`, with
+  a `reason`: the opened page is not one JSON reading. It is dropped and the
+  request keeps waiting until its bound.
+
+No line carries a key, secret, nonce, ciphertext or plaintext.
+
+**Upgrading to this format.** A page sealed in the earlier envelope, whether
+in flight or held by the broker when the gateway is upgraded, is refused as
+`export_format_unknown` and fails its export; the next export asks again.
+Ship the gateway and the runtime in the same site update, so exports do not
+fail between the two. Before upgrading either side, check the shared secret:
+with encryption enabled, a current or previous secret that holds fewer than 32
+bytes once surrounding white space is removed, or holds any of U+001C to
+U+001F, stops the gateway at startup (`cannot key export encryption`), and the
+runtime refuses it too. Replace such a secret on both sides before the
+upgrade, from a CSPRNG with at least 256 bits of entropy (for example
+`openssl rand -base64 32`).
+
 ## A runtime's health export reads unknown
 
 The gateway reads the severity of a runtime's `health` export, for site health

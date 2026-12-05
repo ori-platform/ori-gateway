@@ -74,7 +74,7 @@ type MQTTClient struct {
 	authRequested       bool
 	encryptionRequested bool
 	verifier            *mqttauth.Verifier
-	encryptor           *mqttauth.Encryptor
+	opener              *mqttauth.ExportOpener
 	optionErr           error
 	now                 func() time.Time
 	pacer               *exportPacer
@@ -189,16 +189,19 @@ func WithLogger(log *slog.Logger) MQTTClientOption {
 	}
 }
 
-// WithMessageEncryption enables AES-GCM decryption for sensitive runtime export responses.
-func WithMessageEncryption(sharedSecret string) MQTTClientOption {
+// WithMessageEncryption opens sensitive runtime export responses sealed in
+// gateway-api/v2's ori.gateway_export.v1 format under the current shared
+// secret or, unless previousSharedSecret is empty once trimmed, the previous
+// one. The client never seals.
+func WithMessageEncryption(sharedSecret string, previousSharedSecret string) MQTTClientOption {
 	return func(c *MQTTClient) {
 		c.encryptionRequested = true
-		encryptor, err := mqttauth.NewEncryptor(sharedSecret)
+		opener, err := mqttauth.NewExportOpener(sharedSecret, previousSharedSecret)
 		if err != nil {
 			c.optionErr = fmt.Errorf("message encryption: %w", err)
 			return
 		}
-		c.encryptor = encryptor
+		c.opener = opener
 	}
 }
 
@@ -247,10 +250,10 @@ func NewMQTTClient(b mqttBroker, opts ...MQTTClientOption) (*MQTTClient, error) 
 	if client.authRequested && client.verifier == nil {
 		return nil, fmt.Errorf("runtimeclient: invalid message auth configuration")
 	}
-	if client.encryptionRequested && client.encryptor == nil {
+	if client.encryptionRequested && client.opener == nil {
 		return nil, fmt.Errorf("runtimeclient: invalid message encryption configuration")
 	}
-	if client.encryptor != nil && client.verifier == nil {
+	if client.opener != nil && client.verifier == nil {
 		return nil, fmt.Errorf("runtimeclient: message encryption requires message auth")
 	}
 	return client, nil
@@ -734,13 +737,21 @@ func (c *MQTTClient) encodeRequest(req exportRequest) ([]byte, error) {
 func (c *MQTTClient) decodeResponsePayload(decoded map[string]any, req exportRequest) (exportResponse, error) {
 
 	if isSensitiveExport(req.ExportType) {
-		if c.encryptor != nil {
-			if encrypted, _ := decoded["encrypted"].(bool); !encrypted {
-				return exportResponse{}, fmt.Errorf("runtimeclient: sensitive export response is not encrypted")
+		if c.opener != nil {
+			// Opened under gateway-api/v2 Export Encryption. A refusal at
+			// orders 1 to 5 or 7 fails the export and is logged with its
+			// reason alone; one at order 6 is a member rule refusal, which
+			// the caller drops.
+			plain, err := c.opener.Open(decoded, mqttauth.ExportDestination{
+				DeviceID: req.DeviceID, RequestID: req.RequestID, ExportType: req.ExportType,
+			})
+			if refused, ok := errors.AsType[*mqttauth.ExportRefusal](err); ok {
+				c.warn("runtime export response refused; export failed",
+					"device_id", req.DeviceID, "export_type", req.ExportType, "request_id", req.RequestID, "reason", refused.Reason)
+				return exportResponse{}, fmt.Errorf("runtimeclient: %w", err)
 			}
-			plain, err := c.encryptor.Decrypt(decoded, contracts.ExportResponseMessageType, req.DeviceID, req.RequestID)
 			if err != nil {
-				return exportResponse{}, fmt.Errorf("runtimeclient: decrypt export response: %w", err)
+				return exportResponse{}, err
 			}
 			decoded = plain
 		} else if encrypted, _ := decoded["encrypted"].(bool); encrypted {

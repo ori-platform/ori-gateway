@@ -1742,7 +1742,7 @@ func TestGatewayCleanShutdownWhenHeartbeatReturnsNilAfterCancel(t *testing.T) {
 }
 
 func TestGatewayConstructsSecureRuntimeClientForWeeklyReports(t *testing.T) {
-	t.Setenv("GATEWAY_SECRET_CURRENT", "current-secret")
+	t.Setenv("GATEWAY_SECRET_CURRENT", "weekly-report-current-secret-0123456789")
 	t.Setenv("GEMINI_API_KEY", "gemini-key")
 	cfg := validConfig()
 	cfg.Gateway.Auth = config.GatewayAuthConfig{Enabled: true, SharedSecretEnv: "GATEWAY_SECRET_CURRENT"}

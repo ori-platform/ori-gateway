@@ -111,10 +111,14 @@ names, CIDRs, SMS bodies, phone numbers, bearer tokens, or HMAC secrets.
 When `gateway.auth.enabled=true`, export requests must be HMAC-signed and
 export responses must be verified with current-or-previous gateway secrets.
 When `gateway.encryption.enabled=true`, sensitive runtime export responses
-(`sensor_history`, `action_log`, `reasoning_log`, `tier_c_decision_log`) must
-be AES-GCM decrypted after HMAC verification. Health exports may remain
-plaintext but still authenticated. New outbound signatures must use the current
-secret only; previous secrets are verify-only.
+(`sensor_history`, `action_log`, `reasoning_log`, `tier_c_decision_log`) are
+opened after HMAC verification in gateway-api/v2's `ori.gateway_export.v1`
+format only, under the one secret whose HKDF-derived `key_id` they name, with
+associated data built from the request; the earlier `scheme` envelope is
+refused, and a trimmed secret under 32 bytes or holding U+001C–U+001F stops
+the start. Health exports may remain plaintext but still authenticated. New
+outbound signatures must use the current secret only; previous secrets verify
+and open, never sign.
 
 18. `GW-18` Site health projection is read-only, advisory, and secrets-free.
 `internal/site` never reads runtime SQLite or config, never changes action

@@ -220,6 +220,13 @@ continues to verify the same replay-resistant raw-body signature contract.
 
 Status: Accepted
 
+> **Status (2026-12-05):** The AES-256-GCM `scheme` envelope is no longer
+> opened. Sensitive exports are opened only in gateway-api/v2 Export
+> Encryption's `ori.gateway_export.v1` format, under the current or previous
+> secret whose derived `key_id` the page names; the previous secret now opens
+> as well as verifies, and never signs. The rule is GW-17 in
+> `docs/INVARIANTS.md`.
+
 The gateway runtime export client signs `export_request` payloads when
 `gateway.auth.enabled` is true and verifies `export_response` payloads before
 mapping them into reporting data. Sensitive runtime exports are decrypted when

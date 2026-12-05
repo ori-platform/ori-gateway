@@ -25,7 +25,7 @@ import (
 const (
 	healthTransitionCorpusPath    = "gateway-api/vectors/health-transition-v2.json"
 	healthTransitionBaselinesPath = "gateway-api/vectors/health-transition-baselines-v2.json"
-	healthTransitionSecret        = "current-secret"
+	healthTransitionSecret        = "health-transition-secret-0123456789abcdef"
 )
 
 type healthTransitionCase struct {
@@ -166,7 +166,7 @@ func TestHealthTransitionCorpus(t *testing.T) {
 				WithLogger(slog.New(slog.NewJSONHandler(logs, nil))), WithExportWait(5 * time.Second),
 			}
 			if encrypted {
-				opts = append(opts, WithMessageEncryption(healthTransitionSecret))
+				opts = append(opts, WithMessageEncryption(healthTransitionSecret, ""))
 			}
 			c, err := NewMQTTClient(runtime.broker, opts...)
 			if err != nil {

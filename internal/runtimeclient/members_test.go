@@ -15,7 +15,7 @@ import (
 
 	"github.com/ori-platform/ori-gateway/internal/contracts"
 	"github.com/ori-platform/ori-gateway/internal/contracts/membertest"
-	"github.com/ori-platform/ori-gateway/internal/mqttauth"
+	"github.com/ori-platform/ori-gateway/internal/exportseal"
 )
 
 func TestExportPayloadStructsNameOnlyDefinedMembers(t *testing.T) {
@@ -37,7 +37,7 @@ func TestExportPayloadStructsNameOnlyDefinedMembers(t *testing.T) {
 // member rule: a producer never emits a payload the rule refuses.
 func TestEveryExportRequestTheClientPublishesIsAdmitted(t *testing.T) {
 	b := newFakeBroker()
-	client, err := NewMQTTClient(b, WithMessageAuth("current-secret", "", time.Now))
+	client, err := NewMQTTClient(b, WithMessageAuth(exportCurrentSecret, "", time.Now))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,8 +86,8 @@ func TestARefusedExportPlaintextChangesNothing(t *testing.T) {
 			b := newFakeBroker()
 			logs := &lockedBuffer{}
 			c, err := NewMQTTClient(b, WithRequestIDFunc(func() (string, error) { return "r", nil }),
-				WithMessageAuth("current-secret", "", func() time.Time { return now }),
-				WithMessageEncryption("current-secret"), WithLogger(slog.New(slog.NewTextHandler(logs, nil))))
+				WithMessageAuth(exportCurrentSecret, "", func() time.Time { return now }),
+				WithMessageEncryption(exportCurrentSecret, ""), WithLogger(slog.New(slog.NewTextHandler(logs, nil))))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -121,22 +121,17 @@ func TestARefusedExportPlaintextChangesNothing(t *testing.T) {
 	}
 }
 
-// sealedExport encrypts plaintext as the runtime does, under the export
-// response envelope, and signs the outer payload.
+// sealedExport seals plaintext as a conforming runtime does, under the
+// current secret with a fresh nonce, for the request r of edge-1's action_log,
+// and signs the outer payload.
 func sealedExport(t *testing.T, plaintext []byte, now time.Time, n byte) []byte {
 	t.Helper()
-	nonce := []byte("123456789012")
-	nonce[0] += n
-	encryptor, err := mqttauth.NewEncryptor("current-secret")
+	sealed, err := exportseal.Bytes(exportCurrentSecret, plaintext,
+		exportseal.Destination{RequestID: "r", DeviceID: "edge-1", ExportType: "action_log"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	sealed, err := encryptor.Seal(plaintext, map[string]string{"request_id": "r", "device_id": "edge-1", "export_type": "action_log"},
-		contracts.ExportResponseMessageType, nonce)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return signedExportPayload(t, sealed, "current-secret", now.Add(time.Duration(n)*time.Millisecond))
+	return signedExportPayload(t, sealed, exportCurrentSecret, now.Add(time.Duration(n)*time.Millisecond))
 }
 
 type lockedBuffer struct {
