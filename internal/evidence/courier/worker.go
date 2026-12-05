@@ -11,6 +11,7 @@ import (
 	"github.com/ori-platform/ori-gateway/internal/evidence/faults"
 	"github.com/ori-platform/ori-gateway/internal/evidence/refusal"
 	"log/slog"
+	"net/http"
 	"sort"
 	"sync"
 	"time"
@@ -92,10 +93,26 @@ func systemClock() clock {
 
 type channelRefusalError struct {
 	retryAfter time.Duration
+	// capacity is a 503 retention_capacity_unavailable.
+	capacity bool
 }
 
-func (e *channelRefusalError) Error() string { return errChannelRefused.Error() }
-func (e *channelRefusalError) Unwrap() error { return errChannelRefused }
+func (e *channelRefusalError) Error() string { return e.Unwrap().Error() }
+func (e *channelRefusalError) Unwrap() error {
+	if e.capacity {
+		return errRetentionCapacityUnavailable
+	}
+	return errChannelRefused
+}
+
+// heldFailure is what a hold at status records: a 507 is the authority's
+// retention capacity, every other hold a permanent refusal.
+func heldFailure(status int) error {
+	if status == http.StatusInsufficientStorage {
+		return errChannelCapacityExhausted
+	}
+	return errChannelPermanentRefusal
+}
 
 func NewDeliveryWorker(queue *DurableQueue, channel EvidenceChannel, sink AuthoritySink, opts DeliveryWorkerOptions) (*DeliveryWorker, error) {
 	if queue == nil {
@@ -591,9 +608,13 @@ func (l *deliveryLane) deliverHead(ctx context.Context) (bool, error) {
 				return false, errChannelReceiverState
 			}
 			l.hold(queued, result.RefusalStatus, result.RefusalReason)
-			return false, errChannelPermanentRefusal
+			return false, heldFailure(result.RefusalStatus)
 		}
-		return false, &channelRefusalError{retryAfter: result.RetryAfter}
+		return false, &channelRefusalError{
+			retryAfter: result.RetryAfter,
+			capacity: result.RefusalStatus == http.StatusServiceUnavailable &&
+				result.RefusalReason == refusal.RetentionCapacityUnavailable,
+		}
 	}
 	sink := l.w.sink
 	if len(result.AuthorityArtifacts) > 0 && sink == nil {
@@ -677,7 +698,7 @@ func (l *deliveryLane) hold(queued QueuedArtifact, status int, reason string) {
 	// sees a held lane without its last_error.
 	l.mu.Lock()
 	l.held, l.stall = held, nil
-	l.lastError = safeFailureReason(errChannelPermanentRefusal)
+	l.lastError = safeFailureReason(heldFailure(record.RefusalStatus))
 	l.lastFailureAt = time.UnixMilli(record.FirstHeldAtMS)
 	l.mu.Unlock()
 	persistErr := l.w.queue.Hold(record)
@@ -736,7 +757,7 @@ func (l *deliveryLane) adoptDurableHold(queued QueuedArtifact) {
 	held := &heldHead{record: record, deviceID: artifactDeviceID(queued.Payload), persisted: true}
 	l.mu.Lock()
 	l.held, l.stall = held, nil
-	l.lastError = safeFailureReason(errChannelPermanentRefusal)
+	l.lastError = safeFailureReason(heldFailure(record.RefusalStatus))
 	l.lastFailureAt = time.UnixMilli(record.FirstHeldAtMS)
 	l.mu.Unlock()
 	l.w.log.Error("evidence delivery blocked: restored the hold on a permanently refused artifact without sending it",

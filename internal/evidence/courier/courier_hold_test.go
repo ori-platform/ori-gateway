@@ -23,10 +23,16 @@ const restoredMessage = "evidence delivery blocked: restored the hold on a perma
 // then stops it. It returns the queue directory and the refused entry.
 func heldQueue(t *testing.T, authority *fakeAuthority) (string, QueuedArtifact, HoldRecord) {
 	t.Helper()
+	return heldQueueOn(t, authority, http.StatusConflict, "conflict")
+}
+
+// heldQueueOn is heldQueue for a refusal at status and reason that holds.
+func heldQueueOn(t *testing.T, authority *fakeAuthority, status int, reason string) (string, QueuedArtifact, HoldRecord) {
+	t.Helper()
 	dir := filepath.Join(t.TempDir(), "queue")
 	q := openTestQueueAt(t, dir, 100, 1<<20)
 	refused := checkpointBytes(1)
-	authority.setRefusal(payloadDigest(refused), &fakeRefusal{status: http.StatusConflict, reason: "conflict"})
+	authority.setRefusal(payloadDigest(refused), &fakeRefusal{status: status, reason: reason})
 	entry, err := q.Enqueue(ArtifactCheckpoint, refused)
 	if err != nil {
 		t.Fatal(err)
@@ -90,6 +96,37 @@ func TestRestartRestoresHoldWithoutSendingIt(t *testing.T) {
 	}
 	if n := len(logs.records(t, blockedMessage)); n != 0 {
 		t.Fatalf("restore was logged as a fresh refusal %d times", n)
+	}
+}
+
+// TestARestartRestoresA507HoldAsCapacityExhausted holds a head on a 507
+// retention_capacity_exhausted: the hold persists that status and reason, and
+// a restart restores it as channel_capacity_exhausted without sending it.
+func TestARestartRestoresA507HoldAsCapacityExhausted(t *testing.T) {
+	authority := newFakeAuthority()
+	dir, entry, hold := heldQueueOn(t, authority, http.StatusInsufficientStorage, "retention_capacity_exhausted")
+	if hold.RefusalStatus != http.StatusInsufficientStorage || hold.Reason != "retention_capacity_exhausted" ||
+		hold.ArtifactDigest != payloadDigest(entry.Payload) {
+		t.Fatalf("persisted hold = %#v", hold)
+	}
+	q := openTestQueueAt(t, dir, 100, 1<<20)
+	worker, err := NewDeliveryWorker(q, fakeAuthorityChannel(t, authority), &fakeAuthoritySink{}, DeliveryWorkerOptions{
+		RetryInterval: time.Millisecond, Logger: slog.New(slog.DiscardHandler),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	status := worker.Status()
+	if !status.Blocked || status.LastError != "channel_capacity_exhausted" || status.Held == nil ||
+		status.Held.RefusalStatus != http.StatusInsufficientStorage {
+		t.Fatalf("restored status = %#v", status)
+	}
+	running := startWorker(t, worker)
+	worker.NotifyDevice("site-a-edge-01")
+	time.Sleep(30 * time.Millisecond)
+	running.stop()
+	if got := authority.attemptsFor(hold.ArtifactDigest); got != 1 {
+		t.Fatalf("restart sent the held artifact again: %d attempts", got)
 	}
 }
 

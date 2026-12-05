@@ -568,9 +568,11 @@ retried on the next handoff only, never on a timer; `422` holds for
 is handoff-only for `unrecognised_version` and `unknown_key` (`422 malformed`
 is invalid authority output and holds as `unrecognised`); `429` and `503` back
 off, and a `429 rate_limited` or `429 pending_registration_limit` waits no
-less than its `Retry-After`. A `refused_retained` response and a `507` are not
-yet handled and back off as unrecognised; their cases run as pinned expected
-failures. When a device declares `gateway-evidence-carriage/v1`, back-off
+less than its `Retry-After`; a `507` holds that device's lane, recorded
+`channel_capacity_exhausted`, and a `503 retention_capacity_unavailable` is
+recorded `authority_retention_capacity_unavailable`. A `refused_retained`
+response is not yet handled and backs off as unrecognised; its cases run as
+pinned expected failures. When a device declares `gateway-evidence-carriage/v1`, back-off
 runs from `backoff_base_s` to `backoff_max_s`, refused at load unless
 `backoff_max_s >= backoff_base_s >= retry_interval_s`; a site that declares
 nothing does not consume those keys and backs off from the delivery interval

@@ -84,11 +84,17 @@ evidence authority sends is never used to select a well-formed refusal's class.
 | `422` | `bad_authenticator`, `binding_mismatch`, `commissioning_digest_mismatch` | Hold | Hold, recorded `unrecognised` |
 | `422` | `unrecognised_version`, `unknown_key` | Retry on the device's next handoff only | — |
 | `429` | `rate_limited`, `pending_registration_limit` | Back off, never sooner than `Retry-After` | Back off, never sooner than a parseable `Retry-After`, recorded `unrecognised` |
-| `503` | `unavailable` | Back off | Same, recorded `unrecognised` |
+| `503` | `unavailable`, `retention_capacity_unavailable` | Back off | Same, recorded `unrecognised` |
+| `507` | `retention_capacity_exhausted` | Hold that device's lane | Hold, recorded `unrecognised` |
 
-A `refused_retained` response, a `507`, and a `503 retention_capacity_unavailable`
-are not handled yet: each is treated as an unrecognised outcome, kept and backed
-off, never retired or discarded.
+Site health records a `507` as `channel_capacity_exhausted` and a
+`503 retention_capacity_unavailable` as `authority_retention_capacity_unavailable`,
+apart from a generic `503`. Neither clears with time: each needs the evidence
+authority's operator to restore or extend its retention capacity, and the
+gateway never evicts evidence to make room.
+
+A `refused_retained` response is not handled yet: it is treated as an
+unrecognised outcome, kept and backed off, never retired or discarded.
 
 `400 unknown_key`, `409 unknown_key` and `422 malformed` are invalid output
 from the evidence authority — malformed bytes are a `400` — so they hold and are
