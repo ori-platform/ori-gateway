@@ -156,8 +156,8 @@ webhook_bridge:
   path: "/webhooks/sms/africastalking"
   target_url: "http://127.0.0.1:8080/webhooks/sms/africastalking"
   provider_source_cidrs: [] # required for non-loopback listen_addr; never use 0.0.0.0/0
-  runtime_token_env: "ORI_SMS_WEBHOOK_TOKEN"
-  hmac_secret_env: "ORI_SMS_WEBHOOK_HMAC_SECRET"
+  runtime_token_env: "ORI_SMS_WEBHOOK_TOKEN" # the default when absent or blank; a variable name, never the value
+  hmac_secret_env: "ORI_SMS_WEBHOOK_HMAC_SECRET" # the default when absent or blank
   request_timeout_ms: 3000
   max_body_bytes: 65536
   # Volume bound, applied before anything is signed or forwarded. Per sender

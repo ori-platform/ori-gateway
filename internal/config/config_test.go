@@ -1309,6 +1309,49 @@ webhook_bridge:
 	}
 }
 
+// TestWebhookBridgeSecretEnvKeysTakeTheirDefaults loads a bridge whose secret
+// variable keys are absent or blank: each resolves to the gateway-config/v2
+// default name, and a written name is kept.
+func TestWebhookBridgeSecretEnvKeysTakeTheirDefaults(t *testing.T) {
+	const bridge = `
+gateway:
+  broker_url: "tcp://localhost:1883"
+  state_directory: "/var/lib/ori-gateway/state"
+  device_ids: ["dev-01"]
+provider:
+  name: echo
+webhook_bridge:
+  enabled: true
+  target_url: "http://127.0.0.1:8080/webhooks/sms/africastalking"
+`
+	cases := []struct {
+		name, keys, token, hmac string
+	}{
+		{"absent", "", DefaultWebhookBridgeRuntimeTokenEnv, DefaultWebhookBridgeHMACSecretEnv},
+		{"blank", "  runtime_token_env: \" \"\n  hmac_secret_env: \"\"\n", DefaultWebhookBridgeRuntimeTokenEnv, DefaultWebhookBridgeHMACSecretEnv},
+		{"written", "  runtime_token_env: \"SITE_TOKEN\"\n  hmac_secret_env: \" SITE_HMAC \"\n", "SITE_TOKEN", "SITE_HMAC"},
+		{"one written", "  hmac_secret_env: \"SITE_HMAC\"\n", DefaultWebhookBridgeRuntimeTokenEnv, "SITE_HMAC"},
+		{"null and tab", "  runtime_token_env:\n  hmac_secret_env: \"\\t\\n\"\n", DefaultWebhookBridgeRuntimeTokenEnv, DefaultWebhookBridgeHMACSecretEnv},
+		{"disabled", "  enabled: false\n", DefaultWebhookBridgeRuntimeTokenEnv, DefaultWebhookBridgeHMACSecretEnv},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			content := bridge + tc.keys
+			if tc.name == "disabled" {
+				// A disabled bridge without either key still loads.
+				content = strings.Replace(bridge, "  enabled: true\n", tc.keys, 1)
+			}
+			cfg, err := Load(writeConfig(t, content))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := cfg.WebhookBridge; got.RuntimeTokenEnv != tc.token || got.HMACSecretEnv != tc.hmac {
+				t.Fatalf("runtime_token_env %q, hmac_secret_env %q; want %q, %q", got.RuntimeTokenEnv, got.HMACSecretEnv, tc.token, tc.hmac)
+			}
+		})
+	}
+}
+
 func TestWebhookBridgeRejectsInvalidConfig(t *testing.T) {
 	base := `
 gateway:

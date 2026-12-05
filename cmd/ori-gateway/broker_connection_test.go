@@ -9,6 +9,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
 	"io"
 	"log/slog"
 	"os"
@@ -291,8 +292,10 @@ func TestTheGatewayConnectsOnlyUnderTheConfiguredBundle(t *testing.T) {
 			}
 			time.Sleep(10 * time.Millisecond)
 		}
+		// The stop may land while startup is still subscribing, which ends
+		// the run with that step's cancellation; any other error fails.
 		cancel()
-		if err := <-done; err != nil {
+		if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
 			t.Fatalf("run: %v", err)
 		}
 		connect := hook.seen()[0]

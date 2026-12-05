@@ -38,13 +38,6 @@ const (
 // password.
 const MaxBrokerCredentialBytes = 65535
 
-// Default names of the secret variables rule password_env_shared compares
-// against when their key is absent.
-const (
-	defaultWebhookRuntimeTokenEnv = "ORI_SMS_WEBHOOK_TOKEN"
-	defaultWebhookHMACSecretEnv   = "ORI_SMS_WEBHOOK_HMAC_SECRET"
-)
-
 // BrokerRuleError refuses a configuration under one Broker connection load
 // rule. Its text names the rule and the key, never a value: the supplied
 // broker_url may carry credentials, and nothing of it is repeated.
@@ -271,8 +264,8 @@ func (f *fileConfig) brokerSecretNames(alertDeliverySecretEnv string) []SecretKe
 		{"provider.cloud_llm.api_key_env", pick(f.Provider.CloudLLM.APIKeyEnv, "")},
 		{"reporting.gemini.api_key_env", pick(f.Reporting.Gemini.APIKeyEnv, "")},
 		{"reporting.weekly_report.delivery.cloud.auth_env", pick(f.Reporting.WeeklyReport.Delivery.Cloud.AuthEnv, "")},
-		{"webhook_bridge.runtime_token_env", pick(f.WebhookBridge.RuntimeTokenEnv, defaultWebhookRuntimeTokenEnv)},
-		{"webhook_bridge.hmac_secret_env", pick(f.WebhookBridge.HMACSecretEnv, defaultWebhookHMACSecretEnv)},
+		{"webhook_bridge.runtime_token_env", pick(f.WebhookBridge.RuntimeTokenEnv, DefaultWebhookBridgeRuntimeTokenEnv)},
+		{"webhook_bridge.hmac_secret_env", pick(f.WebhookBridge.HMACSecretEnv, DefaultWebhookBridgeHMACSecretEnv)},
 		{"alert_delivery.secret_env", pick(alertDeliverySecretEnv, "")},
 	}
 	out := keys[:0]

@@ -43,6 +43,10 @@ const (
 	DefaultWebhookBridgePath             = "/webhooks/sms/africastalking"
 	DefaultWebhookBridgeRequestTimeoutMS = 3000
 	DefaultWebhookBridgeMaxBodyBytes     = 65536
+	// The variables the bridge reads its runtime token and HMAC secret from
+	// when their key is absent or blank (gateway-config/v2 webhook_bridge).
+	DefaultWebhookBridgeRuntimeTokenEnv = "ORI_SMS_WEBHOOK_TOKEN"
+	DefaultWebhookBridgeHMACSecretEnv   = "ORI_SMS_WEBHOOK_HMAC_SECRET"
 	// The bridge's volume bound. Per sender it is no tighter than the
 	// runtime's own per-sender limit on approval replies, so an operator
 	// answering several proposals a minute is never refused at the bridge
@@ -940,8 +944,8 @@ func normalizeWebhookBridge(raw fileWebhookBridgeConfig) WebhookBridgeConfig {
 		Path:                defaultIfBlank(raw.Path, DefaultWebhookBridgePath),
 		TargetURL:           strings.TrimSpace(raw.TargetURL),
 		ProviderSourceCIDRs: cidrs,
-		RuntimeTokenEnv:     strings.TrimSpace(raw.RuntimeTokenEnv),
-		HMACSecretEnv:       strings.TrimSpace(raw.HMACSecretEnv),
+		RuntimeTokenEnv:     defaultIfBlank(raw.RuntimeTokenEnv, DefaultWebhookBridgeRuntimeTokenEnv),
+		HMACSecretEnv:       defaultIfBlank(raw.HMACSecretEnv, DefaultWebhookBridgeHMACSecretEnv),
 		RequestTimeoutMS:    requestTimeoutMS,
 		MaxBodyBytes:        maxBodyBytes,
 		SenderPerMinute:     intOrDefault(raw.SenderPerMinute, DefaultWebhookBridgeSenderPerMinute),
