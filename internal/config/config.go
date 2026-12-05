@@ -69,6 +69,13 @@ const (
 
 // Config is the root gateway configuration loaded from gateway.yaml.
 type Config struct {
+	// SecretKeys are the secret keys of this file other than the broker
+	// password, each with the variable name in force: written and trimmed,
+	// or its default. A key with no default that is absent is omitted. The
+	// broker password must differ from every value they name (gateway-config/v2
+	// Broker connection).
+	SecretKeys []SecretKey `yaml:"-"`
+
 	Gateway       GatewayConfig       `yaml:"gateway"`
 	Provider      ProviderConfig      `yaml:"provider"`
 	Reporting     ReportingConfig     `yaml:"reporting"`
@@ -88,7 +95,16 @@ type PostureConfig struct {
 }
 
 type GatewayConfig struct {
-	BrokerURL          string                  `yaml:"broker_url"`
+	// BrokerURL is the trimmed broker_url, which carries no credentials once
+	// loaded; Broker is that endpoint, parsed.
+	BrokerURL string `yaml:"broker_url"`
+	Broker    BrokerEndpoint
+	// BrokerUsername and BrokerPasswordEnv are the gateway's broker
+	// credentials, both set or neither. The password is read from the named
+	// variable at start, never from this file.
+	BrokerUsername     string                  `yaml:"broker_username"`
+	BrokerPasswordEnv  string                  `yaml:"broker_password_env"`
+	TLS                GatewayTLSConfig        `yaml:"tls"`
 	DeviceIDs          []string                `yaml:"device_ids"`
 	HeartbeatIntervalS int                     `yaml:"heartbeat_interval_s"`
 	Auth               GatewayAuthConfig       `yaml:"auth"`
@@ -323,6 +339,11 @@ type WebhookBridgeConfig struct {
 }
 
 type fileConfig struct {
+	// alertDeliverySecretEnv is alert_delivery.secret_env as written, read
+	// only for rule password_env_shared: the gateway has no alert-delivery
+	// consumer yet.
+	alertDeliverySecretEnv string
+
 	Gateway       fileGatewayConfig       `yaml:"gateway"`
 	Provider      fileProviderConfig      `yaml:"provider"`
 	Reporting     ReportingConfig         `yaml:"reporting"`
@@ -340,6 +361,9 @@ type filePostureConfig struct {
 
 type fileGatewayConfig struct {
 	BrokerURL          string                  `yaml:"broker_url"`
+	BrokerUsername     string                  `yaml:"broker_username"`
+	BrokerPasswordEnv  string                  `yaml:"broker_password_env"`
+	TLS                GatewayTLSConfig        `yaml:"tls"`
 	DeviceIDs          []string                `yaml:"device_ids"`
 	HeartbeatIntervalS *strictInt              `yaml:"heartbeat_interval_s"`
 	Auth               GatewayAuthConfig       `yaml:"auth"`
@@ -398,11 +422,27 @@ func Load(path string) (Config, error) {
 		return Config{}, fmt.Errorf("read config %q: %w", path, err)
 	}
 
+	// The file is parsed once into a node tree. Decoding it into a generic
+	// value refuses a repeated key anywhere, before any load rule; then the
+	// gateway section's keys and types are judged as written, before decoding
+	// could coerce or drop them (gateway-config/v2 Broker connection).
+	var doc yaml.Node
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return Config{}, fmt.Errorf("parse config %q: %w", path, err)
+	}
+	var generic any
+	if err := doc.Decode(&generic); err != nil {
+		return Config{}, fmt.Errorf("parse config %q: %w", path, err)
+	}
+	if err := checkGatewayShape(&doc); err != nil {
+		return Config{}, fmt.Errorf("validate config %q: %w", path, err)
+	}
 	var raw fileConfig
-	if err := yaml.Unmarshal(data, &raw); err != nil {
+	if err := doc.Decode(&raw); err != nil {
 		err = nameStrictIntKey(data, err)
 		return Config{}, fmt.Errorf("parse config %q: %w", path, err)
 	}
+	raw.alertDeliverySecretEnv = alertDeliverySecretEnv(&doc)
 
 	cfg, err := raw.normalize()
 	if err != nil {
@@ -457,7 +497,6 @@ func pathWithin(a, dir string) bool {
 func (f *fileConfig) normalize() (Config, error) {
 	cfg := Config{
 		Gateway: GatewayConfig{
-			BrokerURL: strings.TrimSpace(f.Gateway.BrokerURL),
 			DeviceIDs: normalizeGatewayDeviceIDs(f.Gateway.DeviceIDs),
 			Auth: GatewayAuthConfig{
 				Enabled:                 f.Gateway.Auth.Enabled,
@@ -483,9 +522,19 @@ func (f *fileConfig) normalize() (Config, error) {
 		Evidence:      normalizeEvidence(f.Evidence),
 	}
 
-	if cfg.Gateway.BrokerURL == "" {
-		return Config{}, fmt.Errorf("gateway.broker_url must not be empty")
+	// The broker connection's load rules come first among the gateway's, so
+	// a refusal names the first of them a configuration breaks.
+	secretKeys := f.brokerSecretNames(f.alertDeliverySecretEnv)
+	broker, err := validateBrokerConnection(f.Gateway, secretKeys)
+	if err != nil {
+		return Config{}, err
 	}
+	cfg.SecretKeys = secretKeys
+	cfg.Gateway.BrokerURL = broker.url
+	cfg.Gateway.Broker = broker.endpoint
+	cfg.Gateway.BrokerUsername = broker.username
+	cfg.Gateway.BrokerPasswordEnv = broker.passwordEnv
+	cfg.Gateway.TLS = GatewayTLSConfig{CACertFile: broker.caCertFile}
 	if len(cfg.Gateway.DeviceIDs) == 0 {
 		return Config{}, fmt.Errorf("gateway.device_ids must include at least one runtime device")
 	}

@@ -1,5 +1,26 @@
 gateway:
+  # The broker endpoint, scheme://host:port and nothing else: never
+  # credentials (a URL with "@" is refused). Plaintext (tcp, mqtt) and
+  # anonymous access are allowed only to a loopback broker (localhost,
+  # 127.0.0.0/8, ::1). A broker on another host needs mqtts and credentials,
+  # for example:
+  #   broker_url: "mqtts://broker.site.example:8883"
+  #   broker_username: "ori-gateway"
+  #   broker_password_env: "ORI_GATEWAY_BROKER_PASSWORD"
   broker_url: "tcp://localhost:1883"
+  # The gateway's own broker principal, both or neither. The password is read
+  # once at start from the variable named here (1 to 65535 bytes, used as set),
+  # must differ from every other secret this file names, and is never logged.
+  # Restart the gateway to rotate it.
+  # broker_username: "ori-gateway"
+  # broker_password_env: "ORI_GATEWAY_BROKER_PASSWORD"
+  # Trust for an mqtts broker: TLS 1.2 or later, chain and host name always
+  # verified. Without ca_certfile the platform trust store is used. With it,
+  # only this bundle is trusted: CA certificates only, at most 1 MiB, owned by
+  # root and writable by no one else, along its whole path. Refused for
+  # tcp/mqtt.
+  # tls:
+  #   ca_certfile: "/etc/ori-gateway/broker-ca.pem"
   device_ids:
     - "ori-edge-site-a-01"
   heartbeat_interval_s: 30 # an integer from 1 to 30; anything else is refused at load

@@ -1,0 +1,176 @@
+// Copyright 2026 Ori Nexus Systems LTD
+// SPDX-License-Identifier: Apache-2.0
+
+package config
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"strings"
+	"testing"
+
+	"github.com/ori-platform/ori-gateway/internal/specvectors"
+	"gopkg.in/yaml.v3"
+)
+
+// brokerConnectionPins are the broker-connection cases the loader does not yet
+// satisfy.
+var brokerConnectionPins = map[string]configPin{}
+
+var brokerConnectionRules = []string{
+	RuleUnknownGatewayKey, RuleWrongType, RuleCredentialsInEndpoint, RuleMalformedEndpoint,
+	RuleMalformedUsername, RuleCredentialsIncomplete, RuleMalformedPasswordEnv, RulePasswordEnvShared,
+	RulePlaintextToRemote, RuleAnonymousToRemote, RuleCAWithoutTLS, RuleMalformedCAPath,
+}
+
+type brokerConnectionCase struct {
+	Name       string            `json:"name"`
+	Gateway    map[string]any    `json:"gateway"`
+	SecretEnvs map[string]string `json:"secret_envs"`
+	Valid      bool              `json:"valid"`
+	Refusal    string            `json:"refusal"`
+	Effective  *struct {
+		Scheme      string  `json:"scheme"`
+		Host        string  `json:"host"`
+		Port        int     `json:"port"`
+		Loopback    bool    `json:"loopback"`
+		Credentials bool    `json:"credentials"`
+		CACertFile  *string `json:"ca_certfile"`
+	} `json:"effective"`
+}
+
+// brokerConnectionDocument is the case's gateway section as written, in a
+// file whose other sections hold values they accept, with each of the case's
+// other secret names written at its dotted key.
+func brokerConnectionDocument(t *testing.T, tc brokerConnectionCase) string {
+	t.Helper()
+	gateway := map[string]any{}
+	maps.Copy(gateway, tc.Gateway)
+	doc := map[string]any{
+		"gateway":  gateway,
+		"provider": map[string]any{"name": "echo"},
+	}
+	for dotted, name := range tc.SecretEnvs {
+		parts := strings.Split(dotted, ".")
+		section := doc
+		for _, part := range parts[:len(parts)-1] {
+			next, ok := section[part].(map[string]any)
+			if !ok {
+				next = map[string]any{}
+				section[part] = next
+			}
+			section = next
+		}
+		section[parts[len(parts)-1]] = name
+	}
+	document, err := yaml.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(document)
+}
+
+// TestBrokerConnectionVectors loads every gateway-config/v2 broker-connection
+// vector through Load. A refused case must be refused under exactly its rule,
+// and a valid case must reach exactly its effective endpoint. No refusal
+// repeats the supplied broker_url.
+func TestBrokerConnectionVectors(t *testing.T) {
+	raw, err := specvectors.Read("gateway-config/vectors/broker-connection-v2.json")
+	if err != nil {
+		t.Fatalf("the broker-connection vectors are required at gateway-config/vectors/broker-connection-v2.json: %v", err)
+	}
+	var doc struct {
+		Contract string                 `json:"contract"`
+		Note     string                 `json:"note"`
+		Cases    []brokerConnectionCase `json:"cases"`
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&doc); err != nil {
+		t.Fatalf("decode corpus: %v", err)
+	}
+	if len(doc.Cases) == 0 {
+		t.Fatal("the corpus has no cases")
+	}
+	var names []string
+	for _, tc := range doc.Cases {
+		names = append(names, tc.Name)
+	}
+	checkConfigPinsExist(t, brokerConnectionPins, names)
+	seen := map[string]bool{}
+	valid := 0
+	for _, tc := range doc.Cases {
+		t.Run(tc.Name, func(t *testing.T) {
+			path := writeConfig(t, brokerConnectionDocument(t, tc))
+			cfg, err := Load(path)
+			observed := ""
+			if !tc.Valid {
+				var refusal *BrokerRuleError
+				switch {
+				case err == nil:
+					observed = "accepted, want refused for " + tc.Refusal
+				case !errors.As(err, &refusal):
+					observed = fmt.Sprintf("refused outside the broker rules: %v", err)
+				case refusal.Rule != tc.Refusal:
+					observed = fmt.Sprintf("refused for %s, want %s", refusal.Rule, tc.Refusal)
+				}
+				if url, ok := tc.Gateway["broker_url"].(string); ok && err != nil && strings.TrimSpace(url) != "" && strings.Contains(strings.ReplaceAll(err.Error(), path, ""), strings.TrimSpace(url)) {
+					t.Errorf("the refusal repeats the supplied broker_url: %v", err)
+				}
+			} else {
+				switch {
+				case err != nil:
+					observed = fmt.Sprintf("refused: %v", err)
+				case tc.Effective == nil:
+					t.Fatal("a valid case names no effective endpoint")
+				default:
+					e := tc.Effective
+					got := cfg.Gateway.Broker
+					ca := cfg.Gateway.TLS.CACertFile
+					wantCA := ""
+					if e.CACertFile != nil {
+						wantCA = *e.CACertFile
+					}
+					credentials := cfg.Gateway.BrokerUsername != "" && cfg.Gateway.BrokerPasswordEnv != ""
+					if got.Scheme != e.Scheme || got.Host != e.Host || got.Port != e.Port || got.Loopback != e.Loopback || credentials != e.Credentials || ca != wantCA {
+						observed = fmt.Sprintf("effective = %+v credentials=%t ca=%q, corpus = %+v ca=%q", got, credentials, ca, *e, wantCA)
+					}
+				}
+			}
+			checkConfigPin(t, brokerConnectionPins, tc.Name, observed)
+			if observed == "" {
+				if tc.Valid {
+					valid++
+				} else {
+					seen[tc.Refusal] = true
+				}
+			}
+		})
+	}
+	for _, rule := range brokerConnectionRules {
+		if !seen[rule] {
+			t.Errorf("no corpus case exercises rule %s", rule)
+		}
+	}
+	if valid == 0 {
+		t.Error("no valid corpus case reached its effective endpoint")
+	}
+}
+
+// TestRepeatedGatewayKeyIsRefusedWhenParsed: a repeated key is refused when the
+// file is parsed, before any broker load rule, even when the section also
+// breaks one; and the refusal does not repeat the value.
+func TestRepeatedGatewayKeyIsRefusedWhenParsed(t *testing.T) {
+	path := writeConfig(t, "gateway:\n  broker_url: tcp://u:secretpw@localhost:1883\n  broker_url: tcp://localhost:1883\n  unknown_key: x\n  device_ids: [site-a-edge-01]\nprovider:\n  name: echo\n")
+	_, err := Load(path)
+	var refusal *BrokerRuleError
+	if err == nil || errors.As(err, &refusal) || !strings.Contains(err.Error(), "already defined") {
+		t.Fatalf("err = %v, want a parse refusal of the repeated key before any broker rule", err)
+	}
+	if strings.Contains(strings.ReplaceAll(err.Error(), path, ""), "secretpw") {
+		t.Fatalf("the refusal repeats the value: %v", err)
+	}
+}

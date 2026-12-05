@@ -7,6 +7,7 @@ package broker
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
 	"log/slog"
 	"os"
@@ -33,6 +34,16 @@ type Options struct {
 	BrokerURL string
 	ClientID  string
 	Logger    *slog.Logger
+
+	// Username and Password are the MQTT CONNECT credentials, used byte for
+	// byte and never written into a URL. With Username empty the CONNECT
+	// carries neither.
+	Username string
+	Password []byte
+
+	// TLS is the client configuration for an mqtts endpoint: the gateway's
+	// verification and trust. Nil for a plaintext endpoint.
+	TLS *tls.Config
 
 	// PersistentSession preserves QoS 1 subscriptions while this stable client
 	// identity is disconnected. It is reserved for durable application
@@ -129,6 +140,13 @@ func New(opts Options) (*Client, error) {
 	pahoOpts := mqtt.NewClientOptions()
 	pahoOpts.AddBroker(opts.BrokerURL)
 	pahoOpts.SetClientID(opts.ClientID)
+	if opts.Username != "" {
+		pahoOpts.SetUsername(opts.Username)
+		pahoOpts.SetPassword(string(opts.Password))
+	}
+	if opts.TLS != nil {
+		pahoOpts.SetTLSConfig(opts.TLS)
+	}
 	pahoOpts.SetCleanSession(!opts.PersistentSession)
 	pahoOpts.SetAutoReconnect(true)
 	pahoOpts.SetConnectRetryInterval(reconnectInitial)

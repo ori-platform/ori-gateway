@@ -1,0 +1,467 @@
+// Copyright 2026 Ori Nexus Systems LTD
+// SPDX-License-Identifier: Apache-2.0
+
+package config
+
+import (
+	"fmt"
+	"net/netip"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"gopkg.in/yaml.v3"
+)
+
+// The load rules of gateway-config/v2 Broker connection, in the order the
+// contract judges them. A configuration is refused for the first it breaks.
+const (
+	RuleUnknownGatewayKey     = "unknown_gateway_key"
+	RuleWrongType             = "wrong_type"
+	RuleCredentialsInEndpoint = "credentials_in_endpoint"
+	RuleMalformedEndpoint     = "malformed_endpoint"
+	RuleMalformedUsername     = "malformed_username"
+	RuleCredentialsIncomplete = "credentials_incomplete"
+	RuleMalformedPasswordEnv  = "malformed_password_env"
+	RulePasswordEnvShared     = "password_env_shared"
+	RulePlaintextToRemote     = "plaintext_to_remote"
+	RuleAnonymousToRemote     = "anonymous_to_remote"
+	RuleCAWithoutTLS          = "ca_without_tls"
+	RuleMalformedCAPath       = "malformed_ca_path"
+)
+
+// MaxBrokerCredentialBytes is the MQTT limit on a CONNECT user name and
+// password.
+const MaxBrokerCredentialBytes = 65535
+
+// Default names of the secret variables rule password_env_shared compares
+// against when their key is absent.
+const (
+	defaultWebhookRuntimeTokenEnv = "ORI_SMS_WEBHOOK_TOKEN"
+	defaultWebhookHMACSecretEnv   = "ORI_SMS_WEBHOOK_HMAC_SECRET"
+)
+
+// BrokerRuleError refuses a configuration under one Broker connection load
+// rule. Its text names the rule and the key, never a value: the supplied
+// broker_url may carry credentials, and nothing of it is repeated.
+type BrokerRuleError struct {
+	Rule   string
+	detail string
+}
+
+func (e *BrokerRuleError) Error() string {
+	return fmt.Sprintf("gateway broker connection refused (%s): %s", e.Rule, e.detail)
+}
+
+func brokerRefusal(rule, detail string) error {
+	return &BrokerRuleError{Rule: rule, detail: detail}
+}
+
+// BrokerEndpoint is a broker_url that parsed. It carries no credentials, so
+// its fields may be shown.
+type BrokerEndpoint struct {
+	Scheme string
+	// Host is as written, without IPv6 brackets and not canonicalised.
+	Host     string
+	Port     int
+	Loopback bool
+}
+
+// TLS reports whether the endpoint's scheme is TLS.
+func (e BrokerEndpoint) TLS() bool { return e.Scheme == "mqtts" }
+
+// String is scheme://host:port, bracketing an IPv6 host.
+func (e BrokerEndpoint) String() string {
+	host := e.Host
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	return e.Scheme + "://" + host + ":" + strconv.Itoa(e.Port)
+}
+
+// GatewayTLSConfig is gateway.tls: the trust for the broker connection.
+type GatewayTLSConfig struct {
+	CACertFile string `yaml:"ca_certfile"`
+}
+
+// gatewayKeys are the keys gateway-config/v2 defines in the gateway section and
+// in each section nested in it.
+var gatewayKeys = map[string]map[string]bool{
+	"": {
+		"broker_url": true, "broker_username": true, "broker_password_env": true,
+		"device_ids": true, "heartbeat_interval_s": true, "state_directory": true,
+		"auth": true, "encryption": true, "custody": true, "tls": true,
+	},
+	"auth":       {"enabled": true, "shared_secret_env": true, "previous_shared_secret_env": true},
+	"encryption": {"enabled": true},
+	"custody":    {"secret_env": true},
+	"tls":        {"ca_certfile": true},
+}
+
+// gatewayStringKeys are the keys rule wrong_type requires to be strings, by
+// section ("" is the gateway section itself).
+var gatewayStringKeys = map[string][]string{
+	"":        {"broker_url", "broker_username", "broker_password_env"},
+	"auth":    {"previous_shared_secret_env", "shared_secret_env"},
+	"custody": {"secret_env"},
+	"tls":     {"ca_certfile"},
+}
+
+var gatewaySections = []string{"auth", "encryption", "custody", "tls"}
+
+// checkGatewayShape applies rules unknown_gateway_key and wrong_type to the
+// gateway section as written, before it is decoded: decoding would coerce a
+// number into a string and drop an unknown key without saying so. A file
+// without a mapping at its top or a gateway section is left to the decoder.
+func checkGatewayShape(doc *yaml.Node) error {
+	gateway := mappingValue(documentRoot(doc), "gateway")
+	if gateway == nil || resolveAlias(gateway).Kind != yaml.MappingNode {
+		return nil
+	}
+	gateway = resolveAlias(gateway)
+	// Rule 1 over the whole section first, so it is named before any type.
+	if err := checkKnownKeys(gateway, ""); err != nil {
+		return err
+	}
+	for _, section := range gatewaySections {
+		value := mappingValue(gateway, section)
+		if value == nil {
+			continue
+		}
+		if value = resolveAlias(value); value.Kind == yaml.MappingNode {
+			if err := checkKnownKeys(value, section); err != nil {
+				return err
+			}
+		}
+	}
+	for _, key := range gatewayStringKeys[""] {
+		if err := checkStringNode(mappingValue(gateway, key), "gateway."+key); err != nil {
+			return err
+		}
+	}
+	for _, section := range gatewaySections {
+		value := mappingValue(gateway, section)
+		if value == nil {
+			continue
+		}
+		if value = resolveAlias(value); value.Kind != yaml.MappingNode {
+			return brokerRefusal(RuleWrongType, "gateway."+section+" must be a mapping")
+		}
+		for _, key := range gatewayStringKeys[section] {
+			if err := checkStringNode(mappingValue(value, key), "gateway."+section+"."+key); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func checkKnownKeys(mapping *yaml.Node, section string) error {
+	allowed := gatewayKeys[section]
+	name := "gateway"
+	if section != "" {
+		name += "." + section
+	}
+	for i := 0; i+1 < len(mapping.Content); i += 2 {
+		key := resolveAlias(mapping.Content[i])
+		if key.Kind != yaml.ScalarNode || key.ShortTag() != "!!str" || !allowed[key.Value] {
+			// The key is not repeated: an unknown key may hold a credential.
+			return brokerRefusal(RuleUnknownGatewayKey, name+" holds a key this version does not define")
+		}
+	}
+	return nil
+}
+
+func checkStringNode(value *yaml.Node, key string) error {
+	if value == nil {
+		return nil
+	}
+	value = resolveAlias(value)
+	if value.Kind != yaml.ScalarNode || value.ShortTag() != "!!str" {
+		return brokerRefusal(RuleWrongType, key+" must be a string")
+	}
+	return nil
+}
+
+func documentRoot(doc *yaml.Node) *yaml.Node {
+	if doc.Kind == yaml.DocumentNode && len(doc.Content) == 1 {
+		return resolveAlias(doc.Content[0])
+	}
+	return resolveAlias(doc)
+}
+
+// mappingValue returns the value under key in a mapping node, or nil.
+func mappingValue(mapping *yaml.Node, key string) *yaml.Node {
+	if mapping == nil || mapping.Kind != yaml.MappingNode {
+		return nil
+	}
+	for i := 0; i+1 < len(mapping.Content); i += 2 {
+		if k := resolveAlias(mapping.Content[i]); k.Kind == yaml.ScalarNode && k.Value == key {
+			return mapping.Content[i+1]
+		}
+	}
+	return nil
+}
+
+func resolveAlias(n *yaml.Node) *yaml.Node {
+	for n != nil && n.Kind == yaml.AliasNode && n.Alias != nil {
+		n = n.Alias
+	}
+	return n
+}
+
+// SecretKey is one secret key of rule password_env_shared and the variable
+// name it holds: written, trimmed, or its default.
+type SecretKey struct {
+	Key string
+	Env string
+}
+
+// brokerSecretNames gives the name each secret key of rule password_env_shared
+// holds. A key written empty or as whitespace alone is absent; an absent key
+// takes its default, and one with no default names nothing.
+func (f *fileConfig) brokerSecretNames(alertDeliverySecretEnv string) []SecretKey {
+	pick := func(written, fallback string) string {
+		if trimmed := strings.TrimSpace(written); trimmed != "" {
+			return trimmed
+		}
+		return fallback
+	}
+	keys := []SecretKey{
+		{"gateway.auth.previous_shared_secret_env", pick(f.Gateway.Auth.PreviousSharedSecretEnv, "")},
+		{"gateway.auth.shared_secret_env", pick(f.Gateway.Auth.SharedSecretEnv, DefaultGatewayAuthSecretEnv)},
+		{"gateway.custody.secret_env", pick(f.Gateway.Custody.SecretEnv, "")},
+		{"evidence.secret_env", pick(f.Evidence.SecretEnv, "")},
+		{"provider.cloud_llm.api_key_env", pick(f.Provider.CloudLLM.APIKeyEnv, "")},
+		{"reporting.gemini.api_key_env", pick(f.Reporting.Gemini.APIKeyEnv, "")},
+		{"reporting.weekly_report.delivery.cloud.auth_env", pick(f.Reporting.WeeklyReport.Delivery.Cloud.AuthEnv, "")},
+		{"webhook_bridge.runtime_token_env", pick(f.WebhookBridge.RuntimeTokenEnv, defaultWebhookRuntimeTokenEnv)},
+		{"webhook_bridge.hmac_secret_env", pick(f.WebhookBridge.HMACSecretEnv, defaultWebhookHMACSecretEnv)},
+		{"alert_delivery.secret_env", pick(alertDeliverySecretEnv, "")},
+	}
+	out := keys[:0]
+	for _, k := range keys {
+		if k.Env != "" {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+var passwordEnvName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// brokerConnection is the Broker connection section once its load rules hold.
+type brokerConnection struct {
+	endpoint    BrokerEndpoint
+	url         string
+	username    string
+	passwordEnv string
+	caCertFile  string
+}
+
+// validateBrokerConnection applies load rules credentials_in_endpoint to
+// malformed_ca_path, in order, to the gateway section as decoded. The first
+// two rules have been applied to the section as written. secrets are the names
+// rule password_env_shared compares against.
+func validateBrokerConnection(g fileGatewayConfig, secrets []SecretKey) (brokerConnection, error) {
+	url := strings.TrimSpace(g.BrokerURL)
+	username := g.BrokerUsername
+	passwordEnv := strings.TrimSpace(g.BrokerPasswordEnv)
+	caCertFile := strings.TrimSpace(g.TLS.CACertFile)
+
+	if strings.Contains(url, "@") {
+		return brokerConnection{}, brokerRefusal(RuleCredentialsInEndpoint, "gateway.broker_url must carry no credentials; use broker_username and broker_password_env")
+	}
+	endpoint, ok := parseBrokerEndpoint(url)
+	if !ok {
+		return brokerConnection{}, brokerRefusal(RuleMalformedEndpoint, "gateway.broker_url must be scheme://host:port with scheme tcp, mqtt or mqtts")
+	}
+	if username != "" && !validBrokerUsername(username) {
+		return brokerConnection{}, brokerRefusal(RuleMalformedUsername, "gateway.broker_username must hold no control character, not be whitespace alone, and be at most 65535 bytes")
+	}
+	if (username == "") != (passwordEnv == "") {
+		return brokerConnection{}, brokerRefusal(RuleCredentialsIncomplete, "gateway.broker_username and gateway.broker_password_env are set together or not at all")
+	}
+	if passwordEnv != "" && !passwordEnvName.MatchString(passwordEnv) {
+		return brokerConnection{}, brokerRefusal(RuleMalformedPasswordEnv, "gateway.broker_password_env must be an environment variable name")
+	}
+	if passwordEnv != "" {
+		for _, secret := range secrets {
+			if secret.Env == passwordEnv {
+				return brokerConnection{}, brokerRefusal(RulePasswordEnvShared, "gateway.broker_password_env names the same variable as "+secret.Key)
+			}
+		}
+	}
+	if !endpoint.TLS() && !endpoint.Loopback {
+		return brokerConnection{}, brokerRefusal(RulePlaintextToRemote, "a broker on another host is reached only over mqtts")
+	}
+	if username == "" && !endpoint.Loopback {
+		return brokerConnection{}, brokerRefusal(RuleAnonymousToRemote, "a broker on another host is reached only with broker_username and broker_password_env")
+	}
+	if caCertFile != "" && !endpoint.TLS() {
+		return brokerConnection{}, brokerRefusal(RuleCAWithoutTLS, "gateway.tls.ca_certfile is set for a broker_url that does not use mqtts")
+	}
+	if caCertFile != "" && (!filepath.IsAbs(caCertFile) || filepath.Clean(caCertFile) != caCertFile || caCertFile == "/") {
+		return brokerConnection{}, brokerRefusal(RuleMalformedCAPath, "gateway.tls.ca_certfile must be an absolute, clean path to a file")
+	}
+	return brokerConnection{endpoint: endpoint, url: url, username: username, passwordEnv: passwordEnv, caCertFile: caCertFile}, nil
+}
+
+// validBrokerUsername reports whether a present user name holds no control
+// character (U+0000 to U+001F, U+007F to U+009F), is not whitespace alone, and
+// fits the MQTT limit.
+func validBrokerUsername(username string) bool {
+	if len(username) > MaxBrokerCredentialBytes || !utf8.ValidString(username) {
+		return false
+	}
+	if strings.TrimSpace(username) == "" {
+		return false
+	}
+	for _, r := range username {
+		if r <= 0x1F || (r >= 0x7F && r <= 0x9F) {
+			return false
+		}
+	}
+	return true
+}
+
+// parseBrokerEndpoint parses broker_url under rule malformed_endpoint:
+// exactly scheme://host:port, nothing after the port.
+func parseBrokerEndpoint(url string) (BrokerEndpoint, bool) {
+	scheme, rest, found := strings.Cut(url, "://")
+	if !found || (scheme != "tcp" && scheme != "mqtt" && scheme != "mqtts") {
+		return BrokerEndpoint{}, false
+	}
+	var host, port string
+	var loopback bool
+	if strings.HasPrefix(rest, "[") {
+		end := strings.IndexByte(rest, ']')
+		if end < 0 {
+			return BrokerEndpoint{}, false
+		}
+		host = rest[1:end]
+		after := rest[end+1:]
+		if !strings.HasPrefix(after, ":") {
+			return BrokerEndpoint{}, false
+		}
+		port = after[1:]
+		addr, ok := parseIPv6Literal(host)
+		if !ok {
+			return BrokerEndpoint{}, false
+		}
+		loopback = addr == netip.IPv6Loopback()
+	} else {
+		var ok bool
+		host, port, ok = strings.Cut(rest, ":")
+		if !ok || !validBrokerHostName(host) {
+			return BrokerEndpoint{}, false
+		}
+		loopback = strings.EqualFold(host, "localhost") || ipv4LiteralLoopback(host)
+	}
+	portNumber, ok := parseBrokerPort(port)
+	if !ok {
+		return BrokerEndpoint{}, false
+	}
+	return BrokerEndpoint{Scheme: scheme, Host: host, Port: portNumber, Loopback: loopback}, true
+}
+
+// parseIPv6Literal accepts a valid IPv6 address with no zone identifier, whose
+// embedded IPv4 part, if any, has no leading zero in an octet.
+func parseIPv6Literal(host string) (netip.Addr, bool) {
+	if host == "" || strings.ContainsAny(host, "%[]") || !strings.Contains(host, ":") {
+		return netip.Addr{}, false
+	}
+	if dot := strings.LastIndexByte(host, ':'); strings.Contains(host[dot+1:], ".") {
+		if _, ok := parseIPv4Literal(host[dot+1:]); !ok {
+			return netip.Addr{}, false
+		}
+	}
+	addr, err := netip.ParseAddr(host)
+	if err != nil || !addr.Is6() || addr.Zone() != "" {
+		return netip.Addr{}, false
+	}
+	return addr, true
+}
+
+// validBrokerHostName is the contract's name form: dot-separated labels of 1
+// to 63 ASCII letters, digits and '-', neither beginning nor ending with '-',
+// at most 253 characters, no trailing dot.
+func validBrokerHostName(host string) bool {
+	if host == "" || len(host) > 253 {
+		return false
+	}
+	for label := range strings.SplitSeq(host, ".") {
+		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for i := 0; i < len(label); i++ {
+			c := label[i]
+			if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-') {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// parseIPv4Literal reads exactly four decimal octets of ASCII digits, each
+// from 0 to 255 with no leading zero, separated by single dots.
+func parseIPv4Literal(s string) ([4]byte, bool) {
+	var out [4]byte
+	parts := strings.Split(s, ".")
+	if len(parts) != 4 {
+		return out, false
+	}
+	for i, part := range parts {
+		if len(part) == 0 || len(part) > 3 || (len(part) > 1 && part[0] == '0') {
+			return out, false
+		}
+		n := 0
+		for j := 0; j < len(part); j++ {
+			if part[j] < '0' || part[j] > '9' {
+				return out, false
+			}
+			n = n*10 + int(part[j]-'0')
+		}
+		if n > 255 {
+			return out, false
+		}
+		out[i] = byte(n)
+	}
+	return out, true
+}
+
+func ipv4LiteralLoopback(host string) bool {
+	octets, ok := parseIPv4Literal(host)
+	return ok && octets[0] == 127
+}
+
+// parseBrokerPort reads one to five ASCII digits, no leading zero, 1 to 65535.
+func parseBrokerPort(port string) (int, bool) {
+	if len(port) == 0 || len(port) > 5 || port[0] == '0' {
+		return 0, false
+	}
+	n := 0
+	for i := 0; i < len(port); i++ {
+		if port[i] < '0' || port[i] > '9' {
+			return 0, false
+		}
+		n = n*10 + int(port[i]-'0')
+	}
+	if n > 65535 {
+		return 0, false
+	}
+	return n, true
+}
+
+// alertDeliverySecretEnv returns alert_delivery.secret_env when it is written
+// as a string, for rule password_env_shared, and "" otherwise.
+func alertDeliverySecretEnv(doc *yaml.Node) string {
+	value := resolveAlias(mappingValue(resolveAlias(mappingValue(documentRoot(doc), "alert_delivery")), "secret_env"))
+	if value == nil || value.Kind != yaml.ScalarNode || value.ShortTag() != "!!str" {
+		return ""
+	}
+	return value.Value
+}

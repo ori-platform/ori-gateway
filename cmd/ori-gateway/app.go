@@ -91,8 +91,9 @@ type appDependencies struct {
 		simStatus heartbeat.SIMStatus,
 		opts heartbeat.Options,
 	) (heartbeatRunner, error)
-	// authorityTrustOwner is the one user besides root trusted to own the
-	// authority CA bundle and the directories above it: zero, root, outside tests.
+	// authorityTrustOwner is the one user besides root trusted to own a CA
+	// bundle (the evidence authority's or the broker's) and the directories
+	// above it: zero, root, outside tests.
 	authorityTrustOwner int
 	// signingMark, when set by a test, wraps the state directory's mark
 	// before the signing clock uses it, as a slow disk would.
@@ -300,6 +301,13 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 		return err
 	}
 	custodySecret, err := resolveCustodySecret(cfg.Gateway.Custody, gatewaySecrets)
+	if err != nil {
+		return err
+	}
+	// The broker password and trust are judged before anything starts, and
+	// read once: a reconnect reuses them (gateway-config/v2 Broker
+	// connection). A gateway that cannot meet them does not start.
+	brokerConn, err := resolveBrokerConnection(cfg, deps.authorityTrustOwner, lookupEnv)
 	if err != nil {
 		return err
 	}
@@ -556,13 +564,12 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 	// gateway-config/v2 gateway.state_directory rule 13).
 	callbacks := newCallbackGate()
 
-	rawClient, err := deps.newBroker(broker.Options{
-		BrokerURL: cfg.Gateway.BrokerURL,
-		ClientID:  defaultClientID,
-		Logger:    deps.logger,
-		Ingress:   ingress,
-		Devices:   cfg.Gateway.DeviceIDs,
-	})
+	rawClient, err := deps.newBroker(brokerConn.options(broker.Options{
+		ClientID: defaultClientID,
+		Logger:   deps.logger,
+		Ingress:  ingress,
+		Devices:  cfg.Gateway.DeviceIDs,
+	}))
 	if err != nil {
 		return fmt.Errorf("construct broker: %w", err)
 	}
@@ -578,11 +585,11 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 	}()
 	var evidenceBroker brokerClient
 	if cfg.Evidence.Enabled {
-		rawEvidenceBroker, err := deps.newBroker(broker.Options{
-			BrokerURL: cfg.Gateway.BrokerURL, ClientID: defaultEvidenceClientID,
-			Logger: deps.logger, PersistentSession: true, Ingress: ingress,
+		rawEvidenceBroker, err := deps.newBroker(brokerConn.options(broker.Options{
+			ClientID: defaultEvidenceClientID,
+			Logger:   deps.logger, PersistentSession: true, Ingress: ingress,
 			Devices: cfg.Gateway.DeviceIDs,
-		})
+		}))
 		if err != nil {
 			return fmt.Errorf("construct evidence broker: %w", err)
 		}
