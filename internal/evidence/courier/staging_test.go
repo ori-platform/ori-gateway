@@ -76,7 +76,7 @@ func TestAnAcceptanceIsNotRetiredUntilItsReturnedArtifactsAreStaged(t *testing.T
 		Endpoint: fakeAuthorityURL, ClientID: "site-a-gateway",
 		Secret: "evidence-ingest-secret-with-at-least-32-bytes",
 		HTTPClient: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
-			return vectorHTTPResponse(http.StatusOK, "json", &accepted, "", true, false, "", digest, receipt, nil), nil
+			return vectorHTTPResponse(http.StatusOK, "json", &accepted, "", true, false, "", digest, receipt, nil, nil), nil
 		})},
 	})
 	if err != nil {

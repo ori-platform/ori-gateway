@@ -64,8 +64,11 @@ var (
 	errHeadHeld                     = errors.New("queue head is held after a permanent refusal")
 	errRuntimeSink                  = errors.New("runtime authority-artifact sink unavailable")
 	errMalformedResponse            = errors.New("evidence channel returned a malformed artifact")
-	errQueueRetirement              = errors.New("durable queue retirement failed")
-	errCustodyConstruction          = errors.New("evidence: construct custody acknowledgement")
+	// errArchived is no failure of delivery: the head was archived on a
+	// verified retention, which records a terminal refusal.
+	errArchived            = errors.New("evidence artifact archived on a verified retention")
+	errQueueRetirement     = errors.New("durable queue retirement failed")
+	errCustodyConstruction = errors.New("evidence: construct custody acknowledgement")
 	// ErrUnrecognisedOutcome is a response outside the refusal policy: a status
 	// outside the table, or a response whose media type, body, fields, digest
 	// binding, outcome or retry metadata is invalid or absent. It is retained,
@@ -272,6 +275,10 @@ type DeliveryResult struct {
 	RefusalStatus      int
 	RefusalReason      string
 	AuthorityArtifacts []AuthorityArtifact
+	// Retained is the verified retention of a refused_retained response: the
+	// authority holds the refused bytes, and the entry is archived. Nil on
+	// every other response.
+	Retained *Retention
 }
 
 // EvidenceChannel is deliberately not the fleet client. Implementations own

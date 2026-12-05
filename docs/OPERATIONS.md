@@ -23,8 +23,27 @@ evidence authority's refusal is terminal, and without a retention the authority
 has verifiably kept, nothing leaves the gateway's custody
 (`evidence-transport/v2`). A held registration blocks later registrations of the
 same device until it is resolved, and never the device's evidence lane or
-another device. Archiving a refusal the authority retained, and reporting it
-as an incident, are not implemented yet.
+another device.
+
+A terminal refusal the evidence authority has verifiably retained
+(`refused_retained` at `400 malformed`, `409 conflict` or `422`
+`bad_authenticator`, `binding_mismatch` or `commissioning_digest_mismatch`,
+with a retention whose MAC and binding verify) is **archived**: the artifact
+leaves its lane and the gateway's custody, the lane goes on to the next one,
+and the artifact is never sent again. It is neither held nor pending. Its
+digest joins the device's incident for its epoch, artifact type, status and
+reason, a private file `.ori-evidence-incident-<SHA-256 of that key>` in the
+outbound queue directory, committed before the queue record is removed. An
+incident keeps the digest of every distinct member and its first and last
+refusal time on the gateway clock, survives restarts, and is never trimmed:
+it grows by about 74 bytes for each distinct retained refusal, which the
+evidence authority's per-identity retention allowance bounds. Incidents are
+not projected in site health yet. If the incident cannot be written, the
+artifact stays queued and its lane is held in memory only, the store is
+reported `store_unavailable`, and each restart sends it once more until an
+archive commits. A `refused_retained` response whose retention is absent,
+does not verify or does not bind the artifact is an unrecognised outcome and
+backs off; it releases nothing.
 
 ### Capacity and admission
 
@@ -381,8 +400,12 @@ heads to the older gateway's behaviour, which resends them; the queue records
 themselves are unchanged and must stay. A gateway built before `507` holds
 refuses to open a queue directory holding a hold record with status `507`; moving
 that record out makes it resend the head, which the evidence authority answers
-`507` again and the older gateway backs off as unrecognised. This gateway writes
-no archive record, and refuses to open a queue directory that contains one.
+`507` again and the older gateway backs off as unrecognised. A gateway built
+before archival refuses to open a queue directory that contains
+`.ori-evidence-incident-*`. The archived artifacts are already out of the
+queue, and the evidence authority holds their bytes, so moving the incident
+files out lets it open; they are the gateway's only record of those incidents,
+so keep them.
 
 The return queue directory also holds a staged-digest ledger for each device,
 `.ori-evidence-staged-<SHA-256 of the device_id>`, owner-only, one 33-byte

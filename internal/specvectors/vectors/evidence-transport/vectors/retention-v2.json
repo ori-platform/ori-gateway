@@ -1,0 +1,333 @@
+{
+  "contract": "evidence-transport/v2 retained refusals and retention bounds",
+  "warning": "The secret below is the published ingest test value from ingest-auth.json and must never authenticate anything real.",
+  "note": "`attestation` is one retention with its exact MAC preimage and MAC under the published ingest secret, and `defects` are changes that must break it. Each sequence replays authority events: `terminal` is an authenticated terminal refusal of the named `scope` (`artifact` or `identity`, per the emission mapping in evidence-exchange/v1), with `commit: false` when the retention commit fails; `retry` retransmits identical bytes; `cancellation_retention` retains a registration removed by a cancellation; `checkpoint` and `envelope` are resolved by evidence-exchange/v1's rollback, fork and coverage rules. `expect` names only what the step decides: the answer (`http`, `outcome`, `reason`), whether this step stored a copy (`retained`), the capacity condition audited (`audit`), the distinct copies retained for the device and in total and those in its registration-repair reservation (`repair_retained`), the device's contiguous `frontier`, and its `accepted_digests` by `local_seq`. `bounds` applies to every sequence without its own.",
+  "secret": "published-test-evidence-ingest-secret-with-256-bit-entropy-do-not-use",
+  "key_id": "hkdf-sha256:169ab7dc3fdf30297687df61205d72ac",
+  "domain_ascii": "ori.evidence_ingest_retention.v1",
+  "bounds": {
+    "ordinary_allowance": 2,
+    "registration_repair": 1,
+    "global_bound": 8,
+    "global_reserve": 2
+  },
+  "attestation": {
+    "response": {
+      "status": 409,
+      "outcome": "refused_retained",
+      "reason": "conflict",
+      "artifact_digest": "sha256:42f21f21565c4a7a98b228eac9708ce9f5ff1bf2889ee4affa4ed85cb7045b07"
+    },
+    "retention": {
+      "v": 1,
+      "artifact_digest": "sha256:42f21f21565c4a7a98b228eac9708ce9f5ff1bf2889ee4affa4ed85cb7045b07",
+      "artifact_type": "checkpoint",
+      "device_id": "energy-monitor-ikeja-01",
+      "anchor_epoch_id": "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a",
+      "refusal_status": 409,
+      "reason": "conflict",
+      "decided_at_ms": 1787000003000,
+      "key_id": "hkdf-sha256:169ab7dc3fdf30297687df61205d72ac",
+      "mac": "hmac-sha256:201eac5b1e8232a1483a4b334937721162985ed2cfd3ae61949d1b505db12c3b"
+    },
+    "preimage_hex": "6f72692e65766964656e63655f696e676573745f726574656e74696f6e2e7631007b22616e63686f725f65706f63685f6964223a227368613235363a37663162363562386232346636393830373434316438306338393031323037636632323635376139363330623132393031343138613939656662643336663061222c2261727469666163745f646967657374223a227368613235363a34326632316632313536356334613761393862323238656163393730386365396635666631626632383839656534616666613465643835636237303435623037222c2261727469666163745f74797065223a22636865636b706f696e74222c22646563696465645f61745f6d73223a313738373030303030333030302c226465766963655f6964223a22656e657267792d6d6f6e69746f722d696b656a612d3031222c226b65795f6964223a22686b64662d7368613235363a3136396162376463336664663330323937363837646636313230356437326163222c22726561736f6e223a22636f6e666c696374222c227265667573616c5f737461747573223a3430392c2276223a317d",
+    "defects": [
+      {
+        "name": "digest substituted",
+        "change": {
+          "artifact_digest": "sha256:d9298a10d1b0735837dc4bd85dac641b0f3cef27a47e5d53a54f2f3f5b2fcffa"
+        },
+        "expected": "unrecognised"
+      },
+      {
+        "name": "device substituted",
+        "change": {
+          "device_id": "device-z"
+        },
+        "expected": "unrecognised"
+      },
+      {
+        "name": "status widened",
+        "change": {
+          "refusal_status": 422
+        },
+        "expected": "unrecognised"
+      },
+      {
+        "name": "reason substituted",
+        "change": {
+          "reason": "malformed"
+        },
+        "expected": "unrecognised"
+      },
+      {
+        "name": "artifact type substituted",
+        "change": {
+          "artifact_type": "delivery_envelope"
+        },
+        "expected": "unrecognised"
+      },
+      {
+        "name": "mac from another domain",
+        "change": {
+          "mac": "hmac-sha256:765fdabf8eca1c60176611365d38dd1dfa37600d74d10e5d8b86dd168a3884ab"
+        },
+        "expected": "unrecognised"
+      }
+    ]
+  },
+  "sequences": [
+    {
+      "name": "a terminal refusal is retained atomically and answered with its digest",
+      "steps": [
+        {"event": "terminal", "device": "device-a", "artifact_type": "delivery_envelope", "digest": "sha256:f55ff16f66f43360266b95db6f8fec01d76031054306ae4a4b380598f6cfd114", "status": 422, "reason": "binding_mismatch", "scope": "artifact", "expect": {"http": 422, "reason": "binding_mismatch", "outcome": "refused_retained", "retained": true, "device_retained": 1, "global_retained": 1}}
+      ]
+    },
+    {
+      "name": "no response is sent before the retention commit: an uncommitted refusal is answered 503 and a later commit retains it",
+      "steps": [
+        {"event": "terminal", "device": "device-a", "artifact_type": "delivery_envelope", "digest": "sha256:f55ff16f66f43360266b95db6f8fec01d76031054306ae4a4b380598f6cfd114", "status": 422, "reason": "binding_mismatch", "scope": "artifact", "commit": false, "expect": {"http": 503, "outcome": "pending", "reason": "unavailable", "retained": false, "device_retained": 0, "global_retained": 0}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "delivery_envelope", "digest": "sha256:f55ff16f66f43360266b95db6f8fec01d76031054306ae4a4b380598f6cfd114", "status": 422, "reason": "binding_mismatch", "scope": "artifact", "expect": {"http": 422, "outcome": "refused_retained", "retained": true, "device_retained": 1, "global_retained": 1}}
+      ]
+    },
+    {
+      "name": "a failed retention commit answers 503 and retains nothing",
+      "steps": [
+        {"event": "terminal", "device": "device-a", "artifact_type": "delivery_envelope", "digest": "sha256:2c3a4249d77070058649dbd822dcaf7957586fce428cfb2ca88b94741eda8b07", "status": 400, "reason": "malformed", "scope": "artifact", "commit": false, "expect": {"http": 503, "outcome": "pending", "reason": "unavailable", "retained": false, "device_retained": 0, "global_retained": 0}},
+        {"event": "restart", "device": "device-a", "expect": {"device_retained": 0, "global_retained": 0}}
+      ]
+    },
+    {
+      "name": "a lost response is answered on retry with the same decision and no second copy",
+      "steps": [
+        {"event": "terminal", "device": "device-a", "artifact_type": "delivery_envelope", "digest": "sha256:f55ff16f66f43360266b95db6f8fec01d76031054306ae4a4b380598f6cfd114", "status": 422, "reason": "binding_mismatch", "scope": "artifact", "expect": {"http": 422, "outcome": "refused_retained", "retained": true, "device_retained": 1, "global_retained": 1}},
+        {"event": "retry", "device": "device-a", "artifact_type": "delivery_envelope", "digest": "sha256:f55ff16f66f43360266b95db6f8fec01d76031054306ae4a4b380598f6cfd114", "expect": {"http": 422, "outcome": "refused_retained", "reason": "binding_mismatch", "retained": false, "device_retained": 1, "global_retained": 1}}
+      ]
+    },
+    {
+      "name": "ordinary exhaustion before an identity disposition answers 503, not 507, while another identity continues",
+      "steps": [
+        {"event": "terminal", "device": "device-a", "artifact_type": "delivery_envelope", "digest": "sha256:f55ff16f66f43360266b95db6f8fec01d76031054306ae4a4b380598f6cfd114", "status": 422, "reason": "binding_mismatch", "scope": "artifact", "expect": {"outcome": "refused_retained", "retained": true, "device_retained": 1}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "delivery_envelope", "digest": "sha256:2c3a4249d77070058649dbd822dcaf7957586fce428cfb2ca88b94741eda8b07", "status": 422, "reason": "binding_mismatch", "scope": "artifact", "expect": {"outcome": "refused_retained", "retained": true, "device_retained": 2}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "delivery_envelope", "digest": "sha256:f46dd28a5499d8efef0b8fb8ee1ec1c5a5e407c9381741d576ba8deb4f59ec3f", "status": 422, "reason": "binding_mismatch", "scope": "artifact", "expect": {"http": 503, "outcome": "pending", "reason": "retention_capacity_unavailable", "retained": false, "audit": "retention_capacity_unavailable", "device_retained": 2, "global_retained": 2}},
+        {"event": "terminal", "device": "device-b", "artifact_type": "delivery_envelope", "digest": "sha256:7dc96f776c8423e57a2785489a3f9c43fb6e756876d6ad9a9cac4aa4e72ec193", "status": 422, "reason": "binding_mismatch", "scope": "artifact", "expect": {"outcome": "refused_retained", "retained": true, "device_retained": 1, "global_retained": 3}}
+      ]
+    },
+    {
+      "name": "the ordinary allowance is exact at the boundary, and 507 follows only an identity disposition",
+      "steps": [
+        {"event": "terminal", "device": "device-a", "artifact_type": "delivery_envelope", "digest": "sha256:f55ff16f66f43360266b95db6f8fec01d76031054306ae4a4b380598f6cfd114", "status": 422, "reason": "binding_mismatch", "scope": "artifact", "expect": {"outcome": "refused_retained", "retained": true, "device_retained": 1}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "delivery_envelope", "digest": "sha256:2c3a4249d77070058649dbd822dcaf7957586fce428cfb2ca88b94741eda8b07", "status": 422, "reason": "binding_mismatch", "scope": "artifact", "expect": {"outcome": "refused_retained", "retained": true, "device_retained": 2}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "delivery_envelope", "digest": "sha256:f46dd28a5499d8efef0b8fb8ee1ec1c5a5e407c9381741d576ba8deb4f59ec3f", "status": 422, "reason": "binding_mismatch", "scope": "artifact", "expect": {"http": 503, "outcome": "pending", "reason": "retention_capacity_unavailable", "retained": false, "audit": "retention_capacity_unavailable", "device_retained": 2}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:2048b0d74e85cc52460552baece0a6392f1c618fa9fa1a1fccd130b02474c7f1", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"http": 409, "outcome": "refused_retained", "retained": true, "device_retained": 3}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "delivery_envelope", "digest": "sha256:4539e4b4889079c2a00afeae0bfc1439840ef2379a1fb81c8ba27361ad476d6b", "status": 422, "reason": "binding_mismatch", "scope": "artifact", "expect": {"http": 507, "outcome": "refused", "reason": "retention_capacity_exhausted", "retained": false, "audit": null, "device_retained": 3}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:6d83a033608b396bdf9edb134715f23a88588fcde62b433ed225006bef86adcc", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"http": 507, "outcome": "refused", "reason": "retention_capacity_exhausted", "retained": false, "device_retained": 3}}
+      ]
+    },
+    {
+      "name": "a fresh registration still reaches its repair reservation after an evidence flood",
+      "steps": [
+        {"event": "terminal", "device": "device-a", "artifact_type": "delivery_envelope", "digest": "sha256:f55ff16f66f43360266b95db6f8fec01d76031054306ae4a4b380598f6cfd114", "status": 422, "reason": "binding_mismatch", "scope": "artifact", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "delivery_envelope", "digest": "sha256:2c3a4249d77070058649dbd822dcaf7957586fce428cfb2ca88b94741eda8b07", "status": 422, "reason": "binding_mismatch", "scope": "artifact", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "delivery_envelope", "digest": "sha256:f46dd28a5499d8efef0b8fb8ee1ec1c5a5e407c9381741d576ba8deb4f59ec3f", "status": 422, "reason": "binding_mismatch", "scope": "artifact", "expect": {"http": 503, "outcome": "pending", "reason": "retention_capacity_unavailable", "retained": false, "audit": "retention_capacity_unavailable"}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "anchor_registration", "digest": "sha256:e5eba5edc4b867828979afda934bcf4c50ed1b9b290cfe2058e84991618eea26", "status": 422, "reason": "commissioning_digest_mismatch", "scope": "artifact", "expect": {"http": 422, "outcome": "refused_retained", "retained": true, "repair_retained": 1, "device_retained": 3}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "anchor_registration", "digest": "sha256:76f60091aa61e2f029ad3fdf7f6a4eb065a9cbcf9b4497c6b0c8dfaab9fcaf35", "status": 422, "reason": "commissioning_digest_mismatch", "scope": "artifact", "expect": {"http": 503, "outcome": "pending", "reason": "retention_capacity_unavailable", "retained": false, "audit": "retention_capacity_unavailable", "repair_retained": 1}}
+      ]
+    },
+    {
+      "name": "one device cannot consume another device's repair reservation",
+      "steps": [
+        {"event": "terminal", "device": "device-a", "artifact_type": "anchor_registration", "digest": "sha256:e5eba5edc4b867828979afda934bcf4c50ed1b9b290cfe2058e84991618eea26", "status": 422, "reason": "commissioning_digest_mismatch", "scope": "artifact", "expect": {"outcome": "refused_retained", "retained": true, "repair_retained": 1}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "anchor_registration", "digest": "sha256:76f60091aa61e2f029ad3fdf7f6a4eb065a9cbcf9b4497c6b0c8dfaab9fcaf35", "status": 422, "reason": "commissioning_digest_mismatch", "scope": "artifact", "expect": {"http": 503, "outcome": "pending", "reason": "retention_capacity_unavailable", "retained": false, "audit": "retention_capacity_unavailable", "repair_retained": 1}},
+        {"event": "terminal", "device": "device-b", "artifact_type": "anchor_registration", "digest": "sha256:4ac53abe366ae7ae42b71f7544ce9e3c508681eaa68fd2055605a169936d118c", "status": 422, "reason": "commissioning_digest_mismatch", "scope": "artifact", "expect": {"outcome": "refused_retained", "retained": true, "repair_retained": 1, "device_retained": 1}}
+      ]
+    },
+    {
+      "name": "after an identity disposition, excess terminal refusals are refused 507",
+      "steps": [
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:2048b0d74e85cc52460552baece0a6392f1c618fa9fa1a1fccd130b02474c7f1", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"http": 409, "outcome": "refused_retained", "retained": true, "device_retained": 1}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "delivery_envelope", "digest": "sha256:f55ff16f66f43360266b95db6f8fec01d76031054306ae4a4b380598f6cfd114", "status": 422, "reason": "binding_mismatch", "scope": "artifact", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "delivery_envelope", "digest": "sha256:2c3a4249d77070058649dbd822dcaf7957586fce428cfb2ca88b94741eda8b07", "status": 422, "reason": "binding_mismatch", "scope": "artifact", "expect": {"outcome": "refused_retained", "retained": true, "device_retained": 3}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "delivery_envelope", "digest": "sha256:f46dd28a5499d8efef0b8fb8ee1ec1c5a5e407c9381741d576ba8deb4f59ec3f", "status": 422, "reason": "binding_mismatch", "scope": "artifact", "expect": {"http": 507, "outcome": "refused", "reason": "retention_capacity_exhausted", "retained": false, "device_retained": 3}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "anchor_registration", "digest": "sha256:e5eba5edc4b867828979afda934bcf4c50ed1b9b290cfe2058e84991618eea26", "status": 422, "reason": "commissioning_digest_mismatch", "scope": "artifact", "expect": {"outcome": "refused_retained", "retained": true, "repair_retained": 1, "device_retained": 4}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "anchor_registration", "digest": "sha256:76f60091aa61e2f029ad3fdf7f6a4eb065a9cbcf9b4497c6b0c8dfaab9fcaf35", "status": 422, "reason": "commissioning_digest_mismatch", "scope": "artifact", "expect": {"http": 507, "outcome": "refused", "reason": "retention_capacity_exhausted", "retained": false, "repair_retained": 1}}
+      ]
+    },
+    {
+      "name": "the identity reservation admits the first identity-scoped refusal and no second beyond the bound",
+      "steps": [
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:2048b0d74e85cc52460552baece0a6392f1c618fa9fa1a1fccd130b02474c7f1", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"http": 409, "outcome": "refused_retained", "retained": true, "device_retained": 1}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "delivery_envelope", "digest": "sha256:f55ff16f66f43360266b95db6f8fec01d76031054306ae4a4b380598f6cfd114", "status": 422, "reason": "binding_mismatch", "scope": "artifact", "expect": {"outcome": "refused_retained", "retained": true, "device_retained": 2}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "delivery_envelope", "digest": "sha256:2c3a4249d77070058649dbd822dcaf7957586fce428cfb2ca88b94741eda8b07", "status": 422, "reason": "binding_mismatch", "scope": "artifact", "expect": {"outcome": "refused_retained", "retained": true, "device_retained": 3}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "delivery_envelope", "digest": "sha256:f46dd28a5499d8efef0b8fb8ee1ec1c5a5e407c9381741d576ba8deb4f59ec3f", "status": 422, "reason": "binding_mismatch", "scope": "artifact", "expect": {"http": 507, "outcome": "refused", "reason": "retention_capacity_exhausted", "retained": false, "device_retained": 3}}
+      ]
+    },
+    {
+      "name": "the global reservation is kept for reserved retentions: identity-scoped refusals and registration repairs, cancellations included",
+      "steps": [
+        {"event": "terminal", "device": "device-a", "artifact_type": "delivery_envelope", "digest": "sha256:f55ff16f66f43360266b95db6f8fec01d76031054306ae4a4b380598f6cfd114", "status": 422, "reason": "binding_mismatch", "scope": "artifact", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "delivery_envelope", "digest": "sha256:2c3a4249d77070058649dbd822dcaf7957586fce428cfb2ca88b94741eda8b07", "status": 422, "reason": "binding_mismatch", "scope": "artifact", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-b", "artifact_type": "delivery_envelope", "digest": "sha256:7dc96f776c8423e57a2785489a3f9c43fb6e756876d6ad9a9cac4aa4e72ec193", "status": 422, "reason": "binding_mismatch", "scope": "artifact", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-b", "artifact_type": "delivery_envelope", "digest": "sha256:4814d92093ac8a0f4a2163ab87dee509ba306a58f5888be0edcb2fcd0712028b", "status": 422, "reason": "binding_mismatch", "scope": "artifact", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-c", "artifact_type": "delivery_envelope", "digest": "sha256:d0f631ca1ddba8db3bcfcb9e057cdc98d0379f1bee00e75a545147a27dadd982", "status": 422, "reason": "binding_mismatch", "scope": "artifact", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-c", "artifact_type": "delivery_envelope", "digest": "sha256:9c0abe51c6e6655d81de2d044d4fb194931f058c0426c67c7285d8f5657ed64a", "status": 422, "reason": "binding_mismatch", "scope": "artifact", "expect": {"outcome": "refused_retained", "retained": true, "global_retained": 6}},
+        {"event": "terminal", "device": "device-d", "artifact_type": "delivery_envelope", "digest": "sha256:8b53639f152c8fc6ef30802fde462ba0be9cf085f7580dc69efd72e002abbb35", "status": 422, "reason": "binding_mismatch", "scope": "artifact", "expect": {"http": 503, "outcome": "pending", "reason": "unavailable", "retained": false, "audit": null, "device_retained": 0, "global_retained": 6}},
+        {"event": "terminal", "device": "device-d", "artifact_type": "checkpoint", "digest": "sha256:ed0dbffe4c0f2fea7a674a07f9bbb845acc81560976c49d2adbb3db7fe08af11", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true, "device_retained": 1, "global_retained": 7}},
+        {"event": "cancellation_retention", "device": "device-d", "digest": "sha256:62c754cf76480deb75d20aeb88df2519fa371b5122fc1896279d11d79ab0a94c", "expect": {"retained": true, "repair_retained": 1, "global_retained": 8}},
+        {"event": "cancellation_retention", "device": "device-e", "digest": "sha256:b8780bc546d9bf284b882dfa0c952ed5d693b57fa45cd7b9c44113ecd99a0d9f", "expect": {"retained": false, "http": 503, "repair_retained": 0, "global_retained": 8}}
+      ]
+    },
+    {
+      "name": "bounds and counts survive restart",
+      "steps": [
+        {"event": "terminal", "device": "device-a", "artifact_type": "delivery_envelope", "digest": "sha256:f55ff16f66f43360266b95db6f8fec01d76031054306ae4a4b380598f6cfd114", "status": 422, "reason": "binding_mismatch", "scope": "artifact", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "delivery_envelope", "digest": "sha256:2c3a4249d77070058649dbd822dcaf7957586fce428cfb2ca88b94741eda8b07", "status": 422, "reason": "binding_mismatch", "scope": "artifact", "expect": {"outcome": "refused_retained", "retained": true, "device_retained": 2}},
+        {"event": "restart", "device": "device-a", "expect": {"device_retained": 2, "global_retained": 2}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "delivery_envelope", "digest": "sha256:f46dd28a5499d8efef0b8fb8ee1ec1c5a5e407c9381741d576ba8deb4f59ec3f", "status": 422, "reason": "binding_mismatch", "scope": "artifact", "expect": {"http": 503, "outcome": "pending", "reason": "retention_capacity_unavailable", "retained": false, "audit": "retention_capacity_unavailable", "device_retained": 2}},
+        {"event": "retry", "device": "device-a", "artifact_type": "delivery_envelope", "digest": "sha256:f55ff16f66f43360266b95db6f8fec01d76031054306ae4a4b380598f6cfd114", "expect": {"outcome": "refused_retained", "retained": false, "device_retained": 2}}
+      ]
+    },
+    {
+      "name": "a retained refusal extends no receipt or frontier, and N+1 never covers a refused N",
+      "steps": [
+        {"event": "envelope", "device": "device-a", "local_seq": 1, "digest": "sha256:8b5cc4df7eec7d32a7814eca4af047ae33b2d52342667715682e19c25b0b9faa", "expect": {"outcome": "accepted", "frontier": 1}},
+        {"event": "envelope", "device": "device-a", "local_seq": 2, "digest": "sha256:112874f8550451fe2ce2b2da27a46065974145461171965c06e8deb6653119cd", "defect": "malformed", "expect": {"http": 400, "outcome": "refused_retained", "frontier": 1, "device_retained": 1}},
+        {"event": "envelope", "device": "device-a", "local_seq": 3, "digest": "sha256:cef7fc13a38180936ffa2635489088778e059f07a5d1beda53f1719d35577631", "expect": {"outcome": "accepted", "frontier": 1, "accepted_digests": {"1": "sha256:8b5cc4df7eec7d32a7814eca4af047ae33b2d52342667715682e19c25b0b9faa", "3": "sha256:cef7fc13a38180936ffa2635489088778e059f07a5d1beda53f1719d35577631"}}},
+        {"event": "envelope", "device": "device-a", "local_seq": 2, "digest": "sha256:ac0f09c0f8bf5e7a4b063d863255f16d8ce9abe600e288d934cf313bcbff63eb", "expect": {"outcome": "accepted", "frontier": 3, "device_retained": 1}}
+      ]
+    },
+    {
+      "name": "an envelope fork is retained without overwriting the accepted envelope",
+      "steps": [
+        {"event": "envelope", "device": "device-a", "local_seq": 1, "digest": "sha256:8b5cc4df7eec7d32a7814eca4af047ae33b2d52342667715682e19c25b0b9faa", "expect": {"outcome": "accepted"}},
+        {"event": "envelope", "device": "device-a", "local_seq": 1, "digest": "sha256:e44ab63efe3f682915e439cf2336d794589f263ff3bd47686a578788497ce9ae", "expect": {"http": 409, "outcome": "refused_retained", "reason": "conflict", "frontier": 1, "accepted_digests": {"1": "sha256:8b5cc4df7eec7d32a7814eca4af047ae33b2d52342667715682e19c25b0b9faa"}, "device_retained": 1}},
+        {"event": "envelope", "device": "device-a", "local_seq": 2, "digest": "sha256:ac0f09c0f8bf5e7a4b063d863255f16d8ce9abe600e288d934cf313bcbff63eb", "expect": {"outcome": "accepted", "frontier": 2, "accepted_digests": {"1": "sha256:8b5cc4df7eec7d32a7814eca4af047ae33b2d52342667715682e19c25b0b9faa", "2": "sha256:ac0f09c0f8bf5e7a4b063d863255f16d8ce9abe600e288d934cf313bcbff63eb"}}}
+      ]
+    },
+    {
+      "name": "a same-identity counter reset stays refused, across a restart and a retry",
+      "steps": [
+        {"event": "checkpoint", "device": "device-a", "high_water_seq": 10, "boot_id": 3, "digest": "sha256:d0825eec03fcdfb0a8e8516bc35f6c84d25fefa23ed66df4333730d4186d4e84", "expect": {"outcome": "accepted"}},
+        {"event": "checkpoint", "device": "device-a", "high_water_seq": 0, "boot_id": 1, "digest": "sha256:174f2af802d0dc8ff60ed675884d9ead85c9cd5883f2d1f10ec8678206ff2448", "expect": {"http": 409, "outcome": "refused_retained", "reason": "conflict", "device_retained": 1}},
+        {"event": "checkpoint", "device": "device-a", "high_water_seq": 11, "boot_id": 1, "digest": "sha256:85d6f13dd02e0a2162279c036f6c8ff84a41d21db82b0d693f988835a83c4704", "expect": {"http": 409, "outcome": "refused_retained", "device_retained": 2}},
+        {"event": "restart", "device": "device-a", "expect": {"device_retained": 2}},
+        {"event": "checkpoint", "device": "device-a", "high_water_seq": 0, "boot_id": 1, "digest": "sha256:174f2af802d0dc8ff60ed675884d9ead85c9cd5883f2d1f10ec8678206ff2448", "expect": {"http": 409, "outcome": "refused_retained", "retained": false, "device_retained": 2}}
+      ]
+    },
+    {
+      "name": "a replacement identity starts independently and leaves the retired identity's history as it was",
+      "steps": [
+        {"event": "checkpoint", "device": "device-a", "high_water_seq": 10, "boot_id": 3, "digest": "sha256:d0825eec03fcdfb0a8e8516bc35f6c84d25fefa23ed66df4333730d4186d4e84", "expect": {"outcome": "accepted"}},
+        {"event": "envelope", "device": "device-a", "local_seq": 1, "digest": "sha256:8b5cc4df7eec7d32a7814eca4af047ae33b2d52342667715682e19c25b0b9faa", "expect": {"outcome": "accepted", "frontier": 1}},
+        {"event": "checkpoint", "device": "device-a", "high_water_seq": 0, "boot_id": 1, "digest": "sha256:174f2af802d0dc8ff60ed675884d9ead85c9cd5883f2d1f10ec8678206ff2448", "expect": {"outcome": "refused_retained", "device_retained": 1}},
+        {"event": "checkpoint", "device": "device-a-replacement", "high_water_seq": 0, "boot_id": 1, "digest": "sha256:e021e8728641404b7e9c0444f5494002f2b25939ceede8046876309d1f657d9c", "expect": {"outcome": "accepted", "device_retained": 0}},
+        {"event": "envelope", "device": "device-a-replacement", "local_seq": 1, "digest": "sha256:3f4104fa7996597ba77792a7aa69a0c4b9994a2cea9f1f3f6cc4d614441b9890", "expect": {"outcome": "accepted", "frontier": 1, "accepted_digests": {"1": "sha256:3f4104fa7996597ba77792a7aa69a0c4b9994a2cea9f1f3f6cc4d614441b9890"}}},
+        {"event": "envelope", "device": "device-a", "local_seq": 2, "digest": "sha256:ac0f09c0f8bf5e7a4b063d863255f16d8ce9abe600e288d934cf313bcbff63eb", "expect": {"outcome": "accepted", "frontier": 2, "device_retained": 1, "accepted_digests": {"1": "sha256:8b5cc4df7eec7d32a7814eca4af047ae33b2d52342667715682e19c25b0b9faa", "2": "sha256:ac0f09c0f8bf5e7a4b063d863255f16d8ce9abe600e288d934cf313bcbff63eb"}}}
+      ]
+    },
+    {
+      "name": "capacity restored by the authority operator permits later retention; elapsed time does not, and nothing is evicted",
+      "steps": [
+        {"event": "terminal", "device": "device-a", "artifact_type": "delivery_envelope", "digest": "sha256:f55ff16f66f43360266b95db6f8fec01d76031054306ae4a4b380598f6cfd114", "status": 422, "reason": "binding_mismatch", "scope": "artifact", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "delivery_envelope", "digest": "sha256:2c3a4249d77070058649dbd822dcaf7957586fce428cfb2ca88b94741eda8b07", "status": 422, "reason": "binding_mismatch", "scope": "artifact", "expect": {"outcome": "refused_retained", "retained": true, "device_retained": 2}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "delivery_envelope", "digest": "sha256:f46dd28a5499d8efef0b8fb8ee1ec1c5a5e407c9381741d576ba8deb4f59ec3f", "status": 422, "reason": "binding_mismatch", "scope": "artifact", "expect": {"http": 503, "outcome": "pending", "reason": "retention_capacity_unavailable", "retained": false, "audit": "retention_capacity_unavailable", "device_retained": 2}},
+        {"event": "time_elapsed", "device": "device-a", "expect": {"device_retained": 2}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "delivery_envelope", "digest": "sha256:f46dd28a5499d8efef0b8fb8ee1ec1c5a5e407c9381741d576ba8deb4f59ec3f", "status": 422, "reason": "binding_mismatch", "scope": "artifact", "expect": {"http": 503, "outcome": "pending", "reason": "retention_capacity_unavailable", "retained": false, "audit": "retention_capacity_unavailable", "device_retained": 2}},
+        {"event": "capacity_restored", "device": "device-a", "ordinary_allowance": 3, "expect": {"device_retained": 2}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "delivery_envelope", "digest": "sha256:f46dd28a5499d8efef0b8fb8ee1ec1c5a5e407c9381741d576ba8deb4f59ec3f", "status": 422, "reason": "binding_mismatch", "scope": "artifact", "expect": {"outcome": "refused_retained", "retained": true, "device_retained": 3, "global_retained": 3}}
+      ]
+    },
+    {
+      "name": "a generic 503 remains generic: a failed commit and global exhaustion carry no capacity reason",
+      "steps": [
+        {"event": "terminal", "device": "device-a", "artifact_type": "delivery_envelope", "digest": "sha256:f55ff16f66f43360266b95db6f8fec01d76031054306ae4a4b380598f6cfd114", "status": 422, "reason": "binding_mismatch", "scope": "artifact", "commit": false, "expect": {"http": 503, "outcome": "pending", "reason": "unavailable", "retained": false, "audit": null}}
+      ]
+    },
+    {
+      "name": "a 79-refusal incident is retained digest by digest, and an identical retry adds no copy",
+      "bounds": {"ordinary_allowance": 100, "registration_repair": 1, "global_bound": 200, "global_reserve": 10},
+      "steps": [
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:437340b9c5deacfc2ba41ce0b4b9024c26c668da43fbf50818a1aefecd6c6858", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:c9279b5f61c999b67f91ad2eef3eb28e2c5ab02d302e0caa7a9b829b0049fd6c", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:f7a65944a40b4ec18016b997b2514765d4ee026b5b18a68c66f1aebe4407d6bb", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:2f9210f968243374643d2ba72b3256200dbde3979b29862d7479d97265c3b1d0", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:702b45128e55d58a93bd248693280be43a5c8934324a0340e8d46346f672b820", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:d0a72eb79bc048fd5b93b12ceb021d0966b8e5d846a2b7a688ce069c355b08b2", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:cb59bef2bffe0b96f24c1f96dc1f47718ddab5896ccff09adf66c1506d0a5737", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:2c8d1546a51ae7b3bb6976bd1cdb4602081b93ebaa1389471209e41903838bba", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:7daecb21ee39058d4c4b7bd1e9bd4c3a0d15066a1af725518249e2ff0bc472e5", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:612d443d33bbf180d95c061194f6c0f11508c7fbed22adce24a2300698d21b7b", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:e94dc09f45e0d52aac0c78adb54a731a819dcc3c5490b58a39c16cfc4816463c", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:55e047142f6ac346074a57e116f5db12e7a93b4eb448df9bae163079763ce42a", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:54328f403d366f64e94630eb6deeabae107a217964327471a0a30306cc3ab251", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:478c4ea47adb179503a6bf644f9ae23b46c96786ec61483b101f0db1b5dda84c", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:42143736a4f1d60ca778210448c6532c9e1df981fb9da1ea642993973eb49bdc", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:a7502bb423e472fd85ead5c7bd61f97260c9c2c28622e711a9081fd35eb93c47", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:c7bc03eccc7709149cfb53505b81f496e404d5c318c448f063ecf216f2316015", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:ced4fdec3bf56bb8018a9523b559dad6c75c3da55414eb22849ab6c1c07f1467", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:b33e31ce883c16fc15dae01ab6a95229cac2dbc521337776fd421c1f1422155e", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:1983ca7d3c1863044c37558e8c3c226b5bc6b9a6514b41a3c3fb0501d2107162", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:554e1465e97a277276fd1038f6842757f1274317ad3674373c9d1367497eec5f", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:cf9d78d0c8fdf8963739cbd83a758cbefea4a25111b22c16cd2c3c18ac6f68ab", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:f628a4fb75f15d7d2cf716ba2b32001d2bb4ccd8f74939f833fb247d10f83741", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:a9cd50887fff9cb2195f532b06fd8ef479cac58cad9d8983789556b534b04092", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:0e6b1e8723b4bc8e66ce14eed711c426c7282f03f39ded5a741ff8736e4ed5ed", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:d0d19c23e9a5c79fdf33fcf5f8756a88467be0a43d0a685f986d18242b4e4512", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:6e9cf726bf9a8a3b8a3e8792beb4e450652453f1c4f7a29529c3e0d46493a61e", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:208bab938f0f0a66163f28eb1fc62ed8cb644f1ea1e6d898eabc666415fa777a", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:f2fe6c889910d5f999f21990984a17445c66678bee0359a9ce92fdc35bbb3852", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:b05a83db85e0cd7c793843789755c65d558fa57b59bfb5b3d731fe392afbe5e1", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:64077316c5536ae7ac00e29c562dcf126b0338a8627952c67e73d0bfb3bf3639", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:b991f6e6d3cabadcd53976c557d2faaf5f88bbbab63b7a806218535706d3f8f0", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:83742b2cb54d8dba2bca70cf8f17fb8f0147b2471d9591ecadef7f2d6105c2a6", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:99c86f2542b71c794f9dddfca2929b10ec6a518ba9bdc11701bb4e595a6376b4", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:a85debf86f6646b797129eb13f23926b3e95f04fd89aedf9c2f55c56bad060d9", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:3c7a1eff888c95b2c49e75ea6beb38ac95fb24b8b09ba18a8817202052bf7003", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:ae18468d0c6bcfbea9d103219cbbbcb20337e11bd7c6cc1e1d2b2b070a10e6c5", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:55e2e6cf1ddeacd87c02d6191b84ce26e03e3f555e71b856c0d0dddaea3634b7", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:fc991e7e9276cf0d96256e7bc89d571be2e56000555300131aeb608e4511511a", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:f214b1ea602eb36d768695aa1188b7c6b79216f468cfc74d557fc3b32d0b543c", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:022f9466eed03917248d72f6f01e14d554f111d757e698e447cd70f013193766", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:441f0a51a478346e168140b64bd0cff10d323ed505c56701eefaac5bcf2a8a1f", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:5dae01b9d654a5c9c6b9be4b8a193223b159cde4c92057e52fdf32dc548c8830", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:b5d8265c8521131520e02155e7c6b8650602dab49b08317ae0e0232586af36b7", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:212708cbc6e6720540f80b5ca2c18bf49916428e9d0a7c7dced1ec3ca7f3c271", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:7fe9adbb7a14b0731e757c4d75ffe4b6285372bef24f94ea9191eb8bf8cf36f6", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:3068fa2d31f979ae6a90cc8592d7d1bdeec78851dbd9c784e4b5b92d3946e1ef", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:6db28ff40e5390ce98b57d9c6acd8a786ba6702b89473e18c8057790b40d92cb", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:3fe5184f632c96cd159663a715636037b58aff925cf58cd084fa60038c9bf706", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:a67a435e7a2202593492f4f06c220b56c16ef540dd21b5c26604e4d7686e1ec9", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:23bec25219e6b8b0a0a8a1f73b1e172b76e49bcab25c442ee3fa868896209001", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:fb36fad71e24045d264adaf77ad9b0955abaf95cea5568896cf16683603f6988", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:826ffac7db8fd9deefe481b1cfe3c157f2b6d07a9fd97c13cdbe1bb5bbabd422", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:8e48cb248a24aa4ae754324306ad4043490315a1d14cbb0c37894d16f3b61a28", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:10dad3f83063b38aa796eaeac35eee65f4fd358da28a3b10ba89afc7900f5cd1", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:bba909f78143b064a844f31c5fafa1407e88cc923e1011b23e6873924adca974", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:a04f997950dfbb9515ee6abd977e03a8b16f86f64e16df446ee78dc0b652fc5f", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:55519c260f7219270db3c412b8d0c25d201d15ae34280f87cc8c8ab670996160", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:1b241a7347a2c3923de7a125fc71d60fe408b51d26216cc5968abbe010907776", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:4651e3d927c7126a5e42e2bfabb1da4e04dd5129e77ceecfe75cb5a1028c8f63", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:946284c6a5528d5b4969e42994f7fff80279ac9b0aa5740fb4ed870ba8c384aa", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:fe441fe968926663e37e05fa8f6b3c18d3c0c6a41c80aaece52641b825a31956", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:db3bd4e649b0d38731faecac372cb64ec67600979d1c9c650b0cb6cc047e2f39", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:6c83afefe107dfdbdb53aeda9ce6abc4b2f92eb4eb14cc6f077bb2e4cea79544", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:3b877eba98d137a4fe9ecbc9fb979e6abb661c413fd86f9a6591a52ca472be84", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:305cb1f81e155bc16870901934e215cf1357676b3b9b7687f87fb8687d3f18aa", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:df44b186fa8fbce7a76a702727cb76b5658bccc71bd58e2600126adb954ae60a", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:3a710ad06551df335de9998c4e5bc2707a56e63706b39c3ece14a2a3b3455a8a", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:f095d951342c0111501a1674b7c96c6cd17d1035d093af479f7b7966a3495845", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:12ecb2bfa1a5751e003c27ec712976ba7a3d802ff6ea00d8b5eceb064a75c41c", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:c101c476324392a6c114d531a1d2f74c844006943e4e7ff76116bed11867535c", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:1f5d00d903777805240972032e0de98c5c3ed620dbe42528ac6d8b31008ca6d5", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:b3cd854b918badf30262a7346a140f0b5098e95fb7b528bdd8391ce02ba10270", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:7983469004de47ff757fbc862a82436494e061cf7541442805d4abdbfcf13205", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:b0d5bb8ac5f32598e690da48b378dfaa28fde776063c963e3eda41cdd6b29ff6", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:26fad653296b3f757b0440fa761db3c81375f93dc271a4802c100b688e26ab5a", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:a2ae37f0c6c9147fc31e16e912173e9a30754d0e914109a979ddd8b84fe16085", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:b2bd2490658a2fec5c99d3a2d5e5919957819abf812a458c414a8dae172615ef", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true}},
+        {"event": "terminal", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:44738953905903ab9406dfe48fdd3518f527590f8502ccc4d8b8816a69f70389", "status": 409, "reason": "conflict", "scope": "identity", "expect": {"outcome": "refused_retained", "retained": true, "device_retained": 79, "global_retained": 79}},
+        {"event": "retry", "device": "device-a", "artifact_type": "checkpoint", "digest": "sha256:f214b1ea602eb36d768695aa1188b7c6b79216f468cfc74d557fc3b32d0b543c", "expect": {"outcome": "refused_retained", "retained": false, "device_retained": 79, "global_retained": 79}}
+      ]
+    }
+  ]
+}

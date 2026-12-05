@@ -70,7 +70,7 @@ func (a *deviceAuthority) RoundTrip(req *http.Request) (*http.Response, error) {
 			outcome = "pending"
 		}
 	}
-	return vectorHTTPResponse(status, "json", &outcome, reason, status != http.StatusUnauthorized, false, "", digest, nil, nil), nil
+	return vectorHTTPResponse(status, "json", &outcome, reason, status != http.StatusUnauthorized, false, "", digest, nil, nil, nil), nil
 }
 
 func deviceWorker(t *testing.T, q *DurableQueue, authority http.RoundTripper, logs *syncBuffer, retry time.Duration, clocks ...*manualClock) *DeliveryWorker {
@@ -453,10 +453,10 @@ func (a *rateLimiter) RoundTrip(req *http.Request) (*http.Response, error) {
 	if refuse {
 		outcome := "pending"
 		return vectorHTTPResponse(http.StatusTooManyRequests, "json", &outcome, "rate_limited", true, false,
-			strconv.Itoa(a.retryAfterS), digest, nil, nil), nil
+			strconv.Itoa(a.retryAfterS), digest, nil, nil, nil), nil
 	}
 	outcome := "accepted"
-	return vectorHTTPResponse(http.StatusOK, "json", &outcome, "", true, false, "", digest, nil, nil), nil
+	return vectorHTTPResponse(http.StatusOK, "json", &outcome, "", true, false, "", digest, nil, nil, nil), nil
 }
 
 func (a *rateLimiter) arrivals() []time.Time {
@@ -1001,6 +1001,40 @@ func TestBackoffSurvivesARestart(t *testing.T) {
 	}
 }
 
+// TestARestoredBackoffKeepsItsAttemptCount refuses the restored head again
+// after a restart: its back-off grows from the persisted attempts, never from
+// the base.
+func TestARestoredBackoffKeepsItsAttemptCount(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "queue")
+	q := openTestQueueAt(t, dir, 100, 1<<24)
+	authority := newDeviceAuthority()
+	authority.refuse("dev-a", &fakeRefusal{status: http.StatusServiceUnavailable, reason: "unavailable"})
+	entry, err := q.Enqueue(ArtifactCheckpoint, deviceCheckpoint("dev-a", 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	clk := &manualClock{}
+	running := startWorker(t, deviceWorker(t, q, authority, nil, time.Second, clk))
+	waitFor(t, "the back-off", func() bool { _, ok := q.BackoffFor(entry.ID); return ok })
+	running.stop()
+	record, _ := q.BackoffFor(entry.ID)
+	if record.Attempts != 1 {
+		t.Fatalf("persisted back-off = %#v, want one attempt", record)
+	}
+
+	reopened := openTestQueueAt(t, dir, 100, 1<<24)
+	startWorker(t, deviceWorker(t, reopened, authority, nil, time.Second, clk))
+	clk.advance(time.UnixMilli(record.NotBeforeMS).Sub(clk.now()))
+	waitFor(t, "the restored head refused again", func() bool { return authority.count("dev-a") == 2 })
+	waitFor(t, "the second back-off persisted", func() bool {
+		next, ok := reopened.BackoffFor(entry.ID)
+		return ok && next.NotBeforeMS > record.NotBeforeMS
+	})
+	if next, _ := reopened.BackoffFor(entry.ID); next.Attempts != 2 {
+		t.Fatalf("restored back-off persisted %d attempts after its retry, want 2: it restarted from the base", next.Attempts)
+	}
+}
+
 func TestInvalidBackoffRefusesTheQueue(t *testing.T) {
 	for name, body := range map[string]string{
 		"corrupt":              "{",
@@ -1089,7 +1123,7 @@ func TestUnrecognisedOutcomesBackOffExponentiallyAndBounded(t *testing.T) {
 		mu.Lock()
 		at = append(at, time.Now())
 		mu.Unlock()
-		return vectorHTTPResponse(http.StatusRequestEntityTooLarge, "text", nil, "", false, false, "", "", nil, nil), nil
+		return vectorHTTPResponse(http.StatusRequestEntityTooLarge, "text", nil, "", false, false, "", "", nil, nil, nil), nil
 	})}
 	channel, err := NewHTTPChannel(HTTPChannelOptions{
 		Endpoint: fakeAuthorityURL, ClientID: "site-a-gateway",

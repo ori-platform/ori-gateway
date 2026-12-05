@@ -12,6 +12,8 @@ import (
 	"log/slog"
 	"net/http"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -99,7 +101,7 @@ func loadRefusalVectors(t *testing.T) refusalVectors {
 
 // vectorHTTPResponse builds the authority's answer exactly as described: a nil
 // outcome is a body with no outcome field.
-func vectorHTTPResponse(status int, media string, outcome *string, reason string, digest, retriable bool, retryAfter string, artifactDigest string, receipt []byte, returned []byte) *http.Response {
+func vectorHTTPResponse(status int, media string, outcome *string, reason string, digest, retriable bool, retryAfter string, artifactDigest string, receipt []byte, returned []byte, retention json.RawMessage) *http.Response {
 	header := http.Header{}
 	if retryAfter != "" {
 		header.Set("Retry-After", retryAfter)
@@ -131,6 +133,9 @@ func vectorHTTPResponse(status int, media string, outcome *string, reason string
 			})
 		}
 		body["authority_artifacts"] = artifacts
+	}
+	if retention != nil {
+		body["retention"] = retention
 	}
 	raw, _ := json.Marshal(body)
 	return &http.Response{StatusCode: status, Header: header, Body: io.NopCloser(strings.NewReader(string(raw)))}
@@ -234,48 +239,7 @@ func (w *DeliveryWorker) nextAttemptIn(key LaneKey) time.Time {
 
 // refusalCasePins are the refusal-policy cases this gateway does not yet
 // satisfy, each with its missing requirement and the exact deviation observed.
-var refusalCasePins = map[string]vectorPin{
-	"400 malformed retained": {
-		Requirement: "missing_requirement:retention-verification",
-		Issue:       "https://github.com/ori-platform/ori-gateway/issues/102",
-		Observed:    "device state backing_off, vector expects archive",
-	},
-	"400 malformed retained without its digest": {
-		Requirement: "missing_requirement:retention-verification",
-		Issue:       "https://github.com/ori-platform/ori-gateway/issues/102",
-		Observed:    "unadmitted reason \"malformed\" reached the log",
-	},
-	"409 conflict refused carrying a retention": {
-		Requirement: "missing_requirement:retention-verification",
-		Issue:       "https://github.com/ori-platform/ori-gateway/issues/102",
-		Observed:    "device state held, vector expects backoff",
-	},
-	"409 conflict retained": {
-		Requirement: "missing_requirement:retention-verification",
-		Issue:       "https://github.com/ori-platform/ori-gateway/issues/102",
-		Observed:    "device state backing_off, vector expects archive",
-	},
-	"409 conflict retained marked retriable": {
-		Requirement: "missing_requirement:retention-verification",
-		Issue:       "https://github.com/ori-platform/ori-gateway/issues/102",
-		Observed:    "device state backing_off, vector expects archive",
-	},
-	"422 bad_authenticator retained": {
-		Requirement: "missing_requirement:retention-verification",
-		Issue:       "https://github.com/ori-platform/ori-gateway/issues/102",
-		Observed:    "device state backing_off, vector expects archive",
-	},
-	"422 binding_mismatch retained": {
-		Requirement: "missing_requirement:retention-verification",
-		Issue:       "https://github.com/ori-platform/ori-gateway/issues/102",
-		Observed:    "device state backing_off, vector expects archive",
-	},
-	"422 commissioning_digest_mismatch retained": {
-		Requirement: "missing_requirement:retention-verification",
-		Issue:       "https://github.com/ori-platform/ori-gateway/issues/102",
-		Observed:    "device state backing_off, vector expects archive",
-	},
-}
+var refusalCasePins = map[string]vectorPin{}
 
 func TestRefusalPolicyVectorCases(t *testing.T) {
 	vectors := loadRefusalVectors(t)
@@ -309,6 +273,13 @@ func TestRefusalPolicyVectorCases(t *testing.T) {
 			if tc.Staged != nil && !*tc.Staged {
 				returned = validReceiptBytes(device, 1, 1)
 			}
+			const secret = "evidence-ingest-secret-with-at-least-32-bytes"
+			// The retention is the authority's, signed under the ingest secret
+			// and changed as the case names.
+			var retention json.RawMessage
+			if tc.Retention != nil {
+				retention = signedRetention(t, *tc.Retention, tc.Status, tc.Reason, kind, payload, secret)
+			}
 			var mu sync.Mutex
 			calls := 0
 			client := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
@@ -316,11 +287,11 @@ func TestRefusalPolicyVectorCases(t *testing.T) {
 				calls++
 				mu.Unlock()
 				return vectorHTTPResponse(tc.Status, tc.Media, tc.Outcome, tc.Reason, tc.Digest, tc.Retriable,
-					string(tc.RetryAfter), digest, receipt, returned), nil
+					string(tc.RetryAfter), digest, receipt, returned, retention), nil
 			})}
 			channel, err := NewHTTPChannel(HTTPChannelOptions{
 				Endpoint: fakeAuthorityURL, ClientID: "site-a-gateway",
-				Secret: "evidence-ingest-secret-with-at-least-32-bytes", HTTPClient: client,
+				Secret: secret, HTTPClient: client,
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -358,6 +329,40 @@ func TestRefusalPolicyVectorCases(t *testing.T) {
 				}
 				if calls != 1 {
 					report("%d attempts to retire", calls)
+					return
+				}
+				report("")
+				return
+			}
+			if tc.Expected.Class == "archive" {
+				// An archive leaves the lane at once, into the incident its
+				// retention names, and is neither held nor backing off.
+				left := waitUntil(func() bool { return q.Len() == 0 })
+				time.Sleep(30 * time.Millisecond)
+				running.stop()
+				if !left {
+					entry, _ := laneState(worker, device)
+					report("device state %s, vector expects archive", entry.State)
+					return
+				}
+				incidents := q.Incidents()
+				if len(incidents) != 1 || len(incidents[0].Members) != 1 || incidents[0].Members[0] != digest ||
+					incidents[0].RefusalStatus != tc.Status || incidents[0].Reason != tc.Expected.Reason {
+					report("released from custody with no archive")
+					return
+				}
+				if entry, listed := laneState(worker, device); listed {
+					report("device state %s after an archive", entry.State)
+					return
+				}
+				// An archive is a terminal refusal, recorded as one
+				// (gateway-evidence-carriage/v1, evidence_delivery).
+				if got := worker.Status().LastError; got != "channel_permanent_refusal" {
+					report("recorded %q after an archive, want channel_permanent_refusal", got)
+					return
+				}
+				if calls != 1 {
+					report("%d attempts to archive", calls)
 					return
 				}
 				report("")
@@ -421,7 +426,11 @@ func TestRefusalPolicyVectorCases(t *testing.T) {
 				report("recorded reason %q, vector expects %q", recorded, tc.Expected.Reason)
 				return
 			}
-			if tc.Reason != "" && tc.Reason != recorded && strings.Contains(logs.String(), tc.Reason) {
+			// The unadmitted reason reaching the log is the reason as a whole
+			// token, wherever it stands, never part of a longer word such as
+			// malformed_channel_response.
+			if tc.Reason != "" && tc.Reason != recorded &&
+				regexp.MustCompile(`(^|[^A-Za-z0-9_])`+regexp.QuoteMeta(tc.Reason)+`($|[^A-Za-z0-9_])`).MatchString(logs.String()) {
 				report("unadmitted reason %q reached the log", tc.Reason)
 				return
 			}
@@ -469,6 +478,9 @@ type vectorAuthority struct {
 	// deadline it arrived, or zero.
 	persisted func(LaneKey) (time.Time, bool)
 	early     map[LaneKey][]time.Duration
+	t         testing.TB
+	// secret signs the retention on a retained refusal.
+	secret string
 }
 
 func newVectorAuthority() *vectorAuthority {
@@ -568,7 +580,18 @@ func (a *vectorAuthority) RoundTrip(req *http.Request) (*http.Response, error) {
 	if r.RetryAfterS != 0 {
 		retryAfter = strconv.Itoa(r.RetryAfterS)
 	}
-	return vectorHTTPResponse(r.Status, media, &outcome, r.Reason, digestPresent, false, retryAfter, payloadDigest(body), nil, nil), nil
+	// A retained refusal carries the retention the step names, verified
+	// when it names none.
+	var retention json.RawMessage
+	if outcome == "refused_retained" {
+		variant := "verified"
+		if r.Retention != nil {
+			variant = *r.Retention
+		}
+		kind := ArtifactType(req.Header.Get("X-Ori-Evidence-Artifact-Type"))
+		retention = signedRetention(a.t, variant, r.Status, r.Reason, kind, body, a.secret)
+	}
+	return vectorHTTPResponse(r.Status, media, &outcome, r.Reason, digestPresent, false, retryAfter, payloadDigest(body), nil, nil, retention), nil
 }
 
 // scaledRetryAfter shortens a Retry-After so a sequence runs in test time. The
@@ -577,43 +600,7 @@ const scaledRetryAfterS = 3
 
 // refusalSequencePins are the refusal-policy sequences this gateway does not yet
 // satisfy, each with its missing requirement and the exact deviation observed.
-var refusalSequencePins = map[string]vectorPin{
-	"a 503 retention_capacity_unavailable backs off without custody until capacity is restored, never by eviction": {
-		Requirement: "missing_requirement:retention-verification",
-		Issue:       "https://github.com/ori-platform/ori-gateway/issues/102",
-		Observed:    "step 3 (backoff_elapsed site-a-edge-01 evidence): not archived",
-	},
-	"a registration conflict backs off in its own lane and resolves once commissioning does": {
-		Requirement: "missing_requirement:retention-verification",
-		Issue:       "https://github.com/ori-platform/ori-gateway/issues/102",
-		Observed:    "step 4 (backoff_elapsed site-a-edge-01 registration): not archived",
-	},
-	"a retained checkpoint rollback is archived and the next envelope is delivered": {
-		Requirement: "missing_requirement:retention-verification",
-		Issue:       "https://github.com/ori-platform/ori-gateway/issues/102",
-		Observed:    "step 1 (deliver site-a-edge-01 evidence): not archived",
-	},
-	"a retention that does not bind never releases the gateway copy, and the verified retry archives it": {
-		Requirement: "missing_requirement:retention-verification",
-		Issue:       "https://github.com/ori-platform/ori-gateway/issues/102",
-		Observed:    "step 4 (backoff_elapsed site-a-edge-01 evidence): not archived",
-	},
-	"a terminal registration refusal is archived and never blocks a later registration": {
-		Requirement: "missing_requirement:retention-verification",
-		Issue:       "https://github.com/ori-platform/ori-gateway/issues/102",
-		Observed:    "step 0 (deliver site-a-edge-01 registration): not archived",
-	},
-	"an archive survives a restart and is never re-sent": {
-		Requirement: "missing_requirement:retention-verification",
-		Issue:       "https://github.com/ori-platform/ori-gateway/issues/102",
-		Observed:    "step 0 (deliver site-a-edge-01 evidence): not archived",
-	},
-	"an archive that cannot commit leaves the head held, and the identical retry after a restart archives it": {
-		Requirement: "missing_requirement:retention-verification",
-		Issue:       "https://github.com/ori-platform/ori-gateway/issues/102",
-		Observed:    "step 0 (deliver site-a-edge-01 evidence): not held, state backing_off",
-	},
-}
+var refusalSequencePins = map[string]vectorPin{}
 
 func TestRefusalPolicyVectorSequences(t *testing.T) {
 	vectors := loadRefusalVectors(t)
@@ -646,9 +633,10 @@ func TestRefusalPolicyVectorSequences(t *testing.T) {
 				absenceBound := eventBound
 				dir := filepath.Join(t.TempDir(), "queue")
 				authority := newVectorAuthority()
+				authority.t, authority.secret = t, "evidence-ingest-secret-with-at-least-32-bytes"
 				channel, err := NewHTTPChannel(HTTPChannelOptions{
 					Endpoint: fakeAuthorityURL, ClientID: "site-a-gateway",
-					Secret: "evidence-ingest-secret-with-at-least-32-bytes", HTTPClient: &http.Client{Transport: authority},
+					Secret: authority.secret, HTTPClient: &http.Client{Transport: authority},
 				})
 				if err != nil {
 					t.Fatal(err)
@@ -701,20 +689,33 @@ func TestRefusalPolicyVectorSequences(t *testing.T) {
 				generation := map[LaneKey]int{}
 				runStep := func(i int, step refusalVectorStep) string {
 					key := keyOf(step)
-					// waitArchived holds this lane's current artifact to an
-					// archival. The gateway keeps no archive, so none is ever
-					// observed; an artifact that leaves its lane anyway has left
-					// custody, which is reported as its own deviation.
+					// waitArchived holds this lane's current artifact, the one the
+					// authority last answered, to an archival: it leaves the lane,
+					// which reports nothing, and is a member of an incident. One
+					// that leaves the lane with no incident has left custody,
+					// which is reported as its own deviation.
 					waitArchived := func(label string) string {
+						authority.mu.Lock()
+						bodies := authority.bodies[key]
+						var digest string
+						if len(bodies) > 0 {
+							digest = payloadDigest([]byte(bodies[len(bodies)-1]))
+						}
+						authority.mu.Unlock()
 						released := waitUntilWithin(absenceBound, func() bool {
 							_, listed := laneEntry(worker, key)
 							return q.LenLane(key) == 0 && !listed
 						})
 						generation[key]++
-						if released {
-							return label + ": released from custody with no archive"
+						if !released {
+							return label + ": not archived"
 						}
-						return label + ": not archived"
+						for _, incident := range q.Incidents() {
+							if slices.Contains(incident.Members, digest) {
+								return ""
+							}
+						}
+						return label + ": released from custody with no archive"
 					}
 					if step.Response != nil && step.Response.RetryAfterS > 0 {
 						step.Response.RetryAfterS = scaledRetryAfterS
@@ -908,9 +909,11 @@ func TestRefusalPolicyVectorSequences(t *testing.T) {
 							}
 						}
 						if step.Response != nil && vectorHolds(*step.Response) && step.Then == "" {
-							// A terminal refusal archives only on a retention; without
-							// one it is held, in either lane (evidence-transport/v2).
-							if step.Response.Outcome == "refused_retained" && !persistFails {
+							// A terminal refusal archives only on a verified
+							// retention; without one it is held, in either lane
+							// (evidence-transport/v2).
+							if step.Response.Outcome == "refused_retained" && !persistFails &&
+								(step.Response.Retention == nil || *step.Response.Retention == "verified") {
 								if d := waitArchived(label); d != "" {
 									return d
 								}

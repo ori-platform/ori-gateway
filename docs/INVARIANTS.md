@@ -518,8 +518,20 @@ when a device declares `gateway-evidence-carriage/v1` in
 `evidence.device_carriage`; a site that declares none keeps the courier's own
 validation (`gateway-config/v2`). A terminal refusal is held in either lane:
 without a verified retention nothing is archived (`evidence-transport/v2`).
-Verified-retention archival, incidents and stopped custody are not implemented;
-their contract cases run as pinned expected failures. Lane capacity, lane head
+`refused_retained` is admitted only at an archiving row
+(`refusal.Archives`: `400 malformed`, `409 conflict`, `422 bad_authenticator`,
+`binding_mismatch`, `commissioning_digest_mismatch`), bound to the artifact's
+digest, with a retention carrying exactly its ten members, `v` 1, an
+`anchor_epoch_id` empty or a SHA-256 digest, a MAC under the request's ingest
+secret that verifies, and digest, type, device, status and reason equal to the
+request's and the response's; anything else, and a retention on any other
+response, is an unrecognised outcome that releases nothing. A verified
+retention archives the head: its digest joins the device's incident for that
+epoch, type, status and reason, committed before the queue record is removed,
+and the lane advances as on a retirement but records no handoff. If the archive
+cannot commit, the head is held in memory only and each restart sends it once
+more. Incidents are not projected in site health, and stopped custody is not
+implemented; their contract cases run as pinned expected failures. Lane capacity, lane head
 selection and the retirement handoff's signal are each decided in one place
 (`laneShareRefusalLocked`, `deliveryLane.head`, `deliveryLane.retired`); the
 handoffs the queue records are decided where an admission commits
@@ -589,20 +601,24 @@ Verified by `TestAStalledPublicationForOneDeviceDoesNotDelayAnother`,
 `TestARemovedDevicesReturnsAreKeptAndNeverDelayAnother` and
 `TestReturnPathSequencesAreReplayed`.
 
-A head the evidence authority refuses terminally is held and never discarded,
-and the running process never re-sends it. The hold is persisted beside its
+A head the evidence authority refuses terminally without a verified retention
+is held and never discarded, and the running process never re-sends it. The
+gateway releases its copy of a refused artifact only by archiving it on a
+verified retention, the authority then holding its exact bytes. The hold is persisted beside its
 queue record, validated on load, and restored at startup without a delivery
 attempt. The bound is per process: each process that starts without a durable
 hold — because an earlier one died, or its hold write failed, between the
 refusal and the durable hold — sends the head once and is refused again; once a
 hold is durably written, no later start sends it. A back-off is persisted the
 same way, so a restart never resends a backed-off head early. Evidence is never
-discarded in any case.
+discarded in any case: an archived artifact's bytes are the authority's to
+hold.
 
 What a refusal does is decided in one place, `refusal.Policy`, which is the
 refusal policy table of `ori-specs/evidence-transport/v2.md`; nothing about
 this hop is taken from `gateway-api/v1`. The `retriable` flag is never used to
-select a well-formed refusal's class. `400` holds; `409` holds, except
+select a well-formed refusal's class; `refusal.Archives`, derived from it,
+names the rows a verified retention archives instead of holding. `400` holds; `409` holds, except
 `409 pending_registration_conflict`, which is retained and backed off; `401` and `403` are
 retried on the next handoff only, never on a timer; `422` holds for
 `bad_authenticator`, `binding_mismatch` and `commissioning_digest_mismatch` and
@@ -612,8 +628,8 @@ off, and a `429 rate_limited` or `429 pending_registration_limit` waits no
 less than its `Retry-After`; a `507` holds that device's lane, recorded
 `channel_capacity_exhausted`, and a `503 retention_capacity_unavailable` is
 recorded `authority_retention_capacity_unavailable`. A `refused_retained`
-response is not yet handled and backs off as unrecognised; its cases run as
-pinned expected failures. When a device declares `gateway-evidence-carriage/v1`, back-off
+response archives the head only when its retention verifies, as above, and
+otherwise backs off as unrecognised. When a device declares `gateway-evidence-carriage/v1`, back-off
 runs from `backoff_base_s` to `backoff_max_s`, refused at load unless
 `backoff_max_s >= backoff_base_s >= retry_interval_s`; a site that declares
 nothing does not consume those keys and backs off from the delivery interval
@@ -671,7 +687,12 @@ Verified by the tests in `internal/evidence/courier`, including
 `TestRestartRestoresHoldWithoutSendingIt`,
 `TestInvalidHoldRefusesTheQueueAndKeepsTheRecord`,
 `TestEachProcessWithoutADurableHoldSendsOnceUntilOneIsWritten`,
-`TestEveryNonAcceptingOutcomeIsLogged`, the
+`TestEveryNonAcceptingOutcomeIsLogged`,
+`TestTheRetentionAttestationVerifiesAndEveryDefectBreaksIt`,
+`TestARetentionBindsEveryMemberItNames`, `TestOnlyTheArchivingRowsArchive`,
+`TestAnArchiveCommitsTheIncidentBeforeTheRecordLeavesAndSurvivesARestart`,
+`TestAnArchiveThatCannotCommitLeavesTheRecordQueued`,
+`TestAnIncidentFileThatDoesNotValidateFailsTheOpen`, the
 `evidence-transport/vectors/refusal-policy-v2.json` corpus through
 `TestRefusalPolicyVectorCases` and `TestRefusalPolicyVectorSequences`, and in
 `cmd/ori-gateway` by `TestRealProjectionsSatisfyTheContract` and

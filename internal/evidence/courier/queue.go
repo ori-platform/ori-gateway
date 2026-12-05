@@ -127,6 +127,9 @@ type DurableQueue struct {
 	entries   map[string]queueRecord
 	holds     map[string]HoldRecord
 	backoffs  map[string]BackoffRecord
+	// incidents is the incident archive, by file name; only the outbound
+	// queue keeps one.
+	incidents map[string]IncidentRecord
 	sizes     map[string]int64
 	order     []string
 	bytes     int64
@@ -218,6 +221,7 @@ func openDurableQueue(opts QueueOptions, returnStore bool) (*DurableQueue, error
 		entries:      make(map[string]queueRecord),
 		holds:        make(map[string]HoldRecord),
 		backoffs:     make(map[string]BackoffRecord),
+		incidents:    make(map[string]IncidentRecord),
 		sizes:        make(map[string]int64),
 		nextSeq:      1,
 		laneOf:       make(map[string]LaneKey),
@@ -629,12 +633,13 @@ func (q *DurableQueue) Remove(id string) error {
 func (q *DurableQueue) remove(id string) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	return q.removeLocked(id)
+	return q.removeLocked(id, true)
 }
 
-// removeLocked durably retires one record and its sidecars and releases its
-// capacity.
-func (q *DurableQueue) removeLocked(id string) error {
+// removeLocked durably removes one record and its sidecars and releases its
+// capacity. A registration's removal is a handoff for its device only when
+// handoff is set: a retirement, never an archive.
+func (q *DurableQueue) removeLocked(id string, handoff bool) error {
 	record, ok := q.entries[id]
 	if !ok {
 		return ErrArtifactNotFound
@@ -675,7 +680,7 @@ func (q *DurableQueue) removeLocked(id string) error {
 		}
 	}
 	q.bytes -= storedSize
-	if record.Type == ArtifactAnchorRegistration {
+	if handoff && record.Type == ArtifactAnchorRegistration {
 		q.handoffLocked(recordDevice(record.Payload))
 	}
 	return nil
@@ -707,7 +712,7 @@ func (q *DurableQueue) load() error {
 		return fmt.Errorf("evidence: read durable queue: %w", err)
 	}
 	seenQueueSeq := make(map[int64]struct{})
-	var holdNames, backoffNames []string
+	var holdNames, backoffNames, incidentNames []string
 	unconfiguredPresent := false
 	for _, entry := range entries {
 		name := entry.Name()
@@ -716,6 +721,10 @@ func (q *DurableQueue) load() error {
 		}
 		if name == unconfiguredFileName {
 			unconfiguredPresent = true
+			continue
+		}
+		if !q.returnStore && isIncidentFile(name) {
+			incidentNames = append(incidentNames, name)
 			continue
 		}
 		if q.returnStore && strings.HasPrefix(name, stagedLedgerPrefix) {
@@ -793,6 +802,9 @@ func (q *DurableQueue) load() error {
 	// it opens, delivers, and refuses that device's admissions until it drains
 	// below its share, rather than refusing to start.
 	if err := q.loadHolds(holdNames); err != nil {
+		return err
+	}
+	if err := q.loadIncidents(incidentNames); err != nil {
 		return err
 	}
 	if err := q.loadBackoffs(backoffNames); err != nil {
