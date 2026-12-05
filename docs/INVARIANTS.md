@@ -339,7 +339,10 @@ Verified by `TestExportEncryptionCorpusThroughTheClient`,
 `TestTheGatewayOpensPagesUnderItsPreviousSecret`,
 `TestExportOpenerFollowsTheCorpus`, `TestExportKeysAndKeyIDsMatchTheContract`,
 `TestTrimSecretRemovesExactlyTheContractWhiteSpace`, `TestExportSecretFloor`,
-`TestAnExportSecretBelowTheFloorStopsTheStartInTheConfigStage` and
+`TestOnlyTheInformationSeparatorsAreRefused`,
+`TestAnExportSecretBelowTheFloorStopsTheStartInTheConfigStage`,
+`TestNoSealedPageValueReachesAnErrorOrALog`,
+`TestOnlyTestsImportTheSealer` (an import, not a copy of sealing code) and
 `TestExportRefusalReasonsReachNoReplyVocabulary`.
 
 ## GW-18: Site health projection is read-only, advisory, and secrets-free
