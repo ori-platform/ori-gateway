@@ -47,6 +47,9 @@ var policyRows = []struct {
 	{http.StatusUnprocessableEntity, "authority.internal", classHold},
 	{http.StatusTooManyRequests, "rate_limited", classBackoff},
 	{http.StatusServiceUnavailable, "unavailable", classBackoff},
+	{http.StatusServiceUnavailable, "retention_capacity_unavailable", classBackoff},
+	{http.StatusInsufficientStorage, "retention_capacity_exhausted", classHold},
+	{http.StatusInsufficientStorage, "insufficient_storage", classHold},
 	{http.StatusInternalServerError, "busy", classInterval},
 	{http.StatusTeapot, "conflict", classInterval},
 }
@@ -56,7 +59,8 @@ func policyResponse(status int, reason string, retriable bool, digest string) *h
 	switch {
 	case status == http.StatusOK:
 		body["outcome"], body["reason"], body["artifact_digest"] = "accepted", "", digest
-	case status == http.StatusTooManyRequests || status == http.StatusServiceUnavailable || status >= 500:
+	case status == http.StatusTooManyRequests || status == http.StatusServiceUnavailable ||
+		(status >= 500 && status != http.StatusInsufficientStorage):
 		body["outcome"], body["artifact_digest"] = "pending", digest
 	case status == http.StatusUnauthorized:
 		body["outcome"] = "refused"
@@ -160,7 +164,14 @@ func TestRefusalPolicyIsOneDecisionIndependentOfTheRetriableFlag(t *testing.T) {
 				}
 				running.stop()
 				status := worker.Status()
-				if status.LastError != workerFailure[want] || status.Blocked != (want == classHold) {
+				wantFailure := workerFailure[want]
+				switch {
+				case row.status == http.StatusInsufficientStorage && want == classHold:
+					wantFailure = "channel_capacity_exhausted"
+				case row.status == http.StatusServiceUnavailable && row.reason == "retention_capacity_unavailable":
+					wantFailure = "authority_retention_capacity_unavailable"
+				}
+				if status.LastError != wantFailure || status.Blocked != (want == classHold) {
 					t.Fatalf("worker reported %q blocked=%v for %s", status.LastError, status.Blocked, want)
 				}
 				attempts := calls.Load()

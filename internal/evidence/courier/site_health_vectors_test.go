@@ -65,16 +65,6 @@ func loadSiteHealthVectors(t *testing.T) siteHealthVectors {
 
 // lastErrorPins are the last_error cases this courier does not yet satisfy.
 var lastErrorPins = map[string]vectorPin{
-	"a 503 retention_capacity_unavailable is recorded as authority_retention_capacity_unavailable": {
-		Requirement: "missing_requirement:retention-capacity",
-		Issue:       "https://github.com/ori-platform/ori-gateway/issues/102",
-		Observed:    "recorded channel_refused, want authority_retention_capacity_unavailable",
-	},
-	"a 507 retention_capacity_exhausted is recorded as channel_capacity_exhausted": {
-		Requirement: "missing_requirement:retention-capacity",
-		Issue:       "https://github.com/ori-platform/ori-gateway/issues/102",
-		Observed:    "recorded malformed_channel_response, want channel_capacity_exhausted",
-	},
 	"a generic 503 unavailable is recorded as channel_unavailable": {
 		Requirement: "missing_requirement:last-error-vocabulary",
 		Issue:       "https://github.com/ori-platform/ori-gateway/issues/103",

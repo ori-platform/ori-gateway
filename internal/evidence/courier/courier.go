@@ -53,12 +53,19 @@ var (
 	errChannelUnavailable      = errors.New("evidence channel unavailable")
 	errChannelRefused          = errors.New("evidence channel explicitly refused artifact")
 	errChannelPermanentRefusal = errors.New("evidence channel permanently refused artifact")
-	errChannelReceiverState    = errors.New("evidence channel refused artifact pending receiver state")
-	errHeadHeld                = errors.New("queue head is held after a permanent refusal")
-	errRuntimeSink             = errors.New("runtime authority-artifact sink unavailable")
-	errMalformedResponse       = errors.New("evidence channel returned a malformed artifact")
-	errQueueRetirement         = errors.New("durable queue retirement failed")
-	errCustodyConstruction     = errors.New("evidence: construct custody acknowledgement")
+	// errChannelCapacityExhausted is a hold on a 507: a permanent refusal for
+	// the lane, reported as the authority's retention capacity, not a
+	// terminal refusal of the bytes.
+	errChannelCapacityExhausted = fmt.Errorf("evidence channel retention capacity exhausted: %w", errChannelPermanentRefusal)
+	// errRetentionCapacityUnavailable is a back-off on a 503
+	// retention_capacity_unavailable, reported apart from a generic refusal.
+	errRetentionCapacityUnavailable = fmt.Errorf("evidence authority retention capacity unavailable: %w", errChannelRefused)
+	errChannelReceiverState         = errors.New("evidence channel refused artifact pending receiver state")
+	errHeadHeld                     = errors.New("queue head is held after a permanent refusal")
+	errRuntimeSink                  = errors.New("runtime authority-artifact sink unavailable")
+	errMalformedResponse            = errors.New("evidence channel returned a malformed artifact")
+	errQueueRetirement              = errors.New("durable queue retirement failed")
+	errCustodyConstruction          = errors.New("evidence: construct custody acknowledgement")
 	// ErrUnrecognisedOutcome is a response outside the refusal policy: a status
 	// outside the table, or a response whose media type, body, fields, digest
 	// binding, outcome or retry metadata is invalid or absent. It is retained,
@@ -331,6 +338,10 @@ func artifactDeviceID(payload []byte) string {
 
 func safeFailureReason(err error) string {
 	switch {
+	case errors.Is(err, errChannelCapacityExhausted):
+		return "channel_capacity_exhausted"
+	case errors.Is(err, errRetentionCapacityUnavailable):
+		return "authority_retention_capacity_unavailable"
 	case errors.Is(err, errChannelUnavailable):
 		return "channel_unavailable"
 	case errors.Is(err, errChannelRefused):

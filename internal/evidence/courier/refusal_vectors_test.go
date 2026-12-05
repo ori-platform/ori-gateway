@@ -275,31 +275,6 @@ var refusalCasePins = map[string]vectorPin{
 		Issue:       "https://github.com/ori-platform/ori-gateway/issues/102",
 		Observed:    "device state backing_off, vector expects archive",
 	},
-	"503 retention_capacity_unavailable": {
-		Requirement: "missing_requirement:retention-capacity",
-		Issue:       "https://github.com/ori-platform/ori-gateway/issues/102",
-		Observed:    "recorded reason \"unrecognised\", vector expects \"retention_capacity_unavailable\"",
-	},
-	"503 retention_capacity_unavailable not marked retriable": {
-		Requirement: "missing_requirement:retention-capacity",
-		Issue:       "https://github.com/ori-platform/ori-gateway/issues/102",
-		Observed:    "recorded reason \"unrecognised\", vector expects \"retention_capacity_unavailable\"",
-	},
-	"507 retention_capacity_exhausted": {
-		Requirement: "missing_requirement:retention-capacity",
-		Issue:       "https://github.com/ori-platform/ori-gateway/issues/102",
-		Observed:    "device state backing_off, vector expects hold",
-	},
-	"507 retention_capacity_exhausted marked retriable": {
-		Requirement: "missing_requirement:retention-capacity",
-		Issue:       "https://github.com/ori-platform/ori-gateway/issues/102",
-		Observed:    "device state backing_off, vector expects hold",
-	},
-	"507 unknown reason": {
-		Requirement: "missing_requirement:retention-capacity",
-		Issue:       "https://github.com/ori-platform/ori-gateway/issues/102",
-		Observed:    "device state backing_off, vector expects hold",
-	},
 }
 
 func TestRefusalPolicyVectorCases(t *testing.T) {
@@ -604,14 +579,9 @@ const scaledRetryAfterS = 3
 // satisfy, each with its missing requirement and the exact deviation observed.
 var refusalSequencePins = map[string]vectorPin{
 	"a 503 retention_capacity_unavailable backs off without custody until capacity is restored, never by eviction": {
-		Requirement: "missing_requirement:retention-capacity",
+		Requirement: "missing_requirement:retention-verification",
 		Issue:       "https://github.com/ori-platform/ori-gateway/issues/102",
 		Observed:    "step 3 (backoff_elapsed site-a-edge-01 evidence): not archived",
-	},
-	"a 507 holds only that device's lane while its other lane and another device deliver": {
-		Requirement: "missing_requirement:retention-capacity",
-		Issue:       "https://github.com/ori-platform/ori-gateway/issues/102",
-		Observed:    "step 0 (deliver device-a evidence): not held, state backing_off",
 	},
 	"a registration conflict backs off in its own lane and resolves once commissioning does": {
 		Requirement: "missing_requirement:retention-verification",

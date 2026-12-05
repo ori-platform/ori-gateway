@@ -324,7 +324,7 @@ func validateHoldRecord(record HoldRecord, queued queueRecord) error {
 // heldRefusalStatus is the closed set of statuses that can hold a head.
 func heldRefusalStatus(status int) bool {
 	switch status {
-	case 0, 400, 409, 422:
+	case 0, 400, 409, 422, 507:
 		return true
 	default:
 		return false

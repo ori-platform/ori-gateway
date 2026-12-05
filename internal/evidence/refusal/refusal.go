@@ -53,8 +53,19 @@ var statusRefusalReasons = map[int]map[string]bool{
 	http.StatusConflict:            {"conflict": true, PendingRegistrationConflict: true},
 	http.StatusUnprocessableEntity: unionReasons(byteRefusalReasons, receiverStateRefusalReasons),
 	http.StatusTooManyRequests:     {"rate_limited": true, "pending_registration_limit": true},
-	http.StatusServiceUnavailable:  {"unavailable": true},
+	http.StatusServiceUnavailable:  {"unavailable": true, RetentionCapacityUnavailable: true},
+	http.StatusInsufficientStorage: {RetentionCapacityExhausted: true},
 }
+
+// RetentionCapacityUnavailable is the 503 reason for a terminal refusal the
+// authority cannot retain within its pre-disposition allowance: it backs off,
+// and is reported apart from a generic 503.
+const RetentionCapacityUnavailable = "retention_capacity_unavailable"
+
+// RetentionCapacityExhausted is the 507 reason for a terminal refusal beyond
+// an identity's allowance under an identity-scoped disposition: it holds that
+// device's lane.
+const RetentionCapacityExhausted = "retention_capacity_exhausted"
 
 func unionReasons(sets ...map[string]bool) map[string]bool {
 	out := make(map[string]bool)
@@ -127,6 +138,8 @@ const (
 //     including one 409 does not admit, holds.
 //   - 422 is decided by reason: a receiver-state reason is handoff-only; a
 //     byte reason, and any reason 422 does not admit, holds.
+//   - 507 holds, whatever the reason: retention_capacity_exhausted, and any
+//     reason 507 does not admit, recorded as unrecognised.
 //   - 429 and 503 back off, whatever the reason; a 429 waits no less than any
 //     parseable Retry-After, and a 429 rate_limited or
 //     pending_registration_limit without one is an unrecognised outcome,
@@ -159,6 +172,8 @@ func Policy(status int, reason string) Class {
 		return Hold
 	case http.StatusTooManyRequests, http.StatusServiceUnavailable:
 		return Backoff
+	case http.StatusInsufficientStorage:
+		return Hold
 	default:
 		return Hold
 	}

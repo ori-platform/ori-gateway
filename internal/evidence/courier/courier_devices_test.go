@@ -907,6 +907,43 @@ func TestBackoffRecordVersions(t *testing.T) {
 	}
 }
 
+// TestARestoredBackoffNeverOutranksARestoredHold restarts a gateway holding one
+// device's lane on a 507 while another device's lane backs off on a 503
+// retention_capacity_unavailable: the hold's recorded event still names the
+// gateway's last failure, since the restored back-off observed none.
+func TestARestoredBackoffNeverOutranksARestoredHold(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "queue")
+	q := openTestQueueAt(t, dir, 100, 1<<24)
+	authority := newDeviceAuthority()
+	authority.refuse("dev-a", &fakeRefusal{status: http.StatusInsufficientStorage, reason: "retention_capacity_exhausted"})
+	authority.refuse("dev-b", &fakeRefusal{status: http.StatusServiceUnavailable, reason: "retention_capacity_unavailable"})
+	if _, err := q.Enqueue(ArtifactCheckpoint, deviceCheckpoint("dev-a", 1)); err != nil {
+		t.Fatal(err)
+	}
+	b, err := q.Enqueue(ArtifactCheckpoint, deviceCheckpoint("dev-b", 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	clk := &manualClock{}
+	worker := deviceWorker(t, q, authority, nil, time.Second, clk)
+	running := startWorker(t, worker)
+	waitFor(t, "the hold and the back-off", func() bool {
+		_, backingOff := q.BackoffFor(b.ID)
+		a, held := laneState(worker, "dev-a")
+		return backingOff && held && a.State == DeviceHeld
+	})
+	running.stop()
+
+	next := deviceWorker(t, openTestQueueAt(t, dir, 100, 1<<24), authority, nil, time.Second, clk)
+	status := next.Status()
+	if status.LastError != "channel_capacity_exhausted" {
+		t.Fatalf("restored gateway reported %q, want channel_capacity_exhausted", status.LastError)
+	}
+	if e, ok := laneState(next, "dev-b"); !ok || e.State != DeviceBackingOff {
+		t.Fatalf("restart forgot dev-b's back-off: %#v", e)
+	}
+}
+
 func TestBackoffSurvivesARestart(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "queue")
 	q := openTestQueueAt(t, dir, 100, 1<<24)
@@ -933,6 +970,12 @@ func TestBackoffSurvivesARestart(t *testing.T) {
 	next := deviceWorker(t, reopened, authority, nil, time.Second, clk)
 	if e, ok := laneState(next, "dev-a"); !ok || e.State != DeviceBackingOff {
 		t.Fatalf("restart forgot the back-off: %#v", e)
+	}
+	// The record keeps when, not why or when it failed: until an attempt the
+	// lane is backing off and degrades the gateway, but names no failure.
+	if status := next.Status(); status.LastError != "" || !status.LastFailureAt.IsZero() || !status.Degraded {
+		t.Fatalf("restored back-off reported %q at %v, degraded %v; want no observed failure, degraded",
+			status.LastError, status.LastFailureAt, status.Degraded)
 	}
 	startWorker(t, next)
 	next.NotifyDevice("dev-a")

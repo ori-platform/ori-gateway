@@ -236,7 +236,8 @@ func refusedDeliveryResult(resp *http.Response, wire channelResponse, artifactDi
 		Accepted: false, RefusalStatus: resp.StatusCode, RefusalReason: recorded,
 	}
 	switch resp.StatusCode {
-	case http.StatusBadRequest, http.StatusForbidden, http.StatusConflict, http.StatusUnprocessableEntity:
+	case http.StatusBadRequest, http.StatusForbidden, http.StatusConflict, http.StatusUnprocessableEntity,
+		http.StatusInsufficientStorage:
 		// A 400 may omit the digest: evidence-transport/v2 refuses malformed
 		// requests before authentication, and unauthenticated responses omit
 		// it. Every other refusal here is authenticated and bound to the digest.

@@ -84,11 +84,29 @@ evidence authority sends is never used to select a well-formed refusal's class.
 | `422` | `bad_authenticator`, `binding_mismatch`, `commissioning_digest_mismatch` | Hold | Hold, recorded `unrecognised` |
 | `422` | `unrecognised_version`, `unknown_key` | Retry on the device's next handoff only | — |
 | `429` | `rate_limited`, `pending_registration_limit` | Back off, never sooner than `Retry-After` | Back off, never sooner than a parseable `Retry-After`, recorded `unrecognised` |
-| `503` | `unavailable` | Back off | Same, recorded `unrecognised` |
+| `503` | `unavailable`, `retention_capacity_unavailable` | Back off | Same, recorded `unrecognised` |
+| `507` | `retention_capacity_exhausted` | Hold that device's lane | Hold, recorded `unrecognised` |
 
-A `refused_retained` response, a `507`, and a `503 retention_capacity_unavailable`
-are not handled yet: each is treated as an unrecognised outcome, kept and backed
-off, never retired or discarded.
+Site health records a `507` hold as `channel_capacity_exhausted`, and a
+`503 retention_capacity_unavailable` as `authority_retention_capacity_unavailable`,
+apart from a generic `503`. Neither clears with time, and the gateway never
+evicts evidence to make room. A `503 retention_capacity_unavailable` clears
+when the evidence authority's operator restores or extends its retention
+capacity; the gateway keeps backing off and delivers once it does. A `507`
+means the device's identity is already under an identity-scoped disposition:
+more capacity does not release it, and the device needs identity replacement
+(`evidence-exchange/v2`), which starts a new lane.
+
+After a restart, a lane restored into a back-off is listed `backing_off` and
+degrades the gateway, but names no failure until its next attempt: the
+back-off record keeps when the head may next be sent, not why or when it
+failed. Site health's `last_error` and `last_failure_at_ms` then show the
+latest failure this process observed, or a restored hold's, or are absent;
+their absence never means delivery is clean. A restored hold keeps its
+recorded status, reason and time.
+
+A `refused_retained` response is not handled yet: it is treated as an
+unrecognised outcome, kept and backed off, never retired or discarded.
 
 `400 unknown_key`, `409 unknown_key` and `422 malformed` are invalid output
 from the evidence authority — malformed bytes are a `400` — so they hold and are
@@ -360,8 +378,11 @@ contains `.ori-evidence-hold-*`, `.ori-evidence-backoff-*`,
 stopped, `.ori-evidence-probe` and `.ori-evidence-unconfigured` may be deleted;
 neither holds evidence. Moving hold and back-off records out returns their
 heads to the older gateway's behaviour, which resends them; the queue records
-themselves are unchanged and must stay. This gateway writes no archive record,
-and refuses to open a queue directory that contains one.
+themselves are unchanged and must stay. A gateway built before `507` holds
+refuses to open a queue directory holding a hold record with status `507`; moving
+that record out makes it resend the head, which the evidence authority answers
+`507` again and the older gateway backs off as unrecognised. This gateway writes
+no archive record, and refuses to open a queue directory that contains one.
 
 ### The hold survives a restart
 
