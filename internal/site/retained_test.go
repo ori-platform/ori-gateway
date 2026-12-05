@@ -4,10 +4,12 @@
 package site
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
 	"log/slog"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -21,9 +23,10 @@ type fakeRetainedStore struct {
 	// writeErr fails every write while set.
 	writeErr error
 	// hold, while set, blocks each write until it is closed.
-	hold   chan struct{}
-	reads  int
-	writes [][]byte
+	hold     chan struct{}
+	reads    int
+	attempts int
+	writes   [][]byte
 }
 
 func (s *fakeRetainedStore) Read() ([]byte, error) {
@@ -38,6 +41,7 @@ func (s *fakeRetainedStore) Read() ([]byte, error) {
 
 func (s *fakeRetainedStore) Write(data []byte) error {
 	s.mu.Lock()
+	s.attempts++
 	hold := s.hold
 	s.mu.Unlock()
 	if hold != nil {
@@ -370,6 +374,8 @@ func TestACorruptStoreIsUnreadable(t *testing.T) {
 	for name, body := range map[string]string{
 		"not json":           `{`,
 		"trailing data":      `{"v":1,"devices":[]} {}`,
+		"trailing brace":     `{"v":1,"devices":[]}}`,
+		"trailing brackets":  `{"v":1,"devices":[{"device_id":"dev-a","heartbeat":true}]}]]`,
 		"another version":    `{"v":2,"devices":[]}`,
 		"no devices member":  `{"v":1}`,
 		"unknown member":     `{"v":1,"devices":[],"x":1}`,
@@ -396,4 +402,65 @@ func TestACorruptStoreIsUnreadable(t *testing.T) {
 	if entries, err := decodeRetained(nil); err != nil || len(entries) != 0 {
 		t.Fatalf("a store that does not exist: %v, %v", entries, err)
 	}
+}
+
+// TestAnUnwrittenStoreIsRetriedAtTheCadenceNotPerChange: while writes fail,
+// changes keep arriving, and a write is retried no sooner than the bound after
+// the previous attempt began, never once per change.
+func TestAnUnwrittenStoreIsRetriedAtTheCadenceNotPerChange(t *testing.T) {
+	store := &fakeRetainedStore{writeErr: errors.New("disk full")}
+	registry, retained := startRetained(t, store)
+	start := time.Now()
+	registry.Upsert(NodeHeartbeat{DeviceID: "dev-a", Status: NodeStatusCritical, LastSeenMS: 1})
+	eventually(t, "a failed write makes the store unwritten", retained.Unavailable)
+	for i := 0; time.Since(start) < RetainedStoreBound+300*time.Millisecond; i++ {
+		status := NodeStatusCritical
+		if i%2 == 1 {
+			status = NodeStatusDegraded
+		}
+		registry.Upsert(NodeHeartbeat{DeviceID: "dev-a", Status: status, LastSeenMS: int64(i + 2)})
+		time.Sleep(10 * time.Millisecond)
+	}
+	store.mu.Lock()
+	attempts := store.attempts
+	store.mu.Unlock()
+	if attempts > 2 {
+		t.Fatalf("%d write attempts in %s of changes, want at most 2 at the %s cadence", attempts, RetainedStoreBound+300*time.Millisecond, RetainedStoreBound)
+	}
+}
+
+// TestADiscardedEntryIsLogged: an entry for a device not configured is not
+// restored, and the discard is logged with the device.
+func TestADiscardedEntryIsLogged(t *testing.T) {
+	var logs bytes.Buffer
+	var mu sync.Mutex
+	store := &fakeRetainedStore{data: storeOf(t, map[string]RetainedSources{"retired": {Heartbeat: true}})}
+	registry := NewRegistry()
+	retained, err := NewRetainedCritical(RetainedCriticalOptions{
+		Registry: registry, Store: store, Devices: retainedDevices,
+		Logger: slog.New(slog.NewTextHandler(lockedWriter{&mu, &logs}, nil)),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- retained.Run(ctx) }()
+	defer func() { cancel(); <-done }()
+	eventually(t, "the discard is logged", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return strings.Contains(logs.String(), "discarded") && strings.Contains(logs.String(), "retired")
+	})
+}
+
+type lockedWriter struct {
+	mu *sync.Mutex
+	w  io.Writer
+}
+
+func (l lockedWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(p)
 }

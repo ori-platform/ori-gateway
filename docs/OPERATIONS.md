@@ -787,8 +787,10 @@ set just before the gateway stopped is kept only once a write of the store
 has completed. When the store cannot be read or written the gateway still
 runs, reports itself `degraded`, and logs `WARN retained-critical store
 unavailable`; it never replaces a store it cannot read, so fix or move the
-file and the gateway reads it again within a second. Removing a device from
-`gateway.device_ids` discards its entry at the next start.
+file and the gateway reads it again within a second. A device removed from
+`gateway.device_ids` is not restored, and its entry is logged as discarded.
+The file keeps the entry until the next write, so a device added back
+before any source changes is restored from it.
 
 - `WARN runtime health export severity unreadable; reported unknown`, with the
   `device_id` and a `fault` naming why, such as `member_absent:uptime_s`,

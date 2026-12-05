@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"sort"
 	"sync"
@@ -262,6 +263,10 @@ func (r *RetainedCritical) Run(ctx context.Context) error {
 	r.running = true
 	next()
 	r.mu.Unlock()
+	// done is the run's cancellation, taken once: after it fires with a
+	// store operation outstanding the loop stops selecting on it, so a closed
+	// channel never keeps the loop spinning while the operation finishes.
+	done := ctx.Done()
 	for {
 		r.mu.Lock()
 		stopping := r.stopping
@@ -274,10 +279,11 @@ func (r *RetainedCritical) Run(ctx context.Context) error {
 			r.mu.Lock()
 			next()
 			r.mu.Unlock()
-		case <-ctx.Done():
+		case <-done:
 			if !writing && !reading {
 				return ctx.Err()
 			}
+			done = nil
 			r.mu.Lock()
 			r.stopping = true
 			r.mu.Unlock()
@@ -384,7 +390,7 @@ func decodeRetained(data []byte) (map[string]RetainedSources, error) {
 	var file retainedFile
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&file); err != nil || decoder.More() || file.V != retainedVersion || file.Devices == nil {
+	if err := decoder.Decode(&file); err != nil || !atEOF(decoder) || file.V != retainedVersion || file.Devices == nil {
 		return nil, errRetainedCorrupt
 	}
 	for _, item := range file.Devices {
@@ -399,4 +405,12 @@ func decodeRetained(data []byte) (map[string]RetainedSources, error) {
 		entries[item.DeviceID] = sources
 	}
 	return entries, nil
+}
+
+// atEOF reports whether nothing but whitespace follows the decoded value.
+// decoder.More reads a trailing '}' or ']' as the end of a value, so it is
+// not enough here.
+func atEOF(decoder *json.Decoder) bool {
+	_, err := decoder.Token()
+	return err == io.EOF
 }
