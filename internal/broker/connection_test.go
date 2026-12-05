@@ -12,6 +12,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"fmt"
 	"io"
 	"log/slog"
 	"math/big"
@@ -136,9 +137,15 @@ func (ca testCA) serverTLS(t *testing.T) *tls.Config {
 	return &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}, MinVersion: tls.VersionTLS12}
 }
 
+// connectionSeq numbers the clients connectWith makes.
+var connectionSeq atomic.Int64
+
 func connectWith(t *testing.T, opts Options) error {
 	t.Helper()
-	opts.ClientID = "connection-test"
+	// Each connection its own client ID: two connected clients sharing one
+	// take the session from each other, reconnecting and sending CONNECTs
+	// until the broker closes.
+	opts.ClientID = fmt.Sprintf("connection-test-%d", connectionSeq.Add(1))
 	opts.ReconnectInitial = 50 * time.Millisecond
 	client, err := New(opts)
 	if err != nil {

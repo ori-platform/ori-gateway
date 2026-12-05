@@ -180,7 +180,7 @@ func (h *Handler) callProvider(ctx context.Context, req contracts.TierCEnrichmen
 			err = fmt.Errorf("%w: %v", errProviderPanic, recovered)
 		}
 	}()
-	release, err := h.limiter.Acquire(providerCtx)
+	release, err := h.limiter.Acquire(ctx, providerCtx)
 	if err != nil {
 		return contracts.TierCEnrichmentResponse{}, err
 	}

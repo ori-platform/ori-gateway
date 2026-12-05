@@ -247,7 +247,7 @@ func (d *Dispatcher) callProvider(ctx context.Context, req contracts.ReasoningRe
 			err = fmt.Errorf("%w: %v", errProviderPanic, recovered)
 		}
 	}()
-	release, err := d.limiter.Acquire(providerCtx)
+	release, err := d.limiter.Acquire(ctx, providerCtx)
 	if err != nil {
 		return contracts.ReasoningResponse{}, err
 	}
