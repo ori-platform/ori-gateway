@@ -759,7 +759,9 @@ them. The budget starts before the slot is taken, so the wait and the call
 spend it together and taking a slot never restarts it. A request whose budget
 ends while it waits, or the stop decided while it waits, is answered through
 the family's existing correlated error response (`provider timeout`,
-`provider canceled`), and a request that finds the waiting room full is
+`provider canceled`); a slot is never used once its request's context has
+ended, even when the slot frees before the stop reaches that request's own
+budget. A request that finds the waiting room full is
 answered at once with the existing `provider error`, never waiting; neither
 is a volume drop, a delivery failure under GW-6 or a site-health field. The
 slot is released on every exit, panic and error included. Waiting until the
@@ -824,6 +826,7 @@ Verified by `TestEverySubscriptionHasAPayloadMaximum`,
 `TestAnEnrichmentSlotIsReleasedOnPanicErrorAndStop`,
 `TestAStopReleasesWaitingEnrichmentRequests`,
 `TestTheWaitingBoundRefusesAtOnceAndFreesOnExit`,
+`TestASlotIsNeverUsedOnceTheRequestHasEnded`,
 `TestWaitsAreLoggedPacedByFamilyOnly`,
 `TestAHeartbeatIsNotDelayedWhileTheProviderCapIsFull` and
 `TestAStopReleasesRequestsWaitingOnTheProviderCap`.

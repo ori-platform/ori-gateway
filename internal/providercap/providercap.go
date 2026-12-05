@@ -62,14 +62,20 @@ func New(family string, active, waiting int, logger *slog.Logger) *Limiter {
 	}
 }
 
-// Acquire takes a slot, waiting for one until ctx ends, and returns the
+// Acquire takes a slot, waiting for one until budget ends, and returns the
 // function that frees it, which the caller must call exactly once on every
-// exit. The caller passes the request's own budget as ctx, created before the
-// call, so the wait and the provider call spend one deadline: taking a slot
+// exit. budget is the request's own deadline, created before the call from
+// request, so the wait and the provider call spend one deadline: taking a slot
 // never restarts it. A request over the waiting bound gets ErrOverBound at
-// once; one whose ctx ends first gets ctx's error.
-func (l *Limiter) Acquire(ctx context.Context) (release func(), err error) {
-	if err := ctx.Err(); err != nil {
+// once; one whose budget ends first gets budget's error.
+//
+// request is the context the budget derives from. Cancelling it cancels the
+// budgets derived from it one at a time, so a slot freed by one cancelled call
+// can reach a waiter whose budget is not cancelled yet: a slot is therefore
+// never used once request has ended, and that waiter gets request's error.
+func (l *Limiter) Acquire(request, budget context.Context) (release func(), err error) {
+	ctx := budget
+	if err := ended(request, budget); err != nil {
 		return nil, err
 	}
 	free := func() { <-l.slots }
@@ -96,7 +102,7 @@ func (l *Limiter) Acquire(ctx context.Context) (release func(), err error) {
 	case l.slots <- struct{}{}:
 		// A slot and the end of the budget, or the stop, can be ready
 		// together; select picks either. The slot is never used then.
-		if err := ctx.Err(); err != nil {
+		if err := ended(request, budget); err != nil {
 			free()
 			if errors.Is(err, context.DeadlineExceeded) {
 				l.record(func(c *counts) { c.timedOut++ })
@@ -110,6 +116,16 @@ func (l *Limiter) Acquire(ctx context.Context) (release func(), err error) {
 		}
 		return nil, ctx.Err()
 	}
+}
+
+// ended is the error of request or budget, whichever has ended. request's
+// error is set before any budget derived from it is cancelled, so it is the
+// one a slot freed by the stop can find already set.
+func ended(request, budget context.Context) error {
+	if err := request.Err(); err != nil {
+		return err
+	}
+	return budget.Err()
 }
 
 // Waiting reports how many requests are waiting for a slot.
