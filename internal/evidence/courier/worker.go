@@ -649,7 +649,7 @@ func (l *deliveryLane) deliverHead(ctx context.Context) (string, bool, error) {
 	if l.w.queue.IsStopped(queued.ID) {
 		// A stop took the head after it was read, and its release found the
 		// lane before this attempt: the head leaves here, never sent.
-		settled := l.settleLocked(nil)
+		settled := l.settleStoppedLocked()
 		l.mu.Unlock()
 		settled()
 		return queued.ID, true, nil
@@ -701,7 +701,7 @@ func (l *deliveryLane) deliverHead(ctx context.Context) (string, bool, error) {
 	// An entry in stopped custody is never retired, archived or held: the
 	// response's transition is not applied to it, and the lane moves on.
 	if l.w.queue.IsStopped(queued.ID) {
-		l.settle(nil)
+		l.settleStopped()
 		return queued.ID, true, nil
 	}
 	if !result.Accepted {
@@ -716,7 +716,7 @@ func (l *deliveryLane) deliverHead(ctx context.Context) (string, bool, error) {
 			}
 			if l.hold(queued, result.RefusalStatus, result.RefusalReason, true) {
 				// Another lane's stop moved it into stopped custody.
-				l.settle(nil)
+				l.settleStopped()
 				return queued.ID, true, nil
 			}
 			return queued.ID, false, heldFailure(result.RefusalStatus)
@@ -730,7 +730,7 @@ func (l *deliveryLane) deliverHead(ctx context.Context) (string, bool, error) {
 	}
 	if err := l.w.queue.Remove(queued.ID); err != nil {
 		if errors.Is(err, errEntryStopped) {
-			l.settle(nil)
+			l.settleStopped()
 			return queued.ID, true, nil
 		}
 		return queued.ID, false, errQueueRetirement
@@ -764,7 +764,7 @@ func (w *DeliveryWorker) stopApplied(device string) {
 			stopped = stopped || (id != "" && w.queue.IsStopped(id))
 		}
 		if stopped {
-			settled = l.settleLocked(nil)
+			settled = l.settleStoppedLocked()
 		}
 		l.mu.Unlock()
 		settled()
@@ -784,7 +784,7 @@ func (w *DeliveryWorker) stopApplied(device string) {
 func (l *deliveryLane) archive(queued QueuedArtifact, result DeliveryResult) (bool, error) {
 	if err := l.w.queue.Archive(queued.ID, *result.Retained); err != nil {
 		if errors.Is(err, errEntryStopped) {
-			l.settle(nil)
+			l.settleStopped()
 			return true, nil
 		}
 		l.hold(queued, result.RefusalStatus, result.RefusalReason, false)
@@ -1015,9 +1015,10 @@ func (l *deliveryLane) remind() bool {
 }
 
 const (
-	stallMessage         = "evidence delivery stalled: the queue head was not delivered"
-	stallReminderMessage = "evidence delivery still stalled at the queue head"
-	resumedMessage       = "evidence delivery resumed"
+	stallMessage          = "evidence delivery stalled: the queue head was not delivered"
+	stallReminderMessage  = "evidence delivery still stalled at the queue head"
+	resumedMessage        = "evidence delivery resumed"
+	stoppedReleaseMessage = "evidence delivery moved on: its stalled head is in stopped custody"
 )
 
 // noteStallLocked logs a failed attempt once on entry into a stall — the first
@@ -1100,6 +1101,23 @@ func (l *deliveryLane) settle(err error) {
 // does once the lock is released: clear the head's durable back-off and log
 // the end of its stall.
 func (l *deliveryLane) settleLocked(err error) func() {
+	return l.releaseLocked(err, resumedMessage)
+}
+
+// settleStopped is settle for a head a stop took: the same release, logged as
+// the stop it is rather than as delivery resuming.
+func (l *deliveryLane) settleStopped() {
+	l.mu.Lock()
+	settled := l.settleStoppedLocked()
+	l.mu.Unlock()
+	settled()
+}
+
+func (l *deliveryLane) settleStoppedLocked() func() {
+	return l.releaseLocked(nil, stoppedReleaseMessage)
+}
+
+func (l *deliveryLane) releaseLocked(err error, message string) func() {
 	if err == nil {
 		l.lastError = ""
 	} else {
@@ -1114,7 +1132,7 @@ func (l *deliveryLane) settleLocked(err error) func() {
 			_ = l.w.queue.ClearBackoff(head.ID)
 		}
 		if stall != nil {
-			l.w.log.Info(resumedMessage, append(stall.attrs(), "queued", l.queued())...)
+			l.w.log.Info(message, append(stall.attrs(), "queued", l.queued())...)
 		}
 	}
 }

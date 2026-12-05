@@ -1219,3 +1219,55 @@ func TestAStopDuringABackOffDecisionLeavesTheNextHeadFree(t *testing.T) {
 		t.Fatalf("probe fired %v; E1 sent %d times", didFire, times(payloadDigest(regE1)))
 	}
 }
+
+// TestAStopsReleaseOfAStallIsNotLoggedAsDeliveryResuming: a stalled head a
+// stop takes is logged as moved into stopped custody, never as delivery
+// resuming; a head that leaves by delivery still logs the resume.
+func TestAStopsReleaseOfAStallIsNotLoggedAsDeliveryResuming(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		release       func(l *deliveryLane)
+		want, notWant string
+	}{
+		{"a stop", (*deliveryLane).settleStopped, stoppedReleaseMessage, resumedMessage},
+		{"a delivery", func(l *deliveryLane) { l.settle(nil) }, resumedMessage, stoppedReleaseMessage},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newStopRig(t, []string{stopDeviceA, stopDeviceB}, QueueOptions{})
+			logs := &syncBuffer{}
+			worker, err := NewDeliveryWorker(r.q, unusedChannel{}, r.sink, DeliveryWorkerOptions{
+				RetryInterval: time.Hour, BlockedReminderInterval: time.Hour, Logger: slog.New(slog.NewJSONHandler(logs, nil)),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			key := LaneKey{Device: stopDeviceA, Lane: LaneEvidence}
+			head, ok := r.q.PeekLane(key)
+			if !ok {
+				t.Fatal("no head")
+			}
+			l := worker.lane(key)
+			l.mu.Lock()
+			l.attempted = head
+			l.mu.Unlock()
+			l.failWithoutBackoff(head.ID, errChannelReceiverState, true)
+			if len(logs.records(t, stallMessage)) != 1 {
+				t.Fatal("the head did not stall")
+			}
+			tc.release(l)
+			if got := logs.records(t, tc.want); len(got) != 1 {
+				t.Fatalf("%q lines = %v, want one", tc.want, got)
+			}
+			if got := logs.records(t, tc.notWant); len(got) != 0 {
+				t.Fatalf("%q logged: %v", tc.notWant, got)
+			}
+		})
+	}
+}
+
+// unusedChannel is a channel for a worker whose lanes never run.
+type unusedChannel struct{}
+
+func (unusedChannel) Deliver(context.Context, QueuedArtifact) (DeliveryResult, error) {
+	return DeliveryResult{}, errors.New("not used")
+}
