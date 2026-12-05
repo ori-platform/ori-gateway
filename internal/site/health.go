@@ -191,6 +191,28 @@ type GatewayEvidenceDeliveryView struct {
 	// (store_unavailable, admission_failed). It is always present, empty when
 	// none is active. LastError is a one-event summary, not the fault state.
 	Faults []string `json:"faults"`
+	// Incidents has one entry for each incident of archived refusals
+	// (gateway-evidence-carriage/v1). It is always present, empty when there
+	// is none. This revision defines no acknowledgement, so every incident is
+	// unacknowledged and listed; an archived refusal is never in Devices.
+	Incidents []GatewayEvidenceDeliveryIncident `json:"incidents"`
+}
+
+// GatewayEvidenceDeliveryIncident is the archived refusals that share a
+// device, anchor epoch, artifact type, refusal status and reason. Every field
+// is an identifier, a digest, a time or a closed vocabulary value: no
+// endpoint, path or credential.
+type GatewayEvidenceDeliveryIncident struct {
+	DeviceID         string `json:"device_id"`
+	AnchorEpochID    string `json:"anchor_epoch_id"`
+	ArtifactType     string `json:"artifact_type"`
+	RefusalStatus    int    `json:"refusal_status"`
+	Reason           string `json:"reason"`
+	Count            int    `json:"count"`
+	FirstRefusedAtMS int64  `json:"first_refused_at_ms"`
+	LastRefusedAtMS  int64  `json:"last_refused_at_ms"`
+	FirstDigest      string `json:"first_digest"`
+	LatestDigest     string `json:"latest_digest"`
 }
 
 // GatewayEvidenceDeliveryDevice is one device's lane whose evidence delivery

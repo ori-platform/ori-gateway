@@ -1121,6 +1121,15 @@ func evidenceDeliveryView(worker *courier.DeliveryWorker) *site.GatewayEvidenceD
 		}
 		view.Devices = append(view.Devices, entry)
 	}
+	view.Incidents = make([]site.GatewayEvidenceDeliveryIncident, 0, len(status.Incidents))
+	for _, incident := range status.Incidents {
+		view.Incidents = append(view.Incidents, site.GatewayEvidenceDeliveryIncident{
+			DeviceID: incident.DeviceID, AnchorEpochID: incident.AnchorEpochID,
+			ArtifactType: string(incident.ArtifactType), RefusalStatus: incident.RefusalStatus, Reason: incident.Reason,
+			Count: incident.Count, FirstRefusedAtMS: incident.FirstRefusedAtMS, LastRefusedAtMS: incident.LastRefusedAtMS,
+			FirstDigest: incident.FirstDigest, LatestDigest: incident.LatestDigest,
+		})
+	}
 	return view
 }
 

@@ -139,16 +139,16 @@ func (c *HTTPChannel) Deliver(ctx context.Context, artifact QueuedArtifact) (Del
 	artifactDigest := "sha256:" + hex.EncodeToString(digest[:])
 	nonceBytes := make([]byte, 16)
 	if err := c.nonce(nonceBytes); err != nil {
-		return DeliveryResult{}, fmt.Errorf("evidence: generate ingest nonce: %w", err)
+		return DeliveryResult{}, localFailure(localCauseNonce, err)
 	}
 	sentAtMS := c.now().UnixMilli()
 	if sentAtMS <= 0 || sentAtMS > custody.MaxSafeInteger {
-		return DeliveryResult{}, fmt.Errorf("evidence: ingest clock is outside the D-011 integer zone")
+		return DeliveryResult{}, localFailure(localCauseClockOutOfRange, fmt.Errorf("ingest clock is outside the D-011 integer zone"))
 	}
 	nonce := hex.EncodeToString(nonceBytes)
 	preimage, err := ingestPreimage(c.clientID, c.keyID, artifact.Type, artifactDigest, sentAtMS, nonce)
 	if err != nil {
-		return DeliveryResult{}, err
+		return DeliveryResult{}, localFailure(localCausePreimage, err)
 	}
 	mac := hmac.New(sha256.New, c.secret)
 	_, _ = mac.Write(preimage)
@@ -156,7 +156,7 @@ func (c *HTTPChannel) Deliver(ctx context.Context, artifact QueuedArtifact) (Del
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint.String(), bytes.NewReader(artifact.Payload))
 	if err != nil {
-		return DeliveryResult{}, fmt.Errorf("evidence: construct ingest request: %w", err)
+		return DeliveryResult{}, localFailure(localCauseRequest, err)
 	}
 	req.Header.Set("Content-Type", "application/octet-stream")
 	req.Header.Set("X-Ori-Evidence-Client", c.clientID)
@@ -228,6 +228,33 @@ func decodeAuthorityArtifacts(returned []channelAuthorityArtifact) ([]AuthorityA
 		authority = append(authority, AuthorityArtifact{Type: kind, Payload: payload})
 	}
 	return authority, nil
+}
+
+// The closed causes of a local delivery failure: one that ends an attempt
+// before the channel is contacted, so says nothing about the channel.
+const (
+	localCauseNonce           = "nonce"
+	localCauseClockOutOfRange = "clock_out_of_range"
+	localCausePreimage        = "preimage"
+	localCauseRequest         = "request"
+)
+
+// localDeliveryError is a local delivery failure. cause is one of the
+// localCause values and is safe to log; the wrapped error is not, since it
+// may carry an endpoint or other detail.
+type localDeliveryError struct {
+	cause string
+	err   error
+}
+
+func (e *localDeliveryError) Error() string {
+	return "evidence: delivery not attempted (" + e.cause + "): " + e.err.Error()
+}
+
+func (e *localDeliveryError) Unwrap() []error { return []error{errLocalDelivery, e.err} }
+
+func localFailure(cause string, err error) error {
+	return &localDeliveryError{cause: cause, err: err}
 }
 
 func unrecognised(detail string) error {

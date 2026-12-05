@@ -570,8 +570,11 @@ func TestALaneAnArchiveEmptiedDeliversCleanly(t *testing.T) {
 	close(release)
 	waitFor(t, "the second head retired", func() bool { return q.Len() == 0 })
 	running.stop()
-	if len(status.Devices) != 0 || status.Degraded {
-		t.Fatalf("devices %+v, degraded %v while the next head's first attempt is in flight: want a clean lane", status.Devices, status.Degraded)
+	// The lane is clean; the gateway is degraded only by the archive's
+	// incident.
+	if len(status.Devices) != 0 || len(status.Incidents) != 1 || !status.Degraded {
+		t.Fatalf("devices %+v, incidents %d, degraded %v while the next head's first attempt is in flight: want a clean lane beside one incident",
+			status.Devices, len(status.Incidents), status.Degraded)
 	}
 	if status.LastError != "channel_permanent_refusal" || status.Pending != 1 {
 		t.Fatalf("last error %q, pending %d: want the archive's terminal refusal and the in-flight head", status.LastError, status.Pending)

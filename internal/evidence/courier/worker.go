@@ -95,12 +95,19 @@ type channelRefusalError struct {
 	retryAfter time.Duration
 	// capacity is a 503 retention_capacity_unavailable.
 	capacity bool
+	// unavailable is any other 503: the channel is unavailable, which is
+	// not a refusal of the artifact (gateway-evidence-carriage/v1,
+	// last_error).
+	unavailable bool
 }
 
 func (e *channelRefusalError) Error() string { return e.Unwrap().Error() }
 func (e *channelRefusalError) Unwrap() error {
-	if e.capacity {
+	switch {
+	case e.capacity:
 		return errRetentionCapacityUnavailable
+	case e.unavailable:
+		return errChannelUnavailable
 	}
 	return errChannelRefused
 }
@@ -618,6 +625,15 @@ func (l *deliveryLane) deliverHead(ctx context.Context) (bool, error) {
 	l.mu.Unlock()
 	result, err := l.w.channel.Deliver(ctx, queued)
 	if err != nil {
+		if local, ok := errors.AsType[*localDeliveryError](err); ok {
+			// The channel was never contacted, so nothing is said of it. Only
+			// the closed cause is logged: the wrapped error may carry an
+			// endpoint or other detail.
+			l.w.log.Warn("evidence delivery not attempted: a local failure before the channel",
+				"cause", local.cause, "artifact_digest", payloadDigest(queued.Payload),
+				"device_id", l.device, "lane", string(l.lane))
+			return false, errLocalDelivery
+		}
 		if errors.Is(err, ErrUnrecognisedOutcome) {
 			l.setAttemptReason(refusal.Unrecognised)
 			return false, errMalformedResponse
@@ -645,10 +661,11 @@ func (l *deliveryLane) deliverHead(ctx context.Context) (bool, error) {
 			l.hold(queued, result.RefusalStatus, result.RefusalReason, true)
 			return false, heldFailure(result.RefusalStatus)
 		}
+		capacity := result.RefusalStatus == http.StatusServiceUnavailable &&
+			result.RefusalReason == refusal.RetentionCapacityUnavailable
 		return false, &channelRefusalError{
-			retryAfter: result.RetryAfter,
-			capacity: result.RefusalStatus == http.StatusServiceUnavailable &&
-				result.RefusalReason == refusal.RetentionCapacityUnavailable,
+			retryAfter: result.RetryAfter, capacity: capacity,
+			unavailable: result.RefusalStatus == http.StatusServiceUnavailable && !capacity,
 		}
 	}
 	if err := l.w.queue.Remove(queued.ID); err != nil {
@@ -977,7 +994,8 @@ const (
 // credentials, implementation identity, or authority details.
 type DeliveryStatus struct {
 	Pending int
-	// Degraded is true exactly when Faults or Devices is not empty.
+	// Degraded is true exactly when Faults, Devices or Incidents is not
+	// empty.
 	Degraded bool
 	// Blocked is true exactly when Pending is positive, every pending
 	// artifact is in a lane Devices lists, and every listed lane is held.
@@ -993,6 +1011,27 @@ type DeliveryStatus struct {
 	// Faults is the active courier-level fault set, sorted, empty when none.
 	// A fault never makes Blocked true.
 	Faults []string
+	// Incidents is every incident of archived refusals, ordered by first
+	// refusal. An archived refusal is never pending, in Devices, or a reason
+	// Blocked is true. This revision defines no acknowledgement, so every
+	// incident is listed.
+	Incidents []IncidentStatus
+}
+
+// IncidentStatus is one incident as gateway-evidence-carriage/v1 projects it:
+// its coalescing key, its number of distinct member digests, and its first
+// and latest members with the times they were archived.
+type IncidentStatus struct {
+	DeviceID         string
+	AnchorEpochID    string
+	ArtifactType     ArtifactType
+	RefusalStatus    int
+	Reason           string
+	Count            int
+	FirstRefusedAtMS int64
+	LastRefusedAtMS  int64
+	FirstDigest      string
+	LatestDigest     string
 }
 
 // DeviceDeliveryStatus is one device's lane whose delivery is not clean.
@@ -1082,6 +1121,14 @@ func (w *DeliveryWorker) Status() DeliveryStatus {
 	// and the gateway is not blocked.
 	status.Blocked = total > 0 && listed == total && heldAll
 	status.Faults = w.faults.Active()
-	status.Degraded = len(status.Faults) > 0 || len(status.Devices) > 0
+	for _, incident := range w.queue.Incidents() {
+		status.Incidents = append(status.Incidents, IncidentStatus{
+			DeviceID: incident.DeviceID, AnchorEpochID: incident.AnchorEpochID, ArtifactType: incident.ArtifactType,
+			RefusalStatus: incident.RefusalStatus, Reason: incident.Reason, Count: len(incident.Members),
+			FirstRefusedAtMS: incident.FirstRefusedAtMS, LastRefusedAtMS: incident.LastRefusedAtMS,
+			FirstDigest: incident.Members[0], LatestDigest: incident.Members[len(incident.Members)-1],
+		})
+	}
+	status.Degraded = len(status.Faults) > 0 || len(status.Devices) > 0 || len(status.Incidents) > 0
 	return status
 }
