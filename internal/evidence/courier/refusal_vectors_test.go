@@ -158,6 +158,20 @@ func deviceRegistration(device string, n int) []byte {
 // quiesceLanes holds each lane's delivery lock, waiting out any attempt in
 // flight, until the returned release: no attempt runs meanwhile, and the
 // first attempt after the release consumes every wake pending until then.
+// handOff is a handoff for device that no admission makes: the worker's queue
+// records it, as it records an admission or a refusal queue_full under its
+// lock, and then it is signalled.
+func handOff(worker *DeliveryWorker, device string) {
+	recordHandoff(worker.queue, device)
+	worker.NotifyDevice(device)
+}
+
+func recordHandoff(q *DurableQueue, device string) {
+	q.mu.Lock()
+	q.handoffLocked(device)
+	q.mu.Unlock()
+}
+
 func quiesceLanes(worker *DeliveryWorker, keys ...LaneKey) func() {
 	lanes := make([]*deliveryLane, 0, len(keys))
 	for _, key := range keys {
@@ -383,7 +397,7 @@ func TestRefusalPolicyVectorCases(t *testing.T) {
 			// slow the machine. Any other outcome must not attempt again, and
 			// the frozen clock keeps that exact however long the window takes.
 			decidedBefore := lastFailureAt(worker, device)
-			worker.NotifyDevice(device)
+			handOff(worker, device)
 			if tc.Expected.Class == "handoff" {
 				waitUntil(func() bool {
 					mu.Lock()
@@ -806,7 +820,7 @@ func TestRefusalPolicyVectorSequences(t *testing.T) {
 							return fmt.Sprintf("%s: the other lane was retried %d times on the handoff, want once", label, authority.attempts(other)-otherBefore)
 						}
 					case "handoff":
-						worker.NotifyDevice(key.Device)
+						handOff(worker, key.Device)
 						release()
 					case "timer_elapsed":
 						time.Sleep(3 * retry)
@@ -958,6 +972,17 @@ func TestRefusalPolicyVectorSequences(t *testing.T) {
 						}
 					default:
 						t.Fatalf("%s: then %q the worker cannot express", label, step.Then)
+					}
+					// A deliver step causes exactly one attempt: a handoff its
+					// attempt already answered retries nothing afterwards. Only
+					// a back-off, the lane's own schedule, may attempt again.
+					if step.Event == "deliver" {
+						if _, backingOff := persistedFor(key); !backingOff {
+							time.Sleep(30 * time.Millisecond)
+							if got := authority.attempts(key); got != before+1 {
+								return fmt.Sprintf("%s: %d attempts, want exactly one", label, got-before)
+							}
+						}
 					}
 					if persistFails {
 						restore()

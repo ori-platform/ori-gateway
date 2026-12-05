@@ -150,6 +150,13 @@ type DurableQueue struct {
 
 	unconfigured         map[string]bool
 	unconfiguredOverflow bool
+
+	// handoffs is each device's handoff generation (evidence-transport/v2):
+	// it advances, under mu, at every handoff the queue decides, so a lane
+	// that reads it with its head knows which handoffs its attempt answered.
+	// It lives only in this process: a process start is itself a handoff,
+	// which every lane's first attempt answers.
+	handoffs map[string]uint64
 }
 
 // noteStore records the outcome of one durable-store operation: a failure
@@ -328,18 +335,17 @@ func (q *DurableQueue) unindexLocked(id string, size int64) {
 	}
 }
 
-// Enqueue durably stores the exact artifact bytes. Re-enqueueing the same type
-// and bytes is idempotent and returns the existing entry even when the queue is
-// full; retrying a packet whose acknowledgement was lost must not consume the
-// queue twice.
+// Enqueue durably admits the exact outbound artifact bytes. Re-enqueueing the
+// same type and bytes is idempotent and returns the existing entry even when
+// the queue is full; retrying a packet whose acknowledgement was lost must not
+// consume the queue twice. A new entry, and a refusal queue_full, is a handoff
+// for the artifact's device; a re-admission of bytes already queued is not.
 func (q *DurableQueue) Enqueue(kind ArtifactType, payload []byte) (QueuedArtifact, error) {
 	if q == nil {
 		return QueuedArtifact{}, fmt.Errorf("evidence: nil durable queue")
 	}
-	if !validOutboundArtifactType(kind) {
-		return QueuedArtifact{}, fmt.Errorf("evidence: unsupported outbound artifact type %q", kind)
-	}
-	return q.enqueue(kind, payload)
+	queued, _, err := q.enqueueOutbound(kind, payload)
+	return queued, err
 }
 
 // enqueueOutbound is Enqueue, also reporting whether the artifact is newly
@@ -358,7 +364,10 @@ func (q *DurableQueue) enqueue(kind ArtifactType, payload []byte) (QueuedArtifac
 }
 
 // enqueueOrFind queues payload, or returns the entry already held for the
-// same bytes and reports that it was already held.
+// same bytes and reports that it was already held. It advances the device's
+// handoff generation, under the same lock as the admission commits, when the
+// entry is new or the share refuses it queue_full. Only the outbound queue's
+// generation is read; a return queue's is never a handoff.
 func (q *DurableQueue) enqueueOrFind(kind ArtifactType, payload []byte) (QueuedArtifact, bool, error) {
 	if !validQueueArtifactType(kind) {
 		return QueuedArtifact{}, false, fmt.Errorf("evidence: unsupported queue artifact type %q", kind)
@@ -374,7 +383,29 @@ func (q *DurableQueue) enqueueOrFind(kind ArtifactType, payload []byte) (QueuedA
 		return recordArtifact(existing), true, nil
 	}
 	queued, err := q.insertLocked(kind, payload, id)
+	if err == nil || errors.Is(err, ErrQueueFull) {
+		q.handoffLocked(recordDevice(payload))
+	}
 	return queued, false, err
+}
+
+// handoffLocked advances device's handoff generation.
+func (q *DurableQueue) handoffLocked(device string) {
+	if q.handoffs == nil {
+		q.handoffs = make(map[string]uint64)
+	}
+	q.handoffs[device]++
+}
+
+// HandoffGeneration is device's handoff generation: how many handoffs the
+// queue has decided for it in this process.
+func (q *DurableQueue) HandoffGeneration(device string) uint64 {
+	if q == nil {
+		return 0
+	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.handoffs[device]
 }
 
 func (q *DurableQueue) insertLocked(kind ArtifactType, payload []byte, id string) (QueuedArtifact, error) {
@@ -456,17 +487,25 @@ func (q *DurableQueue) laneShareRefusalLocked(key LaneKey, size int64) error {
 // retiring it. Delivery order is per device and lane: another device's
 // records, and the device's other lane, never stand in front of it.
 func (q *DurableQueue) PeekLane(key LaneKey) (QueuedArtifact, bool) {
+	queued, _, ok := q.peekLaneAt(key)
+	return queued, ok
+}
+
+// peekLaneAt is PeekLane together with the device's handoff generation, read
+// under one lock: every handoff it counts came before the head was read.
+func (q *DurableQueue) peekLaneAt(key LaneKey) (QueuedArtifact, uint64, bool) {
 	if q == nil {
-		return QueuedArtifact{}, false
+		return QueuedArtifact{}, 0, false
 	}
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	generation := q.handoffs[key.Device]
 	for _, id := range q.order {
 		if q.laneOf[id] == key {
-			return recordArtifact(q.entries[id]), true
+			return recordArtifact(q.entries[id]), generation, true
 		}
 	}
-	return QueuedArtifact{}, false
+	return QueuedArtifact{}, generation, false
 }
 
 // PeekDevice returns the oldest queued artifact of one device, in either lane.
@@ -567,7 +606,8 @@ func (q *DurableQueue) Peek() (QueuedArtifact, bool) {
 }
 
 // Remove durably retires one artifact. It is called only after the independent
-// evidence channel has affirmatively accepted the exact queued bytes.
+// evidence channel has affirmatively accepted the exact queued bytes, so the
+// retirement of an anchor registration is a handoff for its device.
 func (q *DurableQueue) Remove(id string) error {
 	if q == nil {
 		return fmt.Errorf("evidence: nil durable queue")
@@ -628,6 +668,9 @@ func (q *DurableQueue) removeLocked(id string) error {
 		}
 	}
 	q.bytes -= storedSize
+	if record.Type == ArtifactAnchorRegistration {
+		q.handoffLocked(recordDevice(record.Payload))
+	}
 	return nil
 }
 

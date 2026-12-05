@@ -362,30 +362,19 @@ func TestAHandoffBeforeAnAttemptIsNotTheNextHandoff(t *testing.T) {
 			running.stop()
 			t.Fatalf("a handoff from before the attempt retried the refusal: %d attempts", calls)
 		}
-		worker.NotifyDevice("d")
+		handOff(worker, "d")
 		waitFor(t, "the retry on the next handoff", func() bool { return channel.calls.Load() == 2 })
 		running.stop()
 	}
-}
-
-// handoffPins are the handoff-ordering cases this courier does not yet
-// satisfy.
-var handoffPins = map[string]vectorPin{
-	"a handoff signalled for an admission the attempt already sent is not the next handoff": {
-		Requirement: "missing_requirement:handoff-ordering",
-		Issue:       "https://github.com/ori-platform/ori-gateway/issues/106",
-		Observed:    "the admission's late signal retried the refusal: 2 attempts",
-	},
 }
 
 // TestALateSignalForAnAlreadySentAdmissionIsNotTheNextHandoff fixes the
 // interleaving in which an admission commits, an attempt sends it and is
 // refused as receiver state, and only then does that admission's handoff
 // signal arrive. The signal announces nothing the attempt did not send, so it
-// is not the next handoff and must not retry the refusal.
+// is not the next handoff and must not retry the refusal; a later admission
+// is, and does.
 func TestALateSignalForAnAlreadySentAdmissionIsNotTheNextHandoff(t *testing.T) {
-	const name = "a handoff signalled for an admission the attempt already sent is not the next handoff"
-	checkPinsExist(t, handoffPins, []string{name})
 	q := openTestQueue(t, 10, 1<<20)
 	// The admission commits; its signal is held back.
 	if _, err := q.Enqueue(ArtifactCheckpoint, []byte(`{"v":1,"anchor_epoch_id":"sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a","device_id":"d"}`)); err != nil {
@@ -407,12 +396,17 @@ func TestALateSignalForAnAlreadySentAdmissionIsNotTheNextHandoff(t *testing.T) {
 	// The admission's signal arrives late.
 	worker.NotifyDevice("d")
 	time.Sleep(50 * time.Millisecond)
-	running.stop()
-	observed := ""
 	if calls := channel.calls.Load(); calls != 1 {
-		observed = fmt.Sprintf("the admission's late signal retried the refusal: %d attempts", calls)
+		running.stop()
+		t.Fatalf("the admission's late signal retried the refusal: %d attempts", calls)
 	}
-	checkPin(t, handoffPins, name, observed)
+	// A later admission is the next handoff.
+	if _, err := q.Enqueue(ArtifactCheckpoint, []byte(`{"v":1,"anchor_epoch_id":"sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a","device_id":"d","n":2}`)); err != nil {
+		t.Fatal(err)
+	}
+	worker.NotifyDevice("d")
+	waitFor(t, "the retry on the next admission", func() bool { return channel.calls.Load() == 2 })
+	running.stop()
 }
 
 func TestAuthorityRetryAfterOverridesShortLocalRetry(t *testing.T) {
@@ -630,5 +624,92 @@ func TestConcurrentDeliveryAttemptsCannotSendOneArtifactTwice(t *testing.T) {
 	done.Wait()
 	if q.Len() != 0 || channel.entered.Load() != 1 {
 		t.Fatalf("concurrent drain left len=%d deliveries=%d", q.Len(), channel.entered.Load())
+	}
+}
+
+// TestTheQueueAdvancesADevicesHandoffGenerationAtEachHandoff holds the queue
+// to the handoffs it decides (evidence-transport/v2): a new admission, a
+// refusal queue_full and the retirement of an anchor registration each advance
+// that device's generation, and nothing else does: not a re-admission of bytes
+// already queued, not another device's handoff, not another retirement.
+func TestTheQueueAdvancesADevicesHandoffGenerationAtEachHandoff(t *testing.T) {
+	q := openTestQueue(t, 2, 1<<20)
+	step := func(what string, want uint64) {
+		t.Helper()
+		if got := q.HandoffGeneration("dev-a"); got != want {
+			t.Fatalf("after %s: generation %d, want %d", what, got, want)
+		}
+	}
+	step("nothing", 0)
+	checkpoint, err := q.Enqueue(ArtifactCheckpoint, deviceCheckpoint("dev-a", 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	step("a new admission", 1)
+	if _, err := q.Enqueue(ArtifactCheckpoint, deviceCheckpoint("dev-a", 1)); err != nil {
+		t.Fatal(err)
+	}
+	step("a re-admission of the same bytes", 1)
+	registration, err := q.Enqueue(ArtifactAnchorRegistration, deviceRegistration("dev-a", 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	step("a registration's admission", 2)
+	if _, err := q.Enqueue(ArtifactCheckpoint, deviceCheckpoint("dev-a", 2)); !errors.Is(err, ErrQueueFull) {
+		t.Fatalf("third admission = %v, want queue_full", err)
+	}
+	step("a refusal queue_full", 3)
+	if err := q.Remove(checkpoint.ID); err != nil {
+		t.Fatal(err)
+	}
+	step("a checkpoint's retirement", 3)
+	if _, err := q.Enqueue(ArtifactCheckpoint, deviceCheckpoint("dev-b", 1)); err != nil {
+		t.Fatal(err)
+	}
+	step("another device's admission", 3)
+	if err := q.Remove(registration.ID); err != nil {
+		t.Fatal(err)
+	}
+	step("a registration's retirement", 4)
+}
+
+// handoffDuringAttemptChannel admits a new artifact for the device while the
+// first attempt is in flight, with no signal, and refuses every attempt as
+// receiver state.
+type handoffDuringAttemptChannel struct {
+	q     *DurableQueue
+	calls atomic.Int32
+}
+
+func (c *handoffDuringAttemptChannel) Deliver(_ context.Context, _ QueuedArtifact) (DeliveryResult, error) {
+	if c.calls.Add(1) == 1 {
+		if _, err := c.q.Enqueue(ArtifactCheckpoint, deviceCheckpoint("dev-a", 2)); err != nil {
+			panic(err)
+		}
+	}
+	return DeliveryResult{Accepted: false, ReceiverState: true, RefusalStatus: 422, RefusalReason: "unknown_key"}, nil
+}
+
+// TestAHandoffDuringTheRefusedAttemptIsTheNextHandoff holds that no handoff is
+// lost: one the queue records after the attempt read its head retries the
+// refusal that follows, whether or not its signal ever arrives, and only once.
+func TestAHandoffDuringTheRefusedAttemptIsTheNextHandoff(t *testing.T) {
+	q := openTestQueue(t, 10, 1<<20)
+	if _, err := q.Enqueue(ArtifactCheckpoint, deviceCheckpoint("dev-a", 1)); err != nil {
+		t.Fatal(err)
+	}
+	channel := &handoffDuringAttemptChannel{q: q}
+	worker, err := NewDeliveryWorker(q, channel, nil, DeliveryWorkerOptions{
+		RetryInterval: 5 * time.Millisecond, Logger: slog.New(slog.DiscardHandler),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	running := startWorker(t, worker)
+	defer running.stop()
+	waitFor(t, "the retry on the handoff made during the attempt", func() bool { return channel.calls.Load() == 2 })
+	time.Sleep(50 * time.Millisecond)
+	if calls := channel.calls.Load(); calls != 2 {
+		t.Fatalf("%d attempts, want 2", calls)
 	}
 }

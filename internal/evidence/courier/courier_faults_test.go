@@ -324,7 +324,7 @@ func TestAVersionTheCourierDoesNotKnowIsAdmittedAndDelivered(t *testing.T) {
 		t.Fatalf("unsupported version retried on a timer: %d attempts", got)
 	}
 	authority.refuse("dev-a", nil) // the authority is upgraded
-	worker.NotifyDevice("dev-a")
+	handOff(worker, "dev-a")
 	waitFor(t, "delivery after the upgrade", func() bool { return q.Len() == 0 })
 	if got := authority.count("dev-a"); got != 2 {
 		t.Fatalf("attempts = %d, want 2", got)
