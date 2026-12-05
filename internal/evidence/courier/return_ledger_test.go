@@ -7,8 +7,13 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/ori-platform/ori-gateway/internal/evidence/custody"
+	"github.com/ori-platform/ori-gateway/internal/evidence/faults"
+	"github.com/ori-platform/ori-gateway/internal/mqttauth"
 )
 
 func openLedgerSink(t *testing.T, dir string) *DurableAuthoritySink {
@@ -198,5 +203,117 @@ func TestTheOutboundQueueRefusesALedger(t *testing.T) {
 	if _, err := OpenDurableQueue(QueueOptions{Directory: dir, MaxItems: 10, MaxBytes: 1 << 20}); err == nil ||
 		!strings.Contains(err.Error(), "unexpected entry") {
 		t.Fatalf("outbound queue open = %v, want an unexpected entry", err)
+	}
+}
+
+// TestAnArtifactIsNeverRetiredUnrecorded drives the runtime's acknowledgement
+// through the return publisher: a queued receipt whose ledger record was lost
+// is recorded before it retires, and while that record cannot be written the
+// acknowledgement retires nothing. Once retired, a repetition in the return
+// set stages nothing.
+func TestAnArtifactIsNeverRetiredUnrecorded(t *testing.T) {
+	r := newReturnRig(t)
+	dir := r.sink.queue.dir
+	// The record the receipt's staging failed to write.
+	if err := os.Remove(ledgerPath(dir, rigDevice)); err != nil {
+		t.Fatal(err)
+	}
+	r.sink.staged.files = map[string]*stagedFile{}
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	if err := r.handle(rigTopic, r.decision(rigDevice, "applied", "", nil)); err == nil {
+		t.Fatal("an acknowledgement retired a receipt whose record could not be written")
+	}
+	r.headKept()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	r.advance()
+	if err := r.handle(rigTopic, r.decision(rigDevice, "applied", "", nil)); err != nil || r.sink.Len() != 0 {
+		t.Fatalf("the acknowledgement once the record can be written = %v with %d queued, want retired", err, r.sink.Len())
+	}
+	if err := r.sink.Store(context.Background(), AuthorityArtifact{
+		Type: AuthorityDeliveryReceipt, DeviceID: rigDevice, Payload: r.artifact,
+	}); err != nil || r.sink.Len() != 0 {
+		t.Fatalf("the retired receipt repeated = %v with %d queued, want nothing staged", err, r.sink.Len())
+	}
+}
+
+// TestAnArtifactTheQueueRefusedIsNotRecorded holds the order queue, then
+// record: an artifact the return queue cannot take is not recorded as staged,
+// so the next response stages it once there is room.
+func TestAnArtifactTheQueueRefusedIsNotRecorded(t *testing.T) {
+	const device = "site-a-edge-01"
+	sink, err := OpenDurableAuthoritySink(QueueOptions{Directory: filepath.Join(t.TempDir(), "return"), MaxItems: 1, MaxBytes: 1 << 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := AuthorityArtifact{Type: AuthorityDeliveryReceipt, DeviceID: device, Payload: validReceiptBytes(device, 1, 1)}
+	second := AuthorityArtifact{Type: AuthorityEpochConfirmation, DeviceID: device, Payload: validEpochConfirmationBytes(device)}
+	if err := sink.Store(context.Background(), first); err != nil {
+		t.Fatal(err)
+	}
+	if err := sink.Store(context.Background(), second); err == nil {
+		t.Fatal("a full return queue staged the confirmation")
+	}
+	retireAll(t, sink)
+	if err := sink.Store(context.Background(), second); err != nil || sink.Len() != 1 {
+		t.Fatalf("the confirmation once there is room = %v with %d queued, want it staged", err, sink.Len())
+	}
+}
+
+// TestACustodyAcknowledgementIsNeverLedgered: custody acknowledgements are
+// the gateway's own, not authority artifacts, and a re-admitted artifact may
+// need its acknowledgement again, so one retired is queued again when staged.
+func TestACustodyAcknowledgementIsNeverLedgered(t *testing.T) {
+	const device = "site-a-edge-01"
+	dir := filepath.Join(t.TempDir(), "return")
+	sink := openLedgerSink(t, dir)
+	signer, err := custody.NewSigner("published-test-custody-secret-with-enough-entropy-0123456789")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ack, _, err := signer.Acknowledge(device, 1, payloadDigest(deviceEnvelope(device, 1)), 1787000000000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err := mqttauth.CanonicalJSONWithoutAuth(ack)
+	if err != nil {
+		t.Fatal(err)
+	}
+	artifact := AuthorityArtifact{Type: InboundCustodyAcknowledgement, DeviceID: device, Payload: payload}
+	for range 2 {
+		if err := sink.Store(context.Background(), artifact); err != nil || sink.Len() != 1 {
+			t.Fatalf("custody acknowledgement staged = %v with %d queued, want it queued", err, sink.Len())
+		}
+		retireAll(t, sink)
+	}
+	if _, err := os.Stat(ledgerPath(dir, device)); !os.IsNotExist(err) {
+		t.Fatalf("a custody acknowledgement wrote a ledger: %v", err)
+	}
+}
+
+// TestALedgerWriteFailureRaisesStoreUnavailable: a record that cannot be
+// written fails staging and raises the return store's store_unavailable.
+func TestALedgerWriteFailureRaisesStoreUnavailable(t *testing.T) {
+	const device = "site-a-edge-01"
+	recorder := faults.NewRecorder()
+	dir := filepath.Join(t.TempDir(), "return")
+	sink, err := OpenDurableAuthoritySink(QueueOptions{Directory: dir, MaxItems: 10, MaxBytes: 1 << 20, Faults: recorder, FaultSource: "return"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(ledgerPath(dir, device), nil, 0o400); err != nil {
+		t.Fatal(err)
+	}
+	if err := sink.Store(context.Background(), AuthorityArtifact{
+		Type: AuthorityDeliveryReceipt, DeviceID: device, Payload: validReceiptBytes(device, 1, 1),
+	}); err == nil {
+		t.Fatal("staging reported success without its ledger record")
+	}
+	if !slices.Contains(recorder.Active(), faults.StoreUnavailable) {
+		t.Fatalf("faults %v, want store_unavailable", recorder.Active())
 	}
 }

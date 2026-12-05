@@ -126,13 +126,23 @@ func TestAnAcceptanceIsNotRetiredUntilItsReturnedArtifactsAreStaged(t *testing.T
 // refusalWithReturnSet is an authenticated refusal of digest carrying the
 // given authority artifacts in order.
 func refusalWithReturnSet(status int, reason, digest string, artifacts ...AuthorityArtifact) *http.Response {
+	return responseWithReturnSet(status, "refused", reason, digest, artifacts...)
+}
+
+// responseWithReturnSet is a response of the given outcome to digest carrying
+// the given authority artifacts in order.
+func responseWithReturnSet(status int, outcome, reason, digest string, artifacts ...AuthorityArtifact) *http.Response {
 	entries := make([]string, 0, len(artifacts))
 	for _, artifact := range artifacts {
 		entries = append(entries, fmt.Sprintf(`{"artifact_type":%q,"artifact_b64":%q}`, artifact.Type, base64Std(artifact.Payload)))
 	}
-	body := fmt.Sprintf(`{"v":1,"outcome":"refused","reason":%q,"retriable":false,"artifact_digest":%q,"authority_artifacts":[%s]}`,
-		reason, digest, strings.Join(entries, ","))
-	return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": []string{"application/json"}},
+	body := fmt.Sprintf(`{"v":1,"outcome":%q,"reason":%q,"retriable":false,"artifact_digest":%q,"authority_artifacts":[%s]}`,
+		outcome, reason, digest, strings.Join(entries, ","))
+	header := http.Header{"Content-Type": []string{"application/json"}}
+	if status == http.StatusTooManyRequests {
+		header.Set("Retry-After", "5")
+	}
+	return &http.Response{StatusCode: status, Header: header,
 		Body: io.NopCloser(strings.NewReader(body))}
 }
 
@@ -185,6 +195,25 @@ func TestARefusalStagesItsReturnSetBeforeItsPolicyApplies(t *testing.T) {
 	}
 	if got := worker.Status().LastError; got != "channel_receiver_state_refusal" {
 		t.Fatalf("last_error = %s, want channel_receiver_state_refusal", got)
+	}
+}
+
+// TestARefusedEnvelopesReturnSetNeedsNoReceiptCoveringIt: unlike an
+// acceptance, a refusal of an envelope returns the device's return set, which
+// need not hold a receipt for the refused envelope. A set of one epoch
+// confirmation is staged, and the refusal then applies.
+func TestARefusedEnvelopesReturnSetNeedsNoReceiptCoveringIt(t *testing.T) {
+	const device = "site-a-edge-01"
+	confirmation := AuthorityArtifact{Type: AuthorityEpochConfirmation, Payload: validEpochConfirmationBytes(device)}
+	sink := &stagingSink{}
+	worker, q, running := returnSetRig(t, sink, time.Hour, func(digest string) *http.Response {
+		return refusalWithReturnSet(http.StatusUnprocessableEntity, "unknown_key", digest, confirmation)
+	})
+	waitFor(t, "the refusal", func() bool { return worker.Status().LastError != "" })
+	running.stop()
+	entry, _ := laneState(worker, device)
+	if entry.State != DeviceWaitingHandoff || sink.count() != 1 || q.Len() != 1 {
+		t.Fatalf("state %s, %d staged, %d queued; want waiting_handoff, 1 staged, 1 queued", entry.State, sink.count(), q.Len())
 	}
 }
 
@@ -254,30 +283,33 @@ func TestAHoldFollowsOnlyAStagedReturnSet(t *testing.T) {
 // TestAReturnSetRidesOnlyOnAnAuthorisedRefusal decodes the return set on every
 // authenticated refusal that passed device authorisation, and refuses one on
 // an unauthenticated 400, which carries no digest, and on a 403, which failed
-// device authorisation, as a malformed response.
+// device authorisation, as a malformed response; so is one on a pending 429 or
+// 503, which carries no return set.
 func TestAReturnSetRidesOnlyOnAnAuthorisedRefusal(t *testing.T) {
 	const device = "site-a-edge-01"
 	payload := deviceEnvelope(device, 1)
 	digest := payloadDigest(payload)
 	receipt := AuthorityArtifact{Type: AuthorityDeliveryReceipt, Payload: validReceiptBytes(device, 1, 1)}
 	for _, tc := range []struct {
-		status        int
-		reason, bound string
-		carried       bool
+		status                 int
+		outcome, reason, bound string
+		carried                bool
 	}{
-		{http.StatusBadRequest, "malformed", digest, true},
-		{http.StatusConflict, "conflict", digest, true},
-		{http.StatusUnprocessableEntity, "unknown_key", digest, true},
-		{http.StatusInsufficientStorage, "retention_capacity_exhausted", digest, true},
-		{http.StatusBadRequest, "malformed", "", false},
-		{http.StatusForbidden, "forbidden", digest, false},
+		{http.StatusBadRequest, "refused", "malformed", digest, true},
+		{http.StatusConflict, "refused", "conflict", digest, true},
+		{http.StatusUnprocessableEntity, "refused", "unknown_key", digest, true},
+		{http.StatusInsufficientStorage, "refused", "retention_capacity_exhausted", digest, true},
+		{http.StatusBadRequest, "refused", "malformed", "", false},
+		{http.StatusForbidden, "refused", "forbidden", digest, false},
+		{http.StatusTooManyRequests, "pending", "rate_limited", digest, false},
+		{http.StatusServiceUnavailable, "pending", "unavailable", digest, false},
 	} {
 		t.Run(fmt.Sprintf("%d %q", tc.status, tc.bound), func(t *testing.T) {
 			channel, err := NewHTTPChannel(HTTPChannelOptions{
 				Endpoint: fakeAuthorityURL, ClientID: "site-a-gateway",
 				Secret: "evidence-ingest-secret-with-at-least-32-bytes",
 				HTTPClient: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
-					return refusalWithReturnSet(tc.status, tc.reason, tc.bound, receipt), nil
+					return responseWithReturnSet(tc.status, tc.outcome, tc.reason, tc.bound, receipt), nil
 				})},
 			})
 			if err != nil {

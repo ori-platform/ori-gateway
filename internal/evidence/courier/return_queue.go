@@ -85,6 +85,23 @@ func (s *DurableAuthoritySink) Store(_ context.Context, artifact AuthorityArtifa
 	if err := decodeRouting(artifact.Payload, &routing); err != nil || routing.DeviceID == "" || routing.DeviceID != artifact.DeviceID {
 		return fmt.Errorf("evidence: authority artifact routing mismatch")
 	}
+	// Staging is idempotent by digest for the life of the identity
+	// (evidence-transport/v2): an authority artifact already staged, even one
+	// since retired on the runtime's acknowledgement, is neither queued nor
+	// forwarded again, and its repetition is never a staging failure, so it is
+	// looked up before any check below. An artifact is queued before it is
+	// recorded, so one whose record fails stays queued: the next open records
+	// it, and it is recorded before it is retired (ensureStaged).
+	staged, ledgered := stagedKind(kind)
+	var key stagedKey
+	if ledgered {
+		s.stageMu.Lock()
+		defer s.stageMu.Unlock()
+		key = newStagedKey(staged, artifact.Payload)
+		if s.staged.has(artifact.DeviceID, key) {
+			return nil
+		}
+	}
 	// Staging admits no artifact with no canonical form under
 	// evidence-exchange/v2: a number outside its zone or an unpaired surrogate
 	// escape. As for one over the maximum, the attempt is then an unrecognised
@@ -109,21 +126,6 @@ func (s *DurableAuthoritySink) Store(_ context.Context, artifact AuthorityArtifa
 	if len(canonical) > contracts.MaxAuthorityArtifactBytes {
 		return errAuthorityArtifactOverMaximum
 	}
-	// Staging is idempotent by digest for the life of the identity
-	// (evidence-transport/v2): an authority artifact already staged, even one
-	// since retired on the runtime's acknowledgement, is neither queued nor
-	// forwarded again. It is queued before it is recorded, so a crash between
-	// the two leaves it queued and recorded at the next open.
-	staged, ledgered := stagedKind(kind)
-	var key stagedKey
-	if ledgered {
-		s.stageMu.Lock()
-		defer s.stageMu.Unlock()
-		key = newStagedKey(staged, artifact.Payload)
-		if s.staged.has(artifact.DeviceID, key) {
-			return nil
-		}
-	}
 	if _, err = s.queue.enqueue(kind, artifact.Payload); err != nil {
 		return err
 	}
@@ -131,6 +133,19 @@ func (s *DurableAuthoritySink) Store(_ context.Context, artifact AuthorityArtifa
 		return nil
 	}
 	err = s.staged.record(artifact.DeviceID, key)
+	s.queue.noteStore(err)
+	return err
+}
+
+// ensureStaged records queued in its device's ledger, if its type is one the
+// ledger keeps, before the return queue retires it, so a record that failed
+// when it was staged cannot let it be staged again once retired.
+func (s *DurableAuthoritySink) ensureStaged(queued QueuedArtifact) error {
+	kind, ok := stagedKind(queued.Type)
+	if !ok {
+		return nil
+	}
+	err := s.staged.record(recordDevice(queued.Payload), newStagedKey(kind, queued.Payload))
 	s.queue.noteStore(err)
 	return err
 }

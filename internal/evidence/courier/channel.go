@@ -256,9 +256,12 @@ func refusedDeliveryResult(resp *http.Response, wire channelResponse, artifactDi
 		if wire.Outcome != "refused" || !digestBound {
 			return DeliveryResult{}, unrecognised("malformed refusal")
 		}
-		// The device's return set rides on an authenticated refusal that
-		// passed device authorisation: never on an unauthenticated 400,
-		// which carries no digest, nor on a 403, which failed it.
+		// evidence-transport/v2 carries the device's return set only on an
+		// authenticated response that passed device authorisation, and
+		// unauthenticated responses MUST omit authority_artifacts. One on a
+		// 400 without its digest (unauthenticated) or on a 403 (which failed
+		// device authorisation) is an invalid body: an unrecognised outcome,
+		// backed off, never staged.
 		if len(wire.AuthorityArtifacts) != 0 {
 			if wire.ArtifactDigest == "" || resp.StatusCode == http.StatusForbidden {
 				return DeliveryResult{}, unrecognised("malformed refusal")
