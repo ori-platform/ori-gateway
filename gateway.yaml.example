@@ -21,6 +21,20 @@ gateway:
   # tcp/mqtt.
   # tls:
   #   ca_certfile: "/etc/ori-gateway/broker-ca.pem"
+  # The broker's posture for outbound evidence: an operator attestation from
+  # commissioning; the gateway does not verify it. It loads these values and
+  # nothing else: no value changes what the gateway does. Write all three as
+  # below only after demonstrating, with each device's own credential, that
+  # every device publishes through its own principal and that the broker
+  # refuses a publish to another device's outbound evidence topic (see
+  # docs/OPERATIONS.md). Without all three, the deployment makes no production
+  # claim for evidence registration. Values are exact: unknown or disabled;
+  # true or false; unknown or per_device_required. Each defaults to unknown,
+  # false, unknown.
+  # broker_posture:
+  #   anonymous_access: "disabled"
+  #   require_credentials: true
+  #   acl_policy: "per_device_required"
   device_ids:
     - "ori-edge-site-a-01"
   heartbeat_interval_s: 30 # an integer from 1 to 30; anything else is refused at load

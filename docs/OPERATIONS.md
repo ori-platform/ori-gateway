@@ -661,14 +661,60 @@ as the third and its part of the fifth require: a mismatched carriage is answere
 `binding_mismatch` and nothing is queued, given custody or handed off, and a
 conflicting registration backs off in its device's `registration` lane,
 reported there in site health without its digest or commissioning reference,
-while the device's evidence lane keeps delivering. It has no posture check for
-the first two: it connects with its own broker principal only and cannot see
-the broker's ACLs or another client's principal. The fourth is the
+while the device's evidence lane keeps delivering. The fourth is the
 commissioning ceremony's, and the authority's audit is the authority's.
 
-**Without a passing posture check, a deployment of this gateway makes no
+For the first two, the posture check is the operator's attestation in
+`gateway.broker_posture` (gateway-config/v2): the gateway asserts them by
+loading the attested values. It does not observe them. It connects with its
+own broker principal only, holds no device credential, reads no ACL and
+publishes nothing to test them, so an attestation can be false and the gateway
+cannot tell.
+
+### Commissioning and attesting the broker posture
+
+At commissioning, with the broker as it will run in production:
+
+1. **Per-device principals.** Give every evidence device its own broker user
+   name and password, and confirm the broker refuses an anonymous client and
+   a client with no credentials. No two devices share a principal, and no
+   principal holds a wildcard publish grant on outbound evidence topics.
+2. **Cross-device refusal.** For each device, connect with that device's own
+   credential and publish to another configured device's outbound evidence
+   topic, with a payload the gateway would refuse anyway. Watch the target
+   topic with a separate subscriber permitted to read it. The refusal is
+   shown only by that subscriber receiving nothing: on MQTT 3.1.1 a broker
+   that discards a forbidden publish can still answer it with PUBACK, so a
+   PUBACK, or a publish that returned no error, is not evidence of a refusal.
+3. **Attest.** Only when both hold, write in the gateway's configuration:
+
+   ```yaml
+   gateway:
+     broker_posture:
+       anonymous_access: "disabled"
+       require_credentials: true
+       acl_policy: "per_device_required"
+   ```
+
+   Keep the demonstration's record with the site's commissioning record. The
+   runtime's own `gateway.broker_posture` attests the same broker; keep the
+   two in the same words. Nothing compares them.
+
+Repeat the demonstration and review the attestation whenever the broker's
+users or ACLs change.
+
+The values load exactly as written: `anonymous_access` is `unknown` or
+`disabled`, `require_credentials` is `true` or `false`, and `acl_policy` is
+`unknown` or `per_device_required`. Each defaults to `unknown`, `false` and
+`unknown`. Any other value, an empty string or `null` is refused at start under
+`malformed_broker_posture`, and a key the block does not define, such as the
+runtime's `deployment_check`, under `unknown_gateway_key`.
+
+**Without all three attested values, a deployment of this gateway makes no
 production claim for evidence registration**, whatever the broker's ACLs
-actually are. Until the check exists, no deployment has one.
+actually are. A missing or partial block changes nothing the gateway does: it
+starts, connects and carries evidence exactly as it does with the block in
+full.
 
 ## A runtime node stays critical after it goes silent
 
@@ -1218,7 +1264,7 @@ exit line names the rule as `gateway broker connection refused (<rule>)`:
 
 | Rule | What to change |
 | --- | --- |
-| `unknown_gateway_key` | A key under `gateway`, `gateway.auth`, `gateway.encryption`, `gateway.custody` or `gateway.tls` that this version does not define, such as a misspelt key or a client certificate. Remove it. |
+| `unknown_gateway_key` | A key under `gateway`, `gateway.auth`, `gateway.encryption`, `gateway.custody`, `gateway.tls` or `gateway.broker_posture` that this version does not define, such as a misspelt key, a client certificate, or the runtime's `deployment_check`. Remove it. |
 | `wrong_type` | A broker, secret-name or CA-path key that is not a string (a number, `null`, a list), or one of those sections that is not a mapping. Quote the value. |
 | `credentials_in_endpoint` | `broker_url` holds an `@`. Move the credentials to `broker_username` and `broker_password_env`. |
 | `malformed_endpoint` | `broker_url` is not exactly `tcp`, `mqtt` or `mqtts`, then `://host:port`, with nothing after the port. |
@@ -1230,6 +1276,7 @@ exit line names the rule as `gateway broker connection refused (<rule>)`:
 | `anonymous_to_remote` | No credentials for a host that is not loopback. |
 | `ca_without_tls` | `gateway.tls.ca_certfile` with `tcp` or `mqtt`. |
 | `malformed_ca_path` | `gateway.tls.ca_certfile` is not an absolute, clean path to a file. |
+| `malformed_broker_posture` | A `gateway.broker_posture` value outside its set: `anonymous_access` not exactly `unknown` or `disabled`, `acl_policy` not exactly `unknown` or `per_device_required`, `require_credentials` not `true` or `false`. Case and whitespace count; an empty string or `null` is refused. |
 
 The exit line never repeats `broker_url` or the password.
 

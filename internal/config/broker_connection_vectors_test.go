@@ -25,6 +25,7 @@ var brokerConnectionRules = []string{
 	RuleUnknownGatewayKey, RuleWrongType, RuleCredentialsInEndpoint, RuleMalformedEndpoint,
 	RuleMalformedUsername, RuleCredentialsIncomplete, RuleMalformedPasswordEnv, RulePasswordEnvShared,
 	RulePlaintextToRemote, RuleAnonymousToRemote, RuleCAWithoutTLS, RuleMalformedCAPath,
+	RuleMalformedBrokerPosture,
 }
 
 type brokerConnectionCase struct {
@@ -40,6 +41,13 @@ type brokerConnectionCase struct {
 		Loopback    bool    `json:"loopback"`
 		Credentials bool    `json:"credentials"`
 		CACertFile  *string `json:"ca_certfile"`
+		// BrokerPosture is a pointer so a valid case that omits it fails
+		// rather than reading as the zero posture.
+		BrokerPosture *struct {
+			AnonymousAccess    string `json:"anonymous_access"`
+			RequireCredentials bool   `json:"require_credentials"`
+			ACLPolicy          string `json:"acl_policy"`
+		} `json:"broker_posture"`
 	} `json:"effective"`
 }
 
@@ -142,8 +150,14 @@ func TestBrokerConnectionVectors(t *testing.T) {
 						wantCA = *e.CACertFile
 					}
 					credentials := cfg.Gateway.BrokerUsername != "" && cfg.Gateway.BrokerPasswordEnv != ""
-					if got.Scheme != e.Scheme || got.Host != e.Host || got.Port != e.Port || got.Loopback != e.Loopback || credentials != e.Credentials || ca != wantCA {
+					posture := cfg.Gateway.BrokerPosture
+					switch {
+					case got.Scheme != e.Scheme || got.Host != e.Host || got.Port != e.Port || got.Loopback != e.Loopback || credentials != e.Credentials || ca != wantCA:
 						observed = fmt.Sprintf("effective = %+v credentials=%t ca=%q, corpus = %+v ca=%q", got, credentials, ca, *e, wantCA)
+					case e.BrokerPosture == nil:
+						t.Fatal("a valid case names no effective broker_posture")
+					case posture.AnonymousAccess != e.BrokerPosture.AnonymousAccess || posture.RequireCredentials != e.BrokerPosture.RequireCredentials || posture.ACLPolicy != e.BrokerPosture.ACLPolicy:
+						observed = fmt.Sprintf("broker_posture = %+v, corpus = %+v", posture, *e.BrokerPosture)
 					}
 				}
 			}
