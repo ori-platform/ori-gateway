@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -187,7 +188,7 @@ func signedRetention(t testing.TB, variant string, status int, reason string, ki
 	case "digest_mismatch":
 		wire.ArtifactDigest = payloadDigest(append(payload, ' '))
 	case "uppercase_digest":
-		wire.ArtifactDigest = strings.ToUpper(wire.ArtifactDigest)
+		wire.ArtifactDigest = "sha256:" + strings.ToUpper(strings.TrimPrefix(wire.ArtifactDigest, "sha256:"))
 	case "type_mismatch":
 		wire.ArtifactType = string(ArtifactDeliveryEnvelope)
 		if kind == ArtifactDeliveryEnvelope {
@@ -210,7 +211,7 @@ func signedRetention(t testing.TB, variant string, status int, reason string, ki
 	case "malformed_epoch":
 		wire.AnchorEpochID = "epoch-1"
 	case "uppercase_epoch":
-		wire.AnchorEpochID = strings.ToUpper(wire.AnchorEpochID)
+		wire.AnchorEpochID = "sha256:" + strings.ToUpper(strings.TrimPrefix(wire.AnchorEpochID, "sha256:"))
 	default:
 		t.Fatalf("retention variant %q the harness cannot express", variant)
 	}
@@ -521,5 +522,58 @@ func TestAnAcceptanceCarryingARetentionIsUnrecognised(t *testing.T) {
 	}
 	if _, err := channel.Deliver(context.Background(), queued); !errors.Is(err, ErrUnrecognisedOutcome) {
 		t.Fatalf("a 200 carrying a retention: %v, want an unrecognised outcome", err)
+	}
+}
+
+// TestALaneAnArchiveEmptiedDeliversCleanly holds the next head's first attempt
+// in the authority after an archive: the lane is not listed while it is in
+// flight, and last_error still records the archived terminal refusal.
+func TestALaneAnArchiveEmptiedDeliversCleanly(t *testing.T) {
+	const secret = "evidence-ingest-secret-with-at-least-32-bytes"
+	q := openTestQueue(t, 10, 1<<20)
+	first := deviceCheckpoint("site-a-edge-01", 1)
+	second := deviceCheckpoint("site-a-edge-01", 2)
+	retention := signedRetention(t, "verified", http.StatusConflict, "conflict", ArtifactCheckpoint, first, secret)
+	retained, accepted := "refused_retained", "accepted"
+	inFlight := make(chan struct{})
+	release := make(chan struct{})
+	channel, err := NewHTTPChannel(HTTPChannelOptions{
+		Endpoint: fakeAuthorityURL, ClientID: "site-a-gateway", Secret: secret,
+		HTTPClient: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			body, _ := io.ReadAll(req.Body)
+			if string(body) == string(first) {
+				return vectorHTTPResponse(http.StatusConflict, "json", &retained, "conflict", true, false, "",
+					payloadDigest(first), nil, nil, retention), nil
+			}
+			close(inFlight)
+			<-release
+			return vectorHTTPResponse(http.StatusOK, "json", &accepted, "", true, false, "", payloadDigest(body), nil, nil, nil), nil
+		})},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, payload := range [][]byte{first, second} {
+		if _, err := q.Enqueue(ArtifactCheckpoint, payload); err != nil {
+			t.Fatal(err)
+		}
+	}
+	worker, err := NewDeliveryWorker(q, channel, &fakeAuthoritySink{}, DeliveryWorkerOptions{
+		RetryInterval: time.Second, BlockedReminderInterval: time.Hour, Logger: slog.New(slog.DiscardHandler),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	running := startWorker(t, worker)
+	<-inFlight
+	status := worker.Status()
+	close(release)
+	waitFor(t, "the second head retired", func() bool { return q.Len() == 0 })
+	running.stop()
+	if len(status.Devices) != 0 || status.Degraded {
+		t.Fatalf("devices %+v, degraded %v while the next head's first attempt is in flight: want a clean lane", status.Devices, status.Degraded)
+	}
+	if status.LastError != "channel_permanent_refusal" || status.Pending != 1 {
+		t.Fatalf("last error %q, pending %d: want the archive's terminal refusal and the in-flight head", status.LastError, status.Pending)
 	}
 }

@@ -410,8 +410,11 @@ func (l *deliveryLane) run(ctx context.Context) {
 				// of handoffs must not postpone it.
 				continue
 			}
-			l.recordFailure(err)
+			// The failure is recorded once the lane's state already says what
+			// it does next, so no status read sees a fresh failure on a lane
+			// it reports clean.
 			if errors.Is(err, errChannelPermanentRefusal) {
+				l.recordFailure(err)
 				l.clearBackoff()
 				resetTimer(timer, l.w.reminder)
 				continue
@@ -420,6 +423,7 @@ func (l *deliveryLane) run(ctx context.Context) {
 			if errors.Is(err, errChannelReceiverState) {
 				// Retried on the next handoff, never on a timer. The timer
 				// now only reminds.
+				l.recordFailure(err)
 				l.clearBackoff()
 				resetTimer(timer, l.w.reminder)
 				if !l.awaitsHandoff() {
@@ -430,7 +434,9 @@ func (l *deliveryLane) run(ctx context.Context) {
 				}
 				continue
 			}
-			resetTimer(timer, l.scheduleBackoff(err))
+			delay := l.scheduleBackoff(err)
+			l.recordFailure(err)
+			resetTimer(timer, delay)
 			continue
 		}
 		if delivered {
@@ -1050,7 +1056,11 @@ func (w *DeliveryWorker) Status() DeliveryStatus {
 			}
 		case l.stall != nil && l.stall.waitsForHandoff:
 			entry.State = DeviceWaitingHandoff
-		case l.lastError != "":
+		case l.attempts > 0:
+			// Backing off is the head's own state: it has backed off at least
+			// once, in this process or a restored one. lastError is the lane's
+			// last event, which an archive sets while the next head delivers
+			// cleanly, so it never decides the state.
 			entry.State = DeviceBackingOff
 		}
 		if l.lastError != "" && l.lastFailureAt.After(status.LastFailureAt) {

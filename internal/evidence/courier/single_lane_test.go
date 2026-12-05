@@ -15,14 +15,17 @@ func (w *DeliveryWorker) deliverHead(ctx context.Context) (bool, error) {
 	return w.lane(artifactLane(head)).deliverHead(ctx)
 }
 
-// recordFailure records err against the lane holding the oldest artifact. It
-// is a convenience for a queue with one lane.
+// recordFailure records err against the lane holding the oldest artifact as
+// the run loop records a failure that backs off: the back-off is scheduled,
+// then the failure recorded. It is a convenience for a queue with one lane.
 func (w *DeliveryWorker) recordFailure(err error) {
 	head, ok := w.queue.Peek()
 	if !ok {
 		return
 	}
-	w.lane(artifactLane(head)).recordFailure(err)
+	l := w.lane(artifactLane(head))
+	l.scheduleBackoff(err)
+	l.recordFailure(err)
 }
 
 func artifactLane(queued QueuedArtifact) LaneKey {
