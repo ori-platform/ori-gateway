@@ -468,7 +468,14 @@ refused `queue_full` (a handoff for both its lanes that admits no bytes and
 releases no authority-artifact hold), a `200` retiring an anchor registration for
 the same device, confirmed or accepted pending (a handoff for its evidence
 lane), or the courier starting again; it retries only a handoff-only refusal
-and never brings a back-off forward. Queue capacity is reserved per configured
+and never brings a back-off forward. A carriage of bytes already queued is not
+a handoff. The queue records each handoff, under the lock its admission or
+retirement commits under, as an advance of the device's handoff generation,
+which a lane reads with its head: a lane waiting after a receiver-state
+refusal retries only once the generation has passed the one its attempt read,
+so a signal for a handoff that attempt already answered retries nothing, and a
+handoff recorded during the attempt retries it whether or not its signal
+arrives. Queue capacity is reserved per configured
 device, as an equal share of `max_items` and `max_bytes`: a device past its own
 share is refused `queue_full` at admission and cannot exhaust another's. Each
 share reserves one item and one maximum encoded registration record for
@@ -481,8 +488,12 @@ validation (`gateway-config/v2`). A terminal refusal is held in either lane:
 without a verified retention nothing is archived (`evidence-transport/v2`).
 Verified-retention archival, incidents and stopped custody are not implemented;
 their contract cases run as pinned expected failures. Lane capacity, lane head
-selection and the retirement handoff are each decided in one place
-(`laneShareRefusalLocked`, `deliveryLane.head`, `deliveryLane.retired`). A
+selection and the retirement handoff's signal are each decided in one place
+(`laneShareRefusalLocked`, `deliveryLane.head`, `deliveryLane.retired`); the
+handoffs the queue records are decided where an admission commits
+(`DurableQueue.enqueueOrFind`) and where a registration retires
+(`DurableQueue.removeLocked`), each advancing the generation through
+`DurableQueue.handoffLocked`. A
 `gateway.device_ids` entry that declares `gateway-evidence-carriage/v1` must
 be in the evidence routing domain, which refuses a control character (Cc, NUL
 among them); any other entry is held only to the `gateway.device_ids` rule
@@ -608,6 +619,9 @@ Verified by the tests in `internal/evidence/courier`, including
 `TestHoldOnOneDeviceNeverDelaysAnother`,
 `TestBackoffOnOneDeviceNeverDelaysAnother`,
 `TestHandoffForOneDeviceNeverRetriesAnother`,
+`TestALateSignalForAnAlreadySentAdmissionIsNotTheNextHandoff`,
+`TestAHandoffDuringTheRefusedAttemptIsTheNextHandoff`,
+`TestTheQueueAdvancesADevicesHandoffGenerationAtEachHandoff`,
 `TestPerDeviceCapacityRefusesOnlyTheExhaustedDevice`,
 `TestAdmissionRefusesAnArtifactOverTheTransportMaximum`,
 `TestGatewayWideQueueOpensPerDevice`, `TestBackoffSurvivesARestart`,

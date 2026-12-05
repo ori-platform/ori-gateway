@@ -173,7 +173,7 @@ func TestHandoffForOneDeviceNeverRetriesAnother(t *testing.T) {
 	if got := authority.count("dev-a"); got != 1 {
 		t.Fatalf("another device's handoff retried dev-a: %d attempts", got)
 	}
-	worker.NotifyDevice("dev-a")
+	handOff(worker, "dev-a")
 	waitFor(t, "dev-a's own handoff", func() bool { return authority.count("dev-a") == 2 })
 }
 
@@ -384,7 +384,7 @@ func TestRestartNeverRestoresAnEarlierBackoff(t *testing.T) {
 	}
 	worker := deviceWorker(t, q, newDeviceAuthority(), nil, time.Second)
 	lane := worker.lane(LaneKey{Device: "dev-a", Lane: LaneEvidence})
-	head, ok := lane.head()
+	head, _, ok := lane.head()
 	if !ok {
 		t.Fatal("no head")
 	}

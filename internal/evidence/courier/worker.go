@@ -161,10 +161,13 @@ func (w *DeliveryWorker) startLocked(l *deliveryLane) {
 	})
 }
 
-// NotifyDevice is a handoff for one device: a newly admitted artifact for it.
-// It is a handoff for both of that device's lanes and for no other device's:
-// it retries a lane waiting for a handoff, and never re-sends a held head or
-// brings a back-off forward. It is non-blocking.
+// NotifyDevice signals a handoff for one device that the queue has already
+// recorded: a newly admitted artifact for it, or a refusal queue_full. It
+// wakes both of that device's lanes and no other device's. A lane waiting for
+// a handoff retries only if the device's handoff generation has advanced past
+// the one its refused attempt read with its head, so a signal for a handoff
+// that attempt already answered retries nothing. It never re-sends a held head
+// or brings a back-off forward. It is non-blocking.
 func (w *DeliveryWorker) NotifyDevice(device string) {
 	if w == nil {
 		return
@@ -243,9 +246,12 @@ type deliveryLane struct {
 	held      *heldHead
 	stall     *stallState
 	// attempted and attemptReason describe the head the last delivery attempt
-	// named, so a failure can be logged against it.
-	attempted     QueuedArtifact
-	attemptReason string
+	// named, so a failure can be logged against it. attemptGeneration is the
+	// device's handoff generation read with that head: the handoffs the
+	// attempt answered.
+	attempted         QueuedArtifact
+	attemptReason     string
+	attemptGeneration uint64
 }
 
 // heldHead is a lane head the evidence authority refused terminally, and its
@@ -278,11 +284,13 @@ func (l *deliveryLane) queued() int { return l.w.queue.LenLane(l.key()) }
 // active artifact in the lane. A hold at the head of either lane holds
 // everything behind it: a terminal refusal leaves the lane only by an archival
 // on a verified retention (evidence-transport/v2, refusal policy), which this
-// courier does not yet verify, so without one it is held.
-func (l *deliveryLane) head() (QueuedArtifact, bool) { return l.w.queue.PeekLane(l.key()) }
+// courier does not yet verify, so without one it is held. It reads the
+// device's handoff generation with the head, under one queue lock.
+func (l *deliveryLane) head() (QueuedArtifact, uint64, bool) { return l.w.queue.peekLaneAt(l.key()) }
 
-// retired is the only place a retirement becomes a handoff: a 200 retiring an
-// anchor registration is a handoff for the same device's evidence lane, whether
+// retired is the only place a retirement signals a handoff, which the queue
+// recorded as it retired the record: a 200 retiring an anchor registration is
+// a handoff for the same device's evidence lane, whether
 // it carried an epoch confirmation or was accepted pending, since the evidence
 // lane may be waiting on the epoch it confirmed. The registration lane itself
 // is already draining.
@@ -341,6 +349,11 @@ func (l *deliveryLane) run(ctx context.Context) {
 				// already set for the earliest permitted retry.
 				continue
 			}
+			if l.awaitsHandoff() {
+				// The signal is for a handoff the refused attempt already
+				// answered: it is not the next handoff.
+				continue
+			}
 		case <-timer.C:
 			// A held head, or one waiting for a handoff, is only ever reminded
 			// about when the timer fires; it is never retried on a timer.
@@ -379,6 +392,12 @@ func (l *deliveryLane) run(ctx context.Context) {
 				// now only reminds.
 				l.clearBackoff()
 				resetTimer(timer, l.w.reminder)
+				if !l.awaitsHandoff() {
+					// A handoff came after the head was read: the attempt did
+					// not answer it, so it is the next handoff, whether or
+					// not its signal is still to come.
+					l.notify()
+				}
 				continue
 			}
 			resetTimer(timer, l.scheduleBackoff(err))
@@ -532,16 +551,17 @@ func stopTimer(timer *time.Timer) {
 func (l *deliveryLane) deliverHead(ctx context.Context) (bool, error) {
 	l.deliveryMu.Lock()
 	defer l.deliveryMu.Unlock()
-	// This attempt sends the lane's head as it reads it now, so it answers
-	// every handoff already pending: a wake left from before it is not the next
-	// handoff that a receiver-state refusal waits for. The wake is consumed
-	// under the same lock as the head is read, so no handoff falls between.
+	// This attempt answers every handoff the queue recorded before it reads
+	// the head, so a wake left from before it is spent here. Ordering does not
+	// rest on this: a lane waiting for a handoff ignores a wake whose handoff
+	// its attempt already answered (awaitsHandoff). It saves a lane that is not
+	// waiting an idle second pass.
 	select {
 	case <-l.wake:
 	default:
 	}
 
-	queued, ok := l.adoptedHead()
+	queued, generation, ok := l.adoptedHeadAt()
 	if l.releaseHeldUnless(queued, ok) {
 		return false, errHeadHeld
 	}
@@ -554,6 +574,7 @@ func (l *deliveryLane) deliverHead(ctx context.Context) (bool, error) {
 		l.attempts = 0
 	}
 	l.attempted, l.attemptReason, l.notBefore, l.monoDue, l.retryAfter, l.backoffID = queued, "", time.Time{}, 0, 0, ""
+	l.attemptGeneration = generation
 	l.mu.Unlock()
 	result, err := l.w.channel.Deliver(ctx, queued)
 	if err != nil {
@@ -674,11 +695,29 @@ func (l *deliveryLane) hold(queued QueuedArtifact, status int, reason string) {
 
 // adoptedHead is the lane's head after adopting any durable hold on it.
 func (l *deliveryLane) adoptedHead() (QueuedArtifact, bool) {
-	queued, ok := l.head()
+	queued, _, ok := l.adoptedHeadAt()
+	return queued, ok
+}
+
+// adoptedHeadAt is adoptedHead together with the device's handoff generation
+// read under the same queue lock as the head.
+func (l *deliveryLane) adoptedHeadAt() (QueuedArtifact, uint64, bool) {
+	queued, generation, ok := l.head()
 	if ok {
 		l.adoptDurableHold(queued)
 	}
-	return queued, ok
+	return queued, generation, ok
+}
+
+// awaitsHandoff reports whether the lane waits for a handoff that has not yet
+// come: its head was refused as receiver state, and the device's handoff
+// generation has not advanced past the one that attempt read with it.
+func (l *deliveryLane) awaitsHandoff() bool {
+	l.mu.Lock()
+	waiting := l.stall != nil && l.stall.waitsForHandoff
+	answered := l.attemptGeneration
+	l.mu.Unlock()
+	return waiting && l.w.queue.HandoffGeneration(l.device) == answered
 }
 
 // adoptDurableHold restores a hold persisted by an earlier process when its

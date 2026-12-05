@@ -563,6 +563,10 @@ func queueFullHandoff(t *testing.T, worker *DeliveryWorker, device string) {
 	handoff := Handoff(worker, nil)
 	in.SetHandoff(func(deviceID string, kind HandoffKind) {
 		kinds = append(kinds, kind)
+		// The rig's full queue stands in for the worker's own, which in the
+		// gateway is the same queue and records the refusal as a handoff
+		// under its lock (TestTheQueueAdvancesADevicesHandoffGenerationAtEachHandoff).
+		recordHandoff(worker.queue, deviceID)
 		handoff(deviceID, kind)
 	})
 	if err := in.Handle(context.Background(), outboundTopic(device),
