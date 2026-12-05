@@ -10,6 +10,8 @@ import (
 	"crypto/tls"
 	"fmt"
 	"log/slog"
+	"net"
+	"net/url"
 	"os"
 	"sync"
 	"time"
@@ -147,6 +149,10 @@ func New(opts Options) (*Client, error) {
 	if opts.TLS != nil {
 		pahoOpts.SetTLSConfig(opts.TLS)
 	}
+	// Every connection is dialled directly to the configured endpoint. Paho's
+	// own dial would take a proxy from the environment, which would carry a
+	// plaintext loopback connection, credentials included, off the host.
+	pahoOpts.SetCustomOpenConnectionFn(dialDirect)
 	pahoOpts.SetCleanSession(!opts.PersistentSession)
 	pahoOpts.SetAutoReconnect(true)
 	pahoOpts.SetConnectRetryInterval(reconnectInitial)
@@ -437,4 +443,19 @@ func DefaultClientID() string {
 		host = "unknown"
 	}
 	return "ori-gateway-" + host
+}
+
+// dialDirect opens the connection to the endpoint itself, never through a
+// proxy: plaintext for tcp and mqtt, and for mqtts a TLS handshake under the
+// client's own configuration, completed before any MQTT byte is sent.
+func dialDirect(uri *url.URL, options mqtt.ClientOptions) (net.Conn, error) {
+	dialer := &net.Dialer{Timeout: options.ConnectTimeout}
+	switch uri.Scheme {
+	case "tcp", "mqtt":
+		return dialer.Dial("tcp", uri.Host)
+	case "mqtts":
+		return tls.DialWithDialer(dialer, "tcp", uri.Host, options.TLSConfig)
+	default:
+		return nil, fmt.Errorf("broker: scheme %q is not tcp, mqtt or mqtts", uri.Scheme)
+	}
 }

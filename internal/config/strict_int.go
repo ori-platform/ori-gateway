@@ -28,7 +28,6 @@ type (
 type notIntegerError struct {
 	line, column int
 	tag          string
-	value        string
 	err          error
 }
 
@@ -36,9 +35,8 @@ func (e *notIntegerError) Error() string {
 	if e.err != nil {
 		return fmt.Sprintf("must be an integer: %v", e.err)
 	}
-	if e.value != "" {
-		return fmt.Sprintf("must be an integer written in decimal, got %q", e.value)
-	}
+	// The value is never repeated: an alias can place any string here, a
+	// credential-bearing broker_url included.
 	return fmt.Sprintf("must be an integer written in decimal, got a %s value", e.tag)
 }
 
@@ -54,7 +52,7 @@ func decodeStrictInt(node *yaml.Node, out any) error {
 	// A quoted or block scalar is a string, whatever it holds or is tagged.
 	quoted := node.Style&(yaml.DoubleQuotedStyle|yaml.SingleQuotedStyle|yaml.LiteralStyle|yaml.FoldedStyle) != 0
 	if quoted || node.ShortTag() != "!!int" || !decimalInteger.MatchString(node.Value) {
-		return &notIntegerError{line: node.Line, column: node.Column, tag: node.ShortTag(), value: node.Value}
+		return &notIntegerError{line: node.Line, column: node.Column, tag: node.ShortTag()}
 	}
 	if err := node.Decode(out); err != nil {
 		return &notIntegerError{line: node.Line, column: node.Column, tag: node.ShortTag(), err: err}

@@ -1070,6 +1070,10 @@ to the configured trust, or does not name the endpoint's host, is refused in
 the TLS handshake: it receives no CONNECT, so it never learns the credentials,
 and the gateway does not fall back to the platform store or to plaintext.
 
+The gateway dials the broker directly and never through a proxy named in its
+environment (`ALL_PROXY`, `all_proxy`): a plaintext loopback connection
+carries the password in the clear, so it must not leave the host.
+
 The password and the bundle are read once, at start, and reused on every
 reconnect. Restart the gateway to rotate either.
 

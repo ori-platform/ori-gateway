@@ -439,7 +439,7 @@ func Load(path string) (Config, error) {
 	}
 	var raw fileConfig
 	if err := doc.Decode(&raw); err != nil {
-		err = nameStrictIntKey(data, err)
+		err = nameStrictIntKey(data, redactDecodeError(err))
 		return Config{}, fmt.Errorf("parse config %q: %w", path, err)
 	}
 	raw.alertDeliverySecretEnv = alertDeliverySecretEnv(&doc)

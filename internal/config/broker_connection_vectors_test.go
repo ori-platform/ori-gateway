@@ -174,3 +174,31 @@ func TestRepeatedGatewayKeyIsRefusedWhenParsed(t *testing.T) {
 		t.Fatalf("the refusal repeats the value: %v", err)
 	}
 }
+
+// TestMergedSectionsAreJudgedAsDecoded: a gateway or alert_delivery section a
+// root merge key supplies is judged as the decoder reads it, so a merge cannot
+// carry an unknown key, a coerced type or a shared password variable past the
+// load rules.
+func TestMergedSectionsAreJudgedAsDecoded(t *testing.T) {
+	tail := "provider:\n  name: echo\n"
+	for _, tc := range []struct{ name, document, rule string }{
+		{"an unknown key in a merged gateway", "base: &b\n  gateway: {broker_url: tcp://localhost:1883, device_ids: [d1], broker_pasword_env: X}\n<<: *b\n" + tail, RuleUnknownGatewayKey},
+		{"a coerced type in a merged gateway", "base: &b\n  gateway: {broker_url: tcp://localhost:1883, device_ids: [d1], broker_username: 12345, broker_password_env: PW}\n<<: *b\n" + tail, RuleWrongType},
+		{"a merged gateway from a list of sources", "a: &a {x: 1}\nb: &b\n  gateway: {broker_url: 1883, device_ids: [d1]}\n<<: [*a, *b]\n" + tail, RuleWrongType},
+		{"a merged alert_delivery secret", "ad: &ad\n  alert_delivery: {secret_env: PW}\n<<: *ad\ngateway: {broker_url: tcp://localhost:1883, device_ids: [d1], broker_username: u, broker_password_env: PW}\n" + tail, RulePasswordEnvShared},
+		{"a merged nested section", "t: &t {ca_certfile: 7}\ngateway: {broker_url: mqtts://localhost:8883, device_ids: [d1], broker_username: u, broker_password_env: PW, tls: *t}\n" + tail, RuleWrongType},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := Load(writeConfig(t, tc.document))
+			var refusal *BrokerRuleError
+			if !errors.As(err, &refusal) || refusal.Rule != tc.rule {
+				t.Fatalf("err = %v, want refused for %s", err, tc.rule)
+			}
+		})
+	}
+	// A key written in the section wins over the merged one, as decoded.
+	doc := "base: &b\n  gateway: {broker_url: 1883, device_ids: [d1]}\n<<: *b\ngateway: {broker_url: tcp://localhost:1883, device_ids: [d1]}\n" + tail
+	if _, err := Load(writeConfig(t, doc)); err != nil {
+		t.Fatalf("a written gateway section lost to a merged one: %v", err)
+	}
+}

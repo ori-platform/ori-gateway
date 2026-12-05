@@ -4,6 +4,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"net/netip"
 	"path/filepath"
@@ -192,14 +193,38 @@ func documentRoot(doc *yaml.Node) *yaml.Node {
 	return resolveAlias(doc)
 }
 
-// mappingValue returns the value under key in a mapping node, or nil.
+// mappingValue returns the value under key in a mapping node, or nil, as the
+// decoder reads it: a key written in the mapping wins, then the mappings its
+// merge keys ("<<") supply, in order. The value judged is the value decoded.
 func mappingValue(mapping *yaml.Node, key string) *yaml.Node {
+	mapping = resolveAlias(mapping)
 	if mapping == nil || mapping.Kind != yaml.MappingNode {
 		return nil
 	}
+	var merges []*yaml.Node
 	for i := 0; i+1 < len(mapping.Content); i += 2 {
-		if k := resolveAlias(mapping.Content[i]); k.Kind == yaml.ScalarNode && k.Value == key {
+		k := resolveAlias(mapping.Content[i])
+		if k.Kind != yaml.ScalarNode {
+			continue
+		}
+		if k.ShortTag() == "!!merge" {
+			merges = append(merges, mapping.Content[i+1])
+			continue
+		}
+		if k.Value == key {
 			return mapping.Content[i+1]
+		}
+	}
+	for _, merge := range merges {
+		merge = resolveAlias(merge)
+		sources := []*yaml.Node{merge}
+		if merge.Kind == yaml.SequenceNode {
+			sources = merge.Content
+		}
+		for _, source := range sources {
+			if value := mappingValue(source, key); value != nil {
+				return value
+			}
 		}
 	}
 	return nil
@@ -464,4 +489,28 @@ func alertDeliverySecretEnv(doc *yaml.Node) string {
 		return ""
 	}
 	return value.Value
+}
+
+// unmarshalValue matches a decoder type error, which quotes the start of the
+// value it could not decode.
+var unmarshalValue = regexp.MustCompile(`^(.*cannot unmarshal \S+) .*( into \S+)$`)
+
+// redactDecodeError drops every value a decoder type error quotes, keeping its
+// line and types: an alias can place any value under any key, so a type error
+// could otherwise repeat part of a credential-bearing broker_url.
+func redactDecodeError(err error) error {
+	var typeErr *yaml.TypeError
+	if !errors.As(err, &typeErr) {
+		return err
+	}
+	lines := make([]string, len(typeErr.Errors))
+	for i, line := range typeErr.Errors {
+		if unmarshalValue.MatchString(line) {
+			line = unmarshalValue.ReplaceAllString(line, "$1 value$2")
+		} else if strings.Contains(line, "`") {
+			line = "a value of the wrong type"
+		}
+		lines[i] = line
+	}
+	return &yaml.TypeError{Errors: lines}
 }

@@ -7,6 +7,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"crypto/x509"
+	"encoding/pem"
 	"io"
 	"log/slog"
 	"os"
@@ -127,6 +129,10 @@ func TestSuppliedBrokerURLNeverReachesOutput(t *testing.T) {
 		{"userinfo in a list", "gateway:\n  broker_url: [\"" + url + "\"]\n" + tail},
 		{"userinfo before a syntax error", "gateway:\n  broker_url: " + url + "\n  device_ids: [site-a-edge-01\n"},
 		{"userinfo with a duplicate key in another section", "gateway:\n  broker_url: " + url + "\n" + tail + "  name: echo\n"},
+		{"userinfo aliased into an integer key", "gateway:\n  broker_url: &u \"" + url + "\"\n  heartbeat_interval_s: *u\n" + tail},
+		{"userinfo aliased into a list key", "gateway:\n  broker_url: &u \"" + url + "\"\n  device_ids: *u\nprovider:\n  name: echo\n"},
+		{"userinfo as the whole gateway section", "gateway: \"" + url + "\"\nprovider:\n  name: echo\n"},
+		{"userinfo aliased into another section's integer", "gateway:\n  broker_url: &u \"" + url + "\"\n" + tail + "  timeout_ms: *u\n"},
 		{"a path after the port", "gateway:\n  broker_url: mqtts://broker.site.example:8883/" + canaryPath + "\n" + tail},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -134,7 +140,9 @@ func TestSuppliedBrokerURLNeverReachesOutput(t *testing.T) {
 			if run.code != 1 {
 				t.Fatalf("exit status = %d, want 1; output:\n%s", run.code, run.output)
 			}
-			assertNoCanary(t, run.output, url)
+			// A decoder quotes the first seven bytes of a value it cannot
+			// decode, so even the scheme's prefix must not appear.
+			assertNoCanary(t, run.output, url, url[:7])
 		})
 	}
 }
@@ -328,6 +336,15 @@ func TestBrokerConnectionReachesEveryClient(t *testing.T) {
 	}
 	cancel()
 	<-done
+	// Trust is the bundle's certificate and nothing else, no platform store,
+	// built here independently of the loader.
+	block, _ := pem.Decode(caPEM)
+	caCert, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundleOnly := x509.NewCertPool()
+	bundleOnly.AddCert(caCert)
 	if got[0].ClientID == got[1].ClientID {
 		t.Fatal("the two connections share a client identifier")
 	}
@@ -335,7 +352,7 @@ func TestBrokerConnectionReachesEveryClient(t *testing.T) {
 		if opts.BrokerURL != cfg.Gateway.BrokerURL || opts.Username != "ori-gateway" || string(opts.Password) != canaryPassword {
 			t.Fatalf("client %s: endpoint or credentials differ from the configured connection", opts.ClientID)
 		}
-		if opts.TLS == nil || opts.TLS.MinVersion != tls.VersionTLS12 || opts.TLS.ServerName != "broker.site.example" || opts.TLS.RootCAs == nil || opts.TLS.InsecureSkipVerify {
+		if opts.TLS == nil || opts.TLS.MinVersion != tls.VersionTLS12 || opts.TLS.ServerName != "broker.site.example" || !opts.TLS.RootCAs.Equal(bundleOnly) || opts.TLS.InsecureSkipVerify {
 			t.Fatalf("client %s: TLS = %+v, want verified TLS 1.2+ for the endpoint host under the bundle alone", opts.ClientID, opts.TLS)
 		}
 	}
