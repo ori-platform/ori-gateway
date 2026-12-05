@@ -700,7 +700,8 @@ an archived refusal is never pending, in `devices`, or a reason for `blocked`.
 Beyond the contract, a lane's reported state and its failure are written
 together: a back-off, a wait for a handoff or a hold started by an attempt in
 this process is never visible without that attempt's failure, and a delivered
-or archived head ends its lane's wait in the same step as its outcome. A
+or archived head ends its lane's wait in the same step as it records its
+outcome. A
 back-off restored at startup carries no failure until the lane's next attempt,
 which the contract permits, since `last_error` is optional.
 `stopped_custody` is not yet projected. `faults` is always carried, and a fault never makes `blocked` true:
