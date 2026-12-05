@@ -11,6 +11,7 @@ import (
 	"github.com/ori-platform/ori-gateway/internal/evidence/custody"
 	"github.com/ori-platform/ori-gateway/internal/evidence/faults"
 	"log/slog"
+	"maps"
 	"math"
 	"net/http"
 	"os"
@@ -19,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -1151,5 +1153,133 @@ func TestUnrecognisedOutcomesBackOffExponentiallyAndBounded(t *testing.T) {
 	}
 	if st := worker.Status(); st.Blocked || q.Len() != 1 || st.Devices[0].State != DeviceBackingOff {
 		t.Fatalf("status = %#v", st)
+	}
+}
+
+// TestNoLaneIsReportedWithoutItsFailure polls every lane, as Status reads it,
+// while many lanes fail for the first time at once: a lane reported backing
+// off or waiting for a handoff always carries the failure that put it there.
+// The windows it guards are narrow, so it runs several rounds of many lanes.
+func TestNoLaneIsReportedWithoutItsFailure(t *testing.T) {
+	cases := map[string]struct {
+		refusal *fakeRefusal
+		state   string
+	}{
+		"backing_off":     {&fakeRefusal{status: http.StatusServiceUnavailable, reason: "unavailable"}, DeviceBackingOff},
+		"waiting_handoff": {&fakeRefusal{status: http.StatusUnprocessableEntity, reason: "unknown_key"}, DeviceWaitingHandoff},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			for range 4 {
+				noLaneWithoutItsFailure(t, tc.refusal, tc.state)
+			}
+		})
+	}
+	// A delivered head ends its lane's wait in the step that clears its
+	// failure: no lane is left listed waiting with its failure cleared.
+	t.Run("delivered", func(t *testing.T) {
+		for range 4 {
+			noWaitOutlivesItsDelivery(t)
+		}
+	})
+}
+
+// laneWithoutItsFailure returns a lane listed with no failure recorded, and
+// how many lanes are listed in state.
+func laneWithoutItsFailure(worker *DeliveryWorker, state string) (string, int) {
+	worker.mu.Lock()
+	lanes := slices.Collect(maps.Values(worker.lanes))
+	worker.mu.Unlock()
+	reached := 0
+	for _, l := range lanes {
+		l.mu.Lock()
+		entry, lastError := l.laneStateLocked(1), l.lastError
+		l.mu.Unlock()
+		if entry.State != "" && lastError == "" {
+			return l.device + " is reported " + entry.State + " with no failure recorded", reached
+		}
+		if entry.State == state {
+			reached++
+		}
+	}
+	return "", reached
+}
+
+func noWaitOutlivesItsDelivery(t *testing.T) {
+	t.Helper()
+	const devices, each = 50, 3
+	q := openTestQueue(t, devices*each, 1<<24)
+	authority := newDeviceAuthority()
+	for d := range devices {
+		device := fmt.Sprintf("dev-%02d", d)
+		authority.refuse(device, &fakeRefusal{status: http.StatusUnprocessableEntity, reason: "unknown_key"})
+		for n := range each {
+			if _, err := q.Enqueue(ArtifactCheckpoint, deviceCheckpoint(device, n+1)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	worker := deviceWorker(t, q, authority, nil, time.Hour)
+	running := startWorker(t, worker)
+	defer running.stop()
+	waitFor(t, "every lane waiting for a handoff", func() bool {
+		_, reached := laneWithoutItsFailure(worker, DeviceWaitingHandoff)
+		return reached == devices
+	})
+	for d := range devices {
+		device := fmt.Sprintf("dev-%02d", d)
+		authority.refuse(device, nil)
+		handOff(worker, device)
+	}
+	// Several readers poll at once: the window between a delivery's outcome
+	// and the end of its lane's wait, if reopened, is short.
+	deadline := time.Now().Add(eventBound)
+	var found atomic.Value
+	var readers sync.WaitGroup
+	for range 8 {
+		readers.Go(func() {
+			for q.Len() > 0 && found.Load() == nil && time.Now().Before(deadline) {
+				if bad, _ := laneWithoutItsFailure(worker, ""); bad != "" {
+					found.Store(bad)
+				}
+			}
+		})
+	}
+	readers.Wait()
+	if bad := found.Load(); bad != nil {
+		t.Fatal(bad)
+	}
+	if q.Len() > 0 {
+		t.Fatalf("%d artifacts still queued at the deadline", q.Len())
+	}
+}
+
+func noLaneWithoutItsFailure(t *testing.T, refusal *fakeRefusal, state string) {
+	t.Helper()
+	const devices = 50
+	q := openTestQueue(t, 100, 1<<24)
+	authority := newDeviceAuthority()
+	for d := range devices {
+		device := fmt.Sprintf("dev-%02d", d)
+		authority.refuse(device, refusal)
+		if _, err := q.Enqueue(ArtifactCheckpoint, deviceCheckpoint(device, 1)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	worker := deviceWorker(t, q, authority, nil, time.Hour)
+	running := startWorker(t, worker)
+	defer running.stop()
+	deadline := time.Now().Add(eventBound)
+	for {
+		bad, reached := laneWithoutItsFailure(worker, state)
+		if bad != "" {
+			t.Fatal(bad)
+		}
+		if reached == devices {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d of %d lanes %s at the deadline", reached, devices, state)
+		}
 	}
 }

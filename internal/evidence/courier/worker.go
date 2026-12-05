@@ -403,8 +403,7 @@ func (l *deliveryLane) run(ctx context.Context) {
 			// The head left its lane into an incident: a terminal refusal,
 			// recorded as one, and the lane drains on at once
 			// (gateway-evidence-carriage/v1, evidence_delivery).
-			l.recordFailure(errChannelPermanentRefusal)
-			l.clearStall()
+			l.settle(errChannelPermanentRefusal)
 			resetTimer(timer, 0)
 			continue
 		}
@@ -417,21 +416,18 @@ func (l *deliveryLane) run(ctx context.Context) {
 				// of handoffs must not postpone it.
 				continue
 			}
-			// The failure is recorded once the lane's state already says what
-			// it does next, so no status read sees a fresh failure on a lane
-			// it reports clean.
+			// Every failure path writes the lane's next state and the failure
+			// in one critical section of the lane lock (see laneStateLocked),
+			// so no status read sees one without the other.
 			if errors.Is(err, errChannelPermanentRefusal) {
-				l.recordFailure(err)
-				l.clearBackoff()
+				l.failWithoutBackoff(err, false)
 				resetTimer(timer, l.w.reminder)
 				continue
 			}
-			l.noteStall(err)
 			if errors.Is(err, errChannelReceiverState) {
 				// Retried on the next handoff, never on a timer. The timer
 				// now only reminds.
-				l.recordFailure(err)
-				l.clearBackoff()
+				l.failWithoutBackoff(err, true)
 				resetTimer(timer, l.w.reminder)
 				if !l.awaitsHandoff() {
 					// A handoff came after the head was read: the attempt did
@@ -442,12 +438,11 @@ func (l *deliveryLane) run(ctx context.Context) {
 				continue
 			}
 			delay := l.scheduleBackoff(err)
-			l.recordFailure(err)
 			resetTimer(timer, delay)
 			continue
 		}
 		if delivered {
-			l.clearFailure()
+			l.settle(nil)
 			// Drain immediately while work exists. No timer is needed to make
 			// progress, and each successful removal is durably committed first.
 			resetTimer(timer, 0)
@@ -460,20 +455,25 @@ func (l *deliveryLane) run(ctx context.Context) {
 	}
 }
 
-// scheduleBackoff sets and persists the lane's next permitted attempt: bounded
-// exponential back-off, never shorter than a Retry-After the response carried.
+// scheduleBackoff records err and sets and persists the lane's next permitted
+// attempt: bounded exponential back-off, never shorter than a Retry-After the
+// response carried. The stall, the attempt count and the failure are written
+// under one lock, so no status read sees the lane backing off without it.
 func (l *deliveryLane) scheduleBackoff(err error) time.Duration {
 	floor := time.Duration(0)
 	if refusal, ok := errors.AsType[*channelRefusalError](err); ok {
 		floor = refusal.retryAfter
 	}
 	l.mu.Lock()
+	logStall := l.noteStallLocked(err, time.Now())
 	if l.attempts < maxBackoffAttempts {
 		l.attempts++
 	}
+	l.recordFailureLocked(err)
 	attempts := l.attempts
 	head := l.attempted
 	l.mu.Unlock()
+	logStall()
 	// The wall-clock deadline is the one persisted: whole milliseconds,
 	// rounded up, so this process and a restart hold to the same instant. The
 	// monotonic deadline is taken from the same reading.
@@ -505,12 +505,35 @@ func (l *deliveryLane) scheduleBackoff(err error) time.Duration {
 
 func (l *deliveryLane) clearBackoff() {
 	l.mu.Lock()
-	l.notBefore, l.monoDue, l.attempts, l.retryAfter, l.backoffID = time.Time{}, 0, 0, 0, ""
-	head := l.attempted
+	head := l.clearBackoffLocked()
 	l.mu.Unlock()
 	if head.ID != "" {
 		_ = l.w.queue.ClearBackoff(head.ID)
 	}
+}
+
+// failWithoutBackoff records a failure that is not retried on a timer and
+// clears the lane's back-off under one lock, noting the stall in the same
+// section when stalls is set, so no status read sees the lane waiting without
+// its failure, or the failure beside a back-off it ended.
+func (l *deliveryLane) failWithoutBackoff(err error, stalls bool) {
+	logStall := func() {}
+	l.mu.Lock()
+	if stalls {
+		logStall = l.noteStallLocked(err, time.Now())
+	}
+	l.recordFailureLocked(err)
+	head := l.clearBackoffLocked()
+	l.mu.Unlock()
+	logStall()
+	if head.ID != "" {
+		_ = l.w.queue.ClearBackoff(head.ID)
+	}
+}
+
+func (l *deliveryLane) clearBackoffLocked() QueuedArtifact {
+	l.notBefore, l.monoDue, l.attempts, l.retryAfter, l.backoffID = time.Time{}, 0, 0, 0, ""
+	return l.attempted
 }
 
 // backingOff reports whether a back-off still forbids an attempt.
@@ -903,12 +926,13 @@ const (
 	resumedMessage       = "evidence delivery resumed"
 )
 
-// noteStall logs a failed attempt once on entry into a stall — the first
+// noteStallLocked logs a failed attempt once on entry into a stall — the first
 // failure after a success, a new head, or a newly handoff-only wait — and
 // again at most once per reminder interval while it lasts.
-func (l *deliveryLane) noteStall(err error) {
-	now := time.Now()
-	l.mu.Lock()
+//
+// It runs under l.mu, in the same section as the failure the stall reports,
+// and returns the log line to write once the lock is released.
+func (l *deliveryLane) noteStallLocked(err error, now time.Time) func() {
 	head, reason := l.attempted, l.attemptReason
 	waits := errors.Is(err, errChannelReceiverState)
 	failure := safeFailureReason(err)
@@ -925,14 +949,16 @@ func (l *deliveryLane) noteStall(err error) {
 		l.stall.lastLogged = now
 	}
 	stall := *l.stall
-	l.mu.Unlock()
 	switch {
 	case enter:
-		l.w.log.Warn(stallMessage, append(stall.attrs(), "queued", l.queued())...)
+		return func() { l.w.log.Warn(stallMessage, append(stall.attrs(), "queued", l.queued())...) }
 	case due:
-		l.w.log.Warn(stallReminderMessage, append(stall.attrs(), "queued", l.queued(),
-			"stalled_for", now.Sub(stall.since).Round(time.Second).String())...)
+		return func() {
+			l.w.log.Warn(stallReminderMessage, append(stall.attrs(), "queued", l.queued(),
+				"stalled_for", now.Sub(stall.since).Round(time.Second).String())...)
+		}
 	}
+	return func() {}
 }
 
 func (s stallState) attrs() []any {
@@ -956,20 +982,30 @@ func (h *heldHead) attrs() []any {
 	}
 }
 
-func (l *deliveryLane) recordFailure(err error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
+func (l *deliveryLane) recordFailureLocked(err error) {
 	l.lastFailureAt = time.Now()
 	// Errors are deliberately reduced to a closed, implementation-neutral
 	// vocabulary. Raw transport errors may contain hostnames or URLs.
 	l.lastError = safeFailureReason(err)
 }
 
-func (l *deliveryLane) clearFailure() {
+// settle ends the lane's stall after its head left: delivered (err nil),
+// which clears the last failure, or archived, which records its terminal
+// refusal. Both are written under one lock, so no status read sees the lane
+// still waiting beside the outcome that ended the wait.
+func (l *deliveryLane) settle(err error) {
 	l.mu.Lock()
-	l.lastError = ""
+	if err == nil {
+		l.lastError = ""
+	} else {
+		l.recordFailureLocked(err)
+	}
+	stall := l.stall
+	l.stall = nil
 	l.mu.Unlock()
-	l.clearStall()
+	if stall != nil {
+		l.w.log.Info(resumedMessage, append(stall.attrs(), "queued", l.queued())...)
+	}
 }
 
 // clearStall ends a stall, logging that the lane resumed.
@@ -981,6 +1017,33 @@ func (l *deliveryLane) clearStall() {
 	if stall != nil {
 		l.w.log.Info(resumedMessage, append(stall.attrs(), "queued", l.queued())...)
 	}
+}
+
+// laneStateLocked is the lane's entry as Status reports it, read under l.mu.
+// Every write that changes it on a delivery outcome (held, the stall's wait,
+// attempts) is made in the same section as the failure it reports.
+func (l *deliveryLane) laneStateLocked(pending int) DeviceDeliveryStatus {
+	entry := DeviceDeliveryStatus{DeviceID: l.device, Lane: l.lane, Pending: pending}
+	switch {
+	case pending == 0:
+	case l.held != nil:
+		r := l.held.record
+		entry.State = DeviceHeld
+		entry.Held = &HeldStatus{
+			QueueRecord: r.QueueRecord, ArtifactDigest: r.ArtifactDigest, ArtifactType: r.ArtifactType,
+			RefusalStatus: r.RefusalStatus, Reason: r.Reason, FirstHeldAt: time.UnixMilli(r.FirstHeldAtMS),
+			Acknowledged: r.Acknowledged, Persisted: l.held.persisted,
+		}
+	case l.stall != nil && l.stall.waitsForHandoff:
+		entry.State = DeviceWaitingHandoff
+	case l.attempts > 0:
+		// Backing off is the head's own state: it has backed off at least
+		// once, in this process or a restored one. lastError is the lane's
+		// last event, which an archive sets while the next head delivers
+		// cleanly, so it never decides the state.
+		entry.State = DeviceBackingOff
+	}
+	return entry
 }
 
 // Device delivery states, as gateway-evidence-carriage/v1 projects them.
@@ -1083,26 +1146,7 @@ func (w *DeliveryWorker) Status() DeliveryStatus {
 	for _, l := range lanes {
 		pending := counts[l.key()]
 		l.mu.Lock()
-		entry := DeviceDeliveryStatus{DeviceID: l.device, Lane: l.lane, Pending: pending}
-		switch {
-		case pending == 0:
-		case l.held != nil:
-			r := l.held.record
-			entry.State = DeviceHeld
-			entry.Held = &HeldStatus{
-				QueueRecord: r.QueueRecord, ArtifactDigest: r.ArtifactDigest, ArtifactType: r.ArtifactType,
-				RefusalStatus: r.RefusalStatus, Reason: r.Reason, FirstHeldAt: time.UnixMilli(r.FirstHeldAtMS),
-				Acknowledged: r.Acknowledged, Persisted: l.held.persisted,
-			}
-		case l.stall != nil && l.stall.waitsForHandoff:
-			entry.State = DeviceWaitingHandoff
-		case l.attempts > 0:
-			// Backing off is the head's own state: it has backed off at least
-			// once, in this process or a restored one. lastError is the lane's
-			// last event, which an archive sets while the next head delivers
-			// cleanly, so it never decides the state.
-			entry.State = DeviceBackingOff
-		}
+		entry := l.laneStateLocked(pending)
 		if l.lastError != "" && l.lastFailureAt.After(status.LastFailureAt) {
 			status.LastFailureAt, status.LastError = l.lastFailureAt, l.lastError
 		}

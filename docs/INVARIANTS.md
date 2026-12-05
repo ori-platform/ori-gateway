@@ -697,6 +697,13 @@ distinct member digests, `first_refused_at_ms`, `last_refused_at_ms`,
 `first_digest` and `latest_digest`, all read from the durable incident archive
 under the same lock as the queue counts;
 an archived refusal is never pending, in `devices`, or a reason for `blocked`.
+Beyond the contract, a lane's reported state and its failure are written
+together: a back-off, a wait for a handoff or a hold started by an attempt in
+this process is never visible without that attempt's failure, and a delivered
+or archived head ends its lane's wait in the same step as it records its
+outcome. A
+back-off restored at startup carries no failure until the lane's next attempt,
+which the contract permits, since `last_error` is optional.
 `stopped_custody` is not yet projected. `faults` is always carried, and a fault never makes `blocked` true:
 `store_unavailable` per durable store, raised by any failed store operation and
 by a failed store probe, and cleared only by that store's next successful
@@ -723,6 +730,7 @@ Verified by the tests in `internal/evidence/courier`, including
 `TestReceiverStateRefusalRetriesOnNextHandoffAndNeverBlocks`,
 `TestHoldOnOneDeviceNeverDelaysAnother`,
 `TestBackoffOnOneDeviceNeverDelaysAnother`,
+`TestNoLaneIsReportedWithoutItsFailure`,
 `TestHandoffForOneDeviceNeverRetriesAnother`,
 `TestALateSignalForAnAlreadySentAdmissionIsNotTheNextHandoff`,
 `TestAHandoffDuringTheRefusedAttemptIsTheNextHandoff`,
