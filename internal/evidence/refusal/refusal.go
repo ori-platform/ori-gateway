@@ -172,6 +172,8 @@ func Policy(status int, reason string) Class {
 		return Hold
 	case http.StatusTooManyRequests, http.StatusServiceUnavailable:
 		return Backoff
+	case http.StatusInsufficientStorage:
+		return Hold
 	default:
 		return Hold
 	}

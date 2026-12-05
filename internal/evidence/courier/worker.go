@@ -345,7 +345,9 @@ func (l *deliveryLane) restore() {
 	l.mu.Lock()
 	l.notBefore, l.attempts, l.retryAfter, l.backoffID = notBefore, record.Attempts, retryAfter, head.ID
 	l.monoDue = l.w.clock.mono() + max(notBefore.Sub(now), 0)
-	l.lastError = safeFailureReason(errChannelRefused)
+	// The back-off record keeps when the head may next be sent, not why: this
+	// process observed no failure, so it names none until its own attempt.
+	l.lastError = "delivery_pending"
 	l.lastFailureAt = time.Now()
 	l.mu.Unlock()
 	if clamped {

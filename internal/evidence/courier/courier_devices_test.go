@@ -934,6 +934,10 @@ func TestBackoffSurvivesARestart(t *testing.T) {
 	if e, ok := laneState(next, "dev-a"); !ok || e.State != DeviceBackingOff {
 		t.Fatalf("restart forgot the back-off: %#v", e)
 	}
+	// The record keeps when, not why: no cause is named until an attempt.
+	if got := next.Status().LastError; got != "delivery_pending" {
+		t.Fatalf("restored back-off reported %q, want delivery_pending", got)
+	}
 	startWorker(t, next)
 	next.NotifyDevice("dev-a")
 	// The clock has not moved, so any attempt is the restart resending early.

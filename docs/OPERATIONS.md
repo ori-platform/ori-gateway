@@ -87,11 +87,20 @@ evidence authority sends is never used to select a well-formed refusal's class.
 | `503` | `unavailable`, `retention_capacity_unavailable` | Back off | Same, recorded `unrecognised` |
 | `507` | `retention_capacity_exhausted` | Hold that device's lane | Hold, recorded `unrecognised` |
 
-Site health records a `507` as `channel_capacity_exhausted` and a
+Site health records a `507` hold as `channel_capacity_exhausted`, and a
 `503 retention_capacity_unavailable` as `authority_retention_capacity_unavailable`,
-apart from a generic `503`. Neither clears with time: each needs the evidence
-authority's operator to restore or extend its retention capacity, and the
-gateway never evicts evidence to make room.
+apart from a generic `503`. Neither clears with time, and the gateway never
+evicts evidence to make room. A `503 retention_capacity_unavailable` clears
+when the evidence authority's operator restores or extends its retention
+capacity; the gateway keeps backing off and delivers once it does. A `507`
+means the device's identity is already under an identity-scoped disposition:
+more capacity does not release it, and the device needs identity replacement
+(`evidence-exchange/v2`), which starts a new lane.
+
+After a restart, a lane restored into a back-off reports `delivery_pending`
+until its next attempt names the cause again: the back-off record keeps when
+the head may next be sent, not why. A restored hold keeps its recorded status
+and reason.
 
 A `refused_retained` response is not handled yet: it is treated as an
 unrecognised outcome, kept and backed off, never retired or discarded.
@@ -366,8 +375,11 @@ contains `.ori-evidence-hold-*`, `.ori-evidence-backoff-*`,
 stopped, `.ori-evidence-probe` and `.ori-evidence-unconfigured` may be deleted;
 neither holds evidence. Moving hold and back-off records out returns their
 heads to the older gateway's behaviour, which resends them; the queue records
-themselves are unchanged and must stay. This gateway writes no archive record,
-and refuses to open a queue directory that contains one.
+themselves are unchanged and must stay. A gateway built before `507` holds
+refuses to open a queue directory holding a hold record with status `507`; moving
+that record out makes it resend the head, which the evidence authority answers
+`507` again and the older gateway backs off as unrecognised. This gateway writes
+no archive record, and refuses to open a queue directory that contains one.
 
 ### The hold survives a restart
 
