@@ -50,6 +50,12 @@ func brokerConnectionDocument(t *testing.T, tc brokerConnectionCase) string {
 	t.Helper()
 	gateway := map[string]any{}
 	maps.Copy(gateway, tc.Gateway)
+	// Every configuration holds a state directory (gateway-config/v2
+	// gateway.state_directory, required); the corpus writes only the keys its
+	// rules judge.
+	if _, ok := gateway["state_directory"]; !ok {
+		gateway["state_directory"] = "/var/lib/ori-gateway/state"
+	}
 	doc := map[string]any{
 		"gateway":  gateway,
 		"provider": map[string]any{"name": "echo"},
@@ -198,7 +204,7 @@ func TestMergedSectionsAreJudgedAsDecoded(t *testing.T) {
 		})
 	}
 	// A key written in the section wins over the merged one, as decoded.
-	doc := "base: &b\n  gateway: {broker_url: 1883, device_ids: [d1]}\n<<: *b\ngateway: {broker_url: tcp://localhost:1883, device_ids: [d1]}\n" + tail
+	doc := "base: &b\n  gateway: {broker_url: 1883, device_ids: [d1]}\n<<: *b\ngateway: {broker_url: tcp://localhost:1883, device_ids: [d1], state_directory: /var/lib/ori-gateway/state}\n" + tail
 	if _, err := Load(writeConfig(t, doc)); err != nil {
 		t.Fatalf("a written gateway section lost to a merged one: %v", err)
 	}

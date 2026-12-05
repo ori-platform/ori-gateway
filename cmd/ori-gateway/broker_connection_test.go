@@ -91,6 +91,7 @@ type cliRun struct {
 func runCLIOnConfig(t *testing.T, document string, prepare func(*appDependencies)) cliRun {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "gateway.yaml")
+	document = withStateDirectory(t, document)
 	if err := os.WriteFile(path, []byte(document), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +121,7 @@ func assertNoCanary(t *testing.T, output string, also ...string) {
 // appears in the gateway's output, the exit line included.
 func TestSuppliedBrokerURLNeverReachesOutput(t *testing.T) {
 	url := "mqtts://" + canaryUserinfo + "@broker.site.example:8883"
-	tail := "  device_ids: [site-a-edge-01]\nprovider:\n  name: echo\n"
+	tail := "  device_ids: [site-a-edge-01]\n  state_directory: STATE\nprovider:\n  name: echo\n"
 	for _, tc := range []struct{ name, document string }{
 		{"userinfo alone", "gateway:\n  broker_url: " + url + "\n" + tail},
 		{"userinfo with a duplicate key", "gateway:\n  broker_url: " + url + "\n  broker_url: " + url + "\n" + tail},
@@ -146,6 +147,9 @@ func TestSuppliedBrokerURLNeverReachesOutput(t *testing.T) {
 			if run.code != 1 {
 				t.Fatalf("exit status = %d, want 1; output:\n%s", run.code, run.output)
 			}
+			if strings.Contains(run.output, "state_directory is required") {
+				t.Fatalf("refused for the missing state directory, not the stage under test:\n%s", run.output)
+			}
 			// A decoder quotes the first seven bytes of a value it cannot
 			// decode, so even the scheme's prefix must not appear.
 			assertNoCanary(t, run.output, url, url[:7])
@@ -153,7 +157,7 @@ func TestSuppliedBrokerURLNeverReachesOutput(t *testing.T) {
 	}
 }
 
-const brokerTail = "  device_ids: [site-a-edge-01]\nprovider:\n  name: echo\n"
+const brokerTail = "  device_ids: [site-a-edge-01]\n  state_directory: STATE\nprovider:\n  name: echo\n"
 
 func brokerDocument(url, caFile string) string {
 	doc := "gateway:\n  broker_url: " + url + "\n  broker_username: ori-gateway\n  broker_password_env: ORI_BROKER_PW\n"
@@ -267,7 +271,7 @@ func TestTheGatewayConnectsOnlyUnderTheConfiguredBundle(t *testing.T) {
 	t.Run("the broker's own CA", func(t *testing.T) {
 		hook, addr := startTLSBroker(t, leaf)
 		path := filepath.Join(t.TempDir(), "gateway.yaml")
-		if err := os.WriteFile(path, []byte(brokerDocument("mqtts://"+addr, privateBundle(t, caPEM))), 0o600); err != nil {
+		if err := os.WriteFile(path, []byte(withStateDirectory(t, brokerDocument("mqtts://"+addr, privateBundle(t, caPEM)))), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		var logs syncBuffer
@@ -395,4 +399,11 @@ func TestSharedSecretComparesTheBytesEachConsumerUses(t *testing.T) {
 	if _, shared := sharedBrokerSecret([]byte("s3cret"), token, getenv); !shared {
 		t.Fatal("not shared with a token its consumer trims to the same bytes")
 	}
+}
+
+// withStateDirectory gives a test configuration its own state directory, which
+// every configuration requires, in place of the STATE placeholder.
+func withStateDirectory(t *testing.T, document string) string {
+	t.Helper()
+	return strings.ReplaceAll(document, "STATE", filepath.Join(t.TempDir(), "state"))
 }
