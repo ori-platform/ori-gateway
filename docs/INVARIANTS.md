@@ -530,8 +530,13 @@ retention archives the head: its digest joins the device's incident for that
 epoch, type, status and reason, committed before the queue record is removed,
 and the lane advances as on a retirement but records no handoff. If the archive
 cannot commit, the head is held in memory only and each restart sends it once
-more. Incidents are not projected in site health, and stopped custody is not
-implemented; their contract cases run as pinned expected failures. Lane capacity, lane head
+more. A re-offer of an archived artifact's bytes is queued, counted and held
+like any admission, and archiving it again changes no field of its incident;
+so does the resend of a head whose incident committed but whose record could
+not be removed. Every incident is projected in site health, and none can be
+acknowledged: this revision defines no acknowledgement surface. Stopped
+custody is not implemented. The acknowledgement and stopped-custody contract
+cases run as pinned expected failures. Lane capacity, lane head
 selection and the retirement handoff's signal are each decided in one place
 (`laneShareRefusalLocked`, `deliveryLane.head`, `deliveryLane.retired`); the
 handoffs the queue records are decided where an admission commits
@@ -624,7 +629,7 @@ retried on the next handoff only, never on a timer; `422` holds for
 `bad_authenticator`, `binding_mismatch` and `commissioning_digest_mismatch` and
 is handoff-only for `unrecognised_version` and `unknown_key` (`422 malformed`
 is invalid authority output and holds as `unrecognised`); `429` and `503` back
-off, and a `429 rate_limited` or `429 pending_registration_limit` waits no
+off, a `503` recorded `channel_unavailable`, and a `429 rate_limited` or `429 pending_registration_limit` waits no
 less than its `Retry-After`; a `507` holds that device's lane, recorded
 `channel_capacity_exhausted`, and a `503 retention_capacity_unavailable` is
 recorded `authority_retention_capacity_unavailable`. A `refused_retained`
@@ -642,7 +647,12 @@ binding, outcome or retry metadata is invalid or absent, a `429 rate_limited`
 or `429 pending_registration_limit` without `Retry-After`, any `2xx` that is not a clean `200` acceptance — is an
 unrecognised outcome: retained, recorded `unrecognised`, reported degraded and
 backed off exponentially within a bound, never retired, never held, never
-resent immediately. Only an admitted reason reaches a log or status.
+resent immediately. Only an admitted reason reaches a log or status. An
+attempt that fails before the channel is contacted (nonce generation, an
+ingest clock outside the integer zone, preimage encoding, request
+construction) says nothing of the channel: it is recorded `delivery_pending`,
+backs off, and is logged with its closed cause only (`nonce`,
+`clock_out_of_range`, `preimage`, `request`), never the error's text.
 
 Site health projects `evidence_delivery.devices` exactly as `gateway-evidence-carriage/v1`
 states: one entry per device and lane that is not clean (`held`,
@@ -650,8 +660,14 @@ states: one entry per device and lane that is not clean (`held`,
 `device_id` and `lane`, `held` present exactly when the state is `held`,
 `blocked` true exactly when pending is positive, every pending artifact is in a
 listed lane and every listed lane is held, and `degraded` true exactly when
-`faults` or `devices` is not empty. `incidents` and `stopped_custody` are not
-yet projected. `faults` is always carried, and a fault never makes `blocked` true:
+`faults`, `devices` or `incidents` is not empty. `incidents` is always
+carried, one entry per incident, each its coalescing key (`device_id`,
+`anchor_epoch_id`, `artifact_type`, `refusal_status`, `reason`), `count` of
+distinct member digests, `first_refused_at_ms`, `last_refused_at_ms`,
+`first_digest` and `latest_digest`, all read from the durable incident archive
+under the same lock as the queue counts;
+an archived refusal is never pending, in `devices`, or a reason for `blocked`.
+`stopped_custody` is not yet projected. `faults` is always carried, and a fault never makes `blocked` true:
 `store_unavailable` per durable store, raised by any failed store operation and
 by a failed store probe, and cleared only by that store's next successful
 probe, never by a successful operation; `admission_failed` per admission form (durable outbound queueing, and
@@ -692,10 +708,17 @@ Verified by the tests in `internal/evidence/courier`, including
 `TestARetentionBindsEveryMemberItNames`, `TestOnlyTheArchivingRowsArchive`,
 `TestAnArchiveCommitsTheIncidentBeforeTheRecordLeavesAndSurvivesARestart`,
 `TestAnArchiveThatCannotCommitLeavesTheRecordQueued`,
-`TestAnIncidentFileThatDoesNotValidateFailsTheOpen`, the
+`TestAReOfferOfAnArchivedArtifactChangesNoIncidentField`,
+`TestAnArchiveWhoseRecordCannotBeRemovedStaysHeldBesideItsIncident`,
+`TestAStatusNeverCountsAnArchivedRefusalTwice`,
+`TestAnIncidentFileThatDoesNotValidateFailsTheOpen`,
+`TestIncidentSequences`, `TestLastErrorVectors`,
+`TestLocalDeliveryFailuresAreNeverAChannelCondition`,
+`TestALocalDeliveryFailureBacksOffAndLogsOnlyItsCause`, the
 `evidence-transport/vectors/refusal-policy-v2.json` corpus through
 `TestRefusalPolicyVectorCases` and `TestRefusalPolicyVectorSequences`, and in
-`cmd/ori-gateway` by `TestRealProjectionsSatisfyTheContract` and
+`cmd/ori-gateway` by `TestRealProjectionsSatisfyTheContract`,
+`TestRealProjectionCarriesIncidents` and
 `TestProjectionOracleAgreesWithTheVectors`.
 
 An authority artifact returned to a runtime retires only on an authenticated

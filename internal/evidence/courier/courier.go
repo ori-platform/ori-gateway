@@ -66,8 +66,12 @@ var (
 	errMalformedResponse            = errors.New("evidence channel returned a malformed artifact")
 	// errArchived is no failure of delivery: the head was archived on a
 	// verified retention, which records a terminal refusal.
-	errArchived            = errors.New("evidence artifact archived on a verified retention")
-	errQueueRetirement     = errors.New("durable queue retirement failed")
+	errArchived        = errors.New("evidence artifact archived on a verified retention")
+	errQueueRetirement = errors.New("durable queue retirement failed")
+	// errLocalDelivery is an attempt that failed before the channel was
+	// contacted. It names no channel condition: it is recorded
+	// delivery_pending, and the head backs off.
+	errLocalDelivery       = errors.New("evidence delivery not attempted: local failure")
 	errCustodyConstruction = errors.New("evidence: construct custody acknowledgement")
 	// ErrUnrecognisedOutcome is a response outside the refusal policy: a status
 	// outside the table, or a response whose media type, body, fields, digest
@@ -363,6 +367,8 @@ func safeFailureReason(err error) string {
 		return "malformed_channel_response"
 	case errors.Is(err, errQueueRetirement):
 		return "queue_retirement_failed"
+	case errors.Is(err, errLocalDelivery):
+		return "delivery_pending"
 	default:
 		return "delivery_pending"
 	}

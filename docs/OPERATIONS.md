@@ -37,11 +37,18 @@ outbound queue directory, committed before the queue record is removed. An
 incident keeps the digest of every distinct member and its first and last
 refusal time on the gateway clock, survives restarts, and is never trimmed:
 it grows by about 74 bytes for each distinct retained refusal, which the
-evidence authority's per-identity retention allowance bounds. Incidents are
-not projected in site health yet. If the incident cannot be written, the
+evidence authority's per-identity retention allowance bounds. Every incident
+is reported in site health under `incidents` and degrades the gateway; no
+incident can be acknowledged yet. If the incident cannot be written, the
 artifact stays queued and its lane is held in memory only, the store is
 reported `store_unavailable`, and each restart sends it once more until an
-archive commits. A `refused_retained` response whose retention is absent,
+archive commits. If the incident is written but the queue record cannot be
+removed, the artifact is listed as held in memory beside the incident that
+counts it, with `store_unavailable`; the next restart resends it, and the
+resend removes the record without changing the incident. The runtime re-offers
+an artifact until it receives its custody acknowledgement, so the same bytes
+can be queued again after their archive: the copy is pending like any other,
+and its archive changes nothing in the incident. A `refused_retained` response whose retention is absent,
 does not verify or does not bind the artifact is an unrecognised outcome and
 backs off; it releases nothing.
 
@@ -338,7 +345,12 @@ The stalled lines carry `artifact_digest`, `queue_record`, `device_id`, `lane`,
 or `malformed_channel_response`), `reason`, `retry` (`backoff`, or
 `next_handoff` for a refusal that waits for the device's next handoff) and
 `queued`, that lane's queue depth. Transport error text never reaches the
-log.
+log. An attempt that fails before the authority is contacted is recorded
+`delivery_pending`, backs off like any other, and logs `evidence delivery not
+attempted: a local failure before the channel` with `cause` (`nonce`,
+`clock_out_of_range`, `preimage` or `request`), `artifact_digest`,
+`device_id` and `lane`; `clock_out_of_range` persists until the host clock is
+corrected.
 
 With `site_health` enabled, `gateway.evidence_delivery` reports the courier per
 device and lane, as `gateway-evidence-carriage/v1` defines it:
@@ -381,8 +393,17 @@ device and lane, as `gateway-evidence-carriage/v1` defines it:
     reports `devices` in full;
 - `blocked` is true only when every pending artifact is in a listed lane and
   every listed lane is held; a fault never makes it true;
-- `degraded` is true whenever `faults` or `devices` is not empty;
-- `incidents` and `stopped_custody` are not projected yet.
+- `incidents` lists one entry for each incident of archived refusals, empty
+  when none: its `device_id`, `anchor_epoch_id`, `artifact_type`,
+  `refusal_status` and `reason`, `count` (distinct archived artifacts),
+  `first_refused_at_ms` and `last_refused_at_ms` (gateway clock at archive),
+  and `first_digest` and `latest_digest`. Each member can be retrieved from
+  the evidence authority by digest. An archive removes the artifact from
+  `devices` and `pending`; a later re-offer of the same bytes is queued and
+  counted like any other, and leaves its incident unchanged. No acknowledgement exists yet, so every incident stays
+  listed and keeps the gateway degraded;
+- `degraded` is true whenever `faults`, `devices` or `incidents` is not empty;
+- `stopped_custody` is not projected yet.
 
 It also keeps `last_error` and `last_failure_at_ms`, a one-event summary of the
 most recent delivery failure on any device. `last_error` is not the fault state:

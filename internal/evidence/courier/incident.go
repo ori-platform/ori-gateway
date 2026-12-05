@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -135,6 +136,48 @@ func (q *DurableQueue) Archive(id string, retained Retention) error {
 	return err
 }
 
+// statusSnapshot reads the queue's counts and every incident's summary under
+// one acquisition of the queue lock, so an archive, which adds a member and
+// removes its record under that lock, is seen either wholly before or wholly
+// after: an archived instance is never both pending and a member. A re-offer
+// of a member's bytes is queued like any admission and counted as pending
+// while the incident stays unchanged (gateway-evidence-carriage/v1: archiving
+// a digest that is already a member changes no field). It reads count and
+// first and latest members without copying the member list.
+func (q *DurableQueue) statusSnapshot() (int, map[LaneKey]int, []IncidentStatus) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	counts := make(map[LaneKey]int, len(q.laneItems))
+	maps.Copy(counts, q.laneItems)
+	names := make([]string, 0, len(q.incidents))
+	for name := range q.incidents {
+		names = append(names, name)
+	}
+	sortIncidentNames(names, q.incidents)
+	incidents := make([]IncidentStatus, 0, len(names))
+	for _, name := range names {
+		incident := q.incidents[name]
+		incidents = append(incidents, IncidentStatus{
+			DeviceID: incident.DeviceID, AnchorEpochID: incident.AnchorEpochID, ArtifactType: incident.ArtifactType,
+			RefusalStatus: incident.RefusalStatus, Reason: incident.Reason, Count: len(incident.Members),
+			FirstRefusedAtMS: incident.FirstRefusedAtMS, LastRefusedAtMS: incident.LastRefusedAtMS,
+			FirstDigest: incident.Members[0], LatestDigest: incident.Members[len(incident.Members)-1],
+		})
+	}
+	return len(q.entries), counts, incidents
+}
+
+// sortIncidentNames orders incidents by first refusal time, then by name.
+func sortIncidentNames(names []string, incidents map[string]IncidentRecord) {
+	sort.Slice(names, func(i, j int) bool {
+		a, b := incidents[names[i]], incidents[names[j]]
+		if a.FirstRefusedAtMS == b.FirstRefusedAtMS {
+			return names[i] < names[j]
+		}
+		return a.FirstRefusedAtMS < b.FirstRefusedAtMS
+	})
+}
+
 // Incidents is every incident, ordered by first refusal time.
 func (q *DurableQueue) Incidents() []IncidentRecord {
 	if q == nil {
@@ -142,17 +185,17 @@ func (q *DurableQueue) Incidents() []IncidentRecord {
 	}
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	out := make([]IncidentRecord, 0, len(q.incidents))
-	for _, incident := range q.incidents {
+	names := make([]string, 0, len(q.incidents))
+	for name := range q.incidents {
+		names = append(names, name)
+	}
+	sortIncidentNames(names, q.incidents)
+	out := make([]IncidentRecord, 0, len(names))
+	for _, name := range names {
+		incident := q.incidents[name]
 		incident.Members = slices.Clone(incident.Members)
 		out = append(out, incident)
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].FirstRefusedAtMS == out[j].FirstRefusedAtMS {
-			return out[i].name() < out[j].name()
-		}
-		return out[i].FirstRefusedAtMS < out[j].FirstRefusedAtMS
-	})
 	return out
 }
 

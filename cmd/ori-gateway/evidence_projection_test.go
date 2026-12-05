@@ -675,9 +675,9 @@ func TestRealProjectionsSatisfyTheContract(t *testing.T) {
 			if err := validateProjection(projection); err != nil {
 				t.Fatalf("real projection breaks the contract: %v\n%s", err, raw)
 			}
-			// A producer implementing this revision always carries faults and,
-			// as this one does, devices.
-			for _, key := range []string{"faults", "devices"} {
+			// A producer implementing this revision always carries faults and
+			// incidents and, as this one does, devices.
+			for _, key := range []string{"faults", "devices", "incidents"} {
 				if _, ok := projection[key].([]any); !ok {
 					t.Fatalf("projection omits %s: %s", key, raw)
 				}

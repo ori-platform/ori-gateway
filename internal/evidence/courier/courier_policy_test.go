@@ -170,6 +170,10 @@ func TestRefusalPolicyIsOneDecisionIndependentOfTheRetriableFlag(t *testing.T) {
 					wantFailure = "channel_capacity_exhausted"
 				case row.status == http.StatusServiceUnavailable && row.reason == "retention_capacity_unavailable":
 					wantFailure = "authority_retention_capacity_unavailable"
+				case row.status == http.StatusServiceUnavailable:
+					// Any other 503 is the channel unavailable, not a
+					// refusal of the artifact.
+					wantFailure = "channel_unavailable"
 				}
 				if status.LastError != wantFailure || status.Blocked != (want == classHold) {
 					t.Fatalf("worker reported %q blocked=%v for %s", status.LastError, status.Blocked, want)
