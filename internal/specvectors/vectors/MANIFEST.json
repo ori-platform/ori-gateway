@@ -18,6 +18,7 @@
     "gateway-api/vectors/payload-members-v2.json": "e6dcfe31f48df5222a252a21d9f039c51bb062ecfd6bd99aa248032d4e71902c",
     "gateway-api/vectors/payload-size-v2.json": "33f0fec4486abc5b9b9ebc05fcb88c09cd8d4568840e40020e41d97473a81827",
     "gateway-api/vectors/replay-v2.json": "8038ba42c8569e6ce26c29ea2473a5478f2b8032df143a6c9241d999a8144daf",
+    "gateway-config/vectors/broker-connection-v2.json": "56bfabb07dd2bfa41a227c10292257baf79fd0a8c92cd9199b3ac95436602e3c",
     "gateway-config/vectors/evidence-config-v2.json": "4da83892370f8530e37502860cf11f773a8ed35b9d9e2f7a419aa51d72d8b95e",
     "gateway-config/vectors/state-directory-v2.json": "49e44d2dd9dc8322aeab4432214cb2ceb7d2d308b75bfb8145f10120bbd1b4dc",
     "gateway-evidence-carriage/vectors/inbound-retirement-v1.json": "5b3d139d688ce8842a5666f479f0fb402fb61371cb41b6ad94271197d2e03e5b",

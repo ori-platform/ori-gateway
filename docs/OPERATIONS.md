@@ -1037,3 +1037,49 @@ never resets what the gateway holds under any key.
 
 Counts of refusals and verdicts, by reason only, are logged at most once a
 minute as `INFO posture record counts since start`.
+
+## The gateway refuses its broker configuration
+
+The broker connection follows gateway-config/v2 *Broker connection*. A
+configuration that breaks one of its load rules is refused at start, and the
+exit line names the rule as `gateway broker connection refused (<rule>)`:
+
+| Rule | What to change |
+| --- | --- |
+| `unknown_gateway_key` | A key under `gateway`, `gateway.auth`, `gateway.encryption`, `gateway.custody` or `gateway.tls` that this version does not define, such as a misspelt key or a client certificate. Remove it. |
+| `wrong_type` | A broker, secret-name or CA-path key that is not a string (a number, `null`, a list), or one of those sections that is not a mapping. Quote the value. |
+| `credentials_in_endpoint` | `broker_url` holds an `@`. Move the credentials to `broker_username` and `broker_password_env`. |
+| `malformed_endpoint` | `broker_url` is not exactly `tcp`, `mqtt` or `mqtts`, then `://host:port`, with nothing after the port. |
+| `malformed_username` | A control character, whitespace alone, or over 65,535 bytes. |
+| `credentials_incomplete` | Set `broker_username` and `broker_password_env` together, or neither. |
+| `malformed_password_env` | Not a variable name (`^[A-Za-z_][A-Za-z0-9_]*$`). |
+| `password_env_shared` | The password variable is one another secret key names, defaults included (`GATEWAY_SHARED_SECRET`, `ORI_SMS_WEBHOOK_TOKEN`, `ORI_SMS_WEBHOOK_HMAC_SECRET`). Give the broker password its own variable. |
+| `plaintext_to_remote` | `tcp` or `mqtt` to a host that is not loopback. Use the broker's TLS listener and `mqtts`. |
+| `anonymous_to_remote` | No credentials for a host that is not loopback. |
+| `ca_without_tls` | `gateway.tls.ca_certfile` with `tcp` or `mqtt`. |
+| `malformed_ca_path` | `gateway.tls.ca_certfile` is not an absolute, clean path to a file. |
+
+The exit line never repeats `broker_url` or the password.
+
+At start the gateway also refuses a password variable that is unset, empty or
+over 65,535 bytes, and a password equal to any other secret this file names, compared
+as each secret's consumer reads it, padding removed. It refuses a CA bundle that is not owned
+by root along its path, is writable by group or others, is over 1 MiB, or
+holds anything but CA certificates. A broker whose certificate does not chain
+to the configured trust, or does not name the endpoint's host, is refused in
+the TLS handshake: it receives no CONNECT, so it never learns the credentials,
+and the gateway does not fall back to the platform store or to plaintext.
+
+The gateway dials the broker directly and never through a proxy named in its
+environment (`ALL_PROXY`, `all_proxy`): a plaintext loopback connection
+carries the password in the clear, so it must not leave the host.
+
+The password and the bundle are read once, at start, and reused on every
+reconnect. Restart the gateway to rotate either.
+
+**Upgrading.** Upgrade the gateway first, then move the credentials out of
+`broker_url`. A gateway older than these rules ignores `broker_username`,
+`broker_password_env` and `gateway.tls`, so moving the credentials first sends
+it to the broker without them. A site that reaches a broker on another host
+over plaintext stands up the broker's TLS listener first, or reaches it through
+a loopback path such as an SSH tunnel.
