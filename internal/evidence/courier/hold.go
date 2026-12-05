@@ -180,6 +180,10 @@ func (q *DurableQueue) SetBackoff(record BackoffRecord) error {
 	if _, ok := q.entries[record.QueueRecord]; !ok {
 		return ErrArtifactNotFound
 	}
+	if q.stopped[record.QueueRecord] {
+		// A stopped entry is never sent, so it never backs off.
+		return errEntryStopped
+	}
 	record.V = backoffRecordV1
 	if record.RetryAfterMS != nil {
 		record.V = backoffRecordV2

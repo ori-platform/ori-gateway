@@ -463,6 +463,8 @@ func (l *deliveryLane) scheduleBackoff(attempted string, err error) time.Duratio
 	if refusal, ok := errors.AsType[*channelRefusalError](err); ok {
 		floor = refusal.retryAfter
 	}
+	// The clock is read before the lane lock, never under it.
+	wall, mono := l.w.clock.wall(), l.w.clock.mono()
 	l.mu.Lock()
 	if l.attempted.ID != attempted {
 		// The head left the lane while it was attempted: no back-off.
@@ -476,21 +478,14 @@ func (l *deliveryLane) scheduleBackoff(attempted string, err error) time.Duratio
 	l.recordFailureLocked(err)
 	attempts := l.attempts
 	head := l.attempted
-	l.mu.Unlock()
-	logStall()
 	// The wall-clock deadline is the one persisted: whole milliseconds,
 	// rounded up, so this process and a restart hold to the same instant. The
 	// monotonic deadline is taken from the same reading.
 	delay := l.w.backoffDelay(attempts, floor)
-	notBefore := ceilMilli(l.w.clock.wall().Add(delay))
-	monoDue := l.w.clock.mono() + delay
-	l.mu.Lock()
-	if l.attempted.ID != head.ID {
-		l.mu.Unlock()
-		return 0
-	}
-	l.notBefore, l.monoDue, l.retryAfter, l.backoffID = notBefore, monoDue, floor, head.ID
+	notBefore := ceilMilli(wall.Add(delay))
+	l.notBefore, l.monoDue, l.retryAfter, l.backoffID = notBefore, mono+delay, floor, head.ID
 	l.mu.Unlock()
+	logStall()
 	var retryAfterMS *int64
 	if floor > 0 {
 		ms := floor.Milliseconds()
@@ -500,7 +495,7 @@ func (l *deliveryLane) scheduleBackoff(attempted string, err error) time.Duratio
 		if err := l.w.queue.SetBackoff(BackoffRecord{
 			QueueRecord: head.ID, NotBeforeMS: notBefore.UnixMilli(), Attempts: attempts,
 			RetryAfterMS: retryAfterMS,
-		}); err != nil && !errors.Is(err, ErrArtifactNotFound) {
+		}); err != nil && !errors.Is(err, ErrArtifactNotFound) && !errors.Is(err, errEntryStopped) {
 			// A back-off that is not persisted is still kept by this process;
 			// a restart would retry the head once, sooner than it should.
 			l.w.log.Warn("evidence delivery back-off was not persisted",
@@ -592,7 +587,7 @@ func (l *deliveryLane) persistClamp(id string, notBefore time.Time, attempts int
 		ms := retryAfter.Milliseconds()
 		record.RetryAfterMS = &ms
 	}
-	if err := l.w.queue.SetBackoff(record); err != nil && !errors.Is(err, ErrArtifactNotFound) {
+	if err := l.w.queue.SetBackoff(record); err != nil && !errors.Is(err, ErrArtifactNotFound) && !errors.Is(err, errEntryStopped) {
 		l.w.log.Warn("evidence delivery back-off clamp was not persisted",
 			"queue_record", id, "device_id", l.device, "lane", string(l.lane))
 	}
@@ -744,6 +739,10 @@ func (l *deliveryLane) deliverHead(ctx context.Context) (string, bool, error) {
 func (w *DeliveryWorker) stopApplied(device string) {
 	for _, lane := range []Lane{LaneRegistration, LaneEvidence} {
 		l := w.lane(LaneKey{Device: device, Lane: lane})
+		// The decision and the settle are one section, so a lane that has
+		// moved on to its next head meanwhile keeps that head's state. The
+		// queue lock is never held while the lane lock is taken.
+		settled := func() {}
 		l.mu.Lock()
 		ids := []string{l.attempted.ID, l.backoffID}
 		if l.held != nil {
@@ -752,13 +751,16 @@ func (w *DeliveryWorker) stopApplied(device string) {
 		if l.stall != nil {
 			ids = append(ids, l.stall.id)
 		}
-		l.mu.Unlock()
 		stopped := false
 		for _, id := range ids {
 			stopped = stopped || (id != "" && w.queue.IsStopped(id))
 		}
 		if stopped {
-			l.settle(nil)
+			settled = l.settleLocked(nil)
+		}
+		l.mu.Unlock()
+		settled()
+		if stopped {
 			l.notify()
 		}
 	}
@@ -945,6 +947,11 @@ func (l *deliveryLane) adoptDurableHold(queued QueuedArtifact) {
 	}
 	held := &heldHead{record: record, deviceID: artifactDeviceID(queued.Payload), persisted: true}
 	l.mu.Lock()
+	if l.w.queue.IsStopped(queued.ID) {
+		// A stop took the head after it was read: it is never held.
+		l.mu.Unlock()
+		return
+	}
 	l.held, l.stall = held, nil
 	l.lastError = safeFailureReason(heldFailure(record.RefusalStatus))
 	l.lastFailureAt = time.UnixMilli(record.FirstHeldAtMS)
@@ -1076,6 +1083,15 @@ func (l *deliveryLane) recordFailureLocked(err error) {
 // the wait, and a failure of an attempt on that head applies no transition.
 func (l *deliveryLane) settle(err error) {
 	l.mu.Lock()
+	settled := l.settleLocked(err)
+	l.mu.Unlock()
+	settled()
+}
+
+// settleLocked is settle's section, run under l.mu; it returns what settle
+// does once the lock is released: clear the head's durable back-off and log
+// the end of its stall.
+func (l *deliveryLane) settleLocked(err error) func() {
 	if err == nil {
 		l.lastError = ""
 	} else {
@@ -1085,12 +1101,13 @@ func (l *deliveryLane) settle(err error) {
 	l.held, l.stall = nil, nil
 	head := l.clearBackoffLocked()
 	l.attempted = QueuedArtifact{}
-	l.mu.Unlock()
-	if head.ID != "" {
-		_ = l.w.queue.ClearBackoff(head.ID)
-	}
-	if stall != nil {
-		l.w.log.Info(resumedMessage, append(stall.attrs(), "queued", l.queued())...)
+	return func() {
+		if head.ID != "" {
+			_ = l.w.queue.ClearBackoff(head.ID)
+		}
+		if stall != nil {
+			l.w.log.Info(resumedMessage, append(stall.attrs(), "queued", l.queued())...)
+		}
 	}
 }
 

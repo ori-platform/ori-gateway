@@ -582,8 +582,8 @@ func TestADispositionIsForwardedByteForByteAndRetiredOnce(t *testing.T) {
 }
 
 // TestAStoppedEntryIsNeverRetiredArchivedOrHeld holds the queue's own refusal,
-// whatever the caller: an entry in stopped custody cannot be removed, archived
-// or held, and stays queued unchanged.
+// whatever the caller: an entry in stopped custody cannot be removed, archived,
+// held or backed off, and stays queued unchanged.
 func TestAStoppedEntryIsNeverRetiredArchivedOrHeld(t *testing.T) {
 	q, err := OpenDurableQueue(QueueOptions{
 		Directory: filepath.Join(t.TempDir(), "outbound"), MaxItems: 10, MaxBytes: 1 << 24,
@@ -611,6 +611,12 @@ func TestAStoppedEntryIsNeverRetiredArchivedOrHeld(t *testing.T) {
 	if err := q.Hold(HoldRecord{QueueRecord: queued.ID, ArtifactDigest: digest, ArtifactType: ArtifactCheckpoint,
 		RefusalStatus: http.StatusConflict, Reason: "conflict", FirstHeldAtMS: 1}); !errors.Is(err, errEntryStopped) {
 		t.Fatalf("Hold = %v", err)
+	}
+	if err := q.SetBackoff(BackoffRecord{QueueRecord: queued.ID, NotBeforeMS: 1, Attempts: 1}); !errors.Is(err, errEntryStopped) {
+		t.Fatalf("SetBackoff = %v", err)
+	}
+	if _, backedOff := q.BackoffFor(queued.ID); backedOff {
+		t.Fatal("a stopped entry backs off")
 	}
 	if _, held := q.HoldFor(queued.ID); held || q.Len() != 1 || len(q.Incidents()) != 0 || !q.IsStopped(queued.ID) {
 		t.Fatalf("held %v, %d retained, incidents %v", held, q.Len(), q.Incidents())
@@ -993,8 +999,9 @@ func TestAStopClearsTheFailureOfTheHeadItTakes(t *testing.T) {
 // response, that response's own authority artifacts are never staged. Device
 // A's checkpoint is refused with a receipt that has no canonical form, so the
 // attempt stages nothing and backs off; its registration lane then carries a
-// verified identity stop. The checkpoint is never sent again, its bytes stay
-// in stopped custody, and only the disposition is staged.
+// verified identity stop. The checkpoint is never sent again, even on a
+// handoff, its bytes stay in stopped custody, and only the disposition is
+// staged.
 func TestAStopLeavesAnUnstagedReturnSetUnstaged(t *testing.T) {
 	q, err := OpenDurableQueue(QueueOptions{
 		Directory: filepath.Join(t.TempDir(), "queue"), MaxItems: 100, MaxBytes: 1 << 26,
@@ -1066,9 +1073,8 @@ func TestAStopLeavesAnUnstagedReturnSetUnstaged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const retry = 100 * time.Millisecond
 	worker, err = NewDeliveryWorker(q, channel, sink, DeliveryWorkerOptions{
-		RetryInterval: retry, BlockedReminderInterval: time.Hour, Logger: slog.New(slog.DiscardHandler),
+		RetryInterval: time.Hour, BlockedReminderInterval: time.Hour, Logger: slog.New(slog.DiscardHandler),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1076,11 +1082,19 @@ func TestAStopLeavesAnUnstagedReturnSetUnstaged(t *testing.T) {
 	running := startWorker(t, worker)
 	defer running.stop()
 	waitFor(t, "the checkpoint in stopped custody", func() bool { return q.IsStopped(cpID) })
-	// Long enough for several back-offs, had the checkpoint stayed active.
-	time.Sleep(10 * retry)
+	// The stop ends the evidence lane's back-off; a handoff then offers the
+	// lane's head, which a stopped checkpoint never is.
+	waitFor(t, "the evidence lane released", func() bool {
+		_, listed := laneState(worker, stopDeviceA)
+		return !listed
+	})
+	worker.NotifyDevice(stopDeviceA)
 	running.stop()
 	if n := times(payloadDigest(cpE1)); n != 1 {
 		t.Fatalf("the checkpoint was sent %d times", n)
+	}
+	if head, ok := q.PeekLane(LaneKey{Device: stopDeviceA, Lane: LaneEvidence}); ok {
+		t.Fatalf("the evidence lane offers %s", head.ID)
 	}
 	head, ok := sink.queue.Peek()
 	if sink.Len() != 1 || !ok || head.Type != artifactEvidenceDisposition {
@@ -1121,5 +1135,87 @@ func TestAFailureOnAHeadNoLongerAttemptedChangesNothing(t *testing.T) {
 		if stall != nil || lastError != "" || attempts != 0 || backoff != "" {
 			t.Fatalf("after %v: stall %v, last_error %q, attempts %d, back-off %q", err, stall, lastError, attempts, backoff)
 		}
+	}
+}
+
+// TestAStopDuringABackOffDecisionLeavesTheNextHeadFree probes the back-off
+// decision itself: device A's registration of epoch E1 fails in transport,
+// and on the lane's first clock reading after that failure, before the
+// back-off is decided, an epoch stop of E1 is applied and announced. The lane
+// sets no back-off for the head the stop took, and the registration of epoch
+// E2 behind it is sent.
+func TestAStopDuringABackOffDecisionLeavesTheNextHeadFree(t *testing.T) {
+	q, err := OpenDurableQueue(QueueOptions{
+		Directory: filepath.Join(t.TempDir(), "queue"), MaxItems: 100, MaxBytes: 1 << 26,
+		Devices: []string{stopDeviceA}, VersionedDevices: []string{stopDeviceA},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	regE1 := fmt.Appendf(nil, `{"v":1,"device_id":%q,"anchor_epoch_id":%q,"signature":"ed25519:opaque"}`, stopDeviceA, testEpoch)
+	regE2 := fmt.Appendf(nil, `{"v":1,"device_id":%q,"anchor_epoch_id":%q,"signature":"ed25519:opaque"}`, stopDeviceA, otherEpoch)
+	for _, payload := range [][]byte{regE1, regE2} {
+		if _, err := q.Enqueue(ArtifactAnchorRegistration, payload); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var mu sync.Mutex
+	answered := map[string]int{}
+	failed, fired := false, false
+	times := func(digest string) int {
+		mu.Lock()
+		defer mu.Unlock()
+		return answered[digest]
+	}
+	channel, err := NewHTTPChannel(HTTPChannelOptions{
+		Endpoint: fakeAuthorityURL, ClientID: "site-a-gateway", Secret: stopSecret,
+		HTTPClient: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			body, _ := io.ReadAll(req.Body)
+			digest := payloadDigest(body)
+			mu.Lock()
+			answered[digest]++
+			if digest == payloadDigest(regE1) {
+				failed = true
+				mu.Unlock()
+				return nil, errors.New("connection reset")
+			}
+			mu.Unlock()
+			raw, _ := json.Marshal(map[string]any{"v": 1, "outcome": "accepted", "reason": "", "retriable": false, "artifact_digest": digest, "authority_artifacts": []any{}})
+			return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"application/json"}},
+				Body: io.NopCloser(bytes.NewReader(raw))}, nil
+		})},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var worker *DeliveryWorker
+	system := systemClock()
+	probe := clock{mono: system.mono, wall: func() time.Time {
+		mu.Lock()
+		fire := failed && !fired
+		fired = fired || fire
+		mu.Unlock()
+		if fire {
+			if err := q.ApplyStop(Stop{DeviceID: stopDeviceA, Scope: StopScopeEpoch, AnchorEpochID: testEpoch}); err != nil {
+				t.Error(err)
+			}
+			worker.stopApplied(stopDeviceA)
+		}
+		return system.wall()
+	}}
+	worker, err = NewDeliveryWorker(q, channel, nil, DeliveryWorkerOptions{
+		RetryInterval: time.Hour, BlockedReminderInterval: time.Hour, Logger: slog.New(slog.DiscardHandler), clock: probe,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	running := startWorker(t, worker)
+	defer running.stop()
+	waitFor(t, "the registration of epoch E2 sent", func() bool { return times(payloadDigest(regE2)) > 0 })
+	mu.Lock()
+	didFire := fired
+	mu.Unlock()
+	if !didFire || times(payloadDigest(regE1)) != 1 {
+		t.Fatalf("probe fired %v; E1 sent %d times", didFire, times(payloadDigest(regE1)))
 	}
 }

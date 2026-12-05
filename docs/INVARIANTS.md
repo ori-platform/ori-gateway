@@ -631,7 +631,10 @@ moved meanwhile, by its own response or another lane's: a lane applies a
 back-off, wait or hold only while the head its attempt took is still the one
 it attempts, checked in the same lock section as the transition, and a head
 leaves its lane, retired, archived or stopped, only through `settle`, which
-clears its hold, stall, back-off and failure in one section. When a stop
+clears its hold, stall, back-off and failure in one section; a stop releases
+another lane only by deciding, in that lane's same section, that the state it
+releases names a stopped entry. A stopped entry is never held or backed off,
+in memory or durably. When a stop
 covers an entry whose last attempt failed to stage its response, that
 response's own authority artifacts (a `delivery_receipt`, for example) are
 never staged: the entry is never sent again, a limit of the contract. A
@@ -654,6 +657,8 @@ A delivery envelope's custody acknowledgement is durably staged before
 `TestAFailureOnAHeadAnotherLaneStoppedMovesTheLaneOn`,
 `TestAStopClearsTheFailureOfTheHeadItTakes`,
 `TestAStopLeavesAnUnstagedReturnSetUnstaged`,
+`TestAStopDuringABackOffDecisionLeavesTheNextHeadFree`,
+`TestAFailureOnAHeadNoLongerAttemptedChangesNothing`,
 `TestAByteBoundRefusalBelowEveryBoundRaisesNoFault`,
 `TestTheEvidenceStoresAreOpenedWithTheirConfiguration`,
 `TestAnUnwritableStopRecordMovesNothing`, `TestAStopRecordIsReadBack`,
