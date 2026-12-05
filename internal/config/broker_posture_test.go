@@ -53,6 +53,12 @@ func TestBrokerPostureLoadsAsWritten(t *testing.T) {
 	if err != nil || cfg.Gateway.BrokerPosture.ACLPolicy != "per_device_required" {
 		t.Fatalf("a written gateway section lost to a merged one: posture = %+v, err = %v", cfg.Gateway.BrokerPosture, err)
 	}
+	// Each value written as an alias of a valid scalar is read as that scalar.
+	aliased := "defs: {d: &d disabled, r: &r true, p: &p per_device_required}\n" + brokerPostureDocument("  broker_posture:\n    anonymous_access: *d\n    require_credentials: *r\n    acl_policy: *p\n")
+	cfg, err = Load(writeConfig(t, aliased))
+	if err != nil || cfg.Gateway.BrokerPosture != attested {
+		t.Fatalf("aliased values: posture = %+v, err = %v; want %+v", cfg.Gateway.BrokerPosture, err, attested)
+	}
 	// A repeated key in the section is refused when the file is parsed.
 	if _, err := Load(writeConfig(t, brokerPostureDocument("  broker_posture:\n    acl_policy: unknown\n    acl_policy: per_device_required\n"))); err == nil || !strings.Contains(err.Error(), "repeats a key") {
 		t.Fatalf("err = %v, want a parse refusal of the repeated key", err)
