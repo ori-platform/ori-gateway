@@ -551,10 +551,11 @@ func stopTimer(timer *time.Timer) {
 func (l *deliveryLane) deliverHead(ctx context.Context) (bool, error) {
 	l.deliveryMu.Lock()
 	defer l.deliveryMu.Unlock()
-	// This attempt sends the lane's head as it reads it now, so it answers
-	// every handoff already pending: a wake left from before it is not the next
-	// handoff that a receiver-state refusal waits for. The wake is consumed
-	// under the same lock as the head is read, so no handoff falls between.
+	// This attempt answers every handoff the queue recorded before it reads
+	// the head, so a wake left from before it is spent here. Ordering does not
+	// rest on this: a lane waiting for a handoff ignores a wake whose handoff
+	// its attempt already answered (awaitsHandoff). It saves a lane that is not
+	// waiting an idle second pass.
 	select {
 	case <-l.wake:
 	default:

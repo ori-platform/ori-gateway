@@ -115,11 +115,13 @@ confirmation stages it for the runtime. The two are told apart only by the
 declared type of the returned authority artifacts.
 
 A handoff is a newly admitted artifact for the same device (for both of its
-lanes), a `200` retiring an anchor registration for the same device, with or
-without a confirmation (for its
-evidence lane), or any start of the courier. A handoff for one device never
-retries another device's refusal, and a handoff never brings a back-off
-forward.
+lanes), an authenticated admission for the same device refused `queue_full`
+(for both of its lanes), a `200` retiring an anchor registration for the same
+device, with or without a confirmation (for its evidence lane), or any start of
+the courier. A runtime re-sending bytes already queued is not a handoff, and
+neither is a signal for a handoff the lane's last attempt already answered. A
+handoff for one device never retries another device's refusal, and a handoff
+never brings a back-off forward.
 
 Anything outside the table is an **unrecognised outcome**: a status the table
 does not name (such as `404`, `405`, `413` or `500`), a response whose media

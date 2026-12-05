@@ -153,11 +153,6 @@ func deviceRegistration(device string, n int) []byte {
 	return fmt.Appendf(nil, `{"v":1,"device_id":%q,"anchor_epoch_id":"epoch-%d","signature":"ed25519:opaque"}`, device, n)
 }
 
-// laneState is a device's evidence-lane entry, where every checkpoint and
-// envelope travels.
-// quiesceLanes holds each lane's delivery lock, waiting out any attempt in
-// flight, until the returned release: no attempt runs meanwhile, and the
-// first attempt after the release consumes every wake pending until then.
 // handOff is a handoff for device that no admission makes: the worker's queue
 // records it, as it records an admission or a refusal queue_full under its
 // lock, and then it is signalled.
@@ -166,12 +161,20 @@ func handOff(worker *DeliveryWorker, device string) {
 	worker.NotifyDevice(device)
 }
 
+// recordHandoff advances device's handoff generation in q, as a handoff the
+// queue decides does.
 func recordHandoff(q *DurableQueue, device string) {
 	q.mu.Lock()
 	q.handoffLocked(device)
 	q.mu.Unlock()
 }
 
+// quiesceLanes holds each lane's delivery lock, waiting out any attempt in
+// flight, until the returned release: no attempt runs meanwhile, and the
+// first attempt after the release consumes every wake pending until then.
+// A step run under it never lets an attempt fall between an admission and its
+// signal, so the late-signal ordering is held by
+// TestALateSignalForAnAlreadySentAdmissionIsNotTheNextHandoff, not here.
 func quiesceLanes(worker *DeliveryWorker, keys ...LaneKey) func() {
 	lanes := make([]*deliveryLane, 0, len(keys))
 	for _, key := range keys {
@@ -198,6 +201,8 @@ func lastFailureAt(worker *DeliveryWorker, device string) time.Time {
 	return l.lastFailureAt
 }
 
+// laneState is a device's evidence-lane entry, where every checkpoint and
+// envelope travels.
 func laneState(worker *DeliveryWorker, device string) (DeviceDeliveryStatus, bool) {
 	return laneEntry(worker, LaneKey{Device: device, Lane: LaneEvidence})
 }
@@ -819,6 +824,7 @@ func TestRefusalPolicyVectorSequences(t *testing.T) {
 						if otherWaits && !waitUntil(func() bool { return authority.attempts(other) == otherBefore+1 }) {
 							return fmt.Sprintf("%s: the other lane was retried %d times on the handoff, want once", label, authority.attempts(other)-otherBefore)
 						}
+
 					case "handoff":
 						handOff(worker, key.Device)
 						release()
@@ -973,14 +979,21 @@ func TestRefusalPolicyVectorSequences(t *testing.T) {
 					default:
 						t.Fatalf("%s: then %q the worker cannot express", label, step.Then)
 					}
-					// A deliver step causes exactly one attempt: a handoff its
-					// attempt already answered retries nothing afterwards. Only
-					// a back-off, the lane's own schedule, may attempt again.
+					// A deliver step causes exactly one attempt in its lane, and
+					// at most one in a waiting other lane: a signal for a handoff
+					// an attempt already answered retries nothing afterwards.
+					// Only a back-off, the lane's own schedule, may attempt
+					// again.
 					if step.Event == "deliver" {
+						time.Sleep(30 * time.Millisecond)
 						if _, backingOff := persistedFor(key); !backingOff {
-							time.Sleep(30 * time.Millisecond)
 							if got := authority.attempts(key); got != before+1 {
 								return fmt.Sprintf("%s: %d attempts, want exactly one", label, got-before)
+							}
+						}
+						if _, backingOff := persistedFor(other); otherWaits && !backingOff {
+							if got := authority.attempts(other); got != otherBefore+1 {
+								return fmt.Sprintf("%s: the other lane was retried %d times on the handoff, want once", label, got-otherBefore)
 							}
 						}
 					}
