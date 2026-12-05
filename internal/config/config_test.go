@@ -1331,10 +1331,17 @@ webhook_bridge:
 		{"blank", "  runtime_token_env: \" \"\n  hmac_secret_env: \"\"\n", DefaultWebhookBridgeRuntimeTokenEnv, DefaultWebhookBridgeHMACSecretEnv},
 		{"written", "  runtime_token_env: \"SITE_TOKEN\"\n  hmac_secret_env: \" SITE_HMAC \"\n", "SITE_TOKEN", "SITE_HMAC"},
 		{"one written", "  hmac_secret_env: \"SITE_HMAC\"\n", DefaultWebhookBridgeRuntimeTokenEnv, "SITE_HMAC"},
+		{"null and tab", "  runtime_token_env:\n  hmac_secret_env: \"\\t\\n\"\n", DefaultWebhookBridgeRuntimeTokenEnv, DefaultWebhookBridgeHMACSecretEnv},
+		{"disabled", "  enabled: false\n", DefaultWebhookBridgeRuntimeTokenEnv, DefaultWebhookBridgeHMACSecretEnv},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			cfg, err := Load(writeConfig(t, bridge+tc.keys))
+			content := bridge + tc.keys
+			if tc.name == "disabled" {
+				// A disabled bridge without either key still loads.
+				content = strings.Replace(bridge, "  enabled: true\n", tc.keys, 1)
+			}
+			cfg, err := Load(writeConfig(t, content))
 			if err != nil {
 				t.Fatal(err)
 			}
