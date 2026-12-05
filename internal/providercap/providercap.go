@@ -118,9 +118,9 @@ func (l *Limiter) Acquire(request, budget context.Context) (release func(), err 
 	}
 }
 
-// ended is the error of whichever of request and budget has ended, request's
-// first: request's error is set before any budget derived from it is
-// cancelled.
+// ended is the error of request or budget, whichever has ended. request's
+// error is set before any budget derived from it is cancelled, so it is the
+// one a slot freed by the stop can find already set.
 func ended(request, budget context.Context) error {
 	if err := request.Err(); err != nil {
 		return err
