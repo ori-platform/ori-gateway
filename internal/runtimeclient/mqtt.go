@@ -443,8 +443,10 @@ func (c *MQTTClient) exportAll(ctx context.Context, base exportRequest) ([]map[s
 			seenPageTokens = make(map[string]bool)
 			continue
 		}
+		// Neither the runtime's error text nor a page token is echoed: both
+		// are page content, which an encrypted export seals and no log carries.
 		if resp.Error != "" {
-			return nil, fmt.Errorf("runtimeclient: runtime export %s failed: %s", base.ExportType, resp.Error)
+			return nil, fmt.Errorf("runtimeclient: runtime export %s failed: the runtime reported an error", base.ExportType)
 		}
 		if len(all)+len(resp.Items) > MaxLimit {
 			return nil, fmt.Errorf("runtimeclient: runtime export %s exceeded max item limit %d", base.ExportType, MaxLimit)
@@ -457,7 +459,7 @@ func (c *MQTTClient) exportAll(ctx context.Context, base exportRequest) ([]map[s
 			return nil, fmt.Errorf("runtimeclient: runtime export %s incomplete without next_page_token", base.ExportType)
 		}
 		if seenPageTokens[resp.NextPageToken] {
-			return nil, fmt.Errorf("runtimeclient: runtime export %s repeated next_page_token %q", base.ExportType, resp.NextPageToken)
+			return nil, fmt.Errorf("runtimeclient: runtime export %s repeated a next_page_token", base.ExportType)
 		}
 		seenPageTokens[resp.NextPageToken] = true
 		pageToken = resp.NextPageToken

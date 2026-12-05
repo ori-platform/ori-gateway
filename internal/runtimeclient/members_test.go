@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"strings"
 	"sync"
@@ -160,5 +161,55 @@ func (b *lockedBuffer) once(done func(string) bool) string {
 			return logged
 		}
 		time.Sleep(time.Millisecond)
+	}
+}
+
+// No value from a sealed page reaches an error or a log: neither the
+// runtime's error text nor a repeated page token.
+func TestNoSealedPageValueReachesAnErrorOrALog(t *testing.T) {
+	const marker = "SEALED-PAGE-MARKER"
+	pages := map[string][]string{
+		"error": {`{"request_id":"r","device_id":"edge-1","export_type":"action_log","items":[],"next_page_token":"","complete":true,"error":"` + marker + `"}`},
+		"repeated next_page_token": {
+			`{"request_id":"r","device_id":"edge-1","export_type":"action_log","items":[],"next_page_token":"` + marker + `","complete":false,"error":null}`,
+			`{"request_id":"r","device_id":"edge-1","export_type":"action_log","items":[],"next_page_token":"` + marker + `","complete":false,"error":null}`,
+		},
+	}
+	for name, plaintexts := range pages {
+		t.Run(name, func(t *testing.T) {
+			now := time.UnixMilli(1787000003000)
+			b := newFakeBroker()
+			logs := &lockedBuffer{}
+			c, err := NewMQTTClient(b, WithRequestIDFunc(func() (string, error) { return "r", nil }),
+				WithMessageAuth(exportCurrentSecret, "", func() time.Time { return now }),
+				WithMessageEncryption(exportCurrentSecret, ""), WithLogger(slog.New(slog.NewTextHandler(logs, nil))))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var page int
+			b.publishHook = func(_ string, payload []byte) {
+				var req exportRequest
+				if err := json.Unmarshal(payload, &req); err != nil {
+					t.Error(err)
+					return
+				}
+				if page < len(plaintexts) {
+					b.respondRaw(req.DeviceID, req.RequestID, sealedExport(t, []byte(plaintexts[page]), now, byte(page)))
+					page++
+				}
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			_, err = c.ActionLog(ctx, ActionLogRequest{BoundedWindow: BoundedWindow{DeviceID: "edge-1", SinceMS: 1, Limit: 10}})
+			if err == nil || errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("export = %v, want it failed by the page", err)
+			}
+			if strings.Contains(err.Error(), marker) {
+				t.Fatalf("the error carries a sealed page value: %v", err)
+			}
+			if logged := logs.once(func(string) bool { return false }); strings.Contains(logged, marker) {
+				t.Fatalf("the log carries a sealed page value:\n%s", logged)
+			}
+		})
 	}
 }

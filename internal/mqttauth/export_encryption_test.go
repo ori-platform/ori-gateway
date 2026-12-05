@@ -343,3 +343,15 @@ func TestExportRefusalReasonsReachNoReplyVocabulary(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestOnlyTheInformationSeparatorsAreRefused places each code point from
+// U+001B to U+0020 inside a 40-byte secret: exactly U+001C to U+001F refuse.
+func TestOnlyTheInformationSeparatorsAreRefused(t *testing.T) {
+	for r := rune(0x1B); r <= 0x20; r++ {
+		secret := strings.Repeat("a", 20) + string(r) + strings.Repeat("b", 19)
+		refused := CheckExportSecret(secret) != nil
+		if want := r >= 0x1C && r <= 0x1F; refused != want {
+			t.Errorf("U+%04X inside the secret: refused %v, want %v", r, refused, want)
+		}
+	}
+}

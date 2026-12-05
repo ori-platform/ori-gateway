@@ -584,8 +584,8 @@ func TestMQTTRuntimeClientReasoningLogRuntimeError(t *testing.T) {
 	}
 
 	_, err := client.ReasoningLog(context.Background(), ReasoningLogRequest{BoundedWindow: BoundedWindow{DeviceID: "edge-1", SinceMS: 1, Limit: 10}})
-	if err == nil || !strings.Contains(err.Error(), "reasoning log unavailable") {
-		t.Fatalf("expected runtime error, got %v", err)
+	if err == nil || !strings.Contains(err.Error(), "the runtime reported an error") || strings.Contains(err.Error(), "reasoning log unavailable") {
+		t.Fatalf("expected the runtime error without its page text, got %v", err)
 	}
 }
 
@@ -734,8 +734,8 @@ func TestMQTTRuntimeClientRejectsRepeatedPageToken(t *testing.T) {
 	}
 
 	_, err := client.ActionLog(context.Background(), ActionLogRequest{BoundedWindow: BoundedWindow{DeviceID: "edge-1", SinceMS: 1, Limit: 10}})
-	if err == nil || !strings.Contains(err.Error(), "repeated next_page_token") {
-		t.Fatalf("expected repeated page token error, got %v", err)
+	if err == nil || !strings.Contains(err.Error(), "repeated a next_page_token") || strings.Contains(err.Error(), "same-token") {
+		t.Fatalf("expected repeated page token error without the token, got %v", err)
 	}
 }
 
@@ -756,8 +756,8 @@ func TestMQTTRuntimeClientRuntimeError(t *testing.T) {
 	}
 
 	_, err := client.Health(context.Background(), HealthRequest{DeviceID: "edge-1"})
-	if err == nil || !strings.Contains(err.Error(), "state store unavailable") {
-		t.Fatalf("expected runtime error, got %v", err)
+	if err == nil || !strings.Contains(err.Error(), "the runtime reported an error") || strings.Contains(err.Error(), "state store unavailable") {
+		t.Fatalf("expected the runtime error without its page text, got %v", err)
 	}
 }
 
