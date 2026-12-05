@@ -417,7 +417,11 @@ device and lane, as `gateway-evidence-carriage/v1` defines it:
     be durably staged. It clears only when a later admission of the same kind
     completes; a probe never clears it. A failure to publish the
     acknowledgement after the artifact is durably queued is not this fault:
-    the runtime republishes and receives the same entry;
+    the runtime republishes and receives the same entry. For every
+    admission, the custody acknowledgement is staged durably before `queued`
+    is published, so a runtime never sees `queued` for an admission whose
+    custody return could not be staged: it sees no answer, keeps its bytes and
+    re-offers;
   - `device_unconfigured` while the gateway has seen outbound carriage for a
     device it is not configured for. The device is not named in site health;
     it is recorded, owner-only, in `.ori-evidence-unconfigured` in the outbound
