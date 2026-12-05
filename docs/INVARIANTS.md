@@ -532,7 +532,16 @@ among them); any other entry is held only to the `gateway.device_ids` rule
 (gateway-config/v2). A carriage whose topic names an unconfigured
 device is rejected before admission: nothing is admitted, no custody is issued
 and no acknowledgement is published, so the runtime keeps its bytes and
-retries; `queue_full` is only ever a configured device's full share. An artifact over 1,048,576 bytes is refused
+retries; `queue_full` is only ever a configured device's full share. A
+carriage whose topic, carriage and artifact `device_id` disagree is no
+admission: it creates no queue entry and no custody, signals no handoff, and
+is answered only `refused` `binding_mismatch` (`evidence-transport/v2`
+*Registration reservation*). Verified by
+`TestIngressDeviceIDMismatchCreatesNothing`. A registration refused
+`409 pending_registration_conflict` backs off in its device's registration
+lane, which site health reports `backing_off` without its digest, and the
+device's evidence lane keeps delivering. Verified by
+`TestHealthReportsRegistrationConflict`. An artifact over 1,048,576 bytes is refused
 `malformed` at admission, before custody. The courier is opaque to artifact
 versions: it reads only the routing projection (`device_id`; `local_seq` of an
 envelope; `anchor_epoch_id` of an anchor registration, envelope or checkpoint,
