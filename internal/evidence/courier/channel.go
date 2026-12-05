@@ -10,7 +10,6 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
-	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
@@ -27,6 +26,7 @@ import (
 	"time"
 
 	canonicaljson "github.com/ori-platform/ori-canonicaljson"
+	"github.com/ori-platform/ori-gateway/internal/transportsec"
 )
 
 const (
@@ -78,15 +78,8 @@ func NewHTTPChannel(opts HTTPChannelOptions) (*HTTPChannel, error) {
 		return nil, fmt.Errorf("evidence: a channel takes either an HTTP client or authority CAs, not both")
 	}
 	if client == nil {
-		client = &http.Client{Timeout: defaultHTTPTimeout}
-		if opts.AuthorityCAs != nil {
-			transport := http.DefaultTransport.(*http.Transport).Clone()
-			transport.TLSClientConfig = &tls.Config{
-				RootCAs:    opts.AuthorityCAs,
-				MinVersion: tls.VersionTLS12,
-			}
-			client.Transport = transport
-		}
+		// gateway.evidence_courier, under the release's transport policy.
+		client = transportsec.NewHTTPClient(defaultHTTPTimeout, opts.AuthorityCAs)
 	}
 	clientCopy := *client
 	clientCopy.CheckRedirect = func(_ *http.Request, _ []*http.Request) error {

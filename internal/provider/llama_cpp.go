@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/ori-platform/ori-gateway/internal/contracts"
+	"github.com/ori-platform/ori-gateway/internal/transportsec"
 )
 
 const (
@@ -52,7 +53,8 @@ func NewLlamaCppProvider(opts LlamaCppOptions) (*LlamaCppProvider, error) {
 	}
 	client := opts.HTTPClient
 	if client == nil {
-		client = http.DefaultClient
+		// gateway.llama_cpp, under the release's transport policy.
+		client = transportsec.NewHTTPClient(0, nil)
 	}
 	now := opts.Now
 	if now == nil {

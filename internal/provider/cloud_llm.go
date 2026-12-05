@@ -16,6 +16,7 @@ import (
 
 	"github.com/ori-platform/ori-gateway/internal/config"
 	"github.com/ori-platform/ori-gateway/internal/contracts"
+	"github.com/ori-platform/ori-gateway/internal/transportsec"
 )
 
 const (
@@ -71,7 +72,8 @@ func NewCloudLLMProvider(opts CloudLLMOptions) (*CloudLLMProvider, error) {
 	}
 	client := opts.HTTPClient
 	if client == nil {
-		client = http.DefaultClient
+		// gateway.cloud_llm, under the release's transport policy.
+		client = transportsec.NewHTTPClient(0, nil)
 	}
 	now := opts.Now
 	if now == nil {
