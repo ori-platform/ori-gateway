@@ -689,7 +689,9 @@ states: one entry per device and lane that is not clean (`held`,
 `waiting_handoff`, `backing_off`), each carrying its `lane`, no two sharing a
 `device_id` and `lane`, `held` present exactly when the state is `held`,
 `blocked` true exactly when pending is positive, every pending artifact is in a
-listed lane and every listed lane is held, and `degraded` true exactly when
+listed lane and every listed lane is held, a lane's state and the failure that
+set it written under one lock, so a lane is never reported backing off without
+its failure, and `degraded` true exactly when
 `faults`, `devices` or `incidents` is not empty. `incidents` is always
 carried, one entry per incident, each its coalescing key (`device_id`,
 `anchor_epoch_id`, `artifact_type`, `refusal_status`, `reason`), `count` of
@@ -723,6 +725,7 @@ Verified by the tests in `internal/evidence/courier`, including
 `TestReceiverStateRefusalRetriesOnNextHandoffAndNeverBlocks`,
 `TestHoldOnOneDeviceNeverDelaysAnother`,
 `TestBackoffOnOneDeviceNeverDelaysAnother`,
+`TestNoStatusShowsABackOffWithoutItsFailure`,
 `TestHandoffForOneDeviceNeverRetriesAnother`,
 `TestALateSignalForAnAlreadySentAdmissionIsNotTheNextHandoff`,
 `TestAHandoffDuringTheRefusedAttemptIsTheNextHandoff`,

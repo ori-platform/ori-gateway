@@ -417,12 +417,11 @@ func (l *deliveryLane) run(ctx context.Context) {
 				// of handoffs must not postpone it.
 				continue
 			}
-			// The failure is recorded once the lane's state already says what
-			// it does next, so no status read sees a fresh failure on a lane
-			// it reports clean.
+			// The failure is recorded in the same critical section that sets
+			// what the lane does next, so no status read sees one without the
+			// other.
 			if errors.Is(err, errChannelPermanentRefusal) {
-				l.recordFailure(err)
-				l.clearBackoff()
+				l.failWithoutBackoff(err)
 				resetTimer(timer, l.w.reminder)
 				continue
 			}
@@ -430,8 +429,7 @@ func (l *deliveryLane) run(ctx context.Context) {
 			if errors.Is(err, errChannelReceiverState) {
 				// Retried on the next handoff, never on a timer. The timer
 				// now only reminds.
-				l.recordFailure(err)
-				l.clearBackoff()
+				l.failWithoutBackoff(err)
 				resetTimer(timer, l.w.reminder)
 				if !l.awaitsHandoff() {
 					// A handoff came after the head was read: the attempt did
@@ -442,7 +440,6 @@ func (l *deliveryLane) run(ctx context.Context) {
 				continue
 			}
 			delay := l.scheduleBackoff(err)
-			l.recordFailure(err)
 			resetTimer(timer, delay)
 			continue
 		}
@@ -460,8 +457,10 @@ func (l *deliveryLane) run(ctx context.Context) {
 	}
 }
 
-// scheduleBackoff sets and persists the lane's next permitted attempt: bounded
-// exponential back-off, never shorter than a Retry-After the response carried.
+// scheduleBackoff records err and sets and persists the lane's next permitted
+// attempt: bounded exponential back-off, never shorter than a Retry-After the
+// response carried. The failure is recorded under the same lock that counts
+// the attempt, so no status read sees the lane backing off without it.
 func (l *deliveryLane) scheduleBackoff(err error) time.Duration {
 	floor := time.Duration(0)
 	if refusal, ok := errors.AsType[*channelRefusalError](err); ok {
@@ -471,6 +470,7 @@ func (l *deliveryLane) scheduleBackoff(err error) time.Duration {
 	if l.attempts < maxBackoffAttempts {
 		l.attempts++
 	}
+	l.recordFailureLocked(err)
 	attempts := l.attempts
 	head := l.attempted
 	l.mu.Unlock()
@@ -505,12 +505,29 @@ func (l *deliveryLane) scheduleBackoff(err error) time.Duration {
 
 func (l *deliveryLane) clearBackoff() {
 	l.mu.Lock()
-	l.notBefore, l.monoDue, l.attempts, l.retryAfter, l.backoffID = time.Time{}, 0, 0, 0, ""
-	head := l.attempted
+	head := l.clearBackoffLocked()
 	l.mu.Unlock()
 	if head.ID != "" {
 		_ = l.w.queue.ClearBackoff(head.ID)
 	}
+}
+
+// failWithoutBackoff records a failure that is not retried on a timer and
+// clears the lane's back-off under one lock, so no status read sees the
+// failure beside a back-off it ended.
+func (l *deliveryLane) failWithoutBackoff(err error) {
+	l.mu.Lock()
+	l.recordFailureLocked(err)
+	head := l.clearBackoffLocked()
+	l.mu.Unlock()
+	if head.ID != "" {
+		_ = l.w.queue.ClearBackoff(head.ID)
+	}
+}
+
+func (l *deliveryLane) clearBackoffLocked() QueuedArtifact {
+	l.notBefore, l.monoDue, l.attempts, l.retryAfter, l.backoffID = time.Time{}, 0, 0, 0, ""
+	return l.attempted
 }
 
 // backingOff reports whether a back-off still forbids an attempt.
@@ -959,6 +976,10 @@ func (h *heldHead) attrs() []any {
 func (l *deliveryLane) recordFailure(err error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.recordFailureLocked(err)
+}
+
+func (l *deliveryLane) recordFailureLocked(err error) {
 	l.lastFailureAt = time.Now()
 	// Errors are deliberately reduced to a closed, implementation-neutral
 	// vocabulary. Raw transport errors may contain hostnames or URLs.

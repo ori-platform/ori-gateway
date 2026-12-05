@@ -11,6 +11,7 @@ import (
 	"github.com/ori-platform/ori-gateway/internal/evidence/custody"
 	"github.com/ori-platform/ori-gateway/internal/evidence/faults"
 	"log/slog"
+	"maps"
 	"math"
 	"net/http"
 	"os"
@@ -1151,5 +1152,49 @@ func TestUnrecognisedOutcomesBackOffExponentiallyAndBounded(t *testing.T) {
 	}
 	if st := worker.Status(); st.Blocked || q.Len() != 1 || st.Devices[0].State != DeviceBackingOff {
 		t.Fatalf("status = %#v", st)
+	}
+}
+
+// TestNoStatusShowsABackOffWithoutItsFailure polls the status while many
+// lanes fail for the first time at once: a lane reported backing off always
+// carries the failure that started its back-off.
+func TestNoStatusShowsABackOffWithoutItsFailure(t *testing.T) {
+	const devices = 50
+	q := openTestQueue(t, 100, 1<<24)
+	authority := newDeviceAuthority()
+	for d := range devices {
+		device := fmt.Sprintf("dev-%02d", d)
+		authority.refuse(device, &fakeRefusal{status: http.StatusServiceUnavailable, reason: "unavailable"})
+		if _, err := q.Enqueue(ArtifactCheckpoint, deviceCheckpoint(device, 1)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	worker := deviceWorker(t, q, authority, nil, time.Hour)
+	startWorker(t, worker)
+	deadline := time.Now().Add(eventBound)
+	for {
+		// Each lane is read as Status reads it, under its own lock, and
+		// judged on its own failure, not the worker's latest.
+		worker.mu.Lock()
+		lanes := slices.Collect(maps.Values(worker.lanes))
+		worker.mu.Unlock()
+		backingOff := 0
+		for _, l := range lanes {
+			l.mu.Lock()
+			attempts, lastError := l.attempts, l.lastError
+			l.mu.Unlock()
+			if attempts > 0 {
+				backingOff++
+				if lastError == "" {
+					t.Fatalf("%s is backing off with no failure recorded", l.device)
+				}
+			}
+		}
+		if backingOff == devices {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d of %d lanes backing off at the deadline", backingOff, devices)
+		}
 	}
 }
