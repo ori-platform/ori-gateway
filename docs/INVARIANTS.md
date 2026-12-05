@@ -633,8 +633,14 @@ it attempts, checked in the same lock section as the transition, and a head
 leaves its lane, retired, archived or stopped, only through `settle`, which
 clears its hold, stall, back-off and failure in one section; a stop releases
 another lane only by deciding, in that lane's same section, that the state it
-releases names a stopped entry. A stopped entry is never held or backed off,
-in memory or durably. When a stop
+releases names a stopped entry. A stopped entry is never held or backed off
+durably, and is released in memory in the section that finds it stopped. A
+stop's release of a lane, a durable hold's adoption and the start of an
+attempt each decide that the entry is not stopped in the same lane-lock
+section that acts on it; a stop that commits after an attempt has started is
+concurrent with its send, which nothing can recall. No test can place a stop
+inside these sections without a production hook, so review, not a test,
+keeps each one a single section. When a stop
 covers an entry whose last attempt failed to stage its response, that
 response's own authority artifacts (a `delivery_receipt`, for example) are
 never staged: the entry is never sent again, a limit of the contract. A

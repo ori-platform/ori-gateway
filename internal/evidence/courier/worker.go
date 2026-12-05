@@ -646,6 +646,14 @@ func (l *deliveryLane) deliverHead(ctx context.Context) (string, bool, error) {
 		return "", false, nil
 	}
 	l.mu.Lock()
+	if l.w.queue.IsStopped(queued.ID) {
+		// A stop took the head after it was read, and its release found the
+		// lane before this attempt: the head leaves here, never sent.
+		settled := l.settleLocked(nil)
+		l.mu.Unlock()
+		settled()
+		return queued.ID, true, nil
+	}
 	if l.attempted.ID != queued.ID && l.backoffID != queued.ID {
 		// A new head starts its own back-off from the beginning; a head whose
 		// back-off was restored from disk keeps its persisted attempts.
