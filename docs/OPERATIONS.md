@@ -1302,3 +1302,67 @@ reconnect. Restart the gateway to rotate either.
 it to the broker without them. A site that reaches a broker on another host
 over plaintext stands up the broker's TLS listener first, or reaches it through
 a loopback path such as an SSH tunnel.
+
+## TLS key exchange on the gateway's links
+
+The gateway's TLS links follow gateway-config/v2 *Transport security*, which
+adopts transport-security/v1. The gateway is the client on each link class:
+
+| Link class | Server | Used when |
+| --- | --- | --- |
+| `gateway.broker` | The MQTT broker | `broker_url` uses `mqtts` |
+| `gateway.evidence_courier` | The evidence authority | `evidence.enabled` |
+| `gateway.alert_delivery` | The report receiver | `alert_delivery.enabled`, once the gateway forwards; this version takes custody only and opens no connection |
+| `gateway.weekly_report` | The report ingest endpoint | `reporting.weekly_report.delivery.cloud.enabled` |
+| `gateway.cloud_llm` | The model vendor's endpoint | `provider.cloud_llm` is used |
+| `gateway.gemini` | The Gemini endpoint | `reporting.gemini` is used |
+| `gateway.llama_cpp` | The llama.cpp completion server | `provider.llama_cpp.url` uses `https://` |
+| `gateway.webhook_forward` | The runtime's SMS webhook | `webhook_bridge.target_url` uses `https://` |
+
+Every class is at generation 1, in `offer` mode. Each connection offers the
+groups `X25519MLKEM768`, `x25519` and `secp256r1`, in that order, with a key
+share for the hybrid, over TLS 1.2 or later. The policy is the release's: no
+configuration key, on any class, selects a group, a mode or a protocol
+version. Certificate and peer verification are unchanged: the broker's
+`gateway.tls.ca_certfile`, the evidence authority's
+`evidence.authority_ca_file`, and the platform store elsewhere.
+
+What an operator sees:
+
+- A server that supports the hybrid negotiates it. A server that offers only
+  `x25519` or `secp256r1`, over TLS 1.3 or TLS 1.2, is accepted, as `offer`
+  mode requires.
+- A server that accepts only a group outside the policy, such as `secp384r1`
+  or `secp521r1`, fails the TLS handshake: the gateway never offers it. Move
+  the server to `x25519`, `secp256r1` or the hybrid.
+- After a failed handshake the gateway retries with the same offer. It never
+  falls back to fewer groups, a classical-only offer or an older version.
+- For a third party's server (`gateway.cloud_llm`, `gateway.gemini`), only
+  the gateway's offer is covered; which group the server picks is the
+  server's.
+
+**How it is held.** Package `internal/transportsec` holds the policy and
+builds every TLS configuration and HTTP client the gateway uses.
+`TestEveryTLSClientTakesThePolicy` refuses any non-test file elsewhere that
+builds a `tls.Config`, a TLS dial, an `http.Client` or `http.Transport`,
+names the library's default client or transport, or assigns a group, version
+or transport field. The offer-mode probes run through the broker's resolved
+configuration and the real MQTT client, the evidence courier's channel, and
+each class's own client: `TestTheGatewayOffersTheReleasePolicyToItsBroker`,
+`TestTheBrokerConnectionMakesTheReleaseOffer`,
+`TestTheChannelMakesTheReleaseOffer`, `TestEveryClassOffersThePolicy` and
+the `...MakesTheReleaseOffer` tests of the provider, reporting and webhook
+bridge packages. They show the exact offer, the hybrid negotiated against a
+hybrid-only server, classical-only and TLS 1.2 servers accepted, `secp384r1`-
+and `secp521r1`-only servers refused, a man-in-the-middle that strips the
+hybrid from the ClientHello refused by the handshake transcript, one that
+drops every hybrid offer never yielding a session, and a retry making the
+same offer.
+
+**Not in this version.** No class is in `require` mode, so
+transport-security/v1's `require` probes are not run. This version defines no
+path for a transport policy update to reach the gateway and names no policy
+authority: a class changes policy only by release. That is a deliberate
+deferral, not an equivalent, so the policy-update corpus and the transition
+probes (admission after an update, resumption and early data after a
+Require) do not apply. Certificate signature algorithms are unchanged.
