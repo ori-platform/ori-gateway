@@ -675,7 +675,8 @@ func TestAStopOnAHandoffOrBackoffRefusalMovesTheLaneOn(t *testing.T) {
 }
 
 // failingAuthority answers device A's registration of epoch E1 only once its
-// checkpoint's response has stopped that epoch, and then with a failure; the
+// checkpoint's response has stopped that epoch and the registration lane has
+// let the head go, and then with a failure; the
 // checkpoint with a verified epoch stop and its disposition, sent only once
 // the registration is in flight; and everything else 200 accepted.
 type failingAuthority struct {
@@ -683,7 +684,8 @@ type failingAuthority struct {
 	regE1, cpE1  string
 	regE1ID      string
 	stopResponse map[string]any
-	fail         func() (*http.Response, error)
+	fail         func(digest string) (*http.Response, error)
+	worker       *DeliveryWorker
 	inFlight     chan struct{}
 	once         sync.Once
 	mu           sync.Mutex
@@ -705,10 +707,16 @@ func (a *failingAuthority) RoundTrip(req *http.Request) (*http.Response, error) 
 	case a.regE1:
 		a.once.Do(func() { close(a.inFlight) })
 		deadline := time.Now().Add(10 * time.Second)
-		for !a.q.IsStopped(a.regE1ID) && time.Now().Before(deadline) {
+		lane := a.worker.lane(LaneKey{Device: stopDeviceA, Lane: LaneRegistration})
+		released := func() bool {
+			lane.mu.Lock()
+			defer lane.mu.Unlock()
+			return lane.attempted.ID == ""
+		}
+		for !(a.q.IsStopped(a.regE1ID) && released()) && time.Now().Before(deadline) {
 			time.Sleep(time.Millisecond)
 		}
-		return a.fail()
+		return a.fail(digest)
 	case a.cpE1:
 		select {
 		case <-a.inFlight:
@@ -731,19 +739,22 @@ func (a *failingAuthority) times(digest string) int {
 // transition applies to a head already in stopped custody: device A's
 // registration of epoch E1 is in flight when its evidence lane applies a
 // verified stop of E1, and the registration's attempt then fails, by transport
-// error or an unrecognised outcome. The registration lane neither backs off
-// nor reports the failure on the stopped head, and the registration of
-// epoch E2 behind it is sent.
+// error, an unrecognised outcome, a receiver-state refusal or a terminal
+// refusal. The registration lane neither backs off, waits, nor holds on the
+// stopped head, nor reports its failure, and the registration of epoch E2
+// behind it is sent.
 func TestAFailureOnAHeadAnotherLaneStoppedMovesTheLaneOn(t *testing.T) {
 	for _, tc := range []struct {
 		name string
-		fail func() (*http.Response, error)
+		fail func(digest string) (*http.Response, error)
 	}{
-		{"transport error", func() (*http.Response, error) { return nil, errors.New("connection reset") }},
-		{"unrecognised outcome", func() (*http.Response, error) {
+		{"transport error", func(string) (*http.Response, error) { return nil, errors.New("connection reset") }},
+		{"unrecognised outcome", func(string) (*http.Response, error) {
 			return &http.Response{StatusCode: http.StatusInternalServerError, Header: http.Header{"Content-Type": []string{"application/json"}},
 				Body: io.NopCloser(strings.NewReader("{}"))}, nil
 		}},
+		{"receiver-state refusal", refusalReply(http.StatusUnprocessableEntity, "unknown_key")},
+		{"terminal refusal", refusalReply(http.StatusConflict, "conflict")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			q, err := OpenDurableQueue(QueueOptions{
@@ -791,6 +802,7 @@ func TestAFailureOnAHeadAnotherLaneStoppedMovesTheLaneOn(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			authority.worker = worker
 			running := startWorker(t, worker)
 			defer running.stop()
 			waitFor(t, "the registration of epoch E2 sent", func() bool {
@@ -802,7 +814,19 @@ func TestAFailureOnAHeadAnotherLaneStoppedMovesTheLaneOn(t *testing.T) {
 			if entry, ok := laneEntry(worker, LaneKey{Device: stopDeviceA, Lane: LaneRegistration}); ok {
 				t.Fatalf("the registration lane reports %+v on a stopped head", entry)
 			}
+			if _, held := q.HoldFor(authority.regE1ID); held {
+				t.Fatal("the stopped head was held")
+			}
 		})
+	}
+}
+
+// refusalReply is a refusal bound to the request's digest.
+func refusalReply(status int, reason string) func(string) (*http.Response, error) {
+	return func(digest string) (*http.Response, error) {
+		raw, _ := json.Marshal(map[string]any{"v": 1, "outcome": "refused", "reason": reason, "retriable": false, "artifact_digest": digest, "authority_artifacts": []any{}})
+		return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": []string{"application/json"}},
+			Body: io.NopCloser(bytes.NewReader(raw))}, nil
 	}
 }
 
@@ -858,5 +882,244 @@ func TestAHoldOnAStoppedHeadPublishesNothing(t *testing.T) {
 	l.mu.Unlock()
 	if held != nil || lastError != "" {
 		t.Fatalf("published held %+v, last_error %q", held, lastError)
+	}
+}
+
+// TestAStopClearsTheFailureOfTheHeadItTakes holds that a head leaving its
+// lane for stopped custody leaves with its failure: device A's registration of
+// epoch E1 backs off on a 503, then its evidence lane applies a verified stop
+// of E1. The registration lane reports neither the back-off nor its
+// last_error, and the registration of epoch E2 behind it is sent.
+func TestAStopClearsTheFailureOfTheHeadItTakes(t *testing.T) {
+	q, err := OpenDurableQueue(QueueOptions{
+		Directory: filepath.Join(t.TempDir(), "queue"), MaxItems: 100, MaxBytes: 1 << 26,
+		Devices: []string{stopDeviceA}, VersionedDevices: []string{stopDeviceA},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	regE1 := fmt.Appendf(nil, `{"v":1,"device_id":%q,"anchor_epoch_id":%q,"signature":"ed25519:opaque"}`, stopDeviceA, testEpoch)
+	regE2 := fmt.Appendf(nil, `{"v":1,"device_id":%q,"anchor_epoch_id":%q,"signature":"ed25519:opaque"}`, stopDeviceA, otherEpoch)
+	cpE1 := deviceCheckpoint(stopDeviceA, 1)
+	for _, item := range []struct {
+		kind    ArtifactType
+		payload []byte
+	}{{ArtifactAnchorRegistration, regE1}, {ArtifactAnchorRegistration, regE2}, {ArtifactCheckpoint, cpE1}} {
+		if _, err := q.Enqueue(item.kind, item.payload); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sink, err := OpenDurableAuthoritySink(QueueOptions{
+		Directory: filepath.Join(t.TempDir(), "return"), MaxItems: 10, MaxBytes: 1 << 24, VersionedDevices: []string{stopDeviceA},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	disposition := stopDisposition(stopDeviceA, StopScopeEpoch)
+	stop := signedStop(t, stopSecret, map[string]any{"device_id": stopDeviceA, "scope": StopScopeEpoch, "anchor_epoch_id": testEpoch,
+		"artifact_digest": payloadDigest(cpE1), "disposition_digest": payloadDigest(disposition)})
+	var worker *DeliveryWorker
+	var mu sync.Mutex
+	answered := map[string]int{}
+	times := func(digest string) int {
+		mu.Lock()
+		defer mu.Unlock()
+		return answered[digest]
+	}
+	reply := func(status int, out map[string]any) (*http.Response, error) {
+		raw, _ := json.Marshal(out)
+		return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": []string{"application/json"}},
+			Body: io.NopCloser(bytes.NewReader(raw))}, nil
+	}
+	registration := LaneKey{Device: stopDeviceA, Lane: LaneRegistration}
+	// The registration of E2 is answered only once the lane has been read
+	// while it is in flight, so no later delivery clears what the stop left.
+	release := make(chan struct{})
+	channel, err := NewHTTPChannel(HTTPChannelOptions{
+		Endpoint: fakeAuthorityURL, ClientID: "site-a-gateway", Secret: stopSecret,
+		HTTPClient: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			body, _ := io.ReadAll(req.Body)
+			digest := payloadDigest(body)
+			mu.Lock()
+			answered[digest]++
+			mu.Unlock()
+			switch digest {
+			case payloadDigest(regE1):
+				return reply(http.StatusServiceUnavailable, map[string]any{"v": 1, "outcome": "pending", "reason": "unavailable", "retriable": true, "artifact_digest": digest})
+			case payloadDigest(cpE1):
+				// Answered once the registration lane is backing off.
+				deadline := time.Now().Add(10 * time.Second)
+				for time.Now().Before(deadline) {
+					if entry, ok := laneEntry(worker, registration); ok && entry.State == DeviceBackingOff {
+						break
+					}
+					time.Sleep(time.Millisecond)
+				}
+				out := refusedWith([]AuthorityArtifact{{Type: AuthorityEvidenceDisposition, Payload: disposition}}, stop)(digest)
+				return reply(http.StatusConflict, out)
+			case payloadDigest(regE2):
+				select {
+				case <-release:
+				case <-time.After(10 * time.Second):
+				}
+			}
+			return reply(http.StatusOK, map[string]any{"v": 1, "outcome": "accepted", "reason": "", "retriable": false, "artifact_digest": digest, "authority_artifacts": []any{}})
+		})},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	worker, err = NewDeliveryWorker(q, channel, sink, DeliveryWorkerOptions{
+		RetryInterval: time.Hour, BlockedReminderInterval: time.Hour, Logger: slog.New(slog.DiscardHandler),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	running := startWorker(t, worker)
+	defer running.stop()
+	waitFor(t, "the registration of epoch E2 sent", func() bool { return times(payloadDigest(regE2)) > 0 })
+	lane := worker.lane(registration)
+	lane.mu.Lock()
+	lastError, stall, attempts := lane.lastError, lane.stall, lane.attempts
+	lane.mu.Unlock()
+	close(release)
+	if lastError != "" || stall != nil || attempts != 0 || times(payloadDigest(regE1)) != 1 {
+		t.Fatalf("registration lane: last_error %q, stall %v, attempts %d; E1 sent %d times", lastError, stall, attempts, times(payloadDigest(regE1)))
+	}
+}
+
+// TestAStopLeavesAnUnstagedReturnSetUnstaged pins a limit of the contract:
+// when a stop covers an entry whose last attempt failed to stage its
+// response, that response's own authority artifacts are never staged. Device
+// A's checkpoint is refused with a receipt that has no canonical form, so the
+// attempt stages nothing and backs off; its registration lane then carries a
+// verified identity stop. The checkpoint is never sent again, its bytes stay
+// in stopped custody, and only the disposition is staged.
+func TestAStopLeavesAnUnstagedReturnSetUnstaged(t *testing.T) {
+	q, err := OpenDurableQueue(QueueOptions{
+		Directory: filepath.Join(t.TempDir(), "queue"), MaxItems: 100, MaxBytes: 1 << 26,
+		Devices: []string{stopDeviceA}, VersionedDevices: []string{stopDeviceA},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := fmt.Appendf(nil, `{"v":1,"device_id":%q,"anchor_epoch_id":%q,"signature":"ed25519:opaque"}`, stopDeviceA, otherEpoch)
+	cpE1 := deviceCheckpoint(stopDeviceA, 1)
+	var cpID string
+	for _, item := range []struct {
+		kind    ArtifactType
+		payload []byte
+	}{{ArtifactAnchorRegistration, reg}, {ArtifactCheckpoint, cpE1}} {
+		queued, err := q.Enqueue(item.kind, item.payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cpID = queued.ID
+	}
+	sink, err := OpenDurableAuthoritySink(QueueOptions{
+		Directory: filepath.Join(t.TempDir(), "return"), MaxItems: 10, MaxBytes: 1 << 24, VersionedDevices: []string{stopDeviceA},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 2^53 + 1: no canonical form, so staging refuses it.
+	receipt := fmt.Appendf(nil, `{"v":1,"device_id":%q,"from_seq":1,"to_seq":1,"n":9007199254740993,"signature":"ed25519:authority"}`, stopDeviceA)
+	disposition := stopDisposition(stopDeviceA, StopScopeIdentity)
+	stop := signedStop(t, stopSecret, map[string]any{"device_id": stopDeviceA, "scope": StopScopeIdentity, "anchor_epoch_id": testEpoch,
+		"artifact_digest": payloadDigest(reg), "disposition_digest": payloadDigest(disposition)})
+	var worker *DeliveryWorker
+	var mu sync.Mutex
+	answered := map[string]int{}
+	times := func(digest string) int {
+		mu.Lock()
+		defer mu.Unlock()
+		return answered[digest]
+	}
+	reply := func(status int, out map[string]any) (*http.Response, error) {
+		raw, _ := json.Marshal(out)
+		return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": []string{"application/json"}},
+			Body: io.NopCloser(bytes.NewReader(raw))}, nil
+	}
+	channel, err := NewHTTPChannel(HTTPChannelOptions{
+		Endpoint: fakeAuthorityURL, ClientID: "site-a-gateway", Secret: stopSecret,
+		HTTPClient: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			body, _ := io.ReadAll(req.Body)
+			digest := payloadDigest(body)
+			mu.Lock()
+			answered[digest]++
+			mu.Unlock()
+			if digest == payloadDigest(cpE1) {
+				return reply(http.StatusConflict, refusedWith([]AuthorityArtifact{{Type: AuthorityDeliveryReceipt, Payload: receipt}}, nil)(digest))
+			}
+			// The registration's stop is answered once the checkpoint's
+			// unstaged attempt has backed off.
+			deadline := time.Now().Add(10 * time.Second)
+			for time.Now().Before(deadline) {
+				if entry, ok := laneState(worker, stopDeviceA); ok && entry.State == DeviceBackingOff {
+					break
+				}
+				time.Sleep(time.Millisecond)
+			}
+			return reply(http.StatusConflict, refusedWith([]AuthorityArtifact{{Type: AuthorityEvidenceDisposition, Payload: disposition}}, stop)(digest))
+		})},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const retry = 100 * time.Millisecond
+	worker, err = NewDeliveryWorker(q, channel, sink, DeliveryWorkerOptions{
+		RetryInterval: retry, BlockedReminderInterval: time.Hour, Logger: slog.New(slog.DiscardHandler),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	running := startWorker(t, worker)
+	defer running.stop()
+	waitFor(t, "the checkpoint in stopped custody", func() bool { return q.IsStopped(cpID) })
+	// Long enough for several back-offs, had the checkpoint stayed active.
+	time.Sleep(10 * retry)
+	running.stop()
+	if n := times(payloadDigest(cpE1)); n != 1 {
+		t.Fatalf("the checkpoint was sent %d times", n)
+	}
+	head, ok := sink.queue.Peek()
+	if sink.Len() != 1 || !ok || head.Type != artifactEvidenceDisposition {
+		t.Fatalf("staged %d, head %+v; want the disposition alone", sink.Len(), head)
+	}
+	q.mu.Lock()
+	kept := q.entries[cpID].Payload
+	q.mu.Unlock()
+	if !bytes.Equal(kept, cpE1) || !q.IsStopped(cpID) {
+		t.Fatal("the checkpoint's bytes are not kept in stopped custody")
+	}
+}
+
+// TestAFailureOnAHeadNoLongerAttemptedChangesNothing holds that a lane
+// applies a failure transition only while the head its attempt took is still
+// the one it attempts: a receiver-state or terminal failure reported for a
+// head the lane has let go records no wait, stall, back-off or failure.
+func TestAFailureOnAHeadNoLongerAttemptedChangesNothing(t *testing.T) {
+	r := newStopRig(t, []string{stopDeviceA, stopDeviceB}, QueueOptions{})
+	channel, err := NewHTTPChannel(HTTPChannelOptions{Endpoint: fakeAuthorityURL, ClientID: "site-a-gateway", Secret: stopSecret})
+	if err != nil {
+		t.Fatal(err)
+	}
+	worker, err := NewDeliveryWorker(r.q, channel, r.sink, DeliveryWorkerOptions{RetryInterval: time.Hour, Logger: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := worker.lane(LaneKey{Device: stopDeviceA, Lane: LaneEvidence})
+	gone := artifactID(ArtifactCheckpoint, r.cpE1)
+	for _, err := range []error{errChannelReceiverState, errChannelPermanentRefusal} {
+		l.failWithoutBackoff(gone, err, true)
+		if l.scheduleBackoff(gone, errChannelUnavailable) != 0 {
+			t.Fatal("a back-off was scheduled for a head the lane let go")
+		}
+		l.mu.Lock()
+		stall, lastError, attempts, backoff := l.stall, l.lastError, l.attempts, l.backoffID
+		l.mu.Unlock()
+		if stall != nil || lastError != "" || attempts != 0 || backoff != "" {
+			t.Fatalf("after %v: stall %v, last_error %q, attempts %d, back-off %q", err, stall, lastError, attempts, backoff)
+		}
 	}
 }

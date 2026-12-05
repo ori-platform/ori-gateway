@@ -627,7 +627,15 @@ stop record covers it, so the move is that one write and a restart reads the
 same state back. A stopped entry keeps its record, bytes and order; it is
 never sent, retired, archived or held, the response the stop rode on applies
 no transition to it, nor does any failure of an attempt whose head a stop
-moved meanwhile, by its own response or another lane's, and it counts toward the stopped-custody bounds
+moved meanwhile, by its own response or another lane's: a lane applies a
+back-off, wait or hold only while the head its attempt took is still the one
+it attempts, checked in the same lock section as the transition, and a head
+leaves its lane, retired, archived or stopped, only through `settle`, which
+clears its hold, stall, back-off and failure in one section. When a stop
+covers an entry whose last attempt failed to stage its response, that
+response's own authority artifacts (a `delivery_receipt`, for example) are
+never staged: the entry is never sent again, a limit of the contract. A
+stopped entry counts toward the stopped-custody bounds
 (`evidence.stopped_max_items`, `stopped_max_bytes`,
 `stopped_device_max_items`, `stopped_device_max_bytes`), never toward active
 capacity. Entries already in custody move whatever the bound. A later
@@ -644,6 +652,8 @@ A delivery envelope's custody acknowledgement is durably staged before
 `TestAStoppedEntryIsNeverRetiredArchivedOrHeld`,
 `TestAStopOnAHandoffOrBackoffRefusalMovesTheLaneOn`,
 `TestAFailureOnAHeadAnotherLaneStoppedMovesTheLaneOn`,
+`TestAStopClearsTheFailureOfTheHeadItTakes`,
+`TestAStopLeavesAnUnstagedReturnSetUnstaged`,
 `TestAByteBoundRefusalBelowEveryBoundRaisesNoFault`,
 `TestTheEvidenceStoresAreOpenedWithTheirConfiguration`,
 `TestAnUnwritableStopRecordMovesNothing`, `TestAStopRecordIsReadBack`,

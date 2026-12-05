@@ -330,7 +330,15 @@ in order, with their bytes, but are never sent, retired, archived or held
 again, and a restart reads the same state back. The device's other entries
 keep delivering. The gateway never clears a stop: the device must be
 reprovisioned, and no procedure in this document removes a stop record or
-the artifacts it covers.
+the artifacts it covers. A stop also ends any back-off, wait or hold on the
+artifacts it covers, and their lane's `last_error`.
+
+If a stop covers an artifact whose last attempt was answered but whose
+response could not be staged, that response's own authority artifacts, such
+as a `delivery_receipt`, are never staged or carried to the runtime: the
+stopped artifact is never sent again, so nothing asks for them again. This is
+a limit of the contract. The artifact's own bytes stay in stopped custody,
+and the evidence authority holds what it returned.
 
 Stopped custody has its own bounds, outside `max_items` and `max_bytes`:
 `evidence.stopped_max_items` (default 10000), `evidence.stopped_max_bytes`

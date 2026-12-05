@@ -12,7 +12,8 @@ func (w *DeliveryWorker) deliverHead(ctx context.Context) (bool, error) {
 	if !ok {
 		return false, nil
 	}
-	return w.lane(artifactLane(head)).deliverHead(ctx)
+	_, delivered, err := w.lane(artifactLane(head)).deliverHead(ctx)
+	return delivered, err
 }
 
 // recordFailure records err against the lane holding the oldest artifact as
@@ -24,7 +25,7 @@ func (w *DeliveryWorker) recordFailure(err error) {
 		return
 	}
 	l := w.lane(artifactLane(head))
-	l.scheduleBackoff(err)
+	l.scheduleBackoff(l.attempted.ID, err)
 }
 
 func artifactLane(queued QueuedArtifact) LaneKey {
