@@ -488,9 +488,12 @@ validation (`gateway-config/v2`). A terminal refusal is held in either lane:
 without a verified retention nothing is archived (`evidence-transport/v2`).
 Verified-retention archival, incidents and stopped custody are not implemented;
 their contract cases run as pinned expected failures. Lane capacity, lane head
-selection, the handoff generation and the retirement handoff's signal are each
-decided in one place (`laneShareRefusalLocked`, `deliveryLane.head`,
-`DurableQueue.handoffLocked`, `deliveryLane.retired`). A
+selection and the retirement handoff's signal are each decided in one place
+(`laneShareRefusalLocked`, `deliveryLane.head`, `deliveryLane.retired`); the
+handoffs the queue records are decided where an admission commits
+(`DurableQueue.enqueueOrFind`) and where a registration retires
+(`DurableQueue.removeLocked`), each advancing the generation through
+`DurableQueue.handoffLocked`. A
 `gateway.device_ids` entry that declares `gateway-evidence-carriage/v1` must
 be in the evidence routing domain, which refuses a control character (Cc, NUL
 among them); any other entry is held only to the `gateway.device_ids` rule

@@ -824,7 +824,6 @@ func TestRefusalPolicyVectorSequences(t *testing.T) {
 						if otherWaits && !waitUntil(func() bool { return authority.attempts(other) == otherBefore+1 }) {
 							return fmt.Sprintf("%s: the other lane was retried %d times on the handoff, want once", label, authority.attempts(other)-otherBefore)
 						}
-
 					case "handoff":
 						handOff(worker, key.Device)
 						release()
