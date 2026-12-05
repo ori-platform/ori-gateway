@@ -133,6 +133,11 @@ func TestSuppliedBrokerURLNeverReachesOutput(t *testing.T) {
 		{"userinfo aliased into a list key", "gateway:\n  broker_url: &u \"" + url + "\"\n  device_ids: *u\nprovider:\n  name: echo\n"},
 		{"userinfo as the whole gateway section", "gateway: \"" + url + "\"\nprovider:\n  name: echo\n"},
 		{"userinfo aliased into another section's integer", "gateway:\n  broker_url: &u \"" + url + "\"\n" + tail + "  timeout_ms: *u\n"},
+		{"userinfo under an explicit tag", "gateway:\n  broker_url: !!int \"" + url + "\"\n" + tail},
+		{"userinfo tagged in another section", "gateway:\n  broker_url: tcp://localhost:1883\n" + tail + "other: !!int \"" + url + "\"\n"},
+		{"userinfo aliased into a sequence key", "gateway:\n  broker_url: &u \"" + url + "\"\n" + tail + "z: {? [*u] : 1}\n"},
+		{"userinfo aliased as a repeated key", "gateway:\n  broker_url: &u \"" + url + "\"\n" + tail + "z: {*u : 1, *u : 2}\n"},
+		{"userinfo as a repeated gateway key", "gateway:\n  \"" + url + "\": 1\n  \"" + url + "\": 2\n" + tail},
 		{"a path after the port", "gateway:\n  broker_url: mqtts://broker.site.example:8883/" + canaryPath + "\n" + tail},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

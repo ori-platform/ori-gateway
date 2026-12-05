@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -491,26 +492,58 @@ func alertDeliverySecretEnv(doc *yaml.Node) string {
 	return value.Value
 }
 
-// unmarshalValue matches a decoder type error, which quotes the start of the
-// value it could not decode.
-var unmarshalValue = regexp.MustCompile(`^(.*cannot unmarshal \S+) .*( into \S+)$`)
+// yamlLine is the position a parser or decoder message starts with.
+var yamlLine = regexp.MustCompile(`^(?:yaml: )?line ([0-9]+):`)
 
-// redactDecodeError drops every value a decoder type error quotes, keeping its
-// line and types: an alias can place any value under any key, so a type error
-// could otherwise repeat part of a credential-bearing broker_url.
-func redactDecodeError(err error) error {
-	var typeErr *yaml.TypeError
-	if !errors.As(err, &typeErr) {
-		return err
+// yamlFailure refuses a file the parser or decoder could not read, naming only
+// the lines its messages start with. Their text is never repeated: it can quote
+// any value or key in the file, a credential-bearing broker_url included.
+func yamlFailure(err error) error {
+	messages := []string{err.Error()}
+	if typeErr, ok := errors.AsType[*yaml.TypeError](err); ok {
+		messages = typeErr.Errors
 	}
-	lines := make([]string, len(typeErr.Errors))
-	for i, line := range typeErr.Errors {
-		if unmarshalValue.MatchString(line) {
-			line = unmarshalValue.ReplaceAllString(line, "$1 value$2")
-		} else if strings.Contains(line, "`") {
-			line = "a value of the wrong type"
+	var lines []string
+	for _, message := range messages {
+		if m := yamlLine.FindStringSubmatch(message); m != nil && !slices.Contains(lines, m[1]) {
+			lines = append(lines, m[1])
 		}
-		lines[i] = line
 	}
-	return &yaml.TypeError{Errors: lines}
+	if len(lines) == 0 {
+		return errors.New("not a valid configuration document")
+	}
+	return fmt.Errorf("not a valid configuration document (line %s)", strings.Join(lines, ", "))
+}
+
+// checkGatewayDuplicates refuses a key the gateway section, or a section
+// nested in it, repeats: the contract refuses it when the file is parsed,
+// before any load rule. The refusal names the line, never the key.
+func checkGatewayDuplicates(doc *yaml.Node) error {
+	gateway := resolveAlias(mappingValue(documentRoot(doc), "gateway"))
+	if gateway == nil || gateway.Kind != yaml.MappingNode {
+		return nil
+	}
+	sections := []*yaml.Node{gateway}
+	for _, name := range gatewaySections {
+		if section := resolveAlias(mappingValue(gateway, name)); section != nil && section.Kind == yaml.MappingNode {
+			sections = append(sections, section)
+		}
+	}
+	for _, section := range sections {
+		seen := map[[3]string]bool{}
+		for i := 0; i+1 < len(section.Content); i += 2 {
+			key := resolveAlias(section.Content[i])
+			id := [3]string{strconv.Itoa(int(key.Kind)), key.ShortTag(), key.Value}
+			if key.Kind != yaml.ScalarNode {
+				// A key that is not a scalar is no key this file defines;
+				// rule unknown_gateway_key refuses it.
+				continue
+			}
+			if seen[id] {
+				return fmt.Errorf("the gateway section repeats a key (line %d)", section.Content[i].Line)
+			}
+			seen[id] = true
+		}
+	}
+	return nil
 }

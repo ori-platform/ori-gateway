@@ -4,6 +4,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"net/netip"
@@ -422,25 +423,33 @@ func Load(path string) (Config, error) {
 		return Config{}, fmt.Errorf("read config %q: %w", path, err)
 	}
 
-	// The file is parsed once into a node tree. Decoding it into a generic
-	// value refuses a repeated key anywhere, before any load rule; then the
+	// The file is parsed once into a node tree. A key the gateway section
+	// repeats is refused as a parse failure, before any load rule; then the
 	// gateway section's keys and types are judged as written, before decoding
-	// could coerce or drop them (gateway-config/v2 Broker connection).
+	// could coerce or drop them; then the file is decoded, which refuses a
+	// repeated key anywhere else (gateway-config/v2 Broker connection). No
+	// parser or decoder text is repeated: it can quote any value in the file,
+	// broker_url and its credentials included.
 	var doc yaml.Node
 	if err := yaml.Unmarshal(data, &doc); err != nil {
-		return Config{}, fmt.Errorf("parse config %q: %w", path, err)
+		return Config{}, fmt.Errorf("parse config %q: %w", path, yamlFailure(err))
 	}
-	var generic any
-	if err := doc.Decode(&generic); err != nil {
+	if err := checkGatewayDuplicates(&doc); err != nil {
 		return Config{}, fmt.Errorf("parse config %q: %w", path, err)
 	}
 	if err := checkGatewayShape(&doc); err != nil {
 		return Config{}, fmt.Errorf("validate config %q: %w", path, err)
 	}
+	var generic any
+	if err := doc.Decode(&generic); err != nil {
+		return Config{}, fmt.Errorf("parse config %q: %w", path, yamlFailure(err))
+	}
 	var raw fileConfig
 	if err := doc.Decode(&raw); err != nil {
-		err = nameStrictIntKey(data, redactDecodeError(err))
-		return Config{}, fmt.Errorf("parse config %q: %w", path, err)
+		if _, ok := errors.AsType[*notIntegerError](err); ok {
+			return Config{}, fmt.Errorf("parse config %q: %w", path, nameStrictIntKey(data, err))
+		}
+		return Config{}, fmt.Errorf("parse config %q: %w", path, yamlFailure(err))
 	}
 	raw.alertDeliverySecretEnv = alertDeliverySecretEnv(&doc)
 

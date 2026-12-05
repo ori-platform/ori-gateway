@@ -16,7 +16,10 @@ import (
 	"log/slog"
 	"math/big"
 	"net"
+	"os"
+	"os/exec"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -213,32 +216,49 @@ func TestTLSBrokerFailingVerificationReceivesNoConnect(t *testing.T) {
 // TestNoConnectionGoesThroughAnEnvironmentProxy: a proxy set in the
 // environment is never consulted. A plaintext loopback connection, which
 // carries the password in the clear, and a TLS one both reach the broker
-// directly, and the proxy receives nothing.
+// directly, and the proxy receives nothing. The connections are made in a
+// child process of this test binary, whose environment names the proxy: the
+// proxy setting is read once per process, so an earlier test in this one
+// could have cached it as unset.
 func TestNoConnectionGoesThroughAnEnvironmentProxy(t *testing.T) {
+	if os.Getenv(proxyProbeEnv) != "" {
+		proxyProbe(t)
+		return
+	}
 	proxyLn, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	var proxied sync.WaitGroup
-	var hits int
-	var mu sync.Mutex
+	var hits atomic.Int32
 	proxied.Go(func() {
 		for {
 			conn, err := proxyLn.Accept()
 			if err != nil {
 				return
 			}
-			mu.Lock()
-			hits++
-			mu.Unlock()
+			hits.Add(1)
 			_ = conn.Close()
 		}
 	})
 	t.Cleanup(func() { _ = proxyLn.Close(); proxied.Wait() })
-	for _, name := range []string{"ALL_PROXY", "all_proxy"} {
-		t.Setenv(name, "socks5://"+proxyLn.Addr().String())
+	proxy := "socks5://" + proxyLn.Addr().String()
+	cmd := exec.Command(os.Args[0], "-test.run=^TestNoConnectionGoesThroughAnEnvironmentProxy$", "-test.count=1")
+	cmd.Env = append(os.Environ(), proxyProbeEnv+"=1", "ALL_PROXY="+proxy, "all_proxy="+proxy)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("the connections under an environment proxy failed: %v\n%s", err, out)
 	}
+	if n := hits.Load(); n != 0 {
+		t.Fatalf("the environment proxy received %d connections", n)
+	}
+}
 
+const proxyProbeEnv = "ORI_GATEWAY_PROXY_PROBE"
+
+// proxyProbe runs in the child: it connects over plaintext and over TLS, with
+// the proxy in its environment, and fails unless both reach their broker.
+func proxyProbe(t *testing.T) {
 	plain, plainAddr := startRecordingBroker(t, nil)
 	if err := connectWith(t, Options{BrokerURL: "tcp://" + plainAddr, Username: "ori-gateway", Password: []byte("canary-broker-password")}); err != nil {
 		t.Fatalf("plaintext connect: %v", err)
@@ -250,11 +270,6 @@ func TestNoConnectionGoesThroughAnEnvironmentProxy(t *testing.T) {
 		TLS: &tls.Config{MinVersion: tls.VersionTLS12, ServerName: "127.0.0.1", RootCAs: ca.pool},
 	}); err != nil {
 		t.Fatalf("TLS connect: %v", err)
-	}
-	mu.Lock()
-	defer mu.Unlock()
-	if hits != 0 {
-		t.Fatalf("the environment proxy received %d connections", hits)
 	}
 	if len(plain.seen()) != 1 || len(secure.seen()) != 1 {
 		t.Fatal("a connection did not reach its broker directly")

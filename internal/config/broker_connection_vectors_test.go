@@ -167,7 +167,7 @@ func TestRepeatedGatewayKeyIsRefusedWhenParsed(t *testing.T) {
 	path := writeConfig(t, "gateway:\n  broker_url: tcp://u:secretpw@localhost:1883\n  broker_url: tcp://localhost:1883\n  unknown_key: x\n  device_ids: [site-a-edge-01]\nprovider:\n  name: echo\n")
 	_, err := Load(path)
 	var refusal *BrokerRuleError
-	if err == nil || errors.As(err, &refusal) || !strings.Contains(err.Error(), "already defined") {
+	if err == nil || errors.As(err, &refusal) || !strings.Contains(err.Error(), "repeats a key") {
 		t.Fatalf("err = %v, want a parse refusal of the repeated key before any broker rule", err)
 	}
 	if strings.Contains(strings.ReplaceAll(err.Error(), path, ""), "secretpw") {
@@ -200,5 +200,15 @@ func TestMergedSectionsAreJudgedAsDecoded(t *testing.T) {
 	doc := "base: &b\n  gateway: {broker_url: 1883, device_ids: [d1]}\n<<: *b\ngateway: {broker_url: tcp://localhost:1883, device_ids: [d1]}\n" + tail
 	if _, err := Load(writeConfig(t, doc)); err != nil {
 		t.Fatalf("a written gateway section lost to a merged one: %v", err)
+	}
+}
+
+// TestAnExplicitTagIsJudgedAsWritten: a broker_url tagged as another type is
+// not a string, so it is refused as wrong_type, not by the decoder.
+func TestAnExplicitTagIsJudgedAsWritten(t *testing.T) {
+	_, err := Load(writeConfig(t, "gateway:\n  broker_url: !!int \"tcp://localhost:1883\"\n  device_ids: [d1]\nprovider:\n  name: echo\n"))
+	var refusal *BrokerRuleError
+	if !errors.As(err, &refusal) || refusal.Rule != RuleWrongType {
+		t.Fatalf("err = %v, want wrong_type", err)
 	}
 }
