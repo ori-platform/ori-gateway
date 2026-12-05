@@ -10,6 +10,7 @@
     "evidence-exchange/vectors/routing-projection-v2.json": "e46fe8b8c7a6e6686eaf1ef095f831f86e4b36d8667203c464cf1e9b77e6f34b",
     "evidence-transport/vectors/ingest-auth.json": "88cd580040cecac1e6e23bbad29cd24054d42e1a70360cc22487259db3d65c70",
     "evidence-transport/vectors/refusal-policy-v2.json": "5830cdefced9d9793f9057b9a89c9f730da2901b40a01636a6b01554fd4c2f32",
+    "evidence-transport/vectors/retention-v2.json": "08e8a6806964f77887036772ccb936d740fef71426f3aaecf0b68cbd7ad6eda3",
     "gateway-api/vectors/export-rows-v2.json": "81f4102776be52e9b483441ee9298e28caf3751e6d545ce710c310b69227062a",
     "gateway-api/vectors/health-transition-baselines-v2.json": "180d83c7074616d11b4dea4fa5908829b8c9e99b07b9acda26787f5d7d1685f9",
     "gateway-api/vectors/health-transition-v2.json": "9dd7da008ace72e434bbd43093980957a7d476d6686e8d5280b12b0b8de2882f",

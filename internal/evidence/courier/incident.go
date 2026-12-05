@@ -1,0 +1,198 @@
+// Copyright 2026 Ori Nexus Systems LTD
+// SPDX-License-Identifier: Apache-2.0
+
+package courier
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strings"
+
+	"github.com/ori-platform/ori-gateway/internal/evidence/refusal"
+)
+
+// The incident archive (gateway-evidence-carriage/v1, incidents): an archived
+// refusal leaves its lane and becomes a member of exactly one incident, which
+// keeps its metadata and the digest of every distinct member, never the
+// bytes, which the authority holds. Each incident is one private file in the
+// outbound queue directory, named for its key, written atomically. Nothing is
+// ever removed from it: it grows by one digest for each distinct refusal the
+// authority retained, which the authority's per-identity allowance bounds.
+const (
+	incidentFilePrefix    = ".ori-evidence-incident-"
+	incidentRecordVersion = 1
+)
+
+// IncidentRecord is one incident: the archived refusals that share its
+// device, epoch, artifact type, refusal status and reason.
+type IncidentRecord struct {
+	V                int          `json:"v"`
+	DeviceID         string       `json:"device_id"`
+	AnchorEpochID    string       `json:"anchor_epoch_id"`
+	ArtifactType     ArtifactType `json:"artifact_type"`
+	RefusalStatus    int          `json:"refusal_status"`
+	Reason           string       `json:"reason"`
+	FirstRefusedAtMS int64        `json:"first_refused_at_ms"`
+	LastRefusedAtMS  int64        `json:"last_refused_at_ms"`
+	// Members are the distinct member digests in archive order: the first
+	// is first_digest, the last latest_digest, and their number count.
+	Members []string `json:"members"`
+}
+
+// incidentName is the file an incident's key names.
+func incidentName(deviceID, anchorEpochID string, kind ArtifactType, status int, reason string) string {
+	key, _ := json.Marshal([]any{deviceID, anchorEpochID, string(kind), status, reason})
+	sum := sha256.Sum256(key)
+	return incidentFilePrefix + hex.EncodeToString(sum[:])
+}
+
+func (r IncidentRecord) name() string {
+	return incidentName(r.DeviceID, r.AnchorEpochID, r.ArtifactType, r.RefusalStatus, r.Reason)
+}
+
+// validateIncident checks a record read back from disk.
+func validateIncident(r IncidentRecord) error {
+	switch {
+	case r.V != incidentRecordVersion:
+		return fmt.Errorf("unsupported version")
+	case r.DeviceID == "":
+		return fmt.Errorf("no device")
+	case r.AnchorEpochID != "" && !lowerHexDigest(r.AnchorEpochID, "sha256:"):
+		return fmt.Errorf("anchor_epoch_id is not a digest")
+	case !validOutboundArtifactType(r.ArtifactType):
+		return fmt.Errorf("artifact type outside the outbound vocabulary")
+	case !refusal.Archives(r.RefusalStatus, r.Reason):
+		return fmt.Errorf("refusal %d %q does not archive", r.RefusalStatus, r.Reason)
+	case len(r.Members) == 0:
+		return fmt.Errorf("no members")
+	case r.FirstRefusedAtMS <= 0 || r.LastRefusedAtMS < r.FirstRefusedAtMS:
+		return fmt.Errorf("refusal times out of order")
+	}
+	seen := make(map[string]bool, len(r.Members))
+	for _, digest := range r.Members {
+		if !lowerHexDigest(digest, "sha256:") || seen[digest] {
+			return fmt.Errorf("member digests are not distinct sha256 digests")
+		}
+		seen[digest] = true
+	}
+	return nil
+}
+
+// Archive moves the queued artifact id out of its lane into the incident its
+// verified retention names: the incident, with the artifact's digest added,
+// is committed first, and only then is the queue record, with any hold or
+// back-off of it, removed. If either step fails the record stays queued, and
+// an identical retry archives it again: a digest already a member changes
+// nothing. An archive is not a handoff, even of a registration.
+func (q *DurableQueue) Archive(id string, retained Retention) error {
+	if q == nil {
+		return fmt.Errorf("evidence: nil durable queue")
+	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	record, ok := q.entries[id]
+	if !ok {
+		return ErrArtifactNotFound
+	}
+	digest := payloadDigest(record.Payload)
+	if retained.ArtifactDigest != digest || retained.ArtifactType != record.Type || retained.DeviceID != recordDevice(record.Payload) {
+		return fmt.Errorf("evidence: retention does not name the queued artifact")
+	}
+	name := incidentName(retained.DeviceID, retained.AnchorEpochID, record.Type, retained.RefusalStatus, retained.Reason)
+	incident, exists := q.incidents[name]
+	if !exists || !slices.Contains(incident.Members, digest) {
+		now := q.now().UnixMilli()
+		next := incident
+		if !exists {
+			next = IncidentRecord{
+				V: incidentRecordVersion, DeviceID: retained.DeviceID, AnchorEpochID: retained.AnchorEpochID,
+				ArtifactType: record.Type, RefusalStatus: retained.RefusalStatus, Reason: retained.Reason,
+				FirstRefusedAtMS: now,
+			}
+		}
+		next.Members = append(slices.Clone(next.Members), digest)
+		next.LastRefusedAtMS = max(now, next.FirstRefusedAtMS)
+		encoded, err := json.Marshal(next)
+		if err != nil {
+			return fmt.Errorf("evidence: encode incident: %w", err)
+		}
+		if err := q.writeFileAtomic(name, encoded); err != nil {
+			return err
+		}
+		q.incidents[name] = next
+	}
+	err := q.removeLocked(id, false)
+	q.noteStore(err)
+	return err
+}
+
+// Incidents is every incident, ordered by first refusal time.
+func (q *DurableQueue) Incidents() []IncidentRecord {
+	if q == nil {
+		return nil
+	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	out := make([]IncidentRecord, 0, len(q.incidents))
+	for _, incident := range q.incidents {
+		incident.Members = slices.Clone(incident.Members)
+		out = append(out, incident)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].FirstRefusedAtMS == out[j].FirstRefusedAtMS {
+			return out[i].name() < out[j].name()
+		}
+		return out[i].FirstRefusedAtMS < out[j].FirstRefusedAtMS
+	})
+	return out
+}
+
+// loadIncidents reads every incident file. One that is not a private regular
+// file holding a valid incident under its own name fails the open, as a
+// corrupt queue record does.
+func (q *DurableQueue) loadIncidents(names []string) error {
+	for _, name := range names {
+		path := filepath.Join(q.dir, name)
+		info, err := os.Lstat(path)
+		if err != nil {
+			return fmt.Errorf("evidence: inspect incident record: %w", err)
+		}
+		if info.Mode()&fs.ModeSymlink != 0 || !info.Mode().IsRegular() {
+			return fmt.Errorf("evidence: incident record must be a regular file")
+		}
+		if info.Mode().Perm()&0o077 != 0 {
+			return fmt.Errorf("evidence: incident record permissions are not private")
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return fmt.Errorf("evidence: read incident record: %w", err)
+		}
+		var record IncidentRecord
+		decoder := json.NewDecoder(bytes.NewReader(raw))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&record); err != nil || decoder.Decode(&struct{}{}) != io.EOF {
+			return fmt.Errorf("evidence: corrupt incident record")
+		}
+		if err := validateIncident(record); err != nil {
+			return fmt.Errorf("evidence: invalid incident record: %w", err)
+		}
+		if record.name() != name {
+			return fmt.Errorf("evidence: incident record name does not match its key")
+		}
+		q.incidents[name] = record
+	}
+	return nil
+}
+
+func isIncidentFile(name string) bool {
+	return strings.HasPrefix(name, incidentFilePrefix)
+}

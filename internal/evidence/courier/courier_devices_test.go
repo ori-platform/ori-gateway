@@ -70,7 +70,7 @@ func (a *deviceAuthority) RoundTrip(req *http.Request) (*http.Response, error) {
 			outcome = "pending"
 		}
 	}
-	return vectorHTTPResponse(status, "json", &outcome, reason, status != http.StatusUnauthorized, false, "", digest, nil, nil), nil
+	return vectorHTTPResponse(status, "json", &outcome, reason, status != http.StatusUnauthorized, false, "", digest, nil, nil, nil), nil
 }
 
 func deviceWorker(t *testing.T, q *DurableQueue, authority http.RoundTripper, logs *syncBuffer, retry time.Duration, clocks ...*manualClock) *DeliveryWorker {
@@ -453,10 +453,10 @@ func (a *rateLimiter) RoundTrip(req *http.Request) (*http.Response, error) {
 	if refuse {
 		outcome := "pending"
 		return vectorHTTPResponse(http.StatusTooManyRequests, "json", &outcome, "rate_limited", true, false,
-			strconv.Itoa(a.retryAfterS), digest, nil, nil), nil
+			strconv.Itoa(a.retryAfterS), digest, nil, nil, nil), nil
 	}
 	outcome := "accepted"
-	return vectorHTTPResponse(http.StatusOK, "json", &outcome, "", true, false, "", digest, nil, nil), nil
+	return vectorHTTPResponse(http.StatusOK, "json", &outcome, "", true, false, "", digest, nil, nil, nil), nil
 }
 
 func (a *rateLimiter) arrivals() []time.Time {
@@ -1089,7 +1089,7 @@ func TestUnrecognisedOutcomesBackOffExponentiallyAndBounded(t *testing.T) {
 		mu.Lock()
 		at = append(at, time.Now())
 		mu.Unlock()
-		return vectorHTTPResponse(http.StatusRequestEntityTooLarge, "text", nil, "", false, false, "", "", nil, nil), nil
+		return vectorHTTPResponse(http.StatusRequestEntityTooLarge, "text", nil, "", false, false, "", "", nil, nil, nil), nil
 	})}
 	channel, err := NewHTTPChannel(HTTPChannelOptions{
 		Endpoint: fakeAuthorityURL, ClientID: "site-a-gateway",

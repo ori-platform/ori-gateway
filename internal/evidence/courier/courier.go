@@ -272,6 +272,10 @@ type DeliveryResult struct {
 	RefusalStatus      int
 	RefusalReason      string
 	AuthorityArtifacts []AuthorityArtifact
+	// Retained is the verified retention of a refused_retained response: the
+	// authority holds the refused bytes, and the entry is archived. Nil on
+	// every other response.
+	Retained *Retention
 }
 
 // EvidenceChannel is deliberately not the fleet client. Implementations own

@@ -95,7 +95,7 @@ func TestLastErrorVectors(t *testing.T) {
 				Endpoint: fakeAuthorityURL, ClientID: "site-a-gateway",
 				Secret: "evidence-ingest-secret-with-at-least-32-bytes",
 				HTTPClient: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
-					return vectorHTTPResponse(tc.Status, "json", &outcome, tc.Reason, true, false, "", digest, nil, nil), nil
+					return vectorHTTPResponse(tc.Status, "json", &outcome, tc.Reason, true, false, "", digest, nil, nil, nil), nil
 				})},
 			})
 			if err != nil {
@@ -195,7 +195,7 @@ func TestIncidentSequences(t *testing.T) {
 				Endpoint: fakeAuthorityURL, ClientID: "site-a-gateway",
 				Secret: "evidence-ingest-secret-with-at-least-32-bytes",
 				HTTPClient: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
-					return vectorHTTPResponse(step.RefusalStatus, "json", &retained, step.Reason, true, false, "", digest, nil, nil), nil
+					return vectorHTTPResponse(step.RefusalStatus, "json", &retained, step.Reason, true, false, "", digest, nil, nil, nil), nil
 				})},
 			})
 			if err != nil {

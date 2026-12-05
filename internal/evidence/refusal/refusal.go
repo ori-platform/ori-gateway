@@ -111,6 +111,20 @@ func Held(status int, reason string) bool {
 	return statusRefusalReasons[status][reason] && Policy(status, reason) == Hold
 }
 
+// Archives reports whether status and reason form a terminal refusal: a row
+// of the evidence-transport/v2 refusal policy that archives once retained
+// (400 malformed, 409 conflict, 422 bad_authenticator, binding_mismatch or
+// commissioning_digest_mismatch). Only at such a row is refused_retained
+// admitted; a 507, which holds, never archives.
+func Archives(status int, reason string) bool {
+	switch status {
+	case http.StatusBadRequest, http.StatusConflict, http.StatusUnprocessableEntity:
+		return statusRefusalReasons[status][reason] && Policy(status, reason) == Hold
+	default:
+		return false
+	}
+}
+
 // Class is what the courier does with a well-formed refusal.
 type Class int
 
@@ -146,8 +160,7 @@ const (
 //     decided by the channel before this table.
 //
 // A hold outcome holds in either lane; a terminal refusal leaves its lane only
-// by an archival on a verified retention, which the courier does not yet
-// verify.
+// by an archival on a verified retention (Archives).
 //
 // A reason outside its status's list is recorded as unrecognised and takes the
 // status's fail-closed action above. Any other status is an unrecognised

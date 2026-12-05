@@ -300,8 +300,8 @@ func (l *deliveryLane) queued() int { return l.w.queue.LenLane(l.key()) }
 // head is the only place the lane chooses what it offers next: the oldest
 // active artifact in the lane. A hold at the head of either lane holds
 // everything behind it: a terminal refusal leaves the lane only by an archival
-// on a verified retention (evidence-transport/v2, refusal policy), which this
-// courier does not yet verify, so without one it is held. It reads the
+// on a verified retention (evidence-transport/v2, refusal policy), so without
+// one it is held. It reads the
 // device's handoff generation with the head, under one queue lock.
 func (l *deliveryLane) head() (QueuedArtifact, uint64, bool) { return l.w.queue.peekLaneAt(l.key()) }
 
@@ -616,11 +616,14 @@ func (l *deliveryLane) deliverHead(ctx context.Context) (bool, error) {
 	}
 	if !result.Accepted {
 		l.setAttemptReason(refusal.RecordedReason(result.RefusalStatus, result.RefusalReason))
+		if result.Retained != nil {
+			return l.archive(queued, result)
+		}
 		if !result.Retriable {
 			if result.ReceiverState {
 				return false, errChannelReceiverState
 			}
-			l.hold(queued, result.RefusalStatus, result.RefusalReason)
+			l.hold(queued, result.RefusalStatus, result.RefusalReason, true)
 			return false, heldFailure(result.RefusalStatus)
 		}
 		return false, &channelRefusalError{
@@ -636,6 +639,31 @@ func (l *deliveryLane) deliverHead(ctx context.Context) (bool, error) {
 	l.attempts, l.attempted = 0, QueuedArtifact{}
 	l.mu.Unlock()
 	l.retired(queued)
+	return true, nil
+}
+
+// archive moves a refused head the authority verifiably retained into its
+// device's incident archive, and the lane advances past it as it would past a
+// retirement, but signals no handoff: only a 200 retiring a registration is
+// one (evidence-transport/v2, Retained refusals). If the archive cannot
+// commit, the head is held in this process only, never durably, since a hold
+// is not what the authority decided; the store failure is reported, and each
+// restart sends it once more until an archive commits.
+func (l *deliveryLane) archive(queued QueuedArtifact, result DeliveryResult) (bool, error) {
+	if err := l.w.queue.Archive(queued.ID, *result.Retained); err != nil {
+		l.hold(queued, result.RefusalStatus, result.RefusalReason, false)
+		// The error text may carry a filesystem path; it is not logged.
+		l.w.log.Error("evidence refusal archive did not commit: the refused artifact is held until a restart sends it once more",
+			"artifact_digest", payloadDigest(queued.Payload), "artifact_type", string(queued.Type),
+			"refusal_status", result.RefusalStatus, "reason", result.RefusalReason)
+		return false, heldFailure(result.RefusalStatus)
+	}
+	l.mu.Lock()
+	l.attempts, l.attempted = 0, QueuedArtifact{}
+	l.mu.Unlock()
+	l.w.log.Warn("evidence refusal archived: the evidence authority retained the refused artifact",
+		"artifact_digest", payloadDigest(queued.Payload), "artifact_type", string(queued.Type),
+		"refusal_status", result.RefusalStatus, "reason", result.RefusalReason)
 	return true, nil
 }
 
@@ -696,10 +724,11 @@ func (l *deliveryLane) setAttemptReason(reason string) {
 }
 
 // hold records a terminal refusal of the lane's head, durably beside its queue
-// record, and logs the transition into blocked once. The artifact stays queued,
-// in either lane: without a verified retention a terminal refusal is held
-// (evidence-transport/v2, refusal policy).
-func (l *deliveryLane) hold(queued QueuedArtifact, status int, reason string) {
+// record when persist is set, and logs the transition into blocked once. The
+// artifact stays queued, in either lane: without a verified retention a
+// terminal refusal is held (evidence-transport/v2, refusal policy). A head
+// whose archive did not commit is held without persist, in memory only.
+func (l *deliveryLane) hold(queued QueuedArtifact, status int, reason string, persist bool) {
 	record := HoldRecord{
 		V: holdRecordVersion, QueueRecord: queued.ID, ArtifactDigest: payloadDigest(queued.Payload),
 		ArtifactType: queued.Type, RefusalStatus: status,
@@ -720,10 +749,13 @@ func (l *deliveryLane) hold(queued QueuedArtifact, status int, reason string) {
 	l.lastError = safeFailureReason(heldFailure(record.RefusalStatus))
 	l.lastFailureAt = time.UnixMilli(record.FirstHeldAtMS)
 	l.mu.Unlock()
-	persistErr := l.w.queue.Hold(record)
-	l.mu.Lock()
-	held.persisted = persistErr == nil
-	l.mu.Unlock()
+	var persistErr error
+	if persist {
+		persistErr = l.w.queue.Hold(record)
+		l.mu.Lock()
+		held.persisted = persistErr == nil
+		l.mu.Unlock()
+	}
 	l.w.log.Error("evidence delivery blocked: the evidence authority permanently refused the queue head",
 		append(held.attrs(), "queued_behind", behind)...)
 	if persistErr != nil {

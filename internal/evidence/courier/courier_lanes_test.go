@@ -89,7 +89,7 @@ func (a *laneAuthority) RoundTrip(req *http.Request) (*http.Response, error) {
 		if r.status == http.StatusServiceUnavailable || r.status == http.StatusTooManyRequests {
 			outcome = "pending"
 		}
-		return vectorHTTPResponse(r.status, "json", &outcome, r.reason, r.status != http.StatusUnauthorized, false, "", digest, nil, nil), nil
+		return vectorHTTPResponse(r.status, "json", &outcome, r.reason, r.status != http.StatusUnauthorized, false, "", digest, nil, nil, nil), nil
 	}
 	outcome := "accepted"
 	if kind == "anchor_registration" && confirm {
@@ -109,7 +109,7 @@ func (a *laneAuthority) RoundTrip(req *http.Request) (*http.Response, error) {
 	if kind == "delivery_envelope" {
 		receipt = validReceiptBytes(routing.DeviceID, routing.LocalSeq, routing.LocalSeq)
 	}
-	return vectorHTTPResponse(http.StatusOK, "json", &outcome, "", true, false, "", digest, receipt, nil), nil
+	return vectorHTTPResponse(http.StatusOK, "json", &outcome, "", true, false, "", digest, receipt, nil, nil), nil
 }
 
 // lockedSink is an AuthoritySink safe for lanes storing concurrently.

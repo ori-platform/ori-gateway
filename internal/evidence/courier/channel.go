@@ -199,10 +199,10 @@ func (c *HTTPChannel) Deliver(ctx context.Context, artifact QueuedArtifact) (Del
 		return DeliveryResult{}, unrecognised("unsupported response version")
 	}
 	if resp.StatusCode != http.StatusOK {
-		return refusedDeliveryResult(resp, wire, artifactDigest)
+		return c.refusedDeliveryResult(resp, wire, artifact, artifactDigest)
 	}
 	// Only a 200 meeting every acceptance requirement retires an entry.
-	if wire.Outcome != "accepted" || wire.Reason != "" || wire.Retriable || wire.ArtifactDigest != artifactDigest {
+	if wire.Outcome != "accepted" || wire.Reason != "" || wire.Retriable || wire.ArtifactDigest != artifactDigest || wire.Retention != nil {
 		return DeliveryResult{}, unrecognised("malformed acceptance")
 	}
 	authority, err := decodeAuthorityArtifacts(wire.AuthorityArtifacts)
@@ -240,10 +240,31 @@ func unrecognised(detail string) error {
 // missing or unadmitted reason is recorded as unrecognised and takes the
 // status's fail-closed action. The retriable flag is never used to select a
 // well-formed refusal's class.
-func refusedDeliveryResult(resp *http.Response, wire channelResponse, artifactDigest string) (DeliveryResult, error) {
+func (c *HTTPChannel) refusedDeliveryResult(resp *http.Response, wire channelResponse, artifact QueuedArtifact, artifactDigest string) (DeliveryResult, error) {
 	recorded := refusal.RecordedReason(resp.StatusCode, wire.Reason)
 	result := DeliveryResult{
 		Accepted: false, RefusalStatus: resp.StatusCode, RefusalReason: recorded,
+	}
+	// refused_retained is admitted only at a row that archives, bound to its
+	// digest, and carrying a retention that verifies; it is read as a
+	// refusal at that row once verified. A retention on any other response,
+	// and a refused_retained that fails any of this, is an unrecognised
+	// outcome (evidence-transport/v2, Retained refusals).
+	if wire.Outcome == "refused_retained" {
+		if !refusal.Archives(resp.StatusCode, wire.Reason) || wire.ArtifactDigest != artifactDigest || wire.Retention == nil {
+			return DeliveryResult{}, unrecognised("unadmitted retained refusal")
+		}
+		retained, err := verifyRetention(wire.Retention, retentionBinding{
+			artifactDigest: artifactDigest, artifactType: artifact.Type, deviceID: recordDevice(artifact.Payload),
+			status: resp.StatusCode, reason: wire.Reason,
+		}, c.secret)
+		if err != nil {
+			return DeliveryResult{}, unrecognised("retention does not verify")
+		}
+		result.Retained = &retained
+		wire.Outcome = "refused"
+	} else if wire.Retention != nil {
+		return DeliveryResult{}, unrecognised("retention on a response that retains nothing")
 	}
 	switch resp.StatusCode {
 	case http.StatusBadRequest, http.StatusForbidden, http.StatusConflict, http.StatusUnprocessableEntity,
@@ -318,6 +339,8 @@ type channelResponse struct {
 	Reason             string                     `json:"reason"`
 	Retriable          bool                       `json:"retriable"`
 	AuthorityArtifacts []channelAuthorityArtifact `json:"authority_artifacts"`
+	// Retention is the raw retention member, nil when absent.
+	Retention json.RawMessage `json:"retention"`
 }
 
 type channelAuthorityArtifact struct {
