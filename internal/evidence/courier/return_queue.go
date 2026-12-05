@@ -28,8 +28,10 @@ type DurableAuthoritySink struct {
 	queue  *DurableQueue
 	staged *stagedLedger
 	// stageMu makes an authority artifact's ledger check, enqueue and record
-	// one step, so a copy staged on one lane cannot be retired and then
-	// queued again by the same artifact arriving on another.
+	// one step, and orders the record made before its retirement
+	// (ensureStaged) against it, so a copy staged on one lane, or recorded
+	// for retirement, cannot be retired and then queued again by the same
+	// artifact arriving on another.
 	stageMu sync.Mutex
 }
 
@@ -145,6 +147,12 @@ func (s *DurableAuthoritySink) ensureStaged(queued QueuedArtifact) error {
 	if !ok {
 		return nil
 	}
+	// Under stageMu, as Store's lookup, enqueue and record are: a Store of the
+	// same bytes that has already looked the ledger up finishes its enqueue
+	// before this record, so it finds the entry still queued and queues
+	// nothing; any later Store finds the record.
+	s.stageMu.Lock()
+	defer s.stageMu.Unlock()
 	err := s.staged.record(recordDevice(queued.Payload), newStagedKey(kind, queued.Payload))
 	s.queue.noteStore(err)
 	return err
