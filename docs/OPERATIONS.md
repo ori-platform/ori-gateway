@@ -97,10 +97,13 @@ means the device's identity is already under an identity-scoped disposition:
 more capacity does not release it, and the device needs identity replacement
 (`evidence-exchange/v2`), which starts a new lane.
 
-After a restart, a lane restored into a back-off reports `delivery_pending`
-until its next attempt names the cause again: the back-off record keeps when
-the head may next be sent, not why. A restored hold keeps its recorded status
-and reason.
+After a restart, a lane restored into a back-off is listed `backing_off` and
+degrades the gateway, but names no failure until its next attempt: the
+back-off record keeps when the head may next be sent, not why or when it
+failed. Site health's `last_error` and `last_failure_at_ms` then show the
+latest failure this process observed, or a restored hold's, or are absent;
+their absence never means delivery is clean. A restored hold keeps its
+recorded status, reason and time.
 
 A `refused_retained` response is not handled yet: it is treated as an
 unrecognised outcome, kept and backed off, never retired or discarded.
