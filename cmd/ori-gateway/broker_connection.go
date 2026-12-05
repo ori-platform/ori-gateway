@@ -6,6 +6,7 @@ package main
 import (
 	"bytes"
 	"crypto/tls"
+	"crypto/x509"
 	"fmt"
 	"os"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/ori-platform/ori-gateway/internal/broker"
 	"github.com/ori-platform/ori-gateway/internal/catrust"
 	"github.com/ori-platform/ori-gateway/internal/config"
+	"github.com/ori-platform/ori-gateway/internal/transportsec"
 )
 
 // untrimmedSecretKeys are the secret keys whose consumer uses the variable's
@@ -64,16 +66,17 @@ func resolveBrokerConnection(cfg config.Config, trustOwner int, getenv func(stri
 		conn.password = []byte(value)
 	}
 	if cfg.Gateway.Broker.TLS() {
-		tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: cfg.Gateway.Broker.Host}
+		var roots *x509.CertPool
 		if path := cfg.Gateway.TLS.CACertFile; path != "" {
 			pool, err := catrust.Load(path, trustOwner, "broker: CA bundle")
 			if err != nil {
 				return brokerConnection{}, err
 			}
 			// Only the bundle is trusted, never the platform store.
-			tlsConfig.RootCAs = pool
+			roots = pool
 		}
-		conn.tls = tlsConfig
+		// gateway.broker, under the release's transport policy.
+		conn.tls = transportsec.ClientConfig(roots, cfg.Gateway.Broker.Host)
 	}
 	return conn, nil
 }

@@ -5,12 +5,12 @@ package provider
 
 import (
 	"fmt"
-	"net/http"
 	"os"
 	"strings"
 	"time"
 
 	"github.com/ori-platform/ori-gateway/internal/config"
+	"github.com/ori-platform/ori-gateway/internal/transportsec"
 )
 
 // NewFromConfig constructs the selected Tier 3 reasoning provider.
@@ -29,9 +29,7 @@ func NewFromConfig(cfg config.ProviderConfig) (Provider, error) {
 		return NewLlamaCppProvider(LlamaCppOptions{
 			URL:           cfg.LlamaCpp.URL,
 			ModelFallback: cfg.LlamaCpp.Model,
-			HTTPClient: &http.Client{
-				Timeout: providerTimeout(cfg.TimeoutMS),
-			},
+			HTTPClient:    transportsec.NewHTTPClient(providerTimeout(cfg.TimeoutMS), nil),
 		})
 	case config.ProviderCloudLLM:
 		apiKeyEnv := strings.TrimSpace(cfg.CloudLLM.APIKeyEnv)
@@ -40,13 +38,11 @@ func NewFromConfig(cfg config.ProviderConfig) (Provider, error) {
 			return nil, fmt.Errorf("provider.cloud_llm.api_key_env %q is empty", apiKeyEnv)
 		}
 		return NewCloudLLMProvider(CloudLLMOptions{
-			Vendor:  cfg.CloudLLM.Vendor,
-			APIKey:  apiKey,
-			Model:   cfg.CloudLLM.Model,
-			BaseURL: cfg.CloudLLM.BaseURL,
-			HTTPClient: &http.Client{
-				Timeout: providerTimeout(cfg.TimeoutMS),
-			},
+			Vendor:     cfg.CloudLLM.Vendor,
+			APIKey:     apiKey,
+			Model:      cfg.CloudLLM.Model,
+			BaseURL:    cfg.CloudLLM.BaseURL,
+			HTTPClient: transportsec.NewHTTPClient(providerTimeout(cfg.TimeoutMS), nil),
 		})
 	case "":
 		return nil, fmt.Errorf("provider name must not be empty")

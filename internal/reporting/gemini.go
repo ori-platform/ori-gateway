@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/ori-platform/ori-gateway/internal/config"
+	"github.com/ori-platform/ori-gateway/internal/transportsec"
 )
 
 const (
@@ -90,7 +91,8 @@ func NewGeminiProvider(opts GeminiOptions) (*GeminiProvider, error) {
 	}
 	client := opts.HTTPClient
 	if client == nil {
-		client = &http.Client{Timeout: defaultReportHTTPTimeout}
+		// gateway.gemini, under the release's transport policy.
+		client = transportsec.NewHTTPClient(defaultReportHTTPTimeout, nil)
 	}
 	now := opts.Now
 	if now == nil {
