@@ -87,7 +87,9 @@ func nameStrictIntKey(data []byte, err error) error {
 	}
 	var doc yaml.Node
 	if yaml.Unmarshal(data, &doc) == nil {
-		if path, ok := yamlPathAt(&doc, nil, bad.line, bad.column); ok {
+		// The path is shown only when every key on it is a plain key name;
+		// otherwise the line is, since a key is text the file supplies.
+		if path, ok := yamlPathAt(&doc, nil, bad.line, bad.column); ok && plainKeyPath(path) {
 			return fmt.Errorf("%s %w", strings.Join(path, "."), bad)
 		}
 	}
@@ -117,4 +119,15 @@ func yamlPathAt(n *yaml.Node, path []string, line, column int) ([]string, bool) 
 		}
 	}
 	return nil, false
+}
+
+var plainKey = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+
+func plainKeyPath(path []string) bool {
+	for _, key := range path {
+		if !plainKey.MatchString(key) {
+			return false
+		}
+	}
+	return true
 }

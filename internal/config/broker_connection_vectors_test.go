@@ -11,6 +11,7 @@ import (
 	"maps"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ori-platform/ori-gateway/internal/specvectors"
 	"gopkg.in/yaml.v3"
@@ -210,5 +211,41 @@ func TestAnExplicitTagIsJudgedAsWritten(t *testing.T) {
 	var refusal *BrokerRuleError
 	if !errors.As(err, &refusal) || refusal.Rule != RuleWrongType {
 		t.Fatalf("err = %v, want wrong_type", err)
+	}
+}
+
+// TestMergesThatNestOrContainThemselvesAreRefusedNotFollowed: a merge cycle or
+// a deeply nested merge is refused promptly, never a crash or a hang.
+func TestMergesThatNestOrContainThemselvesAreRefusedNotFollowed(t *testing.T) {
+	var bomb strings.Builder
+	bomb.WriteString("l0: &l0 {x: 1}\n")
+	const levels = 12
+	for level := 1; level <= levels; level++ {
+		fmt.Fprintf(&bomb, "l%d: &l%d\n  <<: [", level, level)
+		for i := range 10 {
+			if i > 0 {
+				bomb.WriteString(", ")
+			}
+			fmt.Fprintf(&bomb, "*l%d", level-1)
+		}
+		bomb.WriteString("]\n")
+	}
+	fmt.Fprintf(&bomb, "<<: *l%d\nprovider:\n  name: echo\n", levels)
+	for name, document := range map[string]string{
+		"a merge that contains itself": "a: &a\n  x: 1\n  <<: *a\n<<: *a\nprovider:\n  name: echo\n",
+		"merges nested ten wide":       bomb.String(),
+	} {
+		t.Run(name, func(t *testing.T) {
+			done := make(chan error, 1)
+			go func() { _, err := Load(writeConfig(t, document)); done <- err }()
+			select {
+			case err := <-done:
+				if err == nil {
+					t.Fatal("loaded")
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("the load did not end within 5 s")
+			}
+		})
 	}
 }

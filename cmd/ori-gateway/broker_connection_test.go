@@ -138,6 +138,7 @@ func TestSuppliedBrokerURLNeverReachesOutput(t *testing.T) {
 		{"userinfo aliased into a sequence key", "gateway:\n  broker_url: &u \"" + url + "\"\n" + tail + "z: {? [*u] : 1}\n"},
 		{"userinfo aliased as a repeated key", "gateway:\n  broker_url: &u \"" + url + "\"\n" + tail + "z: {*u : 1, *u : 2}\n"},
 		{"userinfo as a repeated gateway key", "gateway:\n  \"" + url + "\": 1\n  \"" + url + "\": 2\n" + tail},
+		{"userinfo as a key on a refused integer's path", "junk: {\"" + url + "\": &v notint}\ngateway:\n  broker_url: tcp://localhost:1883\n  heartbeat_interval_s: *v\n" + tail},
 		{"a path after the port", "gateway:\n  broker_url: mqtts://broker.site.example:8883/" + canaryPath + "\n" + tail},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

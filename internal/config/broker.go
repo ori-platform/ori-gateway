@@ -197,11 +197,19 @@ func documentRoot(doc *yaml.Node) *yaml.Node {
 // mappingValue returns the value under key in a mapping node, or nil, as the
 // decoder reads it: a key written in the mapping wins, then the mappings its
 // merge keys ("<<") supply, in order. The value judged is the value decoded.
+// It runs before the decoder's own alias guards, so each mapping is visited at
+// most once per lookup: a merge that contains itself ends, and nested merges
+// cost no more than the nodes they hold.
 func mappingValue(mapping *yaml.Node, key string) *yaml.Node {
+	return mergedValue(mapping, key, map[*yaml.Node]bool{})
+}
+
+func mergedValue(mapping *yaml.Node, key string, visited map[*yaml.Node]bool) *yaml.Node {
 	mapping = resolveAlias(mapping)
-	if mapping == nil || mapping.Kind != yaml.MappingNode {
+	if mapping == nil || mapping.Kind != yaml.MappingNode || visited[mapping] {
 		return nil
 	}
+	visited[mapping] = true
 	var merges []*yaml.Node
 	for i := 0; i+1 < len(mapping.Content); i += 2 {
 		k := resolveAlias(mapping.Content[i])
@@ -223,7 +231,7 @@ func mappingValue(mapping *yaml.Node, key string) *yaml.Node {
 			sources = merge.Content
 		}
 		for _, source := range sources {
-			if value := mappingValue(source, key); value != nil {
+			if value := mergedValue(source, key, visited); value != nil {
 				return value
 			}
 		}
