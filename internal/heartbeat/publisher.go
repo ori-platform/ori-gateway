@@ -50,6 +50,7 @@ type Publisher struct {
 	webhook      func() *contracts.WebhookBridgePosture
 	signingClock *mqttauth.SigningClock
 	posture      func() bool
+	retained     func() bool
 
 	mu            sync.Mutex
 	everPublished bool
@@ -77,6 +78,11 @@ type Options struct {
 	// unavailable; while it is, the heartbeat reports degraded. Nil when no
 	// posture key is pinned.
 	PostureStoreUnavailable func() bool
+	// RetainedCriticalStoreUnavailable reports whether the retained-critical
+	// store is unreadable or unwritten; while it is, the heartbeat reports
+	// degraded (gateway-config/v2 The retained-critical store). Nil reads as
+	// available.
+	RetainedCriticalStoreUnavailable func() bool
 }
 
 // NewPublisher constructs a supervised heartbeat publisher.
@@ -139,6 +145,7 @@ func NewPublisher(publish PublishFunc, prov ProviderStatus, sim SIMStatus, opts 
 		webhook:      opts.WebhookBridge,
 		signingClock: signingClock,
 		posture:      opts.PostureStoreUnavailable,
+		retained:     opts.RetainedCriticalStoreUnavailable,
 	}, nil
 }
 
@@ -313,6 +320,11 @@ func (p *Publisher) status(ctx context.Context) string {
 	// An unavailable posture store is reported, never waited on
 	// (gateway-config/v2 The posture store).
 	if p.posture != nil && p.posture() {
+		return StatusDegraded
+	}
+	// So is an unavailable retained-critical store (gateway-config/v2 The
+	// retained-critical store).
+	if p.retained != nil && p.retained() {
 		return StatusDegraded
 	}
 	if !everPublished {

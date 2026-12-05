@@ -5,8 +5,10 @@ gateway:
   heartbeat_interval_s: 30 # an integer from 1 to 30; anything else is refused at load
   # The gateway's own durable state: the mark of the clock it signs every
   # envelope outside evidence forwarding from, so a restart never repeats a
-  # signing time, and the posture store of runtime-posture/v1. Required when
-  # auth.enabled is true or a posture key is pinned. Provision it
+  # signing time, the posture store of runtime-posture/v1, and the
+  # retained-critical store, which keeps a silent critical node critical
+  # across a restart. Required in every configuration, on persistent storage
+  # local to the gateway's host (not NFS). Provision it
   # private to the gateway's user
   # (install -d -m 0700 -o <user> -g <group> /var/lib/ori-gateway/state), or
   # let the gateway create it; it must not be, contain or sit inside an
@@ -164,8 +166,8 @@ site_health:
 # The Ed25519 key each runtime signs its runtime-posture/v1 record under,
 # pinned per configured device and learned from nowhere else. Read it at the
 # runtime device through its operator socket's runtime_device_key operation.
-# A device with no pin reads unknown(no_pinned_key) in site health. A pin
-# requires gateway.state_directory.
+# A device with no pin reads unknown(no_pinned_key) in site health. Its
+# held posture state lives in gateway.state_directory.
 posture:
   runtime_keys: {}
   #   ori-edge-site-a-01: "ed25519:<canonical padded Base64 of the 32-byte key>"

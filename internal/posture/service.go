@@ -274,6 +274,10 @@ func (s *Service) Run(ctx context.Context) error {
 	s.running = true
 	next()
 	s.mu.Unlock()
+	// done is the run's cancellation, taken once: after it fires with a
+	// store operation outstanding the loop stops selecting on it, so a closed
+	// channel never keeps the loop spinning while the operation finishes.
+	done := ctx.Done()
 	for {
 		s.mu.Lock()
 		stopping := s.stopping
@@ -285,10 +289,11 @@ func (s *Service) Run(ctx context.Context) error {
 		case <-s.wake:
 			// The loop's head sees the stop and goes idle once nothing is
 			// outstanding.
-		case <-ctx.Done():
+		case <-done:
 			if !writing && !reading {
 				return ctx.Err()
 			}
+			done = nil
 			s.mu.Lock()
 			s.stopping = true
 			s.mu.Unlock()

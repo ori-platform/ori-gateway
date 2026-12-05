@@ -23,6 +23,7 @@ func TestDeviceCarriageActivatesTheVersionedRulesOnlyWhenDeclared(t *testing.T) 
 	const site = `
 gateway:
   broker_url: "tcp://localhost:1883"
+  state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01", "dev 02"]
 provider:
   name: echo
@@ -99,6 +100,7 @@ func TestTimingKeysAreConsumedOnlyWhenDeclared(t *testing.T) {
 	const site = `
 gateway:
   broker_url: "tcp://localhost:1883"
+  state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
 provider:
   name: echo

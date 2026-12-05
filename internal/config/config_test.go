@@ -25,6 +25,7 @@ func TestLoadValidConfig(t *testing.T) {
 	path := writeConfig(t, `
 gateway:
   broker_url: "tcp://localhost:1883"
+  state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
   heartbeat_interval_s: 30
 provider:
@@ -52,6 +53,7 @@ func TestLoadMissingBrokerURL(t *testing.T) {
 	path := writeConfig(t, `
 gateway:
   broker_url: ""
+  state_directory: "/var/lib/ori-gateway/state"
 provider:
   name: echo
 `)
@@ -69,6 +71,7 @@ func TestLoadUnknownProvider(t *testing.T) {
 	path := writeConfig(t, `
 gateway:
   broker_url: "tcp://localhost:1883"
+  state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
 provider:
   name: bogus
@@ -91,6 +94,7 @@ func TestEvidenceBackoffRequiresBoundAtLeastBaseAtLeastInterval(t *testing.T) {
 	base := `
 gateway:
   broker_url: "tcp://localhost:1883"
+  state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01", "dev-02"]
 provider:
   name: echo
@@ -148,6 +152,7 @@ func TestEvidenceStoreProbeIntervalIsBoundedAtLoad(t *testing.T) {
 	base := `
 gateway:
   broker_url: "tcp://localhost:1883"
+  state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
 provider:
   name: echo
@@ -200,6 +205,7 @@ func TestEvidenceConfigRequiresSeparatedAbsoluteQueuesAndCredentialEnvNames(t *t
 	base := `
 gateway:
   broker_url: "tcp://localhost:1883"
+  state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
 provider:
   name: echo
@@ -243,6 +249,7 @@ func TestEvidenceAuthorityCAFileMustBeAbsoluteAndClean(t *testing.T) {
 	base := `
 gateway:
   broker_url: "tcp://localhost:1883"
+  state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
 provider:
   name: echo
@@ -290,6 +297,7 @@ func TestLlamaCppProviderRequiresURLWhenSelected(t *testing.T) {
 	path := writeConfig(t, `
 gateway:
   broker_url: "tcp://localhost:1883"
+  state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
 provider:
   name: llama_cpp
@@ -310,6 +318,7 @@ func TestLlamaCppProviderLoadsWithURL(t *testing.T) {
 	path := writeConfig(t, `
 gateway:
   broker_url: "tcp://localhost:1883"
+  state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
 provider:
   name: llama_cpp
@@ -338,6 +347,7 @@ func TestDefaults(t *testing.T) {
 	path := writeConfig(t, `
 gateway:
   broker_url: "tcp://localhost:1883"
+  state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
 provider:
   name: echo
@@ -412,6 +422,7 @@ func TestGatewayAuthSecretEnvRejectsWhitespace(t *testing.T) {
 	path := writeConfig(t, `
 gateway:
   broker_url: "tcp://localhost:1883"
+  state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
   auth:
     enabled: true
@@ -439,6 +450,7 @@ func TestLoadInvalidHeartbeatInterval(t *testing.T) {
 			content: `
 gateway:
   broker_url: "tcp://localhost:1883"
+  state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
   heartbeat_interval_s: 0
 provider:
@@ -451,6 +463,7 @@ provider:
 			content: `
 gateway:
   broker_url: "tcp://localhost:1883"
+  state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
   heartbeat_interval_s: -1
 provider:
@@ -469,6 +482,7 @@ provider:
 			content: `
 gateway:
   broker_url: "tcp://localhost:1883"
+  state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
   heartbeat_interval_s: ` + value + `
 provider:
@@ -503,7 +517,7 @@ func TestLoadHeartbeatIntervalBounds(t *testing.T) {
 		{"  heartbeat_interval_s: 30\n", 30},
 		{"", DefaultHeartbeatIntervalS},
 	} {
-		cfg, err := Load(writeConfig(t, "gateway:\n  broker_url: \"tcp://localhost:1883\"\n  device_ids: [\"dev-01\"]\n"+tc.line+"provider:\n  name: echo\n  timeout_ms: 10000\n"))
+		cfg, err := Load(writeConfig(t, "gateway:\n  broker_url: \"tcp://localhost:1883\"\n  state_directory: \"/var/lib/ori-gateway/state\"\n  device_ids: [\"dev-01\"]\n"+tc.line+"provider:\n  name: echo\n  timeout_ms: 10000\n"))
 		if err != nil {
 			t.Fatalf("%q: %v", tc.line, err)
 		}
@@ -517,6 +531,7 @@ func TestLoadInvalidProviderTimeout(t *testing.T) {
 	path := writeConfig(t, `
 gateway:
   broker_url: "tcp://localhost:1883"
+  state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
 provider:
   name: echo
@@ -536,6 +551,7 @@ func TestSIMDisabledNoModemRequired(t *testing.T) {
 	path := writeConfig(t, `
 gateway:
   broker_url: "tcp://localhost:1883"
+  state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
 provider:
   name: echo
@@ -553,6 +569,7 @@ func TestFleetDisabledNoCloudURL(t *testing.T) {
 	path := writeConfig(t, `
 gateway:
   broker_url: "tcp://localhost:1883"
+  state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
 provider:
   name: echo
@@ -570,6 +587,7 @@ func TestSIMEnabledRequiresModemPath(t *testing.T) {
 	path := writeConfig(t, `
 gateway:
   broker_url: "tcp://localhost:1883"
+  state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
 provider:
   name: echo
@@ -591,6 +609,7 @@ func TestFleetEnabledRequiresCloudURL(t *testing.T) {
 	path := writeConfig(t, `
 gateway:
   broker_url: "tcp://localhost:1883"
+  state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
 provider:
   name: echo
@@ -612,6 +631,7 @@ func TestUnknownTopLevelKeyIgnored(t *testing.T) {
 	path := writeConfig(t, `
 gateway:
   broker_url: "tcp://localhost:1883"
+  state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
 provider:
   name: echo
@@ -642,6 +662,7 @@ func TestReportingConfigDefaultsDisabled(t *testing.T) {
 	path := writeConfig(t, `
 gateway:
   broker_url: "tcp://localhost:1883"
+  state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
 provider:
   name: echo
@@ -671,6 +692,7 @@ func TestWeeklyReportRequiresProviderConfigWhenEnabled(t *testing.T) {
 	base := `
 gateway:
   broker_url: "tcp://localhost:1883"
+  state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
 provider:
   name: echo
@@ -705,6 +727,7 @@ reporting:
 	path = writeConfig(t, `
 gateway:
   broker_url: "tcp://localhost:1883"
+  state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
 provider:
   name: echo
@@ -734,6 +757,7 @@ func TestTierCEnrichmentRequiresProviderConfigWhenEnabled(t *testing.T) {
 	path := writeConfig(t, `
 gateway:
   broker_url: "tcp://localhost:1883"
+  state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
 provider:
   name: echo
@@ -756,6 +780,7 @@ reporting:
 	path = writeConfig(t, `
 gateway:
   broker_url: "tcp://localhost:1883"
+  state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
 provider:
   name: echo
@@ -780,6 +805,7 @@ func TestReportingProviderDoesNotAffectReasoningProvider(t *testing.T) {
 	path := writeConfig(t, `
 gateway:
   broker_url: "tcp://localhost:1883"
+  state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
 provider:
   name: echo
@@ -813,6 +839,7 @@ func TestWeeklyReportRequiresReportScope(t *testing.T) {
 	base := `
 gateway:
   broker_url: "tcp://localhost:1883"
+  state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
 provider:
   name: echo
@@ -867,6 +894,7 @@ func TestWeeklyReportRejectsInvalidSchedule(t *testing.T) {
 			content: `
 gateway:
   broker_url: "tcp://localhost:1883"
+  state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
 provider:
   name: echo
@@ -887,6 +915,7 @@ reporting:
 			content: `
 gateway:
   broker_url: "tcp://localhost:1883"
+  state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
 provider:
   name: echo
@@ -908,6 +937,7 @@ reporting:
 			content: `
 gateway:
   broker_url: "tcp://localhost:1883"
+  state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
 provider:
   name: echo
@@ -943,6 +973,7 @@ func TestReportingRejectsUnknownProviderEvenWhenDisabled(t *testing.T) {
 	path := writeConfig(t, `
 gateway:
   broker_url: "tcp://localhost:1883"
+  state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
 provider:
   name: echo
@@ -967,6 +998,7 @@ func TestCloudLLMProviderRequiresProviderConfigWhenSelected(t *testing.T) {
 	path := writeConfig(t, `
 gateway:
   broker_url: "tcp://localhost:1883"
+  state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
 provider:
   name: cloud_llm
@@ -986,6 +1018,7 @@ provider:
 	path = writeConfig(t, `
 gateway:
   broker_url: "tcp://localhost:1883"
+  state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
 provider:
   name: cloud_llm
@@ -1019,6 +1052,7 @@ func TestCloudLLMProviderSupportsSwappableVendors(t *testing.T) {
 			path := writeConfig(t, `
 gateway:
   broker_url: "tcp://localhost:1883"
+  state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
 provider:
   name: cloud_llm
@@ -1042,6 +1076,7 @@ func TestCloudLLMOpenAICompatibleRequiresBaseURL(t *testing.T) {
 	path := writeConfig(t, `
 gateway:
   broker_url: "tcp://localhost:1883"
+  state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
 provider:
   name: cloud_llm
@@ -1064,6 +1099,7 @@ func TestCloudLLMRejectsUnknownVendor(t *testing.T) {
 	path := writeConfig(t, `
 gateway:
   broker_url: "tcp://localhost:1883"
+  state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
 provider:
   name: cloud_llm
@@ -1086,6 +1122,7 @@ func TestCloudLLMAPIKeyEnvMustBeEnvVarName(t *testing.T) {
 	path := writeConfig(t, `
 gateway:
   broker_url: "tcp://localhost:1883"
+  state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
 provider:
   name: cloud_llm
@@ -1108,6 +1145,7 @@ func TestReportingAPIKeyEnvMustBeEnvVarName(t *testing.T) {
 	path := writeConfig(t, `
 gateway:
   broker_url: "tcp://localhost:1883"
+  state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
 provider:
   name: echo
@@ -1133,6 +1171,7 @@ func TestGatewayDeviceIDsRequired(t *testing.T) {
 	path := writeConfig(t, `
 gateway:
   broker_url: "tcp://localhost:1883"
+  state_directory: "/var/lib/ori-gateway/state"
 provider:
   name: echo
 `)
@@ -1153,6 +1192,7 @@ func TestGatewayDeviceIDsRejectMQTTAndAuthDelimiters(t *testing.T) {
 			path := writeConfig(t, `
 gateway:
   broker_url: "tcp://localhost:1883"
+  state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["`+deviceID+`"]
 provider:
   name: echo
@@ -1173,6 +1213,7 @@ func TestCloudLLMProviderIgnoresReportingConfig(t *testing.T) {
 	path := writeConfig(t, `
 gateway:
   broker_url: "tcp://localhost:1883"
+  state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
 provider:
   name: cloud_llm
@@ -1212,6 +1253,7 @@ func TestWebhookBridgeDefaultsDisabled(t *testing.T) {
 	path := writeConfig(t, `
 gateway:
   broker_url: "tcp://localhost:1883"
+  state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
 provider:
   name: echo
@@ -1235,6 +1277,7 @@ func TestWebhookBridgeLoadsWhenEnabled(t *testing.T) {
 	path := writeConfig(t, `
 gateway:
   broker_url: "tcp://localhost:1883"
+  state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
 provider:
   name: echo
@@ -1270,6 +1313,7 @@ func TestWebhookBridgeRejectsInvalidConfig(t *testing.T) {
 	base := `
 gateway:
   broker_url: "tcp://localhost:1883"
+  state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
 provider:
   name: echo
@@ -1393,6 +1437,7 @@ func TestWebhookBridgeNonLoopbackAcceptsProviderCIDR(t *testing.T) {
 	path := writeConfig(t, `
 gateway:
   broker_url: "tcp://localhost:1883"
+  state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
 provider:
   name: echo
@@ -1446,6 +1491,7 @@ func TestGatewayEncryptionRequiresAuth(t *testing.T) {
 	path := writeConfig(t, `
 gateway:
   broker_url: "tcp://localhost:1883"
+  state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
   encryption:
     enabled: true
@@ -1463,6 +1509,7 @@ func TestGatewayPreviousSecretEnvRejectsWhitespace(t *testing.T) {
 	path := writeConfig(t, `
 gateway:
   broker_url: "tcp://localhost:1883"
+  state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
   auth:
     enabled: true
@@ -1529,6 +1576,7 @@ func TestDeviceIDsMustBeInTheEvidenceRoutingDomain(t *testing.T) {
 				path := writeConfig(t, fmt.Sprintf(`
 gateway:
   broker_url: "tcp://localhost:1883"
+  state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-00", "%s"]
 provider:
   name: echo
@@ -1589,7 +1637,7 @@ evidence:
 	for _, c := range []struct {
 		name, state, extra, wantErr string
 	}{
-		{"required when signing", "", "", "gateway.state_directory is required"},
+		{"required when signing", "", "", "gateway.state_directory is required when gateway.auth.enabled is true"},
 		{"absolute", `state_directory: "state"`, "", "must be an absolute path"},
 		{"the outbound queue itself", `state_directory: "/var/lib/ori-gateway/evidence-outbound"`, evidence, "separate from the evidence queue"},
 		{"inside the return queue", `state_directory: "/var/lib/ori-gateway/evidence-returned/state"`, evidence, "separate from the evidence queue"},

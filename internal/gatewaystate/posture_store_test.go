@@ -11,62 +11,110 @@ import (
 	"testing"
 )
 
-func acquirePosture(t *testing.T) (*Owner, *PostureStore, string) {
-	t.Helper()
+// storeFile is a store in the state directory: the posture store and the
+// retained-critical store share the posture store's storage rules
+// (gateway-config/v2 The retained-critical store), so every test here runs
+// against both.
+type storeFile interface {
+	Read() ([]byte, error)
+	Write([]byte) error
+}
+
+var storeFiles = []struct {
+	name string
+	file string
+	open func(*Owner) storeFile
+}{
+	{"posture", postureName, func(o *Owner) storeFile { return o.PostureStore() }},
+	{"retained-critical", retainedCriticalName, func(o *Owner) storeFile { return o.RetainedCriticalStore() }},
+}
+
+// forEachStore runs test against each store file, in a state directory of its
+// own held under the run's lock.
+func forEachStore(t *testing.T, test func(t *testing.T, store storeFile, dir, file string)) {
+	for _, s := range storeFiles {
+		t.Run(s.name, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "state")
+			owner, err := Acquire(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = owner.Close() })
+			test(t, s.open(owner), dir, s.file)
+		})
+	}
+}
+
+// TestAStoreThatDoesNotExistHoldsNoState: a missing store reads as nil,
+// which its reader takes as no state, not as an unreadable store.
+func TestAStoreThatDoesNotExistHoldsNoState(t *testing.T) {
+	forEachStore(t, func(t *testing.T, store storeFile, _, _ string) {
+		data, err := store.Read()
+		if err != nil || data != nil {
+			t.Fatalf("Read = %q, %v; want nil, nil", data, err)
+		}
+	})
+}
+
+// TestAStoreWriteIsReadBackAndLeavesNoStagedFile writes through a staged file
+// renamed over the store, private to the gateway's user.
+func TestAStoreWriteIsReadBackAndLeavesNoStagedFile(t *testing.T) {
+	forEachStore(t, func(t *testing.T, store storeFile, dir, file string) {
+		for _, body := range [][]byte{[]byte(`{"v":1,"entries":[]}`), []byte(`{"v":1,"entries":[{"x":1}]}`)} {
+			if err := store.Write(body); err != nil {
+				t.Fatal(err)
+			}
+			got, err := store.Read()
+			if err != nil || !bytes.Equal(got, body) {
+				t.Fatalf("Read = %q, %v; want %q", got, err, body)
+			}
+		}
+		info, err := os.Stat(filepath.Join(dir, file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != 0o600 {
+			t.Fatalf("store mode %v, want 0600", info.Mode().Perm())
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, entry := range entries {
+			if strings.HasPrefix(entry.Name(), file+".") {
+				t.Fatalf("staged file %s left behind", entry.Name())
+			}
+		}
+	})
+}
+
+// TestTheTwoStoresAreSeparateFiles: a write of one store never reaches the
+// other's file.
+func TestTheTwoStoresAreSeparateFiles(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "state")
 	owner, err := Acquire(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = owner.Close() })
-	return owner, owner.PostureStore(), dir
-}
-
-// TestAPostureStoreThatDoesNotExistHoldsNoState: a missing store reads as
-// nil, which the receiver takes as no state, not as an unreadable store.
-func TestAPostureStoreThatDoesNotExistHoldsNoState(t *testing.T) {
-	_, store, _ := acquirePosture(t)
-	data, err := store.Read()
-	if err != nil || data != nil {
-		t.Fatalf("Read = %q, %v; want nil, nil", data, err)
-	}
-}
-
-// TestAPostureStoreWriteIsReadBackAndLeavesNoStagedFile writes through a
-// staged file renamed over the store, private to the gateway's user.
-func TestAPostureStoreWriteIsReadBackAndLeavesNoStagedFile(t *testing.T) {
-	_, store, dir := acquirePosture(t)
-	for _, body := range [][]byte{[]byte(`{"v":1,"entries":[]}`), []byte(`{"v":1,"entries":[{"x":1}]}`)} {
-		if err := store.Write(body); err != nil {
-			t.Fatal(err)
-		}
-		got, err := store.Read()
-		if err != nil || !bytes.Equal(got, body) {
-			t.Fatalf("Read = %q, %v; want %q", got, err, body)
-		}
-	}
-	info, err := os.Stat(filepath.Join(dir, postureName))
-	if err != nil {
+	defer owner.Close()
+	if err := owner.RetainedCriticalStore().Write([]byte("retained")); err != nil {
 		t.Fatal(err)
 	}
-	if info.Mode().Perm() != 0o600 {
-		t.Fatalf("store mode %v, want 0600", info.Mode().Perm())
+	if data, err := owner.PostureStore().Read(); err != nil || data != nil {
+		t.Fatalf("posture store after a retained-critical write: %q, %v", data, err)
 	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
+	if err := owner.PostureStore().Write([]byte("posture")); err != nil {
 		t.Fatal(err)
 	}
-	for _, entry := range entries {
-		if strings.HasPrefix(entry.Name(), postureName+".") {
-			t.Fatalf("staged file %s left behind", entry.Name())
-		}
+	if data, err := owner.RetainedCriticalStore().Read(); err != nil || string(data) != "retained" {
+		t.Fatalf("retained-critical store after a posture write: %q, %v", data, err)
 	}
 }
 
-// TestAPostureStoreThatIsNotARegularFileIsUnavailable: a symbolic link, even
-// to a readable store, a directory and a FIFO are each refused without being
+// TestAStoreThatIsNotARegularFileIsUnavailable: a symbolic link, even to a
+// readable store, a directory and a FIFO are each refused without being
 // opened through.
-func TestAPostureStoreThatIsNotARegularFileIsUnavailable(t *testing.T) {
+func TestAStoreThatIsNotARegularFileIsUnavailable(t *testing.T) {
 	cases := map[string]func(t *testing.T, path string){
 		"symlink": func(t *testing.T, path string) {
 			target := filepath.Join(t.TempDir(), "elsewhere")
@@ -90,36 +138,38 @@ func TestAPostureStoreThatIsNotARegularFileIsUnavailable(t *testing.T) {
 	}
 	for name, make := range cases {
 		t.Run(name, func(t *testing.T) {
-			_, store, dir := acquirePosture(t)
-			make(t, filepath.Join(dir, postureName))
-			if data, err := store.Read(); err == nil {
-				t.Fatalf("Read = %q, nil; want an error", data)
-			}
+			forEachStore(t, func(t *testing.T, store storeFile, dir, file string) {
+				make(t, filepath.Join(dir, file))
+				if data, err := store.Read(); err == nil {
+					t.Fatalf("Read = %q, nil; want an error", data)
+				}
+			})
 		})
 	}
 }
 
-// TestAPostureStoreOverItsBoundIsUnavailable reads at most one byte past the
+// TestAStoreOverItsBoundIsUnavailable reads at most one byte past the
 // 16,777,216-byte bound, and refuses a store longer than it; a write that
 // would exceed it fails and leaves the store as it was.
-func TestAPostureStoreOverItsBoundIsUnavailable(t *testing.T) {
-	_, store, dir := acquirePosture(t)
-	if err := os.WriteFile(filepath.Join(dir, postureName), make([]byte, PostureMaxBytes+1), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.Read(); err == nil {
-		t.Fatal("a store over its bound was read")
-	}
-	if err := os.WriteFile(filepath.Join(dir, postureName), make([]byte, PostureMaxBytes), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if data, err := store.Read(); err != nil || len(data) != PostureMaxBytes {
-		t.Fatalf("a store at its bound: %d bytes, %v", len(data), err)
-	}
-	if err := store.Write(make([]byte, PostureMaxBytes+1)); err == nil {
-		t.Fatal("a write over the bound succeeded")
-	}
-	if data, err := store.Read(); err != nil || len(data) != PostureMaxBytes {
-		t.Fatalf("a refused write changed the store: %d bytes, %v", len(data), err)
-	}
+func TestAStoreOverItsBoundIsUnavailable(t *testing.T) {
+	forEachStore(t, func(t *testing.T, store storeFile, dir, file string) {
+		if err := os.WriteFile(filepath.Join(dir, file), make([]byte, PostureMaxBytes+1), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.Read(); err == nil {
+			t.Fatal("a store over its bound was read")
+		}
+		if err := os.WriteFile(filepath.Join(dir, file), make([]byte, PostureMaxBytes), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if data, err := store.Read(); err != nil || len(data) != PostureMaxBytes {
+			t.Fatalf("a store at its bound: %d bytes, %v", len(data), err)
+		}
+		if err := store.Write(make([]byte, PostureMaxBytes+1)); err == nil {
+			t.Fatal("a write over the bound succeeded")
+		}
+		if data, err := store.Read(); err != nil || len(data) != PostureMaxBytes {
+			t.Fatalf("a refused write changed the store: %d bytes, %v", len(data), err)
+		}
+	})
 }

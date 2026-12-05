@@ -4,7 +4,8 @@
 // Package gatewaystate owns the gateway's own durable state directory,
 // gateway.state_directory (gateway-config/v2). It holds the mark of the clock
 // the gateway's message envelopes are signed from, independent of evidence
-// forwarding, and the posture store of runtime-posture/v1. It confers no
+// forwarding, the posture store of runtime-posture/v1, and the
+// retained-critical store of gateway-api/v2 Site Health. It confers no
 // authority, and any further state kept here needs its own contract and
 // reason.
 package gatewaystate
@@ -31,6 +32,9 @@ const (
 	markName   = ".ori-signed-at-messages"
 	// postureName is the posture store (gateway-config/v2 The posture store).
 	postureName = ".ori-runtime-posture-v1"
+	// retainedCriticalName is the retained-critical store (gateway-config/v2
+	// The retained-critical store), bounded as the posture store is.
+	retainedCriticalName = ".ori-retained-critical-v1"
 	// PostureMaxBytes is the longest posture store: a longer one is
 	// unavailable, decided by reading at most one byte more, and a write that
 	// would make it longer fails.
@@ -342,35 +346,72 @@ func (o *Owner) PostureStore() *PostureStore { return &PostureStore{dir: o.dir} 
 // that is not a regular file, is longer than the bound or cannot be read is
 // an error, and the store is then unavailable.
 func (s *PostureStore) Read() ([]byte, error) {
-	path := filepath.Join(s.dir, postureName)
-	info, err := os.Lstat(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("read posture store: %w", err)
-	}
-	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("posture store is not a regular file")
-	}
-	body, err := readAtMost(path, PostureMaxBytes+1)
-	if err != nil {
-		return nil, fmt.Errorf("read posture store: %w", err)
-	}
-	if len(body) > PostureMaxBytes {
-		return nil, fmt.Errorf("posture store is longer than %d bytes", PostureMaxBytes)
-	}
-	return []byte(body), nil
+	return readStore(s.dir, postureName, "posture store")
 }
 
 // Write durably replaces the store with data through a staged file in the
 // state directory, renamed over it, the directory then synced.
 func (s *PostureStore) Write(data []byte) error {
-	if len(data) > PostureMaxBytes {
-		return fmt.Errorf("posture store write of %d bytes is over %d", len(data), PostureMaxBytes)
+	return writeStore(s.dir, postureName, "posture store", data)
+}
+
+// RetainedCriticalStore is the retained-critical store file in the state
+// directory (gateway-config/v2 The retained-critical store). It is read and
+// written under the posture store's storage rules, with its own file and
+// staged files, only under the run's exclusive lock and by one caller at a
+// time; its encoding is the site package's.
+type RetainedCriticalStore struct{ dir string }
+
+// RetainedCriticalStore returns the run's retained-critical store.
+func (o *Owner) RetainedCriticalStore() *RetainedCriticalStore {
+	return &RetainedCriticalStore{dir: o.dir}
+}
+
+// Read returns the store's bytes, or nil when it does not exist, under the
+// rules PostureStore.Read follows.
+func (s *RetainedCriticalStore) Read() ([]byte, error) {
+	return readStore(s.dir, retainedCriticalName, "retained-critical store")
+}
+
+// Write durably replaces the store with data, as PostureStore.Write does.
+func (s *RetainedCriticalStore) Write(data []byte) error {
+	return writeStore(s.dir, retainedCriticalName, "retained-critical store", data)
+}
+
+// readStore reads a store file under the posture store's storage rules: never
+// through a symbolic link, only a regular file, and at most one byte past the
+// bound. A store that does not exist reads as nil.
+func readStore(dir, name, label string) ([]byte, error) {
+	path := filepath.Join(dir, name)
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
 	}
-	if err := writeAtomically(s.dir, postureName, string(data)); err != nil {
-		return fmt.Errorf("write posture store: %w", err)
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", label, err)
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is not a regular file", label)
+	}
+	body, err := readAtMost(path, PostureMaxBytes+1)
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", label, err)
+	}
+	if len(body) > PostureMaxBytes {
+		return nil, fmt.Errorf("%s is longer than %d bytes", label, PostureMaxBytes)
+	}
+	return []byte(body), nil
+}
+
+// writeStore durably replaces a store file through a staged file in the
+// state directory, renamed over it, the directory then synced. A write that
+// would make the store longer than the bound fails.
+func writeStore(dir, name, label string, data []byte) error {
+	if len(data) > PostureMaxBytes {
+		return fmt.Errorf("%s write of %d bytes is over %d", label, len(data), PostureMaxBytes)
+	}
+	if err := writeAtomically(dir, name, string(data)); err != nil {
+		return fmt.Errorf("write %s: %w", label, err)
 	}
 	return nil
 }

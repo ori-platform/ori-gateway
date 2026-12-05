@@ -369,6 +369,11 @@ func validRequestPayload(t *testing.T) []byte {
 
 func baseDeps(t *testing.T, cfg config.Config, fb *fakeBroker, fp *fakeProvider, hb *fakeHeartbeat) appDependencies {
 	t.Helper()
+	// Every gateway keeps a state directory (gateway-config/v2
+	// gateway.state_directory, required); a test that names none gets its own.
+	if cfg.Gateway.StateDirectory == "" {
+		cfg.Gateway.StateDirectory = filepath.Join(t.TempDir(), "state")
+	}
 	return appDependencies{
 		loadConfig: func(path string) (config.Config, error) {
 			if path != "gateway.yaml" {
@@ -555,9 +560,11 @@ func TestMainStartupMissingConfig(t *testing.T) {
 
 func TestGatewayStartupProviderFailureStopsBeforeBroker(t *testing.T) {
 	brokerCalled := false
+	cfg := validConfig()
+	cfg.Gateway.StateDirectory = filepath.Join(t.TempDir(), "state")
 	err := runGateway(context.Background(), "gateway.yaml", appDependencies{
 		loadConfig: func(string) (config.Config, error) {
-			return validConfig(), nil
+			return cfg, nil
 		},
 		newProvider: func(config.ProviderConfig) (provider.Provider, error) {
 			return nil, errors.New("provider failed")

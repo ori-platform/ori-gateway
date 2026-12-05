@@ -66,8 +66,116 @@ type Registry struct {
 	// silentCritical holds the devices EvictStale has retained as critical
 	// since their last heartbeat, so the retention is reported once.
 	silentCritical map[string]struct{}
+	// restoredHeartbeat holds the devices whose heartbeat status the
+	// retained-critical store restored critical at this start, until the
+	// device's next accepted heartbeat replaces it. A restored device is not
+	// observed: only an accepted heartbeat registers a node.
+	restoredHeartbeat map[string]struct{}
+	// heard and exportRead hold the devices the gateway has accepted a
+	// heartbeat, or an export reading, from since it started: a restored
+	// source never replaces such an observation.
+	heard      map[string]struct{}
+	exportRead map[string]struct{}
+	// retainedGeneration counts the changes of any device's retained-critical
+	// sources, so a store write knows which state it carries.
+	retainedGeneration uint64
+	// retainedChanged, when set, is told after each such change. It never
+	// blocks.
+	retainedChanged func()
 	// clock stamps each heartbeat's receipt.
 	clock receiptClock
+}
+
+// RetainedSources are a device's sources of a critical projection held while
+// it is silent (gateway-api/v2 Site Health, Eviction): its heartbeat status
+// retained critical, and a critical export floor.
+type RetainedSources struct {
+	Heartbeat bool
+	Export    bool
+}
+
+// Any reports whether either source is in force.
+func (s RetainedSources) Any() bool { return s.Heartbeat || s.Export }
+
+// retainedSourcesLocked is deviceID's sources now, with r.mu held.
+func (r *Registry) retainedSourcesLocked(deviceID string) RetainedSources {
+	node, registered := r.nodes[deviceID]
+	_, restored := r.restoredHeartbeat[deviceID]
+	return RetainedSources{
+		Heartbeat: (registered && node.Status == NodeStatusCritical) || restored,
+		Export:    r.exportSeverity[deviceID] == ExportSeverityCritical,
+	}
+}
+
+// noteRetainedChangeLocked counts a change of deviceID's sources from before,
+// with r.mu held, and returns the function to call once r.mu is released, or
+// nil when nothing changed.
+func (r *Registry) noteRetainedChangeLocked(deviceID string, before RetainedSources) func() {
+	if r.retainedSourcesLocked(deviceID) == before {
+		return nil
+	}
+	r.retainedGeneration++
+	return r.retainedChanged
+}
+
+// SetRetainedChanged sets the function told after each change of a device's
+// retained-critical sources. It must not block.
+func (r *Registry) SetRetainedChanged(changed func()) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.retainedChanged = changed
+}
+
+// RetainedCritical returns the sources in force for each of devices, only
+// those with one, and the generation of that state.
+func (r *Registry) RetainedCritical(devices []string) (map[string]RetainedSources, uint64) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := make(map[string]RetainedSources)
+	for _, deviceID := range devices {
+		if sources := r.retainedSourcesLocked(deviceID); sources.Any() {
+			out[deviceID] = sources
+		}
+	}
+	return out, r.retainedGeneration
+}
+
+// RetainedGeneration is the generation of the retained-critical state now.
+func (r *Registry) RetainedGeneration() uint64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.retainedGeneration
+}
+
+// RestoreRetainedCritical restores each source the retained-critical store
+// recorded, for the devices the caller has admitted, except over an
+// observation accepted since the start: a device heard from keeps its
+// heartbeat source as its heartbeat set it, and a device whose export was
+// read keeps its export source as that reading set it. Each source is
+// decided on its own, and only its severity is restored.
+func (r *Registry) RestoreRetainedCritical(entries map[string]RetainedSources) {
+	r.mu.Lock()
+	var notify []func()
+	for deviceID, sources := range entries {
+		before := r.retainedSourcesLocked(deviceID)
+		if _, heard := r.heard[deviceID]; sources.Heartbeat && !heard {
+			r.restoredHeartbeat[deviceID] = struct{}{}
+		}
+		if _, read := r.exportRead[deviceID]; sources.Export && !read {
+			r.exportSeverity[deviceID] = ExportSeverityCritical
+			if hb, ok := r.nodes[deviceID]; ok {
+				hb.ExportSeverity = ExportSeverityCritical
+				r.nodes[deviceID] = hb
+			}
+		}
+		if changed := r.noteRetainedChangeLocked(deviceID, before); changed != nil {
+			notify = append(notify, changed)
+		}
+	}
+	r.mu.Unlock()
+	for _, changed := range notify {
+		changed()
+	}
 }
 
 func NewRegistry() *Registry {
@@ -88,6 +196,10 @@ func newRegistry(clock receiptClock) *Registry {
 		exportSeverity: map[string]string{},
 		silentCritical: map[string]struct{}{},
 		clock:          clock,
+
+		restoredHeartbeat: map[string]struct{}{},
+		heard:             map[string]struct{}{},
+		exportRead:        map[string]struct{}{},
 	}
 }
 
@@ -98,7 +210,21 @@ func (r *Registry) Upsert(heartbeat NodeHeartbeat) {
 		heartbeat.ActiveTriggers = []string{}
 	}
 	r.mu.Lock()
-	defer r.mu.Unlock()
+	changed := r.upsertLocked(heartbeat)
+	r.mu.Unlock()
+	if changed != nil {
+		changed()
+	}
+}
+
+// upsertLocked is Upsert with r.mu held. It returns the function to tell of
+// a change of the device's retained-critical sources, or nil.
+func (r *Registry) upsertLocked(heartbeat NodeHeartbeat) func() {
+	before := r.retainedSourcesLocked(heartbeat.DeviceID)
+	// The heartbeat replaces the device's heartbeat source, a restored one
+	// included.
+	r.heard[heartbeat.DeviceID] = struct{}{}
+	delete(r.restoredHeartbeat, heartbeat.DeviceID)
 	heartbeat.GatewaySeen = r.clock.wall().UnixMilli()
 	heartbeat.receivedMono = r.clock.mono()
 	heartbeat.advancedMono = heartbeat.receivedMono
@@ -129,6 +255,7 @@ func (r *Registry) Upsert(heartbeat NodeHeartbeat) {
 	heartbeat.ExportSeverity = r.exportSeverity[heartbeat.DeviceID]
 	r.nodes[heartbeat.DeviceID] = heartbeat
 	delete(r.silentCritical, heartbeat.DeviceID)
+	return r.noteRetainedChangeLocked(heartbeat.DeviceID, before)
 }
 
 func (r *Registry) Snapshot() []NodeHeartbeat {
@@ -162,9 +289,15 @@ func (r *Registry) snapshotLocked() []NodeHeartbeat {
 // same moment, the severity of a device with no node included.
 // The duration returned is the registry's monotonic clock at the snapshot, to
 // measure each node's receipt age against.
-func (r *Registry) snapshotWithExportSeverity() ([]NodeHeartbeat, map[string]string, time.Duration) {
+func (r *Registry) snapshotWithExportSeverity() ([]NodeHeartbeat, map[string]string, map[string]bool, time.Duration) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	// A restored heartbeat source is held only for a device not heard from
+	// since the start, which therefore has no node.
+	restored := make(map[string]bool, len(r.restoredHeartbeat))
+	for deviceID := range r.restoredHeartbeat {
+		restored[deviceID] = true
+	}
 	// Copied under the lock with nodes, so a projection never pairs a node
 	// set with a later severity. An explicit loop, not maps.Clone, so the
 	// race detector sees the read (TestProjectionReadsSeverityUnderTheLock).
@@ -175,7 +308,7 @@ func (r *Registry) snapshotWithExportSeverity() ([]NodeHeartbeat, map[string]str
 			severity[deviceID] = value
 		}
 	}
-	return r.snapshotLocked(), severity, r.clock.mono()
+	return r.snapshotLocked(), severity, restored, r.clock.mono()
 }
 
 // cloneStrings copies a string slice, preserving nil. The nil/empty
@@ -221,17 +354,23 @@ func cloneSiteNodePosture(p *SiteNodePosture) *SiteNodePosture {
 // heartbeats alone reach the registry, so the record stays bounded by them.
 func (r *Registry) UpsertPosture(deviceID string, posture SiteNodePosture) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
+	before := r.retainedSourcesLocked(deviceID)
 	if posture.ExportSeverity != "" {
+		// A reading replaces the device's export source, a restored one
+		// included.
 		r.exportSeverity[deviceID] = posture.ExportSeverity
+		r.exportRead[deviceID] = struct{}{}
 	}
-	hb, ok := r.nodes[deviceID]
-	if !ok {
-		return
+	if hb, ok := r.nodes[deviceID]; ok {
+		hb.ExportSeverity = r.exportSeverity[deviceID]
+		hb.Posture = &posture
+		r.nodes[deviceID] = hb
 	}
-	hb.ExportSeverity = r.exportSeverity[deviceID]
-	hb.Posture = &posture
-	r.nodes[deviceID] = hb
+	changed := r.noteRetainedChangeLocked(deviceID, before)
+	r.mu.Unlock()
+	if changed != nil {
+		changed()
+	}
 }
 
 // EvictStale removes the nodes the gateway has accepted no heartbeat from for

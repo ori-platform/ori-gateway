@@ -112,6 +112,10 @@ func TestPostureConfigVectors(t *testing.T) {
 				if !strings.Contains(err.Error(), "gateway.state_directory is required when posture.runtime_keys has an entry") {
 					t.Fatalf("refused for another rule: %v", err)
 				}
+			case tc.Rule == "required":
+				if !strings.Contains(err.Error(), "gateway.state_directory is required in every configuration") {
+					t.Fatalf("refused for another rule: %v", err)
+				}
 			case !errors.As(err, &pinErr):
 				t.Fatalf("refused, not under a posture rule: %v", err)
 			case pinErr.Rule != tc.Rule:
@@ -120,7 +124,7 @@ func TestPostureConfigVectors(t *testing.T) {
 			seen[tc.Rule] = true
 		})
 	}
-	for _, rule := range []string{posture.RuleUnknownDevice, posture.RuleMalformedKey, posture.RuleInadmissibleKey, posture.RuleDuplicateKey, "required_under_posture"} {
+	for _, rule := range []string{posture.RuleUnknownDevice, posture.RuleMalformedKey, posture.RuleInadmissibleKey, posture.RuleDuplicateKey, "required_under_posture", "required"} {
 		if !seen[rule] {
 			t.Errorf("no corpus case exercises rule %s", rule)
 		}
