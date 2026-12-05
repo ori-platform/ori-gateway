@@ -42,7 +42,13 @@ is reported in site health under `incidents` and degrades the gateway; no
 incident can be acknowledged yet. If the incident cannot be written, the
 artifact stays queued and its lane is held in memory only, the store is
 reported `store_unavailable`, and each restart sends it once more until an
-archive commits. A `refused_retained` response whose retention is absent,
+archive commits. If the incident is written but the queue record cannot be
+removed, the artifact is listed as held in memory beside the incident that
+counts it, with `store_unavailable`; the next restart resends it, and the
+resend removes the record without changing the incident. The runtime re-offers
+an artifact until it receives its custody acknowledgement, so the same bytes
+can be queued again after their archive: the copy is pending like any other,
+and its archive changes nothing in the incident. A `refused_retained` response whose retention is absent,
 does not verify or does not bind the artifact is an unrecognised outcome and
 backs off; it releases nothing.
 
@@ -392,8 +398,9 @@ device and lane, as `gateway-evidence-carriage/v1` defines it:
   `refusal_status` and `reason`, `count` (distinct archived artifacts),
   `first_refused_at_ms` and `last_refused_at_ms` (gateway clock at archive),
   and `first_digest` and `latest_digest`. Each member can be retrieved from
-  the evidence authority by digest. An archived artifact is never in
-  `devices` or `pending`. No acknowledgement exists yet, so every incident stays
+  the evidence authority by digest. An archive removes the artifact from
+  `devices` and `pending`; a later re-offer of the same bytes is queued and
+  counted like any other, and leaves its incident unchanged. No acknowledgement exists yet, so every incident stays
   listed and keeps the gateway degraded;
 - `degraded` is true whenever `faults`, `devices` or `incidents` is not empty;
 - `stopped_custody` is not projected yet.

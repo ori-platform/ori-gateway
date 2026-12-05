@@ -1064,7 +1064,7 @@ func (w *DeliveryWorker) Status() DeliveryStatus {
 	}
 	// One snapshot of the counts, so the listed lanes never sum to more than
 	// the total.
-	total, counts := w.queue.laneCounts()
+	total, counts, incidents := w.queue.statusSnapshot()
 	status := DeliveryStatus{Pending: total}
 	w.mu.Lock()
 	lanes := make([]*deliveryLane, 0, len(w.lanes))
@@ -1121,14 +1121,7 @@ func (w *DeliveryWorker) Status() DeliveryStatus {
 	// and the gateway is not blocked.
 	status.Blocked = total > 0 && listed == total && heldAll
 	status.Faults = w.faults.Active()
-	for _, incident := range w.queue.Incidents() {
-		status.Incidents = append(status.Incidents, IncidentStatus{
-			DeviceID: incident.DeviceID, AnchorEpochID: incident.AnchorEpochID, ArtifactType: incident.ArtifactType,
-			RefusalStatus: incident.RefusalStatus, Reason: incident.Reason, Count: len(incident.Members),
-			FirstRefusedAtMS: incident.FirstRefusedAtMS, LastRefusedAtMS: incident.LastRefusedAtMS,
-			FirstDigest: incident.Members[0], LatestDigest: incident.Members[len(incident.Members)-1],
-		})
-	}
+	status.Incidents = incidents
 	status.Degraded = len(status.Faults) > 0 || len(status.Devices) > 0 || len(status.Incidents) > 0
 	return status
 }

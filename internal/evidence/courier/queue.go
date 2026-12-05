@@ -13,7 +13,6 @@ import (
 	"github.com/ori-platform/ori-gateway/internal/evidence/faults"
 	"github.com/ori-platform/ori-gateway/internal/evidence/signingclock"
 	"io/fs"
-	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -557,16 +556,6 @@ func (q *DurableQueue) LenLane(key LaneKey) int {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	return q.laneItems[key]
-}
-
-// laneCounts is the total and every lane's count, read under one lock so the
-// lanes never sum to more than the total.
-func (q *DurableQueue) laneCounts() (int, map[LaneKey]int) {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	counts := make(map[LaneKey]int, len(q.laneItems))
-	maps.Copy(counts, q.laneItems)
-	return len(q.entries), counts
 }
 
 func sortLaneKeys(keys []LaneKey) {

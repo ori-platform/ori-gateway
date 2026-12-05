@@ -530,7 +530,10 @@ retention archives the head: its digest joins the device's incident for that
 epoch, type, status and reason, committed before the queue record is removed,
 and the lane advances as on a retirement but records no handoff. If the archive
 cannot commit, the head is held in memory only and each restart sends it once
-more. Every incident is projected in site health, and none can be
+more. A re-offer of an archived artifact's bytes is queued, counted and held
+like any admission, and archiving it again changes no field of its incident;
+so does the resend of a head whose incident committed but whose record could
+not be removed. Every incident is projected in site health, and none can be
 acknowledged: this revision defines no acknowledgement surface. Stopped
 custody is not implemented. The acknowledgement and stopped-custody contract
 cases run as pinned expected failures. Lane capacity, lane head
@@ -661,7 +664,8 @@ listed lane and every listed lane is held, and `degraded` true exactly when
 carried, one entry per incident, each its coalescing key (`device_id`,
 `anchor_epoch_id`, `artifact_type`, `refusal_status`, `reason`), `count` of
 distinct member digests, `first_refused_at_ms`, `last_refused_at_ms`,
-`first_digest` and `latest_digest`, all read from the durable incident archive;
+`first_digest` and `latest_digest`, all read from the durable incident archive
+under the same lock as the queue counts;
 an archived refusal is never pending, in `devices`, or a reason for `blocked`.
 `stopped_custody` is not yet projected. `faults` is always carried, and a fault never makes `blocked` true:
 `store_unavailable` per durable store, raised by any failed store operation and
@@ -704,6 +708,9 @@ Verified by the tests in `internal/evidence/courier`, including
 `TestARetentionBindsEveryMemberItNames`, `TestOnlyTheArchivingRowsArchive`,
 `TestAnArchiveCommitsTheIncidentBeforeTheRecordLeavesAndSurvivesARestart`,
 `TestAnArchiveThatCannotCommitLeavesTheRecordQueued`,
+`TestAReOfferOfAnArchivedArtifactChangesNoIncidentField`,
+`TestAnArchiveWhoseRecordCannotBeRemovedStaysHeldBesideItsIncident`,
+`TestAStatusNeverCountsAnArchivedRefusalTwice`,
 `TestAnIncidentFileThatDoesNotValidateFailsTheOpen`,
 `TestIncidentSequences`, `TestLastErrorVectors`,
 `TestLocalDeliveryFailuresAreNeverAChannelCondition`,

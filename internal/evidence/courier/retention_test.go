@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"maps"
@@ -578,5 +579,223 @@ func TestALaneAnArchiveEmptiedDeliversCleanly(t *testing.T) {
 	}
 	if status.LastError != "channel_permanent_refusal" || status.Pending != 1 {
 		t.Fatalf("last error %q, pending %d: want the archive's terminal refusal and the in-flight head", status.LastError, status.Pending)
+	}
+}
+
+// TestAStatusNeverCountsAnArchivedRefusalTwice polls the status while every
+// artifact of several devices is archived: no snapshot counts one both as
+// pending and as an incident member, or loses one.
+func TestAStatusNeverCountsAnArchivedRefusalTwice(t *testing.T) {
+	const secret = "evidence-ingest-secret-with-at-least-32-bytes"
+	const devices, each = 4, 40
+	q := openTestQueue(t, devices*each, 1<<26)
+	retained := "refused_retained"
+	channel, err := NewHTTPChannel(HTTPChannelOptions{
+		Endpoint: fakeAuthorityURL, ClientID: "site-a-gateway", Secret: secret,
+		HTTPClient: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			body, _ := io.ReadAll(req.Body)
+			retention := signedRetention(t, "verified", http.StatusConflict, "conflict", ArtifactCheckpoint, body, secret)
+			return vectorHTTPResponse(http.StatusConflict, "json", &retained, "conflict", true, false, "",
+				payloadDigest(body), nil, nil, retention), nil
+		})},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for d := range devices {
+		for n := range each {
+			if _, err := q.Enqueue(ArtifactCheckpoint, deviceCheckpoint(fmt.Sprintf("dev-%d", d), n+1)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	worker, err := NewDeliveryWorker(q, channel, &fakeAuthoritySink{}, DeliveryWorkerOptions{
+		RetryInterval: time.Second, BlockedReminderInterval: time.Hour, Logger: slog.New(slog.DiscardHandler),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	running := startWorker(t, worker)
+	defer running.stop()
+	deadline := time.Now().Add(eventBound)
+	for {
+		status := worker.Status()
+		members := 0
+		for _, incident := range status.Incidents {
+			members += incident.Count
+		}
+		if status.Pending+members != devices*each {
+			t.Fatalf("pending %d + incident members %d = %d, want exactly %d: an archive was seen half done",
+				status.Pending, members, status.Pending+members, devices*each)
+		}
+		if status.Pending == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d still pending at the deadline", status.Pending)
+		}
+	}
+}
+
+// retainingChannel answers every delivery with a verified retained 409
+// conflict. While gate is set, each delivery first signals inFlight and
+// waits for release.
+func retainingChannel(t *testing.T, secret string, gate func() (chan<- struct{}, <-chan struct{})) *HTTPChannel {
+	t.Helper()
+	retained := "refused_retained"
+	channel, err := NewHTTPChannel(HTTPChannelOptions{
+		Endpoint: fakeAuthorityURL, ClientID: "site-a-gateway", Secret: secret,
+		HTTPClient: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			body, _ := io.ReadAll(req.Body)
+			if gate != nil {
+				if inFlight, release := gate(); inFlight != nil {
+					inFlight <- struct{}{}
+					<-release
+				}
+			}
+			retention := signedRetention(t, "verified", http.StatusConflict, "conflict", ArtifactCheckpoint, body, secret)
+			return vectorHTTPResponse(http.StatusConflict, "json", &retained, "conflict", true, false, "",
+				payloadDigest(body), nil, nil, retention), nil
+		})},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return channel
+}
+
+// A re-offer of an archived artifact's bytes, which the runtime sends until
+// it applies a custody acknowledgement, is queued like any admission: it is
+// pending while it waits, and archiving it again changes no field of its
+// incident (gateway-evidence-carriage/v1).
+func TestAReOfferOfAnArchivedArtifactChangesNoIncidentField(t *testing.T) {
+	const secret = "evidence-ingest-secret-with-at-least-32-bytes"
+	q := openTestQueue(t, 10, 1<<20)
+	payload := deviceCheckpoint("site-a-edge-01", 1)
+	var gated atomic.Bool
+	inFlight, release := make(chan struct{}), make(chan struct{})
+	channel := retainingChannel(t, secret, func() (chan<- struct{}, <-chan struct{}) {
+		if gated.Load() {
+			return inFlight, release
+		}
+		return nil, nil
+	})
+	if _, err := q.Enqueue(ArtifactCheckpoint, payload); err != nil {
+		t.Fatal(err)
+	}
+	worker, err := NewDeliveryWorker(q, channel, &fakeAuthoritySink{}, DeliveryWorkerOptions{
+		RetryInterval: time.Second, BlockedReminderInterval: time.Hour, Logger: slog.New(slog.DiscardHandler),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	running := startWorker(t, worker)
+	defer running.stop()
+	waitFor(t, "the first offer archived", func() bool { return q.Len() == 0 && len(q.Incidents()) == 1 })
+	archived := worker.Status().Incidents
+
+	// The re-offer arrives an hour later and is held in flight.
+	gated.Store(true)
+	q.mu.Lock()
+	q.now = func() time.Time { return time.UnixMilli(1787003600900) }
+	q.mu.Unlock()
+	if _, err := q.Enqueue(ArtifactCheckpoint, payload); err != nil {
+		t.Fatal(err)
+	}
+	worker.NotifyDevice("site-a-edge-01")
+	<-inFlight
+	pending := worker.Status()
+	close(release)
+	if pending.Pending != 1 || !slices.Equal(pending.Incidents, archived) || !pending.Degraded {
+		t.Fatalf("while the re-offer is pending: pending %d, incidents %+v, degraded %v; want pending 1 beside the unchanged %+v",
+			pending.Pending, pending.Incidents, pending.Degraded, archived)
+	}
+	waitFor(t, "the re-offer archived", func() bool { return q.Len() == 0 })
+	if after := worker.Status().Incidents; !slices.Equal(after, archived) {
+		t.Fatalf("re-archiving a member changed the incident: %+v, want %+v", after, archived)
+	}
+}
+
+// An archive whose incident commits but whose record cannot be removed
+// leaves the head held in memory with its own refusal and the store fault
+// raised, beside the incident that already counts it. That is what a
+// completed archive followed by a re-offer whose archive cannot commit looks
+// like, which the contract allows. A restart resends it, the resend removes
+// the record, and the incident is unchanged.
+func TestAnArchiveWhoseRecordCannotBeRemovedStaysHeldBesideItsIncident(t *testing.T) {
+	const secret = "evidence-ingest-secret-with-at-least-32-bytes"
+	dir := filepath.Join(t.TempDir(), "queue")
+	open := func(at int64) (*DurableQueue, *faults.Recorder) {
+		recorder := faults.NewRecorder()
+		q, err := OpenDurableQueue(QueueOptions{
+			Directory: dir, MaxItems: 10, MaxBytes: 1 << 20, Faults: recorder, FaultSource: "outbound",
+			Now: func() time.Time { return time.UnixMilli(at) },
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return q, recorder
+	}
+	start := func(q *DurableQueue, recorder *faults.Recorder) (*DeliveryWorker, *runningWorker) {
+		worker, err := NewDeliveryWorker(q, retainingChannel(t, secret, nil), &fakeAuthoritySink{}, DeliveryWorkerOptions{
+			RetryInterval: time.Second, BlockedReminderInterval: time.Hour, Logger: slog.New(slog.DiscardHandler), Faults: recorder,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return worker, startWorker(t, worker)
+	}
+	q, recorder := open(1787000000900)
+	payload := deviceCheckpoint("site-a-edge-01", 1)
+	queued, err := q.Enqueue(ArtifactCheckpoint, payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A non-empty directory at the record's path cannot be unlinked.
+	path := q.recordPath(queued.ID)
+	saved, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(path, "occupied"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	worker, running := start(q, recorder)
+	waitFor(t, "the head held", func() bool { return len(worker.Status().Devices) == 1 })
+	status := worker.Status()
+	running.stop()
+	wantIncident := []IncidentStatus{{
+		DeviceID: "site-a-edge-01", AnchorEpochID: "sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a",
+		ArtifactType: ArtifactCheckpoint, RefusalStatus: http.StatusConflict, Reason: "conflict",
+		Count: 1, FirstRefusedAtMS: 1787000000900, LastRefusedAtMS: 1787000000900,
+		FirstDigest: payloadDigest(payload), LatestDigest: payloadDigest(payload),
+	}}
+	device := status.Devices[0]
+	if device.State != DeviceHeld || device.Held == nil || device.Held.RefusalStatus != http.StatusConflict ||
+		device.Held.Reason != "conflict" || device.Held.ArtifactDigest != payloadDigest(payload) || device.Held.Persisted {
+		t.Fatalf("device %+v held %+v: want the head held in memory at 409 conflict", device, device.Held)
+	}
+	if status.Pending != 1 || !slices.Equal(status.Incidents, wantIncident) || !slices.Contains(status.Faults, faults.StoreUnavailable) {
+		t.Fatalf("pending %d, incidents %+v, faults %v: want the held head beside its incident, with the store fault",
+			status.Pending, status.Incidents, status.Faults)
+	}
+
+	// The store recovers and the gateway restarts an hour later.
+	if err := os.RemoveAll(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, saved, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	reopened, recorder := open(1787003600900)
+	worker, running = start(reopened, recorder)
+	defer running.stop()
+	waitFor(t, "the resend removed the record", func() bool { return reopened.Len() == 0 })
+	if after := worker.Status(); after.Pending != 0 || len(after.Devices) != 0 || !slices.Equal(after.Incidents, wantIncident) {
+		t.Fatalf("after the resend: pending %d, devices %+v, incidents %+v; want only the unchanged %+v",
+			after.Pending, after.Devices, after.Incidents, wantIncident)
 	}
 }
