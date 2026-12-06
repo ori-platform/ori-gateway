@@ -19,6 +19,7 @@ import (
 	mqtt "github.com/eclipse/paho.mqtt.golang"
 
 	"github.com/ori-platform/ori-gateway/internal/asynclog"
+	"github.com/ori-platform/ori-gateway/internal/transportsec"
 )
 
 const (
@@ -454,7 +455,7 @@ func dialDirect(uri *url.URL, options mqtt.ClientOptions) (net.Conn, error) {
 	case "tcp", "mqtt":
 		return dialer.Dial("tcp", uri.Host)
 	case "mqtts":
-		return tls.DialWithDialer(dialer, "tcp", uri.Host, options.TLSConfig)
+		return transportsec.Dial(dialer, uri.Host, options.TLSConfig)
 	default:
 		return nil, fmt.Errorf("broker: scheme %q is not tcp, mqtt or mqtts", uri.Scheme)
 	}

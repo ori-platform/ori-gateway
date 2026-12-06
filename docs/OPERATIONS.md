@@ -1379,3 +1379,144 @@ reconnect. Restart the gateway to rotate either.
 it to the broker without them. A site that reaches a broker on another host
 over plaintext stands up the broker's TLS listener first, or reaches it through
 a loopback path such as an SSH tunnel.
+
+## TLS key exchange on the gateway's links
+
+The gateway's TLS links follow gateway-config/v2 *Transport security*, which
+adopts transport-security/v1. The gateway is the client on each link class:
+
+| Link class | Server | Used when |
+| --- | --- | --- |
+| `gateway.broker` | The MQTT broker | `broker_url` uses `mqtts` |
+| `gateway.evidence_courier` | The evidence authority | `evidence.enabled` |
+| `gateway.alert_delivery` | The report receiver | `alert_delivery.enabled`, once the gateway forwards; this version takes custody only and opens no connection |
+| `gateway.weekly_report` | The report ingest endpoint | `reporting.weekly_report.delivery.cloud.enabled` |
+| `gateway.cloud_llm` | The model vendor's endpoint | `provider.cloud_llm` is used |
+| `gateway.gemini` | The Gemini endpoint | `reporting.gemini` is used |
+| `gateway.llama_cpp` | The llama.cpp completion server | `provider.llama_cpp.url` uses `https://` |
+| `gateway.webhook_forward` | The runtime's SMS webhook | `webhook_bridge.target_url` uses `https://` |
+
+Every class is at generation 1, in `offer` mode. Each connection offers the
+groups `X25519MLKEM768`, `x25519` and `secp256r1`, in that order, with a key
+share for the hybrid, over TLS 1.2 or later. The policy is the release's: no
+configuration key, on any class, selects a group, a mode or a protocol
+version. Certificate and peer verification are unchanged: the broker's
+`gateway.tls.ca_certfile`, the evidence authority's
+`evidence.authority_ca_file`, and the platform store elsewhere.
+
+What an operator sees:
+
+- A server that supports the hybrid negotiates it. A server that offers only
+  `x25519` or `secp256r1`, over TLS 1.3 or TLS 1.2, is accepted, as `offer`
+  mode requires.
+- A server that accepts only a group outside the policy, such as `secp384r1`
+  or `secp521r1`, or only a static-RSA key exchange, fails the TLS
+  handshake. Move the server to `x25519`, `secp256r1` or the hybrid, with an
+  ECDHE cipher suite.
+- After a failed handshake the gateway retries with the same offer. It never
+  falls back to fewer groups, a classical-only offer or an older version.
+- For a third party's server (`gateway.cloud_llm`, `gateway.gemini`), only
+  the gateway's offer is covered; which group the server picks is the
+  server's.
+- An HTTPS link through a proxy named in the environment (`HTTPS_PROXY`)
+  keeps the gateway's TLS end to end: an `http://` proxy carries it in a
+  CONNECT tunnel, and an `https://` proxy is itself reached under the same
+  policy and trust. The broker is never dialled through a proxy.
+- Redirects behave as they did before this policy: a class that follows one
+  follows it with the same client, so under the same policy and trust, and
+  the evidence courier follows none. A redirect from `https://` to an
+  `http://` address leaves TLS entirely, so neither the policy nor the trust
+  covers that request; that also predates this policy and is unchanged.
+
+**GODEBUG stops the start.** Go's GODEBUG variable can change which groups,
+cipher suites or protocol versions the TLS library offers, and how it
+verifies a certificate. Once its configuration loads, and before anything
+else starts, the gateway refuses to start when GODEBUG names any setting that
+begins with `tls`, `fips140`, `x509`, `rsa` or `crypto`, or names
+`dataindependenttiming`, whatever its value; the exit line names the setting,
+never its value. Remove the setting and start again; other settings, such as
+`http2client`, are accepted. The refusal rests on two sources:
+
+- `tls` and `fips140` settings change the groups, the mode or the protocol
+  version, which transport-security/v1 (*Sources*) puts in the release.
+- `x509`, `rsa` and `crypto` settings reach certificate verification.
+  gateway-config/v2 *Broker connection* says "No setting disables either
+  check" and that the gateway "MUST NOT connect ... under any trust other
+  than the configured one". Refusing them wherever the gateway verifies a
+  certificate, not on the broker link alone, is the gateway's own conformance
+  choice.
+
+`dataindependenttiming`, the one setting of a crypto package that neither
+prefix reaches, changes neither; it is refused so that every setting of a
+crypto package is, and a test reads the running toolchain's table of
+settings to hold that. This covers GODEBUG, Go's documented override channel.
+A modified toolchain, `GOEXPERIMENT=boringcrypto` at build time, or a patched
+binary is a release question, outside it.
+
+**How it is held.** Package `internal/transportsec` holds the policy and
+builds every TLS configuration, TLS dial and HTTP client the gateway uses.
+`TestEveryTLSClientTakesThePolicy` refuses, in any non-test file elsewhere:
+building a `tls.Config`, a TLS dial, an `http.Client` or `http.Transport`;
+naming the library's default client or transport; reading or writing any
+field of `tls.Config` or `http.Transport`, or a client's `Transport`
+(type-checked); overwriting a `*tls.Config`, `*http.Client` or
+`*http.Transport` through its pointer; letting a value of one of those types,
+or one that reaches one through pointers, containers or exported or embedded
+fields, flow into a slot of any other type (an interface such as `any`, a
+type parameter, or any non-identical type) in every context where the Go
+specification asks a value to be assignable: an assignment, with tuple and
+comma-ok forms; a variable declaration; a return, of a multi-value call
+too; a call argument, spread from a multi-value call, variadic or passed
+with `...`; a composite-literal element or key; a channel send; a range
+variable; a conversion; a method receiver or method value; `append`,
+`delete` and `panic`; a map index; and a comparison or switch case;
+instantiating a generic function, method or type, explicitly or by
+inference and called or used as a value, with a type argument that reaches
+one of those types; serving TLS; importing a network-capable or external package, or `reflect`
+or `unsafe`, that is not reviewed for that package, or a test kit
+(`transportsectest`, `mochitest`); changing GODEBUG through the environment;
+and any `//go:debug` directive or `godebug` line in `go.mod`. It also refuses
+assigning or changing a field named for the policy (`CurvePreferences`,
+`CipherSuites`, `MinVersion`, `MaxVersion`, `TLSClientConfig`, `Transport`) on
+any type. Files not built for the test platform are checked by syntax alone,
+and the `internal/transportsec` tree, subpackages included, is held only to
+the directive rule. Outside its reach: code in a file reviewed for `reflect`
+or `unsafe`; a policy pointer held in an unexported field, directly or in a
+slice, map or channel there, which flows freely since no decoder reaches it
+and zeroing or copying it yields a nil or shared pointer, never a new
+configuration; and a function or interface value, which is not judged by what
+it returns, so a reflection-based reader such as `text/template` can read a
+configuration's fields through a method or closure, though never write them.
+
+The offer-mode probes run through each class's real connection path: the
+broker's resolved configuration, and the real MQTT client end to end through
+a dropped session and a refused reconnect; the evidence courier's channel,
+with and without its CA bundle; the provider factory and each provider's
+default client; the Gemini report and cloud report clients; and the webhook
+bridge. They show the exact offer; the hybrid negotiated against a
+hybrid-only server; classical-only and TLS 1.2 servers accepted;
+`secp384r1`-only, `secp521r1`-only and static-RSA servers refused; a
+man-in-the-middle that strips the hybrid from the ClientHello refused by the
+handshake transcript; one that drops every hybrid offer never yielding a
+session; a server that selects a group the gateway never offered refused,
+for that reason; and a retry making the same offer.
+
+The broker and the evidence courier with its bundle trust the probe's CA, so
+their probes complete the handshake. The other classes trust the platform
+store alone and take no CA, so their probes are judged up to the certificate
+check, which fails by design: in TLS 1.3 the certificate travels under keys
+from the negotiated group, so reaching its check shows the group was accepted,
+and the group is read from the server. For their TLS 1.2 probe, reaching the
+check shows the version and offer were accepted, not the key exchange that
+follows the certificate in TLS 1.2. The unoffered-group probe rewrites a TLS
+1.3 ServerHello; in TLS 1.2 the same refusal rests on crypto/tls's client
+check in `ecdheKeyAgreement.processServerKeyExchange`
+(`tls: server selected unoffered curve`).
+
+**Not in this version.** No class is in `require` mode, so
+transport-security/v1's `require` probes are not run. This version defines no
+path for a transport policy update to reach the gateway and names no policy
+authority: a class changes policy only by release. That is a deliberate
+deferral, not an equivalent, so the policy-update corpus and the transition
+probes (admission after an update, resumption and early data after a
+Require) do not apply. Certificate signature algorithms are unchanged.

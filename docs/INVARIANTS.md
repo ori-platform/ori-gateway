@@ -1295,3 +1295,64 @@ Verified by `TestRecordVectors`, `TestReceiverSequences`,
 `TestHeartbeatIsDegradedWhileAStateStoreIsUnavailable`,
 `TestAPinnedDevicesPostureRecordIsCarriedInSiteHealth` and
 `TestAnUnreadablePostureStoreDegradesTheGatewayButStartsIt`.
+
+## GW-26: Every gateway TLS client takes the release's transport policy
+
+The gateway's TLS links adopt transport-security/v1 under gateway-config/v2
+*Transport security*, with the gateway as the client on `gateway.broker`,
+`gateway.evidence_courier`, `gateway.alert_delivery`, `gateway.weekly_report`,
+`gateway.cloud_llm`, `gateway.gemini`, `gateway.llama_cpp` and
+`gateway.webhook_forward`. Every class is at generation 1, in offer mode,
+offering the groups X25519MLKEM768, x25519 and secp256r1, in that order, with
+a key share for the hybrid, over TLS 1.2 or later. `internal/transportsec`
+holds that policy and builds every TLS configuration, TLS dial and HTTP
+client the gateway uses. Outside that package and its subpackages, which the
+guard holds only to its directive rule, no non-test code builds one, sets a
+policy field on any type, overwrites a `*tls.Config`, `*http.Client` or
+`*http.Transport` through its pointer, lets a value that reaches one
+through pointers, containers or exported or embedded fields flow into a slot
+of another type (an interface, a type parameter, or any type not identical
+to its own) in any context where the Go specification asks a value to be
+assignable (assignment, tuple and comma-ok forms included; a variable
+declaration; a return, of a multi-value call too; a call argument, spread,
+variadic or `...`; a composite-literal element or key; a send; a range
+variable; a conversion; a method receiver or method value; `append`,
+`delete` and `panic`; a map index; a comparison or switch case), or
+instantiates a generic function, method or type, explicitly or by
+inference, with a type argument that reaches one (`copy` and `append` with
+`...` need identical element types and so change none). Reflect and unsafe,
+in reviewed files only, a pointer held in an unexported field (directly or in
+a slice, map or channel there), and a function or interface value, which a
+reflection-based reader can read through but never write, are outside that
+rule. A failed
+handshake is retried under the same configuration, never a reduced one. No
+configuration key selects a group, a mode or a protocol version, and this
+version takes no policy update. The policy and the trust come from the
+release and the configuration alone: once its configuration loads, and
+before anything else starts, the gateway refuses to start when GODEBUG names
+any setting beginning with `tls`, `fips140`, `x509`, `rsa` or `crypto`, or
+`dataindependenttiming`, whatever its value, naming the key and never the
+value. `tls` and `fips140` settings are refused under transport-security/v1
+*Sources*; `x509`, `rsa` and `crypto` settings under gateway-config/v2
+*Broker connection* ("No setting disables either check"; no trust "other
+than the configured one"), applied to every verified link as the gateway's
+own conformance choice; `dataindependenttiming` so that every crypto
+package's setting is refused. Certificate and peer verification are
+each link's own (the broker's `gateway.tls.ca_certfile`, the evidence
+authority's `evidence.authority_ca_file`, the platform store elsewhere) and
+are never weakened.
+Verified by `TestEveryTLSClientTakesThePolicy`,
+`TestTheGuardCatchesEveryPhrasing`, `TestThePolicyIsTheRelease`,
+`TestEveryClassOffersThePolicy`, `TestTheBrokerConnectionMakesTheReleaseOffer`,
+`TestTheGatewayOffersTheReleasePolicyToItsBroker`,
+`TestTheChannelMakesTheReleaseOffer`,
+`TestTheChannelWithoutABundleMakesTheReleaseOffer`,
+`TestTheReasoningProvidersMakeTheReleaseOffer`,
+`TestTheGeminiReportClientMakesTheReleaseOffer`,
+`TestTheCloudDelivererMakesTheReleaseOffer`,
+`TestTheForwardMakesTheReleaseOffer`,
+`TestAnMQTTSDialWithoutAConfigurationIsRefused`,
+`TestGODEBUGThatCanChangeThePolicyOrTrustIsRefused`,
+`TestEveryCryptoSettingOfTheToolchainIsRefused`,
+`TestTheGODEBUGTableReaderFailsClosed` and
+`TestAGODEBUGThatCanChangeThePolicyStopsTheStart`.

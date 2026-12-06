@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/ori-platform/ori-gateway/internal/config"
+	"github.com/ori-platform/ori-gateway/internal/transportsec"
 )
 
 const signaturePrefix = "hmac-sha256:"
@@ -99,7 +100,8 @@ func New(cfg config.WebhookBridgeConfig, opts Options) (*Server, error) {
 	}
 	client := opts.HTTPClient
 	if client == nil {
-		client = &http.Client{Timeout: time.Duration(cfg.RequestTimeoutMS) * time.Millisecond}
+		// gateway.webhook_forward, under the release's transport policy.
+		client = transportsec.NewHTTPClient(time.Duration(cfg.RequestTimeoutMS)*time.Millisecond, nil)
 	}
 	logger := opts.Logger
 	if logger == nil {

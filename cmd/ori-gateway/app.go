@@ -40,6 +40,7 @@ import (
 	"github.com/ori-platform/ori-gateway/internal/runtimeclient"
 	"github.com/ori-platform/ori-gateway/internal/sim"
 	"github.com/ori-platform/ori-gateway/internal/site"
+	"github.com/ori-platform/ori-gateway/internal/transportsec"
 	"github.com/ori-platform/ori-gateway/internal/webhookbridge"
 	"golang.org/x/sync/errgroup"
 )
@@ -294,6 +295,14 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 
 	cfg, err := deps.loadConfig(configPath)
 	if err != nil {
+		return err
+	}
+	// The TLS policy and the trust come from the release and this
+	// configuration alone: a GODEBUG setting that could change either stops
+	// the gateway here, before anything starts. The policy follows
+	// transport-security/v1 (Sources); the trust follows gateway-config/v2
+	// (Broker connection), applied by the gateway to every link it verifies.
+	if err := transportsec.CheckGODEBUG(os.Getenv("GODEBUG")); err != nil {
 		return err
 	}
 	gatewaySecrets, err := gatewayAuthSecretsFromConfig(cfg.Gateway.Auth)

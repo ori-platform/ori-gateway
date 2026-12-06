@@ -15,6 +15,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/ori-platform/ori-gateway/internal/transportsec"
 )
 
 // Deliverer delivers a completed weekly report artifact to one output channel.
@@ -195,7 +197,8 @@ func NewCloudDeliverer(endpoint, apiKey string, opts CloudDelivererOptions) (*Cl
 	}
 	client := opts.HTTPClient
 	if client == nil {
-		client = &http.Client{Timeout: defaultCloudDeliveryTimeout}
+		// gateway.weekly_report, under the release's transport policy.
+		client = transportsec.NewHTTPClient(defaultCloudDeliveryTimeout, nil)
 	}
 	return &CloudDeliverer{endpoint: endpoint, apiKey: apiKey, client: client}, nil
 }
