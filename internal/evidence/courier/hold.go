@@ -67,11 +67,12 @@ func (q *DurableQueue) Hold(record HoldRecord) error {
 	if err != nil {
 		return fmt.Errorf("evidence: encode refused-head record: %w", err)
 	}
-	if err := q.writeFileAtomic(holdFilePrefix+record.QueueRecord, encoded); err != nil {
+	err = q.writeFileAtomic(holdFilePrefix+record.QueueRecord, encoded)
+	if !landed(err) {
 		return err
 	}
 	q.holds[record.QueueRecord] = record
-	return nil
+	return err
 }
 
 // HoldFor returns the durable hold on a queue record, if any.
@@ -195,11 +196,12 @@ func (q *DurableQueue) SetBackoff(record BackoffRecord) error {
 	if err != nil {
 		return fmt.Errorf("evidence: encode back-off record: %w", err)
 	}
-	if err := q.writeFileAtomic(backoffFilePrefix+record.QueueRecord, encoded); err != nil {
+	err = q.writeFileAtomic(backoffFilePrefix+record.QueueRecord, encoded)
+	if !landed(err) {
 		return err
 	}
 	q.backoffs[record.QueueRecord] = record
-	return nil
+	return err
 }
 
 // ClearBackoff removes a queued record's back-off, if it has one.

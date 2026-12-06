@@ -963,6 +963,12 @@ func (q *DurableQueue) writeRecord(record queueRecord, encoded []byte) error {
 	return q.writeFileAtomic(record.ID+queueFileSuffix, encoded)
 }
 
+// landed reports whether an atomic write's file is in place: it succeeded,
+// or its rename landed and only the directory sync failed. A record kept in
+// memory follows a landed write, since a reopen reads the file in place; the
+// write's error is still returned.
+func landed(err error) bool { return err == nil || errors.Is(err, errRenamedUnsynced) }
+
 // writeFileAtomic commits one private file into the queue directory: temp
 // file, fsync, rename, directory fsync.
 func (q *DurableQueue) writeFileAtomic(name string, encoded []byte) error {

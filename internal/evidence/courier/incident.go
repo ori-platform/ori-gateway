@@ -165,11 +165,12 @@ func (q *DurableQueue) archiveMemberLocked(key IncidentRecord, digest string) er
 	if err != nil {
 		return fmt.Errorf("evidence: encode incident: %w", err)
 	}
-	if err := q.writeFileAtomic(name, encoded); err != nil {
+	err = q.writeFileAtomic(name, encoded)
+	if !landed(err) {
 		return err
 	}
 	q.incidents[name] = next
-	return nil
+	return err
 }
 
 // statusSnapshot reads the queue's counts and every incident's summary under

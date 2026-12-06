@@ -200,3 +200,53 @@ func TestAnOperatorReadRefusesWhileTheStoreIsUnavailable(t *testing.T) {
 		t.Fatal("a refused acknowledgement wrote")
 	}
 }
+
+// TestALandedArchiveIsServedAsTheStoreHoldsIt: an archive whose incident
+// record landed but whose directory sync failed is refused and keeps its
+// queued artifact, yet the incident it wrote is the one served once a probe
+// clears the fault: the server's answer equals a reopened store's, the
+// acknowledgement reopened, never the stale acknowledged one.
+func TestALandedArchiveIsServedAsTheStoreHoldsIt(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "queue")
+	recorder := faults.NewRecorder()
+	clk := time.UnixMilli(1787000000000)
+	q, err := OpenDurableQueue(QueueOptions{Directory: dir, MaxItems: 10, MaxBytes: 1 << 20, Faults: recorder, FaultSource: "outbound",
+		Now: func() time.Time { return clk }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	archiveRefused(t, q, deviceCheckpoint(operatorTestKey.DeviceID, 1))
+	if _, err := q.OperatorStore().Acknowledge(operatorTestKey, operatorsocket.RootUID, clk.UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	second := deviceCheckpoint(operatorTestKey.DeviceID, 2)
+	id, err := q.Enqueue(ArtifactCheckpoint, second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q.syncDirectory = func(string) error { return errors.New("the sync fails after the rename lands") }
+	if err := q.Archive(id.ID, Retention{
+		ArtifactDigest: payloadDigest(second), ArtifactType: ArtifactCheckpoint, DeviceID: operatorTestKey.DeviceID,
+		AnchorEpochID: operatorTestEpoch, RefusalStatus: http.StatusConflict, Reason: "conflict",
+	}); err == nil {
+		t.Fatal("an archive whose sync failed succeeded")
+	}
+	if _, ok := q.entries[id.ID]; !ok {
+		t.Fatal("an archive that failed removed the queued artifact")
+	}
+	q.syncDirectory = nil
+	if err := q.Probe(); err != nil {
+		t.Fatal(err)
+	}
+	served, _, err := q.OperatorStore().Incidents(nil, operatorsocket.IncidentsPageSize)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reopened, _, err := openTestQueueAt(t, dir, 10, 1<<20).OperatorStore().Incidents(nil, operatorsocket.IncidentsPageSize)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(served, reopened) || len(served) != 1 || served[0].Count != 2 || served[0].Acknowledgement != nil {
+		t.Fatalf("served %+v, a reopened store %+v; want both the incident reopened with 2 members", served, reopened)
+	}
+}

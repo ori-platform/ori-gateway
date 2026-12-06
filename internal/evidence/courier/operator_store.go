@@ -122,7 +122,7 @@ func (s OperatorStore) Acknowledge(key operatorsocket.Key, uid uint32, atMS int6
 		return operatorsocket.Entry{}, fmt.Errorf("evidence: encode incident: %w", err)
 	}
 	err = q.writeFileAtomic(name, encoded)
-	if err == nil || errors.Is(err, errRenamedUnsynced) {
+	if landed(err) {
 		q.incidents[name] = next
 	}
 	if err != nil {
