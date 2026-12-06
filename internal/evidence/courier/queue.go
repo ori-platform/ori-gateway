@@ -89,7 +89,10 @@ type QueueOptions struct {
 	MaxItems  int
 	MaxBytes  int64
 	// Devices, when set, is the configured device set: a device not named is
-	// refused admission. Left empty, every device is admitted.
+	// refused admission. Left empty, every device is admitted. The authority
+	// return store refuses no device: there Devices names the devices whose
+	// declared carriage VersionedDevices states, and any other device's is
+	// its declaration when it was removed (return_carriage.go).
 	Devices []string
 	// ReserveDeviceShares reserves capacity per named device: each may hold at
 	// most MaxItems/len(Devices) records and MaxBytes/len(Devices) bytes, so one
@@ -101,7 +104,9 @@ type QueueOptions struct {
 	// VersionedDevices are the devices that declare
 	// gateway-evidence-carriage/v1, whose device_id is held to the
 	// evidence-exchange/v2 routing domain. Every other device is carried under
-	// gateway-api/v1, whose device_id need only be present.
+	// gateway-api/v1, whose device_id need only be present. On the authority
+	// return store they are the configured devices whose lane carries an
+	// evidence disposition.
 	VersionedDevices []string
 	// Faults, when set, records store_unavailable under FaultSource while a
 	// durable write, removal or directory sync fails, and clears it on the
@@ -187,8 +192,17 @@ type DurableQueue struct {
 	handoffs map[string]uint64
 
 	// returnStore is whether this is the authority return queue, whose
-	// directory also holds the staged-digest ledger (stagedLedger).
+	// directory also holds the staged-digest ledger (stagedLedger) and each
+	// device's carriage record (return_carriage.go).
 	returnStore bool
+	// carriage is the return store's carriage records, by file name: the
+	// declaration each device was last configured under.
+	carriage map[string]string
+	// kept is the return store's entries a device's declared carriage cannot
+	// carry: kept outside every lane, never published, retired or evicted,
+	// and counted toward the store's capacity. It is derived at open from
+	// each entry's type and its device's declaration, never stored.
+	kept map[string]bool
 }
 
 // noteStore records the outcome of one durable-store operation: a failure
@@ -260,6 +274,8 @@ func openDurableQueue(opts QueueOptions, returnStore bool) (*DurableQueue, error
 		faultSource:  opts.FaultSource,
 		unconfigured: make(map[string]bool),
 		returnStore:  returnStore,
+		carriage:     make(map[string]string),
+		kept:         make(map[string]bool),
 
 		stops:              make(map[string]StopRecord),
 		stopped:            make(map[string]bool),
@@ -289,6 +305,11 @@ func openDurableQueue(opts QueueOptions, returnStore bool) (*DurableQueue, error
 		if q.shareItems < MinDeviceShareItems || q.shareBytes < MinDeviceShareBytes {
 			return nil, fmt.Errorf("evidence: per-device queue share (%d items, %d bytes over %d devices) cannot hold the registration reserve and one maximum-size evidence record",
 				q.shareItems, q.shareBytes, len(q.configured))
+		}
+	}
+	if returnStore {
+		if err := q.loadCarriage(); err != nil {
+			return nil, err
 		}
 	}
 	if err := q.load(); err != nil {
@@ -364,8 +385,14 @@ func (q *DurableQueue) indexLocked(record queueRecord, size int64) {
 		q.indexStoppedLocked(record.ID, key, size)
 		return
 	}
-	q.laneItems[key]++
-	q.laneBytes[key] += size
+	if q.returnStore && !q.carriesLocked(key.Device, record.Type) {
+		// Kept outside every lane, and counted toward the store's capacity
+		// as any entry is (gateway-evidence-carriage/v1).
+		q.kept[record.ID] = true
+	} else {
+		q.laneItems[key]++
+		q.laneBytes[key] += size
+	}
 	q.deviceItems[key.Device]++
 	q.deviceBytes[key.Device] += size
 	q.activeItems++
@@ -475,7 +502,7 @@ func (q *DurableQueue) HandoffGeneration(device string) uint64 {
 
 func (q *DurableQueue) insertLocked(kind ArtifactType, payload []byte, id string) (QueuedArtifact, error) {
 	device := recordDevice(payload)
-	if q.configured != nil && !q.configured[device] {
+	if !q.returnStore && q.configured != nil && !q.configured[device] {
 		// Not queue_full: an unconfigured device holds no share to be full.
 		return QueuedArtifact{}, faults.ErrUnconfiguredDevice
 	}
@@ -618,7 +645,7 @@ func (q *DurableQueue) PeekDevice(device string) (QueuedArtifact, bool) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	for _, id := range q.order {
-		if q.laneOf[id].Device == device && !q.stopped[id] {
+		if q.laneOf[id].Device == device && !q.stopped[id] && !q.kept[id] {
 			return recordArtifact(q.entries[id]), true
 		}
 	}
@@ -825,6 +852,10 @@ func (q *DurableQueue) load() error {
 			// Read and checked by the return sink's ledger.
 			continue
 		}
+		if q.returnStore && strings.HasPrefix(name, carriageRecordPrefix) {
+			// Read and checked by loadCarriage.
+			continue
+		}
 		if strings.HasPrefix(name, holdFilePrefix) {
 			holdNames = append(holdNames, name)
 			continue
@@ -889,8 +920,11 @@ func (q *DurableQueue) load() error {
 	q.sortOrder()
 	// Stopped custody is bounded apart: a queue whose retained stopped
 	// custody is above a stopped-custody bound still opens, reports it, and
-	// refuses additional stopped custody (gateway-evidence-carriage/v1).
-	if q.activeItems > q.maxItems || q.bytes > q.maxBytes {
+	// refuses additional stopped custody (gateway-evidence-carriage/v1). The
+	// return store holds what it never evicts, kept artifacts and paused
+	// lanes, and a restage can lengthen a record by a digit of its sequence:
+	// it opens above its bounds and refuses new staging until below them.
+	if !q.returnStore && (q.activeItems > q.maxItems || q.bytes > q.maxBytes) {
 		return fmt.Errorf("evidence: existing durable queue exceeds configured bounds")
 	}
 	// Per-device shares gate new admissions only. A queue written while

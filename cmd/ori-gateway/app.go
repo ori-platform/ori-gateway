@@ -494,9 +494,9 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 		// max_items and max_bytes, so one device cannot exhaust another's. A
 		// site that declares nothing keeps one gateway-wide share. Stopped
 		// custody is bounded apart from that capacity by the stopped-custody
-		// bounds; only a device that declares gateway-evidence-carriage/v1
-		// has evidence dispositions staged, so only its responses can stop
-		// custody.
+		// bounds. The return store stages each device's authority artifacts
+		// under its declared carriage, keeping outside every lane what that
+		// declaration cannot carry.
 		evidenceFaults = faults.NewRecorder()
 		evidenceQueue, err = courier.OpenDurableQueue(outboundQueueOptions(cfg, evidenceFaults, deps.now))
 		if err != nil {
@@ -1249,14 +1249,15 @@ func outboundQueueOptions(cfg config.Config, recorder *faults.Recorder, now func
 	}
 }
 
-// returnQueueOptions are the evidence return queue's options from cfg: only
-// a device that declares gateway-evidence-carriage/v1 has evidence
-// dispositions staged.
+// returnQueueOptions are the evidence return queue's options from cfg: the
+// configured devices and their declared carriage, which decides which of a
+// device's authority artifacts enter its lane and which are kept outside
+// every lane.
 func returnQueueOptions(cfg config.Config, recorder *faults.Recorder, now func() time.Time) courier.QueueOptions {
 	return courier.QueueOptions{
 		Directory: cfg.Evidence.ReturnQueueDirectory, MaxItems: cfg.Evidence.MaxItems, MaxBytes: cfg.Evidence.MaxBytes,
-		VersionedDevices: cfg.Evidence.VersionedDevices(),
-		Faults:           recorder, FaultSource: "return", Now: now,
+		Devices: cfg.Gateway.DeviceIDs, VersionedDevices: cfg.Evidence.VersionedDevices(),
+		Faults: recorder, FaultSource: "return", Now: now,
 	}
 }
 

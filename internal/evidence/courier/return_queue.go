@@ -19,21 +19,15 @@ var (
 	errInboundOverMaximum           = errors.New("evidence: inbound message exceeds its topic maximum")
 	errQueuedArtifactNotCanonical   = errors.New("evidence: queued authority artifact is not canonicalisable")
 	errInboundRefusedByMemberRule   = errors.New("evidence: inbound message refused under the payload member rule")
-	// errDispositionNotCarried is an evidence disposition for a device that
-	// does not declare gateway-evidence-carriage/v1. It never enters that
-	// device's return lane (gateway-evidence-carriage/v1, Return order is per
-	// device), and nothing here keeps it outside every lane, so it is not
-	// staged: the response carrying it is an unrecognised outcome, retained
-	// and backed off, and nothing is discarded.
-	errDispositionNotCarried = errors.New("evidence: evidence disposition for a device that does not declare gateway-evidence-carriage/v1")
 )
 
 // DurableAuthoritySink stages exact authority artifacts in a queue separate
 // from outbound evidence. Store returning nil is the durability boundary the
-// delivery worker requires before retiring its outbound entry. The devices
-// its QueueOptions.VersionedDevices name are those that declare
-// gateway-evidence-carriage/v1, the only ones it stages an evidence
-// disposition for.
+// delivery worker requires before retiring its outbound entry. An authority
+// artifact its device's declared carriage cannot carry is staged outside every
+// lane, kept (return_carriage.go): its QueueOptions.Devices are the configured
+// devices, and VersionedDevices those of them that declare
+// gateway-evidence-carriage/v1.
 type DurableAuthoritySink struct {
 	queue  *DurableQueue
 	staged *stagedLedger
@@ -48,6 +42,9 @@ type DurableAuthoritySink struct {
 func OpenDurableAuthoritySink(opts QueueOptions) (*DurableAuthoritySink, error) {
 	queue, err := openDurableQueue(opts, true)
 	if err != nil {
+		return nil, err
+	}
+	if err := queue.applyCarriage(); err != nil {
 		return nil, err
 	}
 	for _, id := range queue.order {
@@ -117,9 +114,6 @@ func (s *DurableAuthoritySink) Store(_ context.Context, artifact AuthorityArtifa
 			return nil
 		}
 	}
-	if kind == artifactEvidenceDisposition && !s.queue.versioned[artifact.DeviceID] {
-		return errDispositionNotCarried
-	}
 	// Staging admits no artifact with no canonical form under
 	// evidence-exchange/v2: a number outside its zone or an unpaired surrogate
 	// escape. As for one over the maximum, the attempt is then an unrecognised
@@ -144,6 +138,8 @@ func (s *DurableAuthoritySink) Store(_ context.Context, artifact AuthorityArtifa
 	if len(canonical) > contracts.MaxAuthorityArtifactBytes {
 		return errAuthorityArtifactOverMaximum
 	}
+	// One its device's declared carriage cannot carry is staged all the same,
+	// kept outside every lane (DurableQueue.carriesLocked).
 	if _, err = s.queue.enqueue(kind, artifact.Payload); err != nil {
 		return err
 	}
@@ -188,6 +184,16 @@ func (s *DurableAuthoritySink) ProbeLoop(ctx context.Context, interval time.Dura
 		return fmt.Errorf("evidence: authority return sink is not configured")
 	}
 	return s.queue.ProbeLoop(ctx, interval)
+}
+
+// KeepsIncompatible reports whether the return store keeps an authority
+// artifact outside every lane because its device's declared carriage cannot
+// carry it: return_path_incompatible, raised exactly while it does.
+func (s *DurableAuthoritySink) KeepsIncompatible() bool {
+	if s == nil || s.queue == nil {
+		return false
+	}
+	return s.queue.keepsIncompatible()
 }
 
 func (s *DurableAuthoritySink) Len() int {

@@ -285,9 +285,8 @@ func TestAVerifiedStopWithItsDispositionMovesCustody(t *testing.T) {
 // TestNothingButAVerifiedStopWithItsDispositionMovesCustody holds the
 // negatives through the same real path: a stop whose MAC does not verify, one
 // naming a disposition the response does not carry, one under another
-// gateway's secret, one with no disposition at all, a stop for a device that
-// does not declare gateway-evidence-carriage/v1, and a disposition alone. None
-// moves custody. A response the stop makes unrecognised stages nothing and
+// gateway's secret, one with no disposition at all, and a disposition alone.
+// None moves custody. A response the stop makes unrecognised stages nothing and
 // backs off; a disposition alone is staged and the response's own outcome
 // applies.
 func TestNothingButAVerifiedStopWithItsDispositionMovesCustody(t *testing.T) {
@@ -336,11 +335,6 @@ func TestNothingButAVerifiedStopWithItsDispositionMovesCustody(t *testing.T) {
 				"anchor_epoch_id": testEpoch, "artifact_digest": payloadDigest(r.cpE1), "disposition_digest": payloadDigest(d)})
 			return []AuthorityArtifact{{Type: AuthorityEvidenceDisposition, Payload: d}}, stop
 		}, 0, "malformed_channel_response"},
-		{"a verified stop for a device that does not declare gateway-evidence-carriage/v1", nil, func(t *testing.T, r *stopRig, d []byte) ([]AuthorityArtifact, map[string]any) {
-			stop := signedStop(t, stopSecret, map[string]any{"device_id": stopDeviceA, "scope": StopScopeIdentity, "anchor_epoch_id": testEpoch,
-				"artifact_digest": payloadDigest(r.cpE1), "disposition_digest": payloadDigest(d)})
-			return []AuthorityArtifact{{Type: AuthorityEvidenceDisposition, Payload: d}}, stop
-		}, 0, "runtime_sink_unavailable"},
 		{"a disposition alone", []string{stopDeviceA}, func(t *testing.T, r *stopRig, d []byte) ([]AuthorityArtifact, map[string]any) {
 			return []AuthorityArtifact{{Type: AuthorityEvidenceDisposition, Payload: d}}, nil
 		}, 1, "channel_permanent_refusal"},
@@ -364,6 +358,27 @@ func TestNothingButAVerifiedStopWithItsDispositionMovesCustody(t *testing.T) {
 				t.Fatalf("last_error %q, want %q", status.LastError, tc.lastError)
 			}
 		})
+	}
+}
+
+// TestAVerifiedStopForALegacyDeviceKeepsItsDisposition holds a verified stop
+// for a device that declares gateway-api/v1: its disposition is staged as any
+// is, kept outside every lane since the device's declared carriage cannot
+// carry it, and the stop moves custody, so the gateway reports both
+// reprovisioning_required and return_path_incompatible.
+func TestAVerifiedStopForALegacyDeviceKeepsItsDisposition(t *testing.T) {
+	r := newStopRig(t, nil, QueueOptions{})
+	disposition := stopDisposition(stopDeviceA, StopScopeIdentity)
+	stop := signedStop(t, stopSecret, map[string]any{"device_id": stopDeviceA, "scope": StopScopeIdentity, "anchor_epoch_id": testEpoch,
+		"artifact_digest": payloadDigest(r.cpE1), "disposition_digest": payloadDigest(disposition)})
+	r.run(http.StatusConflict, refusedWith([]AuthorityArtifact{{Type: AuthorityEvidenceDisposition, Payload: disposition}}, stop))
+	if _, inLane := r.sink.queue.PeekDevice(stopDeviceA); r.sink.Len() != 1 || inLane || !r.sink.KeepsIncompatible() {
+		t.Fatalf("staged %d, in a lane %v, kept %v; want the disposition kept outside every lane", r.sink.Len(), inLane, r.sink.KeepsIncompatible())
+	}
+	status := r.worker.Status()
+	if len(status.StoppedCustody) != 1 || status.StoppedCustody[0].Count != 2 ||
+		!slices.Equal(status.Faults, []string{faults.ReprovisioningRequired, faults.ReturnPathIncompatible}) {
+		t.Fatalf("status %+v", status)
 	}
 }
 

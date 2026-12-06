@@ -844,9 +844,6 @@ func (l *deliveryLane) stageReturned(ctx context.Context, queued QueuedArtifact,
 			} else if errors.Is(err, errNoCanonicalForm) {
 				l.w.log.Warn("evidence authority artifact has no canonical form; not staged",
 					"artifact_type", string(artifact.Type))
-			} else if errors.Is(err, errDispositionNotCarried) {
-				l.w.log.Warn("evidence disposition for a device that does not declare gateway-evidence-carriage/v1; not staged, and the response is retried",
-					"artifact_type", string(artifact.Type), "device_id", artifact.DeviceID)
 			}
 			return errRuntimeSink
 		}
@@ -1307,6 +1304,11 @@ func (w *DeliveryWorker) Status() DeliveryStatus {
 	}
 	if snapshot.stoppedFull {
 		status.Faults = append(status.Faults, faults.StoppedCustodyFull)
+	}
+	// return_path_incompatible is read from the return store's durable
+	// state: raised exactly while it keeps an artifact outside every lane.
+	if sink, ok := w.sink.(*DurableAuthoritySink); ok && sink.KeepsIncompatible() {
+		status.Faults = append(status.Faults, faults.ReturnPathIncompatible)
 	}
 	sort.Strings(status.Faults)
 	status.Incidents = snapshot.incidents
