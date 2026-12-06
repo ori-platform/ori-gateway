@@ -23,7 +23,6 @@ var requirementIssues = []struct{ Requirement, Issue string }{
 	{Requirement: "missing_requirement:incident-acknowledgement", Issue: "https://github.com/ori-platform/ori-gateway/issues/101"},
 	{Requirement: "missing_requirement:lan-disclosure", Issue: "https://github.com/ori-platform/ori-gateway/issues/117"},
 	{Requirement: "missing_requirement:lan-reply-relay", Issue: "https://github.com/ori-platform/ori-gateway/issues/119"},
-	{Requirement: "missing_requirement:alert-delivery-custody", Issue: "https://github.com/ori-platform/ori-gateway/issues/182"},
 }
 
 var (

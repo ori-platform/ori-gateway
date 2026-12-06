@@ -24,25 +24,31 @@ const (
 	FamilyEvidenceInbound     = "ori/{device_id}/evidence/inbound"
 	FamilyEvidenceInboundAck  = "ori/{device_id}/evidence/inbound/ack"
 	FamilyRuntimePosture      = "ori/{device_id}/runtime/posture"
+	// FamilyRuntimeAlertDelivery carries alert-delivery/v1 records, and
+	// FamilyRuntimeAlertDeliveryAck the gateway's custody acknowledgements.
+	FamilyRuntimeAlertDelivery    = "ori/{device_id}/runtime/alert-delivery"
+	FamilyRuntimeAlertDeliveryAck = "ori/{device_id}/runtime/alert-delivery/ack"
 )
 
 // PayloadMaxima is the Payload Size table: each family's maximum payload
 // length in bytes, as delivered. The gateway offers no setting for a maximum,
 // so nothing raises or lowers one.
 var PayloadMaxima = map[string]int{
-	FamilyGatewayHealth:       16384,
-	FamilyRuntimeHeartbeat:    65536,
-	FamilyReasoningRequest:    262144,
-	FamilyReasoningResponse:   262144,
-	FamilyEnrichmentRequest:   262144,
-	FamilyEnrichmentResponse:  262144,
-	FamilyExportRequest:       16384,
-	FamilyExportResponse:      4194304,
-	FamilyEvidenceOutbound:    1572864,
-	FamilyEvidenceOutboundAck: 16384,
-	FamilyEvidenceInbound:     1114112,
-	FamilyEvidenceInboundAck:  16384,
-	FamilyRuntimePosture:      4096,
+	FamilyGatewayHealth:           16384,
+	FamilyRuntimeHeartbeat:        65536,
+	FamilyReasoningRequest:        262144,
+	FamilyReasoningResponse:       262144,
+	FamilyEnrichmentRequest:       262144,
+	FamilyEnrichmentResponse:      262144,
+	FamilyExportRequest:           16384,
+	FamilyExportResponse:          4194304,
+	FamilyEvidenceOutbound:        1572864,
+	FamilyEvidenceOutboundAck:     16384,
+	FamilyEvidenceInbound:         1114112,
+	FamilyEvidenceInboundAck:      16384,
+	FamilyRuntimePosture:          4096,
+	FamilyRuntimeAlertDelivery:    4096,
+	FamilyRuntimeAlertDeliveryAck: 4096,
 }
 
 // ReceivedFamilies are the families the gateway receives, in table order: the
@@ -55,6 +61,7 @@ var ReceivedFamilies = []string{
 	FamilyEvidenceOutbound,
 	FamilyEvidenceInboundAck,
 	FamilyRuntimePosture,
+	FamilyRuntimeAlertDelivery,
 }
 
 // RetainedFamilies are the received families gateway-api/v2 publishes

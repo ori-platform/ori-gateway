@@ -74,6 +74,10 @@ var IngressRates = map[string]IngressRate{
 	// bucket of 5 records gaining one every 10 seconds, with a byte budget of
 	// 5 maxima gaining one maximum every 10 seconds.
 	contracts.FamilyRuntimePosture: {PerSecond: 0.1, Burst: 5, BytesPerSecond: 4096.0 / 10, BurstBytes: 5 * 4096},
+	// gateway-api/v2 Payload Volume's bound for alert-delivery records,
+	// exactly: a bucket of 10 records gaining one a second, with a byte
+	// budget of 10 maxima gaining one maximum a second.
+	contracts.FamilyRuntimeAlertDelivery: {PerSecond: 1, Burst: 10, BytesPerSecond: 4096, BurstBytes: 10 * 4096},
 }
 
 // CheckSubscription reports whether topic may be subscribed: it must belong to
