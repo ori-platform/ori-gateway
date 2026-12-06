@@ -44,49 +44,61 @@ const (
 	markMaxBytes = 64
 )
 
-// Open prepares the state directory at the clean form of dir: it is created
-// private (0700) when it does not exist, under parents granting no more than
-// 0700; otherwise it must be a directory, not a symlink, owned by this
-// process's user, with no group or other access. It must carry the state
-// marker, or be empty but for the lock and staged marker files, as `install
-// -d` or an interrupted adoption leaves it, and is then adopted by writing the
-// marker. Anything else is refused, so the gateway never adopts a directory
-// that is not its own.
+// Open prepares the state directory at the clean form of dir under
+// PrivateDirectory's rules. It must carry the state marker, or be empty but
+// for the lock and staged marker files, as `install -d` or an interrupted
+// adoption leaves it, and is then adopted by writing the marker. Anything
+// else is refused, so the gateway never adopts a directory that is not its
+// own.
 func Open(dir string) (string, error) {
+	dir, err := PrivateDirectory(dir, "gateway state directory")
+	if err != nil {
+		return "", err
+	}
+	if err := ensureMarker(dir); err != nil {
+		return "", err
+	}
+	return dir, nil
+}
+
+// PrivateDirectory applies rule 2 of the state directory's start
+// requirements (gateway-config/v2) to the clean form of dir, which label
+// names in a refusal: it is created private (0700) when it does not exist,
+// under parents granting no more than 0700; otherwise it must be a directory,
+// not a symlink, owned by this process's user, with no group or other access.
+// It returns the clean path.
+func PrivateDirectory(dir, label string) (string, error) {
 	dir = filepath.Clean(strings.TrimSpace(dir))
 	if dir == "." || dir == "" || !filepath.IsAbs(dir) {
-		return "", fmt.Errorf("gateway state directory must be an absolute path")
+		return "", fmt.Errorf("%s must be an absolute path", label)
 	}
 	info, err := os.Lstat(dir)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
 		if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
-			return "", fmt.Errorf("create gateway state parent directory: %w", err)
+			return "", fmt.Errorf("create %s parent directory: %w", label, err)
 		}
 		if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
-			return "", fmt.Errorf("create gateway state directory: %w", err)
+			return "", fmt.Errorf("create %s: %w", label, err)
 		}
 		if err := os.Chmod(dir, 0o700); err != nil {
-			return "", fmt.Errorf("protect gateway state directory: %w", err)
+			return "", fmt.Errorf("protect %s: %w", label, err)
 		}
 		info, err = os.Lstat(dir)
 		if err != nil {
-			return "", fmt.Errorf("inspect gateway state directory: %w", err)
+			return "", fmt.Errorf("inspect %s: %w", label, err)
 		}
 	case err != nil:
-		return "", fmt.Errorf("inspect gateway state directory: %w", err)
+		return "", fmt.Errorf("inspect %s: %w", label, err)
 	}
 	if info.Mode()&fs.ModeSymlink != 0 || !info.IsDir() {
-		return "", fmt.Errorf("gateway state directory must be a directory, not a symlink or file")
+		return "", fmt.Errorf("%s must be a directory, not a symlink or file", label)
 	}
 	if info.Mode().Perm()&0o077 != 0 {
-		return "", fmt.Errorf("gateway state directory must not be accessible by group or other users")
+		return "", fmt.Errorf("%s must not be accessible by group or other users", label)
 	}
 	if owner, ok := fileOwner(info); ok && owner != geteuid() {
-		return "", fmt.Errorf("gateway state directory must be owned by the user the gateway runs as")
-	}
-	if err := ensureMarker(dir); err != nil {
-		return "", err
+		return "", fmt.Errorf("%s must be owned by the user the gateway runs as", label)
 	}
 	return dir, nil
 }
@@ -234,7 +246,7 @@ func AcquireUnsigned(dir string) (*Owner, error) {
 	if err != nil {
 		return nil, err
 	}
-	lock, err := lockDirectory(dir)
+	lock, err := LockDirectory(dir, lockName, "gateway state")
 	if err != nil {
 		return nil, err
 	}
