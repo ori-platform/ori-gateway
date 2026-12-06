@@ -700,3 +700,37 @@ func TestTheNodeTTLIsTheContractsNinetySeconds(t *testing.T) {
 		t.Fatalf("NodeTTL = %v, want the contract's 90 s", NodeTTL)
 	}
 }
+
+// TestEachNodeCarriesItsAlertDeliveryCustody: an observed node and one never
+// observed each carry the custody the option gives for them, without it
+// changing their status; a node the option omits, or every node without the
+// option, reads disabled.
+func TestEachNodeCarriesItsAlertDeliveryCustody(t *testing.T) {
+	reg := NewRegistry()
+	reg.Upsert(NodeHeartbeat{DeviceID: "node-a", Status: NodeStatusHealthy, LastSeenMS: 9900})
+	age := int64(7)
+	held := AlertDelivery{QueuedCount: 2, OldestQueuedAgeMS: &age, StoreState: "unavailable", Refused: map[string]int64{"malformed": 3}}
+	p := NewProjector(reg, ProjectOptions{
+		ExpectedDeviceIDs: []string{"node-a", "node-b", "node-c"},
+		NodeTTL:           NodeTTL,
+		AlertDelivery: func() map[string]AlertDelivery {
+			return map[string]AlertDelivery{"node-a": held, "node-b": held}
+		},
+	})
+	nodes := p.Project(time.UnixMilli(10000), healthyGateway()).Nodes
+	for _, n := range nodes[:2] {
+		if n.AlertDelivery.QueuedCount != 2 || *n.AlertDelivery.OldestQueuedAgeMS != 7 || n.AlertDelivery.Refused["malformed"] != 3 {
+			t.Fatalf("%s: custody %+v", n.DeviceID, n.AlertDelivery)
+		}
+	}
+	if nodes[0].Status != NodeStatusHealthy {
+		t.Fatalf("an unavailable custody store changed node-a's status to %s", nodes[0].Status)
+	}
+	if nodes[2].AlertDelivery.StoreState != AlertDeliveryDisabled || nodes[2].AlertDelivery.QueuedCount != 0 || nodes[2].AlertDelivery.OldestQueuedAgeMS != nil {
+		t.Fatalf("an omitted node reads %+v", nodes[2].AlertDelivery)
+	}
+	off := NewProjector(reg, ProjectOptions{ExpectedDeviceIDs: []string{"node-a"}, NodeTTL: NodeTTL}).Project(time.UnixMilli(10000), healthyGateway())
+	if off.Nodes[0].AlertDelivery.StoreState != AlertDeliveryDisabled {
+		t.Fatalf("without the option node-a reads %+v", off.Nodes[0].AlertDelivery)
+	}
+}

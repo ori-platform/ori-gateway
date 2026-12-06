@@ -178,6 +178,11 @@ func TestAnAlertDeliveryRecordIsHeldAndAcknowledged(t *testing.T) {
 	if custody.StoreState != "available" || custody.OldestQueuedAgeMS == nil || len(custody.Refused) != 6 {
 		t.Fatalf("custody %+v", custody)
 	}
+	// A record not of the contract's form is refused malformed and counted.
+	fb.handlerFor(topic)(topic, []byte(`{"v":1}`))
+	awaitAlertHealth(t, cfg.SiteHealth.ListenAddr, "the refusal counted", func(h alertHealth) bool {
+		return h.Nodes[0].AlertDelivery.Refused["malformed"] == 1
+	})
 }
 
 // TestAnUnreadableCustodyStoreDegradesTheGateway: a store holding bytes that
