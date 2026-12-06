@@ -1210,12 +1210,14 @@ posture key is pinned (GW-25 keeps the posture store there) and is
 owned by `internal/gatewaystate` alone: private (0700, the gateway's user,
 never a symlink), the path to it synced on every open (its parent, and
 each parent above while the one below is a real directory the gateway's user
-owns, judged on the path as written), a sync that fails refusing the start
+owns on the same filesystem as its parent, judged on the path as written), a
+sync that fails refusing the start
 (`TestAPrivateDirectoryIsDurableInItsParent`,
 `TestTheClimbCoversEveryLevelTheGatewayOwns`,
 `TestARefusedStartIsRefusedAgain`,
 `TestAStateDirectoryUnderALinkedParentOpens`,
-`TestARootGatewayClimbsToTheRootAndStops`), marked as the gateway's by a
+`TestARootGatewayClimbsToTheRootAndStops`,
+`TestTheClimbStopsAtAMountPoint`), marked as the gateway's by a
 marker written through a staged file, apart from evidence storage, and
 confers no authority. A directory
 without the marker is adopted only when it is empty but for the lock file and
@@ -1430,7 +1432,7 @@ member rule, then checks 3 to 7 in `internal/alertdelivery` alone. It never
 verifies a record's signature, judges its outcome or orders records. A record
 is committed, its exact bytes written, synced, renamed into place and the
 directory synced, in the queue directory, opened at start under the state
-directory's rule 2, its own entry synced in its parent, and held exclusively
+directory's rule 2, the path to it synced as GW-24 states, and held exclusively
 for the run, before it is acknowledged `queued`; a record read back from the
 directory is held, and answered `replayed`, only once the directory has been
 synced. A held digest is `replayed`; a full device share is
@@ -1468,5 +1470,7 @@ Verified by `TestAlertDeliveryConfigVectors`, `TestJudgeRecordVectors`,
 `TestTheClimbCoversEveryLevelTheGatewayOwns`,
 `TestARefusedStartIsRefusedAgain`,
 `TestAStateDirectoryUnderALinkedParentOpens`,
+`TestARootGatewayClimbsToTheRootAndStops`,
+`TestTheClimbStopsAtAMountPoint`,
 `TestEachNodeCarriesItsAlertDeliveryCustody` and
 `TestHeartbeatIsDegradedWhileAStateStoreIsUnavailable`.

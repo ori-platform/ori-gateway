@@ -771,3 +771,33 @@ func TestARootGatewayClimbsToTheRootAndStops(t *testing.T) {
 		t.Fatalf("synced %v, want /usr then /", *synced)
 	}
 }
+
+// TestTheClimbStopsAtAMountPoint: a directory on another filesystem than the
+// one above it is a mount point, never a level the gateway made, so the climb
+// syncs it and goes no higher, even when the gateway's user owns everything.
+func TestTheClimbStopsAtAMountPoint(t *testing.T) {
+	real := geteuid
+	geteuid = func() int { return 0 }
+	t.Cleanup(func() { geteuid = real })
+	t.Cleanup(func() { fileDevice = fileDeviceOf })
+	fileDevice = func(info os.FileInfo) (uint64, bool) {
+		if info.Name() == "/" {
+			return 2, true
+		}
+		return 1, true
+	}
+	synced := recordSyncs(t, nil)
+	info, err := os.Lstat("/usr")
+	if err != nil {
+		t.Skip("no /usr")
+	}
+	if owner, ok := fileOwner(info); !ok || owner != 0 {
+		t.Skip("/usr is not root's")
+	}
+	if err := syncAncestors("/usr/ori-gateway-climb", "queue"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(*synced, []string{"/usr"}) {
+		t.Fatalf("synced %v, want /usr alone", *synced)
+	}
+}

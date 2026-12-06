@@ -1357,11 +1357,14 @@ or let the gateway create it (0700) under a parent it may write. At every
 start the gateway makes the path to the directory durable: it syncs the
 directory's parent, and goes on up, syncing each parent above, while the
 directory it just synced is a real directory (not a link) owned by the
-gateway's user, the only kind it could have created; so levels a refused or
+gateway's user and on the same filesystem as the directory above it, the
+only kind it could have created; a link, another owner or a mount point ends
+the climb; so levels a refused or
 interrupted start created are synced by the next one. A sync opens the
 directory read-only, so the gateway's user must be able to read, not only
-search, each parent up to and including the first one it does not own. A
-gateway run as root climbs to `/`. A level the gateway created and an
+search, each directory the climb syncs: a parent reached through a link is
+its target. A gateway run as root climbs to `/` unless a mount point ends the
+climb first. A level the gateway created and an
 operator then gives to another user ends the climb, and keeping that level
 durable is then the operator's. Under systemd's `DynamicUser`, `StateDirectory=` is a symbolic link
 into the root-only `/var/lib/private`, and the state directory must not be a
@@ -1370,7 +1373,8 @@ link: put the state directory one level below it (for example
 /var/lib/ori-gateway/state`), so the directory is real, its parent is the
 service's own directory, and the link above it is followed. The gateway
 refuses to start when a directory on that path cannot be opened and synced
-(`sync gateway state directory ancestor directory`), when the directory is a symlink, is readable or writable by
+(`sync gateway state directory ancestor directory`, or `inspect …` when one
+changes during the start), when the directory is a symlink, is readable or writable by
 group or other users, is owned by another user, is not empty and not marked as
 the gateway's (`.ori-gateway-state-v1`), holds a corrupt mark, or cannot be
 written. A directory holding only the lock file and staged

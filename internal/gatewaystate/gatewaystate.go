@@ -110,9 +110,10 @@ func PrivateDirectory(dir, label string) (string, error) {
 // syncAncestors makes the path to dir durable, on every open: each level's
 // entry is in its parent, so the parent is synced, and the climb goes on
 // while that parent, judged on the path as written (never resolved), is a
-// real directory owned by the gateway's user, the only kind of directory the
-// gateway could have created. A link, a directory of another owner or the
-// root ends it, after its own sync. Nothing is recorded: a start refused or
+// real directory owned by the gateway's user on the same filesystem as the
+// directory above it, the only kind of directory the gateway could have
+// created. A link, a directory of another owner, a mount point or the root
+// ends it, after its own sync. Nothing is recorded: a start refused or
 // interrupted after creating levels has them synced by the next one.
 func syncAncestors(dir, label string) error {
 	for level := dir; ; {
@@ -128,6 +129,17 @@ func syncAncestors(dir, label string) error {
 			return fmt.Errorf("inspect %s ancestor directory: %w", label, err)
 		}
 		if owner, ok := fileOwner(info); !ok || owner != geteuid() || info.Mode()&fs.ModeSymlink != 0 {
+			return nil
+		}
+		// A mount point is never a level mkdir made: the climb does not
+		// leave the filesystem it is on.
+		above, err := os.Lstat(filepath.Dir(parent))
+		if err != nil {
+			return fmt.Errorf("inspect %s ancestor directory: %w", label, err)
+		}
+		here, okHere := fileDevice(info)
+		there, okThere := fileDevice(above)
+		if !okHere || !okThere || here != there {
 			return nil
 		}
 		level = parent
@@ -185,9 +197,12 @@ func readAtMost(path string, limit int) (string, error) {
 // geteuid is the user the gateway runs as; a test stands in another.
 var geteuid = os.Geteuid
 
-// syncParent syncs the directory that holds a private directory; tests
-// replace it to fail.
-var syncParent = durable.SyncDirectory
+// syncParent syncs one directory on the path to a private directory, and
+// fileDevice reads the filesystem a directory is on; tests replace them.
+var (
+	syncParent = durable.SyncDirectory
+	fileDevice = fileDeviceOf
+)
 
 // commitHook, when set by a test, runs before a staged file is renamed into
 // place; an error stands for a write interrupted there.
