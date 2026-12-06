@@ -99,21 +99,27 @@ func (r *Receiver) Handle(ctx context.Context, topic string, payload []byte) err
 	return nil
 }
 
-// encode signs ack, with auth on, from the shared signing clock: an ordinary
-// runtime-bound envelope with an empty request_id (gateway-api/v2 Runtime
-// Alert Delivery Acknowledgement).
+// encode signs ack, with auth on, at the shared signing clock's next value.
 func (r *Receiver) encode(ack acknowledgement) ([]byte, error) {
-	if r.secret != "" {
-		signedAt, err := r.clock.Next()
-		if err != nil {
-			return nil, fmt.Errorf("alertdelivery: sign acknowledgement: %w", err)
-		}
-		auth, err := mqttauth.Sign(ack, contracts.AlertDeliveryAckMessageType, ack.DeviceID, "", signedAt, r.secret)
-		if err != nil {
-			return nil, fmt.Errorf("alertdelivery: sign acknowledgement: %w", err)
-		}
-		ack.Auth = &auth
+	if r.secret == "" {
+		return json.Marshal(ack)
 	}
+	signedAt, err := r.clock.Next()
+	if err != nil {
+		return nil, fmt.Errorf("alertdelivery: sign acknowledgement: %w", err)
+	}
+	return encodeAck(ack, signedAt, r.secret)
+}
+
+// encodeAck signs ack at signedAt as an ordinary runtime-bound envelope with
+// an empty request_id (gateway-api/v2 Runtime Alert Delivery
+// Acknowledgement), and encodes it.
+func encodeAck(ack acknowledgement, signedAt int64, secret string) ([]byte, error) {
+	auth, err := mqttauth.Sign(ack, contracts.AlertDeliveryAckMessageType, ack.DeviceID, "", signedAt, secret)
+	if err != nil {
+		return nil, fmt.Errorf("alertdelivery: sign acknowledgement: %w", err)
+	}
+	ack.Auth = &auth
 	return json.Marshal(ack)
 }
 

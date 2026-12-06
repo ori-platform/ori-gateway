@@ -69,6 +69,12 @@ const topic = "ori/site-a-edge-01/runtime/alert-delivery"
 // under the member rule and within the family's maximum.
 func TestTheAcknowledgementIsTheContractsEnvelope(t *testing.T) {
 	c := loadCorpus(t)
+	// The verifier's replay floor starts at its own clock, so it is built
+	// before the acknowledgement is signed.
+	verifier, err := mqttauth.NewVerifier(mqttauth.Config{SharedSecret: testSecret})
+	if err != nil {
+		t.Fatal(err)
+	}
 	r, rec := newTestReceiver(t, testSecret, 4)
 	record := []byte(c.CarriageSequences[0].Events[0].Message)
 	if err := r.Handle(context.Background(), topic, record); err != nil {
@@ -83,10 +89,6 @@ func TestTheAcknowledgementIsTheContractsEnvelope(t *testing.T) {
 	}
 	if err := contracts.AdmitPayload(contracts.FamilyRuntimeAlertDeliveryAck, got.payload); err != nil || len(got.payload) > 4096 {
 		t.Fatalf("ack refused by the member rule (%v) or %d bytes", err, len(got.payload))
-	}
-	verifier, err := mqttauth.NewVerifier(mqttauth.Config{SharedSecret: testSecret})
-	if err != nil {
-		t.Fatal(err)
 	}
 	unsigned, err := verifier.VerifyJSON(got.payload, "alert_delivery_ack", "site-a-edge-01", "")
 	if err != nil {
