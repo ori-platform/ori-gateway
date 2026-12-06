@@ -65,6 +65,9 @@ type Store struct {
 	// the heartbeat never waits on a commit's write.
 	available atomic.Bool
 
+	// syncDir syncs the queue directory; tests replace it.
+	syncDir func(string) error
+
 	mu        sync.Mutex
 	held      map[string]held
 	perDevice map[string]int
@@ -90,7 +93,7 @@ func Open(dir string, maxRecordsPerDevice int, now func() time.Time) (*Store, er
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{dir: dir, maxRecord: maxRecordsPerDevice, now: now, lock: lock}
+	s := &Store{dir: dir, maxRecord: maxRecordsPerDevice, now: now, lock: lock, syncDir: durable.SyncDirectory}
 	s.mu.Lock()
 	s.available.Store(s.reloadLocked() == nil)
 	s.mu.Unlock()
@@ -108,8 +111,8 @@ func (s *Store) Close() error {
 }
 
 // reloadLocked reads every record the directory holds, after a probe write
-// and read succeed: it is the read and the write that make the store
-// available. A record whose bytes do not match their name, or that is not a
+// and read succeed, and syncs the directory before holding any: it is the
+// read and the write that make the store available. A record whose bytes do not match their name, or that is not a
 // record, leaves the store unavailable: the gateway never forgets a record it
 // acknowledged, and never treats bytes it cannot account for as one.
 func (s *Store) reloadLocked() error {
@@ -151,6 +154,12 @@ func (s *Store) reloadLocked() error {
 		}
 		heldNow[digest] = held{device: device, committed: info.ModTime()}
 		perDevice[device]++
+	}
+	// A record renamed into place whose directory was never synced, by a
+	// failed sync or a crash, is visible before it is durable: it is held,
+	// and answered replayed, only once the directory is synced.
+	if err := s.syncDir(s.dir); err != nil {
+		return errStore
 	}
 	s.held, s.perDevice = heldNow, perDevice
 	return nil
@@ -214,7 +223,7 @@ func (s *Store) write(digest string, payload []byte) error {
 		_ = os.Remove(staged)
 		return err
 	}
-	return durable.SyncDirectory(s.dir)
+	return s.syncDir(s.dir)
 }
 
 // Custody is one device's custody as site health reports it.

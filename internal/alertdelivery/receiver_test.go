@@ -43,7 +43,8 @@ func newTestReceiver(t *testing.T, secret string, max int) (*Receiver, *recorder
 	if secret != "" {
 		clock = mqttauth.NewSigningClock(time.Now, nil)
 	}
-	r, err := NewReceiver(store, []string{"site-a-edge-01"}, rec.publish, clock, secret, nil)
+	decided := time.UnixMilli(1_787_000_000_123)
+	r, err := NewReceiver(store, []string{"site-a-edge-01"}, rec.publish, clock, secret, func() time.Time { return decided })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,10 +100,9 @@ func TestTheAcknowledgementIsTheContractsEnvelope(t *testing.T) {
 		unsigned["reason"] != want.Reason || unsigned["record_digest"] != want.RecordDigest {
 		t.Fatalf("ack members %v, want %+v", unsigned, *want)
 	}
-	if _, ok := unsigned["acknowledged_at_ms"].(json.Number); !ok {
-		if _, ok := unsigned["acknowledged_at_ms"].(float64); !ok {
-			t.Fatalf("acknowledged_at_ms %T", unsigned["acknowledged_at_ms"])
-		}
+	var ack acknowledgement
+	if err := json.Unmarshal(got.payload, &ack); err != nil || ack.AcknowledgedAtMS != r.now().UnixMilli() {
+		t.Fatalf("acknowledged_at_ms %d, want the receiver's clock %d (%v)", ack.AcknowledgedAtMS, r.now().UnixMilli(), err)
 	}
 }
 

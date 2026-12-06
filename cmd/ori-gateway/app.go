@@ -1857,11 +1857,11 @@ func (b *gatedBroker) Subscribe(ctx context.Context, topic string, qos byte, han
 	})
 }
 
-// sitePostureRecords carries each device's posture view into the site
-// projection unchanged.
 // checkForwardingSecret refuses, with forwarding configured, a forwarding
 // secret whose value is empty or equal to the value of any variable
-// alert_delivery's rule 8 names (gateway-config/v2 alert_delivery). It names
+// alert_delivery's rule 8 names (gateway-config/v2 alert_delivery). Values
+// are compared as written and with surrounding whitespace removed, the form
+// the gateway uses its secrets in, so neither form can be another's. It names
 // neither value nor variable.
 func checkForwardingSecret(cfg config.Config) error {
 	ad := cfg.AlertDelivery
@@ -1869,16 +1869,23 @@ func checkForwardingSecret(cfg config.Config) error {
 		return nil
 	}
 	secret := os.Getenv(ad.SecretEnv)
-	if secret == "" {
+	if strings.TrimSpace(secret) == "" {
 		return fmt.Errorf("alert_delivery.secret_env names an empty value")
 	}
+	forms := []string{secret, strings.TrimSpace(secret)}
 	for _, other := range []string{
 		ad.EndpointEnv, ad.ClientIDEnv,
 		cfg.Gateway.Auth.SharedSecretEnv, cfg.Gateway.Auth.PreviousSharedSecretEnv,
 		cfg.Gateway.Custody.SecretEnv, cfg.Evidence.SecretEnv,
 	} {
-		if other != "" && os.Getenv(other) == secret {
-			return fmt.Errorf("alert_delivery.secret_env holds the value of another credential or forwarding key")
+		if other == "" {
+			continue
+		}
+		value := os.Getenv(other)
+		for _, form := range forms {
+			if form == value || form == strings.TrimSpace(value) {
+				return fmt.Errorf("alert_delivery.secret_env holds the value of another credential or forwarding key")
+			}
 		}
 	}
 	return nil
@@ -1914,6 +1921,8 @@ func siteAlertDelivery(devices []string, store *alertdelivery.Store, receiver *a
 	return out
 }
 
+// sitePostureRecords carries each device's posture view into the site
+// projection unchanged.
 func sitePostureRecords(views map[string]posture.View) map[string]site.PostureRecord {
 	out := make(map[string]site.PostureRecord, len(views))
 	for device, v := range views {

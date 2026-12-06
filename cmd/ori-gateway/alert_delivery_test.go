@@ -13,9 +13,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ori-platform/ori-gateway/internal/alertdelivery"
 	"github.com/ori-platform/ori-gateway/internal/broker"
 	"github.com/ori-platform/ori-gateway/internal/config"
 	"github.com/ori-platform/ori-gateway/internal/heartbeat"
+	"github.com/ori-platform/ori-gateway/internal/mqttauth"
 	"github.com/ori-platform/ori-gateway/internal/specvectors"
 )
 
@@ -268,10 +270,13 @@ func TestAForwardingSecretMustBeItsOwn(t *testing.T) {
 		secret, envelope, endpoint string
 		refused                    bool
 	}{
-		"its own":               {"forwarding-secret", "envelope-secret", "https://receiver.invalid", false},
-		"empty":                 {"", "envelope-secret", "https://receiver.invalid", true},
-		"the envelope secret's": {"shared-value", "shared-value", "https://receiver.invalid", true},
-		"the endpoint's":        {"https://receiver.invalid", "envelope-secret", "https://receiver.invalid", true},
+		"its own":                 {"forwarding-secret", "envelope-secret", "https://receiver.invalid", false},
+		"empty":                   {"", "envelope-secret", "https://receiver.invalid", true},
+		"the envelope secret's":   {"shared-value", "shared-value", "https://receiver.invalid", true},
+		"the endpoint's":          {"https://receiver.invalid", "envelope-secret", "https://receiver.invalid", true},
+		"only whitespace":         {" \t", "envelope-secret", "https://receiver.invalid", true},
+		"the envelope's, trimmed": {"shared-value", "shared-value\n", "https://receiver.invalid", true},
+		"padded, the envelope's":  {" shared-value ", "shared-value", "https://receiver.invalid", true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv("AD_SECRET", tc.secret)
@@ -302,4 +307,86 @@ func TestAForwardingSecretMustBeItsOwn(t *testing.T) {
 	if _, statErr := os.Stat(cfg.AlertDelivery.QueueDirectory); !os.IsNotExist(statErr) {
 		t.Fatal("the queue directory was opened before the secret was checked")
 	}
+}
+
+// TestEveryRuleEightVariableIsCompared: the forwarding secret may hold the
+// value of none of the variables rule 8 names.
+func TestEveryRuleEightVariableIsCompared(t *testing.T) {
+	for _, set := range []func(*config.Config){
+		func(c *config.Config) { c.AlertDelivery.ClientIDEnv = "SAME" },
+		func(c *config.Config) { c.Gateway.Auth.PreviousSharedSecretEnv = "SAME" },
+		func(c *config.Config) { c.Gateway.Custody.SecretEnv = "SAME" },
+		func(c *config.Config) { c.Evidence.SecretEnv = "SAME" },
+	} {
+		t.Setenv("AD_SECRET", "one-value")
+		t.Setenv("SAME", "one-value")
+		t.Setenv("AD_ENDPOINT", "https://receiver.invalid")
+		t.Setenv("AD_CLIENT", "site-a-gateway")
+		cfg := alertConfig(t, true)
+		cfg.AlertDelivery.EndpointEnv, cfg.AlertDelivery.ClientIDEnv, cfg.AlertDelivery.SecretEnv = "AD_ENDPOINT", "AD_CLIENT", "AD_SECRET"
+		set(&cfg)
+		if err := checkForwardingSecret(cfg); err == nil {
+			t.Fatalf("a forwarding secret equal to another variable's value was taken: %+v", cfg.AlertDelivery)
+		}
+	}
+}
+
+// TestTheAcknowledgementIsSignedWithAuthOn drives a record through a gateway
+// with gateway.auth on: its acknowledgement verifies under the envelope
+// secret as alert_delivery_ack for the device, with an empty request_id.
+func TestTheAcknowledgementIsSignedWithAuthOn(t *testing.T) {
+	t.Setenv("GATEWAY_ENVELOPE", "runtime-gateway-envelope-secret")
+	cfg := alertConfig(t, true)
+	cfg.Gateway.Auth = config.GatewayAuthConfig{Enabled: true, SharedSecretEnv: "GATEWAY_ENVELOPE"}
+	fb := runAlertGateway(t, cfg)
+	const topic = "ori/" + alertDevice + "/runtime/alert-delivery"
+	waitUntil(t, "the alert-delivery subscription", func() bool { return fb.handlerFor(topic) != nil })
+	verifier, err := mqttauth.NewVerifier(mqttauth.Config{
+		SharedSecret: "runtime-gateway-envelope-secret", Now: func() time.Time { return time.Unix(1_700_000_000, 0) },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fb.handlerFor(topic)(topic, alertRecord(t))
+	var ack []byte
+	waitUntil(t, "the custody acknowledgement", func() bool {
+		fb.mu.Lock()
+		defer fb.mu.Unlock()
+		for _, m := range fb.published {
+			if m.topic == topic+"/ack" {
+				ack = m.payload
+				return true
+			}
+		}
+		return false
+	})
+	if _, err := verifier.VerifyJSON(ack, "alert_delivery_ack", alertDevice, ""); err != nil {
+		t.Fatalf("the acknowledgement does not verify: %v: %s", err, ack)
+	}
+}
+
+// TestTheCustodyStoreIsReleasedAtStop: once the gateway has stopped, the
+// queue directory can be taken again.
+func TestTheCustodyStoreIsReleasedAtStop(t *testing.T) {
+	cfg := alertConfig(t, true)
+	fb := newFakeBroker()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- runGateway(ctx, "gateway.yaml", baseDeps(t, cfg, fb, &fakeProvider{healthy: true}, newFakeHeartbeat()))
+	}()
+	waitUntil(t, "the alert-delivery subscription", func() bool {
+		return fb.handlerFor("ori/"+alertDevice+"/runtime/alert-delivery") != nil
+	})
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(eventBound):
+		t.Fatal("gateway did not stop")
+	}
+	store, err := alertdelivery.Open(cfg.AlertDelivery.QueueDirectory, 4, nil)
+	if err != nil {
+		t.Fatalf("the queue directory is still held after the stop: %v", err)
+	}
+	_ = store.Close()
 }

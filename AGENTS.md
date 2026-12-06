@@ -90,7 +90,8 @@ or inconsistent member reads `unknown`, never `ok`.
 
 15. `GW-15` Gateway process startup and shutdown must be ordered and explicit.
 Startup order is config, the gateway state directory (required in every
-configuration), the evidence stores (with evidence), provider, broker connect, optional
+configuration), the evidence stores (with evidence), the alert-delivery store (with
+alert delivery), provider, broker connect, optional
 modules, heartbeat, dispatcher, then MQTT subscribe; a failed required stage starts
 nothing later. Long-running tasks run under the shared `errgroup` supervisor.
 The decision to stop is one step: it refuses every later broker callback,
