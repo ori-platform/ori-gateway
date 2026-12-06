@@ -184,26 +184,48 @@ func TestTheSocketPathRules(t *testing.T) {
 	if raw, err := os.ReadFile(target); err != nil || string(raw) != "x" {
 		t.Fatalf("the file was not left in place: %q %v", raw, err)
 	}
-	long := filepath.Join(dir, strings.Repeat("d", MaxSocketPathBytes))
-	if _, err := Listen(long, server); !errors.Is(err, ErrUnavailable) {
-		t.Fatalf("a path over %d bytes = %v, want ErrUnavailable", MaxSocketPathBytes, err)
+	// A link to a socket is a link: left in place, never followed.
+	sockLink := filepath.Join(dir, "socklink.sock")
+	if err := os.Symlink(stale, sockLink); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Listen(sockLink, server); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("Listen over a link to a socket = %v, want ErrUnavailable", err)
+	}
+	if fi, err := os.Lstat(sockLink); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("the link to a socket was not left in place: %v", err)
+	}
+
+	// The bound is exact: a path of 107 bytes binds, one of 108 does not.
+	at := func(n int) string { return filepath.Join(dir, strings.Repeat("p", n-len(dir)-1)) }
+	edge, err := Listen(at(MaxSocketPathBytes), server)
+	if err != nil {
+		t.Fatalf("a path of exactly %d bytes: %v", MaxSocketPathBytes, err)
+	}
+	_ = edge.Close()
+	if _, err := Listen(at(MaxSocketPathBytes+1), server); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("a path of %d bytes = %v, want ErrUnavailable", MaxSocketPathBytes+1, err)
 	}
 }
 
-// TestTheSocketJoinsItsConnectionsOnClose holds the stop: Close returns only
-// once every connection already accepted has been answered, the answer to a
-// request checked after the decision is a refusal (stopping for root, whose
-// requests reach that check; unauthenticated, which precedes it, for any
-// other user), and nothing is accepted after.
-func TestTheSocketJoinsItsConnectionsOnClose(t *testing.T) {
+// TestTheSocketJoinsItsConnectionsOnStop holds the stop on the gateway's
+// own path, the run's context ending: Serve returns only once every
+// connection it accepted has been answered, the answer to a request checked
+// after the decision is a refusal (stopping for root, whose requests reach
+// that check; unauthenticated, which precedes it, for any other user), and
+// nothing is accepted after.
+func TestTheSocketJoinsItsConnectionsOnStop(t *testing.T) {
 	path := filepath.Join(shortDir(t), SocketName)
 	var stopping atomic.Bool
-	l, err := Listen(path, &Server{Store: &oneIncidentStore{}, Now: time.Now, Stopping: stopping.Load})
+	admit := func() (func(), bool) { return func() {}, !stopping.Load() }
+	l, err := Listen(path, &Server{Store: &oneIncidentStore{}, Now: time.Now, Admit: admit})
 	if err != nil {
 		t.Fatal(err)
 	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	served := make(chan error, 1)
-	go func() { served <- l.Serve(context.Background()) }()
+	go func() { served <- l.Serve(ctx) }()
 	conn, err := net.Dial("unix", path)
 	if err != nil {
 		t.Fatal(err)
@@ -213,19 +235,20 @@ func TestTheSocketJoinsItsConnectionsOnClose(t *testing.T) {
 	if _, err := conn.Write([]byte(listRequest[:half])); err != nil {
 		t.Fatal(err)
 	}
-	// The connection is accepted once part of its request has been read; a
-	// second, complete request on another connection proves the accept loop
-	// has passed it.
+	// A complete request on a later connection proves the accept loop has
+	// passed the first.
 	if _, err := Request(context.Background(), path, uint32(os.Getuid()), []byte(listRequest)); err != nil {
 		t.Fatal(err)
 	}
 	stopping.Store(true)
-	closed := make(chan struct{})
-	go func() { _ = l.Close(); close(closed) }()
+	cancel()
 	select {
-	case <-closed:
-		t.Fatal("Close returned while a connection was being answered")
+	case <-served:
+		t.Fatal("Serve returned while a connection was being answered")
 	case <-time.After(200 * time.Millisecond):
+	}
+	if _, err := Request(context.Background(), path, uint32(os.Getuid()), []byte(listRequest)); err == nil {
+		t.Fatal("the socket accepted a connection after the stop")
 	}
 	if _, err := conn.Write([]byte(listRequest[half:] + "\n")); err != nil {
 		t.Fatal(err)
@@ -238,11 +261,10 @@ func TestTheSocketJoinsItsConnectionsOnClose(t *testing.T) {
 	if !terminated || code(t, answer) != want {
 		t.Fatalf("the answer after the decision = %q, want %s", answer, want)
 	}
-	<-closed
 	if err := <-served; err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Request(context.Background(), path, uint32(os.Getuid()), []byte(listRequest)); err == nil {
-		t.Fatal("a closed socket answered")
+	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the socket is left at its path after the stop: %v", err)
 	}
 }

@@ -728,6 +728,7 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 		callbacks.close()
 		webhookIngress.close()
 		postureDebounce.close()
+		operatorRequests.close()
 	}()
 	runners := newSupervisedRunners(runCtx)
 	// The stop is decided where it happens: when the runner group's context
@@ -806,7 +807,7 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 		// began completes or fails before the store and the state directory
 		// are released. Where it cannot be bound the gateway runs without it,
 		// and every incident stays unacknowledged.
-		operatorServer := &operatorsocket.Server{Store: evidenceQueue.OperatorStore(), Now: deps.now, Stopping: operatorRequests.refused}
+		operatorServer := &operatorsocket.Server{Store: evidenceQueue.OperatorStore(), Now: deps.now, Admit: operatorRequests.admit}
 		if listener, err := operatorsocket.Listen(filepath.Join(cfg.Gateway.StateDirectory, operatorsocket.SocketName), operatorServer); err != nil {
 			deps.logger.Warn("the operator socket is not served; evidence incidents cannot be acknowledged", "error", err)
 		} else {

@@ -769,8 +769,8 @@ arrive through this gateway.
 
 Continuing past a refused artifact automatically, acknowledging a hold, or
 releasing it with an explicit operator command, is an open decision and not
-current behaviour. No acknowledgement command exists yet, so `acknowledged` is
-always `false`.
+current behaviour. No command acknowledges a hold, so a hold's `acknowledged`
+is always `false`; acknowledging an incident, below, does not touch holds.
 
 ## Acknowledging an evidence incident
 
@@ -809,11 +809,16 @@ echo '{"operation":"acknowledge","incident":{"device_id":"site-a-edge-01","ancho
 
 The command exits 0 when the gateway answered `ok`, 1 when it answered a
 refusal (the `error.code` says which), and 2 when it sent nothing or received
-no answer: a missing argument, an account it cannot resolve from
-`/etc/passwd`, a server under another account, no socket, or a connection
-that ended. After a 2 on `acknowledge`, list the incident again: an
-acknowledgement may have been recorded although no answer arrived, and
-acknowledging again is harmless.
+no answer it can read: a missing argument, an account it cannot resolve
+from `/etc/passwd`, a server under another account, no socket, a connection
+that ended, or an answer that is not one. An `acknowledge` that exits 2, or is
+refused `store_unavailable` or `internal_error`, may or may not have been
+recorded. Do not send `acknowledge` for that incident again until you have
+read it again with `incidents` or `incident_members`. If the entry has an
+`acknowledgement`, that is the outcome. If not, the incident may have reopened
+since: a new `acknowledge` covers every member it now holds, so check those
+members before you send it. Any other refusal, `stopping` included, recorded
+nothing.
 
 | Answer | Meaning |
 | --- | --- |
@@ -822,6 +827,7 @@ acknowledging again is harmless.
 | `store_unavailable` | the outbound store cannot be read or written; see `faults` in site health |
 | `unknown_incident` | no incident has that key |
 | `invalid_arguments`, `payload_too_large` | the request is malformed or over 16,384 bytes |
+| `internal_error` | the gateway failed to answer; for `acknowledge`, read the incident again before you retry |
 
 If the socket cannot be bound, the gateway runs without it, logs `the operator
 socket is not served; evidence incidents cannot be acknowledged` at WARN, and
@@ -846,6 +852,13 @@ Limits:
   connects and sends slowly can delay the stop by up to 10 seconds, the
   socket's read and write deadlines. Only root and the gateway's own account
   can connect.
+- **Root paths are not exercised in CI.** CI's only root step runs one
+  evidence test, so an admitted request through the real socket, `stopping`
+  through it, and the command's exit 0 are tested only by running the tests
+  as root; the contract corpus covers the same answers without the socket.
+- **The socket's mode is set after it is bound.** For the moment between
+  them, the socket has the mode the process's umask gives it; the private
+  state directory still keeps other users out.
 - **No rollback past an acknowledgement.** A gateway built before the operator
   socket refuses to open an outbound queue directory holding an acknowledged
   incident. Rolling back is not supported once an incident has been

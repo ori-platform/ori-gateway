@@ -4,6 +4,7 @@
 package courier
 
 import (
+	"errors"
 	"maps"
 	"net/http"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ori-platform/ori-gateway/internal/evidence/faults"
 	"github.com/ori-platform/ori-gateway/internal/operatorsocket"
 )
 
@@ -162,5 +164,39 @@ func TestIncidentReopensOnNewRefusal(t *testing.T) {
 		if records := view.q.Incidents(); len(records) != 1 || records[0].Acknowledgement == nil || records[0].Acknowledgement.Count != 1 {
 			t.Fatalf("%s: the record = %+v, want the stale acknowledgement kept", view.when, records)
 		}
+	}
+}
+
+// TestAnOperatorReadRefusesWhileTheStoreIsUnavailable holds the store check
+// under the queue lock: once a write has noted store_unavailable, every
+// operator call refuses, whatever Readable reported before it, so an
+// acknowledgement whose directory sync failed is never read back or answered
+// as durable; nothing is written.
+func TestAnOperatorReadRefusesWhileTheStoreIsUnavailable(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "queue")
+	recorder := faults.NewRecorder()
+	q, err := OpenDurableQueue(QueueOptions{Directory: dir, MaxItems: 10, MaxBytes: 1 << 20, Faults: recorder, FaultSource: "outbound",
+		Now: func() time.Time { return time.UnixMilli(1787000000000) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	archiveRefused(t, q, deviceCheckpoint(operatorTestKey.DeviceID, 1))
+	store := q.OperatorStore()
+	if !store.Readable() {
+		t.Fatal("the store reads unavailable before any fault")
+	}
+	recorder.Note(faults.StoreUnavailable, "outbound", errors.New("a write failed after the check"))
+	before := storeFiles(t, dir, "")
+	if _, _, err := store.Incidents(nil, operatorsocket.IncidentsPageSize); !errors.Is(err, operatorsocket.ErrStoreUnavailable) {
+		t.Fatalf("Incidents = %v, want ErrStoreUnavailable", err)
+	}
+	if _, _, _, err := store.IncidentMembers(operatorTestKey, 0, operatorsocket.MembersPageSize); !errors.Is(err, operatorsocket.ErrStoreUnavailable) {
+		t.Fatalf("IncidentMembers = %v, want ErrStoreUnavailable", err)
+	}
+	if _, err := store.Acknowledge(operatorTestKey, operatorsocket.RootUID, 1787000060000); !errors.Is(err, operatorsocket.ErrStoreUnavailable) {
+		t.Fatalf("Acknowledge = %v, want ErrStoreUnavailable", err)
+	}
+	if !maps.Equal(storeFiles(t, dir, ""), before) || q.Incidents()[0].Acknowledgement != nil {
+		t.Fatal("a refused acknowledgement wrote")
 	}
 }

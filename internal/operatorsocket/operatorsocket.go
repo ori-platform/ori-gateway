@@ -146,8 +146,12 @@ type Server struct {
 	Store Store
 	// Now is the gateway's clock.
 	Now func() time.Time
-	// Stopping reports whether the gateway has decided to stop.
-	Stopping func() bool
+	// Admit admits a request to the store, until release is called, unless
+	// the gateway has decided to stop: then it admits nothing, and the
+	// request is refused stopping. The gateway joins every admitted request
+	// before it releases the outbound store, so no acknowledgement begins
+	// after the decision or outlasts the store. Nil admits every request.
+	Admit func() (release func(), admitted bool)
 }
 
 // Answer returns the answer, without its LF, to a request: the bytes before
@@ -170,8 +174,12 @@ func (s *Server) Answer(request []byte, terminated bool, peer Peer) []byte {
 	if !peer.Known || peer.UID != RootUID {
 		return refuse(CodeUnauthenticated, "only root is admitted")
 	}
-	if s.Stopping != nil && s.Stopping() {
-		return refuse(CodeStopping, "the gateway is stopping")
+	if s.Admit != nil {
+		release, admitted := s.Admit()
+		if !admitted {
+			return refuse(CodeStopping, "the gateway is stopping")
+		}
+		defer release()
 	}
 	if !s.Store.Readable() {
 		return refuse(CodeStoreUnavailable, "the outbound store cannot be read")

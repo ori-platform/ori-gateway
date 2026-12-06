@@ -62,11 +62,22 @@ func Listen(path string, server *Server) (*Listener, error) {
 	return &Listener{ln: ln, server: server}, nil
 }
 
-// Serve accepts connections until the listener is closed, answering each in
-// its own goroutine; it returns nil once closed.
+// Serve accepts connections until ctx ends or the listener is closed,
+// answering each in its own goroutine. However it leaves, it closes the
+// socket and returns only once every connection it accepted has been
+// answered or has passed its deadlines, so an acknowledgement that began
+// completes or fails before Serve returns. It returns nil once closed, or the
+// accept error that ended it.
 func (l *Listener) Serve(ctx context.Context) error {
 	stop := context.AfterFunc(ctx, func() { _ = l.Close() })
 	defer stop()
+	err := l.accept()
+	_ = l.Close()
+	l.conns.Wait()
+	return err
+}
+
+func (l *Listener) accept() error {
 	for {
 		conn, err := l.ln.AcceptUnix()
 		if err != nil {
@@ -87,14 +98,11 @@ func (l *Listener) Serve(ctx context.Context) error {
 	}
 }
 
-// Close stops accepting connections and waits for every connection already
-// accepted to be answered or to pass its deadlines, so an acknowledgement
-// that began completes or fails before Close returns. The caller has decided
-// to stop first, so each request checked from then on is refused stopping.
+// Close stops accepting connections and removes the socket; Serve then joins
+// the connections it accepted.
 func (l *Listener) Close() error {
 	var err error
 	l.once.Do(func() { err = l.ln.Close() })
-	l.conns.Wait()
 	return err
 }
 

@@ -23,7 +23,7 @@ const operatorRequestBound = 15 * time.Second
 const (
 	operatorExitOK      = 0 // the gateway answered ok
 	operatorExitRefused = 1 // the gateway answered a refusal
-	operatorExitNoReply = 2 // no request was sent, or no answer was received
+	operatorExitNoReply = 2 // no request was sent, or no answer was read
 )
 
 // runOperator is `ori-gateway operator`: it sends the one request read from
@@ -65,10 +65,21 @@ func runOperator(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return operatorExitNoReply
 	}
 	var verdict struct {
-		OK bool `json:"ok"`
+		OK    *bool `json:"ok"`
+		Error *struct {
+			Code string `json:"code"`
+		} `json:"error"`
 	}
-	if json.Unmarshal(answer, &verdict) == nil && verdict.OK {
+	switch {
+	case json.Unmarshal(answer, &verdict) != nil || verdict.OK == nil:
+		fmt.Fprintln(stderr, "ori-gateway operator: the answer is not one the gateway gives")
+		return operatorExitNoReply
+	case *verdict.OK:
 		return operatorExitOK
+	case verdict.Error != nil && verdict.Error.Code != "":
+		return operatorExitRefused
+	default:
+		fmt.Fprintln(stderr, "ori-gateway operator: the answer is not one the gateway gives")
+		return operatorExitNoReply
 	}
-	return operatorExitRefused
 }

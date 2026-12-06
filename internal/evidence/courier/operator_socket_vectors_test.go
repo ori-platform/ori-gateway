@@ -102,9 +102,9 @@ func TestTheOperatorSocketCorpus(t *testing.T) {
 			var stopping bool
 			var atMS int64
 			server := &operatorsocket.Server{
-				Store:    q.OperatorStore(),
-				Now:      func() time.Time { return time.UnixMilli(atMS) },
-				Stopping: func() bool { return stopping },
+				Store: q.OperatorStore(),
+				Now:   func() time.Time { return time.UnixMilli(atMS) },
+				Admit: func() (func(), bool) { return func() {}, !stopping },
 			}
 			for i, step := range tc.Steps {
 				if step.Archive != nil {

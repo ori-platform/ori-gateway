@@ -40,12 +40,26 @@ func (s OperatorStore) Readable() bool {
 	return !s.q.faults.Holds(faults.StoreUnavailable, s.q.faultSource)
 }
 
+// unavailableLocked is ErrStoreUnavailable while the queue holds its own
+// store_unavailable. Each call checks it again under the queue lock, which
+// orders it after any write that noted the fault: an acknowledgement whose
+// directory sync failed is never reported, or answered, as durable.
+func (s OperatorStore) unavailableLocked() error {
+	if s.q.faults.Holds(faults.StoreUnavailable, s.q.faultSource) {
+		return fmt.Errorf("%w: the outbound store holds store_unavailable", operatorsocket.ErrStoreUnavailable)
+	}
+	return nil
+}
+
 // Incidents returns up to limit incidents after after, in the socket's key
 // order, and whether another exists after them.
 func (s OperatorStore) Incidents(after *operatorsocket.Key, limit int) ([]operatorsocket.Entry, bool, error) {
 	q := s.q
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	if err := s.unavailableLocked(); err != nil {
+		return nil, false, err
+	}
 	var entries []operatorsocket.Entry
 	for _, incident := range q.incidents {
 		entry := operatorEntry(incident)
@@ -66,6 +80,9 @@ func (s OperatorStore) IncidentMembers(key operatorsocket.Key, start, limit int)
 	q := s.q
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	if err := s.unavailableLocked(); err != nil {
+		return operatorsocket.Entry{}, nil, false, err
+	}
 	incident, ok := q.incidents[operatorIncidentName(key)]
 	if !ok {
 		return operatorsocket.Entry{}, nil, false, operatorsocket.ErrUnknownIncident
@@ -87,6 +104,9 @@ func (s OperatorStore) Acknowledge(key operatorsocket.Key, uid uint32, atMS int6
 	q := s.q
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	if err := s.unavailableLocked(); err != nil {
+		return operatorsocket.Entry{}, err
+	}
 	name := operatorIncidentName(key)
 	incident, ok := q.incidents[name]
 	if !ok {
