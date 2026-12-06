@@ -207,7 +207,10 @@ func TestAQueueDirectoryItCannotTakeRefusesTheStart(t *testing.T) {
 	if err := os.WriteFile(cfg.AlertDelivery.QueueDirectory, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	err := runGateway(context.Background(), "gateway.yaml", baseDeps(t, cfg, newFakeBroker(), &fakeProvider{healthy: true}, newFakeHeartbeat()))
+	// Bounded, so a start that is not refused fails here rather than hanging.
+	ctx, cancel := context.WithTimeout(context.Background(), eventBound)
+	defer cancel()
+	err := runGateway(ctx, "gateway.yaml", baseDeps(t, cfg, newFakeBroker(), &fakeProvider{healthy: true}, newFakeHeartbeat()))
 	if err == nil || !strings.Contains(err.Error(), "alert-delivery custody store") {
 		t.Fatalf("start = %v, want it refused at the custody store", err)
 	}
