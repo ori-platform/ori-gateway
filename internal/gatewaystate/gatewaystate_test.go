@@ -650,3 +650,24 @@ func TestEachCreatedLevelIsDurableInItsParent(t *testing.T) {
 		t.Fatalf("synced %v, want %v", synced, want)
 	}
 }
+
+// TestAStateDirectoryUnderALinkedParentOpens: systemd's DynamicUser links
+// /var/lib/NAME to /var/lib/private/NAME; a state directory one level below
+// the link opens, and its parent is synced through the link.
+func TestAStateDirectoryUnderALinkedParentOpens(t *testing.T) {
+	root := t.TempDir()
+	private := filepath.Join(root, "private", "ori-gateway")
+	if err := os.MkdirAll(private, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "ori-gateway")
+	if err := os.Symlink(private, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(filepath.Join(link, "state")); err != nil {
+		t.Fatalf("a state directory under a linked parent: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(private, "state", markerName)); err != nil {
+		t.Fatalf("the state directory is not in the linked-to directory: %v", err)
+	}
+}

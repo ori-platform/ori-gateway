@@ -1353,8 +1353,17 @@ the first start, private to the gateway's user:
 sudo install -d -m 0700 -o "$GATEWAY_USER" -g "$GATEWAY_GROUP" /var/lib/ori-gateway/state
 ```
 
-or let the gateway create it (0700) under a parent it may write. The gateway
-refuses to start when the directory is a symlink, is readable or writable by
+or let the gateway create it (0700) under a parent it may write. The
+gateway's user must be able to read the directory's parent, not only search
+it: at every start the gateway opens the parent read-only and syncs it, so the
+directory's own entry is durable, and a sync needs a descriptor opened for
+reading. Under systemd's `DynamicUser`, whose `/var/lib/private` is root-only,
+put the state directory one level below `StateDirectory=` (for example
+`StateDirectory=ori-gateway` with `state_directory:
+/var/lib/ori-gateway/state`), so its parent is the service's own directory;
+the link systemd places at `/var/lib/ori-gateway` is followed. The gateway
+refuses to start when the parent cannot be opened and synced (`sync gateway
+state directory parent directory`), when the directory is a symlink, is readable or writable by
 group or other users, is owned by another user, is not empty and not marked as
 the gateway's (`.ori-gateway-state-v1`), holds a corrupt mark, or cannot be
 written. A directory holding only the lock file and staged
@@ -1528,7 +1537,8 @@ mode and symbolic-link rules and held exclusively for the run; one it cannot
 take refuses the start. Each record is one file named by the SHA-256 of its
 exact bytes, written, synced and renamed into place, the directory synced,
 before `queued` is sent. At each start the directory's own entry is synced in
-its parent, as the state directory's is.
+its parent, as the state directory's is, and a parent the gateway's user
+cannot read and sync refuses the start.
 
 **This release forwards nothing.** The forwarding keys (`endpoint_env`,
 `client_id_env`, `secret_env`) are checked at load and at start, where an

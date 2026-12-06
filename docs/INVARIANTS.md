@@ -1208,8 +1208,12 @@ gateway that signs keeps the message clock's mark in `gateway.state_directory`
 under gateway-config/v2, which is required when `gateway.auth.enabled` or a
 posture key is pinned (GW-25 keeps the posture store there) and is
 owned by `internal/gatewaystate` alone: private (0700, the gateway's user,
-never a symlink), marked as the gateway's by a marker written through a staged
-file, apart from evidence storage, and confers no authority. A directory
+never a symlink), its own entry synced in its parent on every open and each
+level a start creates synced into the level above it, a parent that cannot
+be synced refusing the start (`TestAPrivateDirectoryIsDurableInItsParent`,
+`TestEachCreatedLevelIsDurableInItsParent`), marked as the gateway's by a
+marker written through a staged file, apart from evidence storage, and
+confers no authority. A directory
 without the marker is adopted only when it is empty but for the lock file and
 staged marker files, each a regular file. The marker, the lock and the mark
 are each refused unless they are regular files, the lock is never opened
@@ -1457,5 +1461,7 @@ Verified by `TestAlertDeliveryConfigVectors`, `TestJudgeRecordVectors`,
 `TestTheCustodyStoreIsReleasedAtStop`,
 `TestRuntimeRecordBoundsAdmitAtLeastTheContracts`,
 `TestAPrivateDirectoryIsDurableInItsParent`,
+`TestEachCreatedLevelIsDurableInItsParent`,
+`TestAStateDirectoryUnderALinkedParentOpens`,
 `TestEachNodeCarriesItsAlertDeliveryCustody` and
 `TestHeartbeatIsDegradedWhileAStateStoreIsUnavailable`.
