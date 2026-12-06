@@ -951,9 +951,10 @@ per device, the parsing the gateway does before it authenticates a message.
 Messages naming a device ID outside `gateway.device_ids` share one more set of
 budgets, so a broker client that can publish under any device ID can make the
 gateway parse at most the sum of one set per configured device plus that one,
-before any of it is authenticated; per-device broker ACLs keep each device to
-its own topics. The runtime never resends an export page, so an export page
-dropped as volume leaves that request unanswered until its wait bound ends it;
+before any of it is authenticated; the broker's publish grant (below) keeps
+each runtime to its own topics. The runtime never resends an export page, so
+an export page dropped as volume leaves that request unanswered until its
+wait bound ends it;
 the export budgets are sized so the runtime's four concurrent pages at the
 maximum fit.
 
@@ -961,9 +962,113 @@ A rate is kept for each device in `gateway.device_ids`. Messages on the
 reasoning and evidence topics that name any other device ID share one rate, so
 a sender inventing device IDs cannot grow the gateway's memory or starve a
 configured device. A sender that publishes under a configured device's own ID
-draws on that device's rate; per-device broker ACLs are what stop that.
+draws on that device's rate; only the broker's publish grant stops that.
 Neither the maxima nor the rates have a setting. A broker's own message size
 limit should be at most 4,194,304 bytes, so it drops a larger message first.
+
+### The broker's publish grant
+
+Every size and volume bound above is spent before the gateway verifies any
+envelope, so a bound holds for its sender only if no one else can publish on
+its topics. gateway-api/v2 (*Topics*) therefore requires each topic to be
+published by its sender alone, by direction:
+
+- on a Gateway -> Runtime topic, only the gateway's broker identity;
+- on a Runtime -> Gateway topic, only the broker identity of the runtime whose
+  `device_id` the topic names.
+
+Another publisher spending a bound, whether the ACLs wrongly admit it or it
+holds the sender's credentials, is a deployment failure. The gateway cannot
+detect it.
+
+| Topic | Published by |
+| --- | --- |
+| `ori/gateway/health` | the gateway |
+| `ori/{device_id}/reasoning/response` | the gateway |
+| `ori/{device_id}/tier_c/enrichment/response` | the gateway |
+| `ori/{device_id}/export/request` | the gateway |
+| `ori/{device_id}/evidence/outbound/ack` | the gateway |
+| `ori/{device_id}/evidence/inbound` | the gateway |
+| `ori/{device_id}/lan/reply` | the gateway |
+| `ori/{device_id}/lan/disclosure/request` | the gateway |
+| `ori/{device_id}/runtime/alert-delivery/ack` | the gateway |
+| `ori/{device_id}/runtime/heartbeat` | runtime `{device_id}` |
+| `ori/{device_id}/reasoning/request` | runtime `{device_id}` |
+| `ori/{device_id}/tier_c/enrichment/request` | runtime `{device_id}` |
+| `ori/{device_id}/export/response/{request_id}` | runtime `{device_id}` |
+| `ori/{device_id}/evidence/outbound` | runtime `{device_id}` |
+| `ori/{device_id}/evidence/inbound/ack` | runtime `{device_id}` |
+| `ori/{device_id}/lan/proposal` | runtime `{device_id}` |
+| `ori/{device_id}/lan/disclosure/response/{request_id}` | runtime `{device_id}` |
+| `ori/{device_id}/runtime/posture` | runtime `{device_id}` |
+| `ori/{device_id}/runtime/alert-delivery` | runtime `{device_id}` |
+
+An example for Mosquitto, where the gateway connects as `ori-gateway` and
+each runtime's broker username is its `device_id`. `%u` in a `pattern` is the
+connecting username, so each runtime may publish only under its own ID. With
+an ACL file, Mosquitto denies anything not granted, so the example also grants
+each side what it subscribes to.
+
+```text
+# The gateway publishes on every Gateway -> Runtime topic, for every device,
+# and reads every Runtime -> Gateway topic.
+user ori-gateway
+topic write ori/gateway/health
+topic write ori/+/reasoning/response
+topic write ori/+/tier_c/enrichment/response
+topic write ori/+/export/request
+topic write ori/+/evidence/outbound/ack
+topic write ori/+/evidence/inbound
+topic write ori/+/lan/reply
+topic write ori/+/lan/disclosure/request
+topic write ori/+/runtime/alert-delivery/ack
+topic read ori/+/runtime/heartbeat
+topic read ori/+/reasoning/request
+topic read ori/+/tier_c/enrichment/request
+topic read ori/+/export/response/+
+topic read ori/+/evidence/outbound
+topic read ori/+/evidence/inbound/ack
+topic read ori/+/lan/proposal
+topic read ori/+/lan/disclosure/response/+
+topic read ori/+/runtime/posture
+topic read ori/+/runtime/alert-delivery
+
+# Each runtime publishes only on its own Runtime -> Gateway topics and reads
+# only its own Gateway -> Runtime topics and the gateway's health.
+pattern write ori/%u/runtime/heartbeat
+pattern write ori/%u/reasoning/request
+pattern write ori/%u/tier_c/enrichment/request
+pattern write ori/%u/export/response/+
+pattern write ori/%u/evidence/outbound
+pattern write ori/%u/evidence/inbound/ack
+pattern write ori/%u/lan/proposal
+pattern write ori/%u/lan/disclosure/response/+
+pattern write ori/%u/runtime/posture
+pattern write ori/%u/runtime/alert-delivery
+pattern read ori/%u/reasoning/response
+pattern read ori/%u/tier_c/enrichment/response
+pattern read ori/%u/export/request
+pattern read ori/%u/evidence/outbound/ack
+pattern read ori/%u/evidence/inbound
+pattern read ori/%u/lan/reply
+pattern read ori/%u/lan/disclosure/request
+pattern read ori/%u/runtime/alert-delivery/ack
+pattern read ori/gateway/health
+```
+
+A `pattern` line applies to every user, the gateway included. The gateway's
+username must not be a configured `device_id`, so the patterns grant it
+nothing on any configured device's topics. Give runtimes usernames in the
+form `gateway.device_ids` accepts, which has no `/`, `+` or `#`, so `%u`
+always names exactly one device. Adapt the example to your broker; the grant
+by direction is what matters. The example covers every gateway-api/v2
+topic, whether or not this gateway version uses it yet. Topics outside
+gateway-api/v2 that share the broker, such as the runtime's firmware
+telemetry (`ori/fw/+/telemetry`), keep their own grants beside these.
+
+Check the grant with each identity's own credentials: the runtime of one
+device must be refused when it publishes on another device's topics and on
+any Gateway -> Runtime topic.
 
 Each refusal is logged as `WARN`: `mqtt ingress refused payloads over their
 topic maximum`, with the `family`, the number `refused`, their `size_classes`
@@ -1006,12 +1111,16 @@ acknowledged; its runtime keeps the bytes and carries them again. A dropped
 acknowledgement leaves its artifact queued and carried again.
 
 A non-zero count does not degrade the gateway. A rate drop that keeps rising
-names a runtime that is misconfigured or misbehaving; find it from the
-broker's own logs, since the gateway never records which device sent a
-refused message. A drop over what one device may hold can also mean the
-gateway itself is slow: a slow reasoning or enrichment provider, or slow
-evidence storage. Check the provider's latency and the storage before the
-runtime.
+means one of two things: the runtime the topic names is misconfigured or
+misbehaving, or another client is publishing on its topics, because the
+broker's ACLs admit it or because it holds that runtime's credentials. Find
+the publisher from the broker's own logs, since the gateway never records
+which client sent a refused message. `mqtt_ingress` counts refusals only: it
+reports no publishing identity and no ACL, so it is no evidence that the
+publish grant above is deployed. Check the broker's configuration for that.
+A drop over what one device may hold can also mean the gateway itself is
+slow: a slow reasoning or enrichment provider, or slow evidence storage.
+Check the provider's latency and the storage before the runtime.
 
 Provider calls are bounded site-wide: the gateway makes at most 4 reasoning
 provider calls at once and 2 enrichment provider calls at once, however many
