@@ -83,7 +83,7 @@ func checkResult(req request, raw json.RawMessage) error {
 			return nil
 		}
 		next, err := parseKey(result["next"])
-		if err != nil || len(items) == 0 || next != *previous {
+		if err != nil || len(items) != IncidentsPageSize || next != *previous {
 			return ErrNotAnAnswer
 		}
 		return nil
@@ -97,7 +97,7 @@ func checkResult(req request, raw json.RawMessage) error {
 			return ErrNotAnAnswer
 		}
 		var members []json.RawMessage
-		if err := array(result["members"], &members); err != nil || len(members) > MembersPageSize {
+		if err := array(result["members"], &members); err != nil || len(members) != min(MembersPageSize, max(0, entry.Count-req.start)) {
 			return ErrNotAnAnswer
 		}
 		for _, member := range members {
@@ -106,10 +106,8 @@ func checkResult(req request, raw json.RawMessage) error {
 				return ErrNotAnAnswer
 			}
 		}
-		if isNull(result["next"]) {
-			return nil
-		}
-		if len(members) == 0 || !isInteger(result["next"], int64(req.start+len(members))) {
+		more := req.start+len(members) < entry.Count
+		if isNull(result["next"]) != !more || (more && !isInteger(result["next"], int64(req.start+len(members)))) {
 			return ErrNotAnAnswer
 		}
 		return nil
@@ -153,7 +151,8 @@ func entryOf(raw json.RawMessage) (Entry, error) {
 	last, err3 := parseInteger(members["last_refused_at_ms"])
 	if errors.Join(err1, err2, err3) != nil || count < 1 || first < 0 || last < first ||
 		decodeString(members["first_digest"], &entry.FirstDigest) != nil || !digestForm.MatchString(entry.FirstDigest) ||
-		decodeString(members["latest_digest"], &entry.LatestDigest) != nil || !digestForm.MatchString(entry.LatestDigest) {
+		decodeString(members["latest_digest"], &entry.LatestDigest) != nil || !digestForm.MatchString(entry.LatestDigest) ||
+		(entry.FirstDigest == entry.LatestDigest) != (count == 1) {
 		return Entry{}, ErrNotAnAnswer
 	}
 	entry.Count, entry.FirstRefusedAtMS, entry.LastRefusedAtMS = int(count), first, last
