@@ -112,8 +112,8 @@ func PrivateDirectory(dir, label string) (string, error) {
 // while that parent, judged on the path as written (never resolved), is a
 // real directory owned by the gateway's user, the only kind of directory the
 // gateway could have created. A link or a directory of another owner ends it
-// after its own sync; a mount root ends it before its parent, which holds no
-// entry of it; so does the root. Nothing is recorded: a start refused or
+// after its own sync; a mount root, judged against the parent resolved, ends
+// it before its parent, which holds no entry of it; so does the root. Nothing is recorded: a start refused or
 // interrupted after creating levels has them synced by the next one.
 func syncAncestors(dir, label string) error {
 	for level := dir; ; {
