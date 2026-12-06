@@ -5,34 +5,52 @@ package reporting
 
 import (
 	"context"
+	"crypto/tls"
 	"testing"
 
 	"github.com/ori-platform/ori-gateway/internal/transportsec/transportsectest"
 )
 
-// TestTheGeminiReportClientMakesTheReleaseOffer: gateway.gemini's default
-// client offers exactly the release's groups, verifying the server.
+var release = []tls.CurveID{tls.X25519MLKEM768, tls.X25519, tls.CurveP256}
+
+// TestTheGeminiReportClientMakesTheReleaseOffer runs the offer-mode probes
+// through NewGeminiProvider's own client for gateway.gemini, one provider per
+// server as production keeps one. It trusts the platform store alone, so
+// the probes are judged up to its certificate check.
 func TestTheGeminiReportClientMakesTheReleaseOffer(t *testing.T) {
-	hellos, err := transportsectest.CaptureOffer(t, func(addr string) error {
-		provider, err := NewGeminiProvider(GeminiOptions{APIKey: "probe-key", Model: "gemini-2.5-flash", BaseURL: "https://" + addr})
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, err = provider.GenerateWeeklyReport(context.Background(), WeeklyReportInput{SiteName: "Site A"})
-		return err
+	providers := map[string]*GeminiProvider{}
+	transportsectest.RunProbes(t, transportsectest.NewCA(t, "unrelated CA"), release, transportsectest.Probe{
+		Attempt: func(t testing.TB, addr string) (tls.ConnectionState, error) {
+			provider, ok := providers[addr]
+			if !ok {
+				var err error
+				if provider, err = NewGeminiProvider(GeminiOptions{APIKey: "probe-key", Model: "gemini-2.5-flash", BaseURL: "https://" + addr}); err != nil {
+					t.Fatal(err)
+				}
+				providers[addr] = provider
+			}
+			_, err := provider.GenerateWeeklyReport(context.Background(), WeeklyReportInput{SiteName: "Site A"})
+			return tls.ConnectionState{}, err
+		},
 	})
-	transportsectest.AssertCapturedOffer(t, hellos, err)
 }
 
-// TestTheCloudDelivererMakesTheReleaseOffer: gateway.weekly_report's default
-// client offers exactly the release's groups, verifying the server.
+// TestTheCloudDelivererMakesTheReleaseOffer runs the offer-mode probes
+// through NewCloudDeliverer's own client for gateway.weekly_report, judged
+// up to its certificate check.
 func TestTheCloudDelivererMakesTheReleaseOffer(t *testing.T) {
-	hellos, err := transportsectest.CaptureOffer(t, func(addr string) error {
-		deliverer, err := NewCloudDeliverer("https://"+addr+"/v1/reports", "probe-key", CloudDelivererOptions{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return deliverer.Deliver(context.Background(), WeeklyReportArtifact{DeviceID: "site-a-edge-01", SiteName: "Site A", Text: "report"})
+	deliverers := map[string]*CloudDeliverer{}
+	transportsectest.RunProbes(t, transportsectest.NewCA(t, "unrelated CA"), release, transportsectest.Probe{
+		Attempt: func(t testing.TB, addr string) (tls.ConnectionState, error) {
+			deliverer, ok := deliverers[addr]
+			if !ok {
+				var err error
+				if deliverer, err = NewCloudDeliverer("https://"+addr+"/v1/reports", "probe-key", CloudDelivererOptions{}); err != nil {
+					t.Fatal(err)
+				}
+				deliverers[addr] = deliverer
+			}
+			return tls.ConnectionState{}, deliverer.Deliver(context.Background(), WeeklyReportArtifact{DeviceID: "site-a-edge-01", SiteName: "Site A", Text: "report"})
+		},
 	})
-	transportsectest.AssertCapturedOffer(t, hellos, err)
 }
