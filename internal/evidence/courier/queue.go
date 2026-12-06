@@ -482,10 +482,18 @@ func (q *DurableQueue) enqueueOrFind(kind ArtifactType, payload []byte) (QueuedA
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if existing, ok := q.entries[id]; ok {
+		// An entry whose write landed but whose directory sync failed is held
+		// before its directory entry is durable. Custody is acknowledged only
+		// of bytes queued durably (GW-19), so no entry is answered while this
+		// store holds store_unavailable, which only a probe that syncs the
+		// directory clears.
+		if q.faults.Holds(faults.StoreUnavailable, q.faultSource) {
+			return QueuedArtifact{}, false, errStoreUnavailable
+		}
 		return recordArtifact(existing), true, nil
 	}
 	queued, err := q.insertLocked(kind, payload, id)
-	if err == nil || errors.Is(err, ErrQueueFull) {
+	if _, held := q.entries[id]; held || errors.Is(err, ErrQueueFull) {
 		q.handoffLocked(recordDevice(payload))
 	}
 	return queued, false, err
@@ -548,10 +556,14 @@ func (q *DurableQueue) insertLocked(kind ArtifactType, payload []byte, id string
 			return QueuedArtifact{}, err
 		}
 	}
-	if err := q.writeRecord(record, encoded); err != nil {
+	err = q.writeRecord(record, encoded)
+	if !landed(err) {
 		return QueuedArtifact{}, err
 	}
 	q.commitLocked(record, int64(len(encoded)))
+	if err != nil {
+		return QueuedArtifact{}, err
+	}
 	return recordArtifact(record), nil
 }
 
@@ -598,10 +610,14 @@ func (q *DurableQueue) insertStoppedLocked(kind ArtifactType, payload []byte, id
 	if err := q.stoppedRefusalLocked(device, int64(len(encoded))); err != nil {
 		return QueuedArtifact{}, err
 	}
-	if err := q.writeRecord(record, encoded); err != nil {
+	err = q.writeRecord(record, encoded)
+	if !landed(err) {
 		return QueuedArtifact{}, err
 	}
 	q.commitLocked(record, int64(len(encoded)))
+	if err != nil {
+		return QueuedArtifact{}, err
+	}
 	return recordArtifact(record), nil
 }
 
@@ -962,6 +978,10 @@ func (q *DurableQueue) load() error {
 func (q *DurableQueue) writeRecord(record queueRecord, encoded []byte) error {
 	return q.writeFileAtomic(record.ID+queueFileSuffix, encoded)
 }
+
+// errStoreUnavailable refuses an entry already held while the store holds
+// store_unavailable.
+var errStoreUnavailable = errors.New("evidence: the queue holds store_unavailable")
 
 // landed reports whether an atomic write's file is in place: it succeeded,
 // or its rename landed and only the directory sync failed. A record kept in

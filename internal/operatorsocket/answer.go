@@ -77,8 +77,14 @@ func checkResult(req request, raw json.RawMessage) error {
 			return ErrNotAnAnswer
 		}
 		for _, item := range items {
-			if _, err := entryOf(item); err != nil {
+			entry, err := entryOf(item)
+			if err != nil {
 				return err
+			}
+			// The page holds incidents whose keys come after the request's
+			// after (gateway-operator-socket/v1 incidents).
+			if req.after != nil && Compare(entry.Key, *req.after) <= 0 {
+				return ErrNotAnAnswer
 			}
 		}
 		if isNull(result["next"]) {
@@ -108,8 +114,12 @@ func checkResult(req request, raw json.RawMessage) error {
 		if isNull(result["next"]) {
 			return nil
 		}
-		_, err = natural(result["next"])
-		return err
+		// next is the index after the page's last member, so after the
+		// request's start.
+		if next, err := natural(result["next"]); err != nil || next <= int64(req.start) {
+			return ErrNotAnAnswer
+		}
+		return nil
 	case opAcknowledge:
 		result, err := object(raw, "incident")
 		if err != nil {
@@ -148,7 +158,9 @@ func entryOf(raw json.RawMessage) (Entry, error) {
 	count, err1 := natural(members["count"])
 	first, err2 := natural(members["first_refused_at_ms"])
 	last, err3 := natural(members["last_refused_at_ms"])
-	if errors.Join(err1, err2, err3) != nil ||
+	// count is at least 1 (gateway-evidence-carriage/v1 site-health
+	// incident table): a bound on the member itself.
+	if errors.Join(err1, err2, err3) != nil || count < 1 ||
 		decodeString(members["first_digest"], &entry.FirstDigest) != nil || !digestForm.MatchString(entry.FirstDigest) ||
 		decodeString(members["latest_digest"], &entry.LatestDigest) != nil || !digestForm.MatchString(entry.LatestDigest) {
 		return Entry{}, ErrNotAnAnswer
@@ -166,7 +178,7 @@ func entryOf(raw json.RawMessage) (Entry, error) {
 	covered, err3 := natural(ack["count"])
 	// In this version uid is always 0 (gateway-operator-socket/v1 An
 	// incident entry): a value the contract fixes, not one read from a store.
-	if errors.Join(err1, err2, err3) != nil || uid != RootUID {
+	if errors.Join(err1, err2, err3) != nil || uid != RootUID || covered < 1 {
 		return Entry{}, ErrNotAnAnswer
 	}
 	entry.Acknowledgement = &Acknowledgement{AtMS: at, UID: uint32(uid), Count: int(covered)}

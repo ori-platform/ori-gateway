@@ -85,6 +85,9 @@ func TestCheckAnswerReadsOnlyTheContractsForm(t *testing.T) {
 	if ok, _, err := CheckAnswer([]byte(`{"operation":"incident_members","incident":`+keyObj+`,"start":128}`), []byte(success(`{"incident":`+counted(200, digest("a"), digest("f"))+`,"members":[`+pageWith(128, -1, "")+`],"next":null}`))); err != nil || !ok {
 		t.Fatalf("a last page of 200: ok=%v err=%v", ok, err)
 	}
+	if ok, _, err := CheckAnswer([]byte(`{"operation":"incidents","after":`+strings.Replace(keyObj, "site-a-edge-01", "site-a-edge-00", 1)+`}`), []byte(success(`{"incidents":[`+entry("null")+`],"next":null}`))); err != nil || !ok {
+		t.Fatalf("an incident after after: ok=%v err=%v", ok, err)
+	}
 	if ok, _, err := CheckAnswer([]byte(members), []byte(threeMembers(quoted("a", "b", "c")))); err != nil || !ok {
 		t.Fatalf("a three-member page: ok=%v err=%v", ok, err)
 	}
@@ -107,6 +110,11 @@ func TestCheckAnswerReadsOnlyTheContractsForm(t *testing.T) {
 		"members page over its limit":   {`{"operation":"incident_members","incident":` + keyObj + `,"start":0}`, success(`{"incident":` + counted(200, digest("a"), digest("f")) + `,"members":[` + pageWith(0, -1, "") + `,"` + digest("e") + `"],"next":null}`)},
 		"negative count":                {list, success(`{"incidents":[` + strings.Replace(entry("null"), `"count":1`, `"count":-1`, 1) + `],"next":null}`)},
 		"negative members next":         {members, success(`{"incident":` + entry("null") + `,"members":["` + d + `"],"next":-1}`)},
+		"count 0":                       {list, success(`{"incidents":[` + strings.Replace(entry("null"), `"count":1`, `"count":0`, 1) + `],"next":null}`)},
+		"acknowledgement count 0":       {ack, success(`{"incident":` + strings.Replace(acked, `"count":1}`, `"count":0}`, 1) + `}`)},
+		"members next at start":         {members, success(`{"incident":` + entry("null") + `,"members":["` + d + `"],"next":0}`)},
+		"an incident at after":          {`{"operation":"incidents","after":` + keyObj + `}`, success(`{"incidents":[` + entry("null") + `],"next":null}`)},
+		"an incident before after":      {`{"operation":"incidents","after":` + strings.Replace(keyObj, "site-a-edge-01", "site-a-edge-02", 1) + `}`, success(`{"incidents":[` + entry("null") + `],"next":null}`)},
 		"acknowledged by uid 1":         {ack, success(`{"incident":` + strings.Replace(acked, `"uid":0`, `"uid":1`, 1) + `}`)},
 		"code in another case":          {ack, refusal(`{"CODE":"stopping","detail":"x"}`)},
 		"code outside the list":         {ack, refusal(`{"code":"retry_later","detail":"x"}`)},

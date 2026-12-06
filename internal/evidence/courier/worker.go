@@ -693,6 +693,11 @@ func (l *deliveryLane) deliverHead(ctx context.Context) (string, bool, error) {
 	// record not committing stops nothing, and the response is retried.
 	if result.Stop != nil {
 		if err := l.w.queue.ApplyStop(*result.Stop); err != nil {
+			// A stop whose record landed unsynced has moved custody, so the
+			// device's lanes are settled as for one that committed.
+			if errors.Is(err, errRenamedUnsynced) {
+				l.w.stopApplied(result.Stop.DeviceID)
+			}
 			l.setAttemptReason(refusal.Unrecognised)
 			return queued.ID, false, errQueueRetirement
 		}
