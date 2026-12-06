@@ -424,7 +424,9 @@ While `evidence.enabled` is true, every `gateway.device_ids` entry must be
 `/`, `+` or `#`, whatever carriage it declares. A configuration that loaded
 under an earlier release with such an ID and evidence enabled is refused at
 startup after upgrade, under `gateway.device_ids`; rename the device, on the
-runtime and in the gateway together, before upgrading.
+runtime and in the gateway together, before upgrading. The old ID is then a
+removed device: its kept artifacts stay, and its return lane stays paused, as
+the removed-device text above says.
 
 Declare `gateway-evidence-carriage/v1` for a device in
 `evidence.device_carriage` only once that device's runtime implements it,

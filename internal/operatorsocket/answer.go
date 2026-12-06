@@ -29,7 +29,14 @@ var codes = map[string]bool{
 // members closed. It returns whether the answer is a success, and a
 // refusal's code; an answer not of the contract's form for that request is
 // ErrNotAnAnswer. A success must report the incident the request named, and
-// an acknowledge success an acknowledgement.
+// an acknowledge success an acknowledgement. Beyond each member's form it
+// checks these consistency rules only: incidents in key order after the
+// request's, with next only on a full page and equal to the last; a members
+// page of exactly the length count and start give, its digests distinct, the
+// first at start 0 equal to first_digest and the last of the incident equal to
+// latest_digest, with next present exactly when more remain; first_digest
+// equal to latest_digest exactly when count is 1; and an acknowledgement by
+// uid 0 covering count.
 func CheckAnswer(request, answer []byte) (ok bool, code string, err error) {
 	req, err := parseRequest(request)
 	if err != nil {
