@@ -1208,10 +1208,14 @@ gateway that signs keeps the message clock's mark in `gateway.state_directory`
 under gateway-config/v2, which is required when `gateway.auth.enabled` or a
 posture key is pinned (GW-25 keeps the posture store there) and is
 owned by `internal/gatewaystate` alone: private (0700, the gateway's user,
-never a symlink), its own entry synced in its parent on every open and each
-level a start creates synced into the level above it, a parent that cannot
-be synced refusing the start (`TestAPrivateDirectoryIsDurableInItsParent`,
-`TestEachCreatedLevelIsDurableInItsParent`), marked as the gateway's by a
+never a symlink), the path to it synced on every open (its parent, and
+each parent above while the one below is a real directory the gateway's user
+owns, judged on the path as written), a sync that fails refusing the start
+(`TestAPrivateDirectoryIsDurableInItsParent`,
+`TestTheClimbCoversEveryLevelTheGatewayOwns`,
+`TestARefusedStartIsRefusedAgain`,
+`TestAStateDirectoryUnderALinkedParentOpens`,
+`TestARootGatewayClimbsToTheRootAndStops`), marked as the gateway's by a
 marker written through a staged file, apart from evidence storage, and
 confers no authority. A directory
 without the marker is adopted only when it is empty but for the lock file and
@@ -1461,7 +1465,8 @@ Verified by `TestAlertDeliveryConfigVectors`, `TestJudgeRecordVectors`,
 `TestTheCustodyStoreIsReleasedAtStop`,
 `TestRuntimeRecordBoundsAdmitAtLeastTheContracts`,
 `TestAPrivateDirectoryIsDurableInItsParent`,
-`TestEachCreatedLevelIsDurableInItsParent`,
+`TestTheClimbCoversEveryLevelTheGatewayOwns`,
+`TestARefusedStartIsRefusedAgain`,
 `TestAStateDirectoryUnderALinkedParentOpens`,
 `TestEachNodeCarriesItsAlertDeliveryCustody` and
 `TestHeartbeatIsDegradedWhileAStateStoreIsUnavailable`.

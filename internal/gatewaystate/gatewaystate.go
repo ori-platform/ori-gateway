@@ -66,8 +66,8 @@ func Open(dir string) (string, error) {
 // names in a refusal: it is created private (0700) when it does not exist,
 // under parents granting no more than 0700; otherwise it must be a directory,
 // not a symlink, owned by this process's user, with no group or other access.
-// Its parent is then synced, so its own entry is durable. It returns the
-// clean path.
+// The path to it is then synced (syncAncestors), so its own entry is
+// durable. It returns the clean path.
 func PrivateDirectory(dir, label string) (string, error) {
 	dir = filepath.Clean(strings.TrimSpace(dir))
 	if dir == "." || dir == "" || !filepath.IsAbs(dir) {
@@ -76,16 +76,8 @@ func PrivateDirectory(dir, label string) (string, error) {
 	info, err := os.Lstat(dir)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
-		created := missingAncestors(filepath.Dir(dir))
 		if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
 			return "", fmt.Errorf("create %s parent directory: %w", label, err)
-		}
-		// Each level created here is an entry in the level above it, synced
-		// from the top down, so the path to the directory is durable.
-		for _, level := range created {
-			if err := syncParent(filepath.Dir(level)); err != nil {
-				return "", fmt.Errorf("sync %s parent directory: %w", label, err)
-			}
 		}
 		if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
 			return "", fmt.Errorf("create %s: %w", label, err)
@@ -109,29 +101,37 @@ func PrivateDirectory(dir, label string) (string, error) {
 	if owner, ok := fileOwner(info); ok && owner != geteuid() {
 		return "", fmt.Errorf("%s must be owned by the user the gateway runs as", label)
 	}
-	// Its own entry is in its parent: synced here, on every open, so a
-	// directory created by this start or by one that crashed is durable
-	// before anything committed in it is answered.
-	if err := syncParent(filepath.Dir(dir)); err != nil {
-		return "", fmt.Errorf("sync %s parent directory: %w", label, err)
+	if err := syncAncestors(dir, label); err != nil {
+		return "", err
 	}
 	return dir, nil
 }
 
-// missingAncestors returns dir and each ancestor of it that does not exist,
-// the topmost first: the levels MkdirAll(dir) creates.
-func missingAncestors(dir string) []string {
-	var missing []string
-	for level := dir; ; level = filepath.Dir(level) {
-		if _, err := os.Lstat(level); !errors.Is(err, os.ErrNotExist) {
-			break
+// syncAncestors makes the path to dir durable, on every open: each level's
+// entry is in its parent, so the parent is synced, and the climb goes on
+// while that parent, judged on the path as written (never resolved), is a
+// real directory owned by the gateway's user, the only kind of directory the
+// gateway could have created. A link, a directory of another owner or the
+// root ends it, after its own sync. Nothing is recorded: a start refused or
+// interrupted after creating levels has them synced by the next one.
+func syncAncestors(dir, label string) error {
+	for level := dir; ; {
+		parent := filepath.Dir(level)
+		if parent == level {
+			return nil
 		}
-		missing = append([]string{level}, missing...)
-		if filepath.Dir(level) == level {
-			break
+		if err := syncParent(parent); err != nil {
+			return fmt.Errorf("sync %s ancestor directory: %w", label, err)
 		}
+		info, err := os.Lstat(parent)
+		if err != nil {
+			return fmt.Errorf("inspect %s ancestor directory: %w", label, err)
+		}
+		if owner, ok := fileOwner(info); !ok || owner != geteuid() || info.Mode()&fs.ModeSymlink != 0 {
+			return nil
+		}
+		level = parent
 	}
-	return missing
 }
 
 func ensureMarker(dir string) error {

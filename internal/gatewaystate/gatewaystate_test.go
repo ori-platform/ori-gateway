@@ -5,6 +5,7 @@ package gatewaystate
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -598,30 +599,49 @@ func TestAMarkIsAtMostSixtyFourBytes(t *testing.T) {
 	}
 }
 
-// TestAPrivateDirectoryIsDurableInItsParent: a private directory's own entry
-// is in its parent, which is synced on every open; a parent that cannot be
-// synced refuses it, so nothing is committed in a directory a crash could
-// take away.
-func TestAPrivateDirectoryIsDurableInItsParent(t *testing.T) {
-	parent := t.TempDir()
-	dir := filepath.Join(parent, "queue")
+// recordSyncs replaces syncParent for one test with one that records each
+// directory synced and fails as fail says.
+func recordSyncs(t *testing.T, fail func(string) bool) *[]string {
+	t.Helper()
 	var synced []string
-	failing := false
 	syncParent = func(d string) error {
 		synced = append(synced, d)
-		if failing {
-			return errors.New("the parent cannot be synced")
+		if fail != nil && fail(d) {
+			return errors.New("the directory cannot be synced")
 		}
 		return nil
 	}
 	t.Cleanup(func() { syncParent = durable.SyncDirectory })
+	return &synced
+}
+
+// endsTheClimb reports whether the climb must stop at dir: a link, or a
+// directory the test's user does not own.
+func endsTheClimb(t *testing.T, dir string) bool {
+	t.Helper()
+	info, err := os.Lstat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner, ok := fileOwner(info)
+	return !ok || owner != geteuid() || info.Mode()&fs.ModeSymlink != 0 || filepath.Dir(dir) == dir
+}
+
+// TestAPrivateDirectoryIsDurableInItsParent: a private directory's own entry
+// is in its parent, synced on every open, whether the directory was created
+// or found; a parent that cannot be synced refuses it.
+func TestAPrivateDirectoryIsDurableInItsParent(t *testing.T) {
+	parent := t.TempDir()
+	dir := filepath.Join(parent, "queue")
+	failing := false
+	synced := recordSyncs(t, func(string) bool { return failing })
 	for _, open := range []string{"created", "existing"} {
-		synced = nil
+		*synced = nil
 		if _, err := PrivateDirectory(dir, "queue"); err != nil {
 			t.Fatalf("%s: %v", open, err)
 		}
-		if len(synced) != 1 || synced[0] != parent {
-			t.Fatalf("%s: synced %v, want the parent once", open, synced)
+		if len(*synced) == 0 || (*synced)[0] != parent {
+			t.Fatalf("%s: synced %v, want the parent first", open, *synced)
 		}
 	}
 	failing = true
@@ -633,41 +653,121 @@ func TestAPrivateDirectoryIsDurableInItsParent(t *testing.T) {
 	}
 }
 
-// TestEachCreatedLevelIsDurableInItsParent: every level a first start
-// creates is synced into the level above it, from the top down, then the
-// directory's own parent.
-func TestEachCreatedLevelIsDurableInItsParent(t *testing.T) {
+// TestTheClimbCoversEveryLevelTheGatewayOwns: every level from the directory
+// up is synced into its parent while that parent is the gateway user's own
+// directory, on every open, created or found, and the climb ends after the
+// first parent that is not.
+func TestTheClimbCoversEveryLevelTheGatewayOwns(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, "var", "lib", "queue")
-	var synced []string
-	syncParent = func(d string) error { synced = append(synced, d); return nil }
-	t.Cleanup(func() { syncParent = durable.SyncDirectory })
-	if _, err := PrivateDirectory(dir, "queue"); err != nil {
+	synced := recordSyncs(t, nil)
+	for _, open := range []string{"created", "existing"} {
+		*synced = nil
+		if _, err := PrivateDirectory(dir, "queue"); err != nil {
+			t.Fatal(err)
+		}
+		want := []string{filepath.Join(root, "var", "lib"), filepath.Join(root, "var"), root}
+		if len(*synced) < len(want) || !slices.Equal((*synced)[:len(want)], want) {
+			t.Fatalf("%s: synced %v, want it to begin %v", open, *synced, want)
+		}
+		last := (*synced)[len(*synced)-1]
+		if !endsTheClimb(t, last) {
+			t.Fatalf("%s: the climb ended at %s, which the gateway's user owns", open, last)
+		}
+		for _, d := range (*synced)[:len(*synced)-1] {
+			if endsTheClimb(t, d) {
+				t.Fatalf("%s: the climb went past %s", open, d)
+			}
+		}
+	}
+}
+
+// TestARefusedStartIsRefusedAgain: a start that creates levels under a
+// parent it cannot read refuses, and so does every later start: the levels
+// it left are climbed again, never taken as synced.
+func TestARefusedStartIsRefusedAgain(t *testing.T) {
+	if geteuid() == 0 {
+		t.Skip("root reads every directory")
+	}
+	top := filepath.Join(t.TempDir(), "top")
+	if err := os.Mkdir(top, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{root, filepath.Join(root, "var"), filepath.Join(root, "var", "lib")}
-	if !slices.Equal(synced, want) {
-		t.Fatalf("synced %v, want %v", synced, want)
+	dir := filepath.Join(top, "a", "b", "state")
+	if err := os.Chmod(top, 0o333); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(top, 0o700) })
+	for _, start := range []string{"first", "second"} {
+		if _, err := Open(dir); err == nil || !strings.Contains(err.Error(), top) {
+			t.Fatalf("%s start: %v; want a refusal naming %s", start, err, top)
+		}
 	}
 }
 
 // TestAStateDirectoryUnderALinkedParentOpens: systemd's DynamicUser links
-// /var/lib/NAME to /var/lib/private/NAME; a state directory one level below
-// the link opens, and its parent is synced through the link.
+// /var/lib/NAME into a root-only /var/lib/private; a state directory one
+// level below the link opens, its parent synced through the link, and the
+// climb ends at the link, never reaching the unreadable directory the link
+// points into.
 func TestAStateDirectoryUnderALinkedParentOpens(t *testing.T) {
 	root := t.TempDir()
-	private := filepath.Join(root, "private", "ori-gateway")
-	if err := os.MkdirAll(private, 0o700); err != nil {
+	private := filepath.Join(root, "private")
+	target := filepath.Join(private, "ori-gateway")
+	if err := os.MkdirAll(target, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	link := filepath.Join(root, "ori-gateway")
-	if err := os.Symlink(private, link); err != nil {
+	lib := filepath.Join(root, "lib")
+	if err := os.Mkdir(lib, 0o700); err != nil {
 		t.Fatal(err)
+	}
+	link := filepath.Join(lib, "ori-gateway")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	// Neither the directory the link points into nor the one holding the
+	// link can be read: only a climb that stops at the link opens.
+	if geteuid() != 0 {
+		for _, d := range []string{private, lib} {
+			if err := os.Chmod(d, 0o311); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(d, 0o700) })
+		}
 	}
 	if _, err := Open(filepath.Join(link, "state")); err != nil {
 		t.Fatalf("a state directory under a linked parent: %v", err)
 	}
-	if _, err := os.Lstat(filepath.Join(private, "state", markerName)); err != nil {
+	if _, err := os.Lstat(filepath.Join(target, "state", markerName)); err != nil {
 		t.Fatalf("the state directory is not in the linked-to directory: %v", err)
+	}
+}
+
+// TestARootGatewayClimbsToTheRootAndStops: run as root, every directory is
+// the gateway user's own, so the climb goes up to / and ends there.
+func TestARootGatewayClimbsToTheRootAndStops(t *testing.T) {
+	real := geteuid
+	geteuid = func() int { return 0 }
+	t.Cleanup(func() { geteuid = real })
+	synced := recordSyncs(t, nil)
+	syncParent = func(d string) error {
+		*synced = append(*synced, d)
+		if len(*synced) > 8 {
+			return errors.New("the climb does not end")
+		}
+		return nil
+	}
+	info, err := os.Lstat("/usr")
+	if err != nil {
+		t.Skip("no /usr")
+	}
+	if owner, ok := fileOwner(info); !ok || owner != 0 {
+		t.Skip("/usr is not root's")
+	}
+	if err := syncAncestors("/usr/ori-gateway-climb", "queue"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(*synced, []string{"/usr", "/"}) {
+		t.Fatalf("synced %v, want /usr then /", *synced)
 	}
 }
