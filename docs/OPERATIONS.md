@@ -309,6 +309,68 @@ in health. Configuring the same device ID again and restarting resumes its lane
 from its head, in order; a device configured under another device ID never
 inherits the lane. No procedure removes a paused lane yet.
 
+### Kept artifacts
+
+A runtime on `gateway-api/v1` carriage, any device that
+`evidence.device_carriage` does not declare `gateway-evidence-carriage/v1`,
+cannot receive an evidence disposition. The gateway keeps each one the
+evidence authority returns for it in the return store, outside every lane:
+byte for byte, once however often a response repeats it, in the order it
+arrived. A kept artifact is never sent, never retired by an acknowledgement
+and never deleted; the device's receipts, epoch confirmations and custody
+acknowledgements keep flowing in its lane. While any is kept,
+`return_path_incompatible` is in `faults` and the gateway is degraded; health
+does not say which device. The log does not report each one; to find the
+device, look for the device whose declaration is `gateway-api/v1` while the
+evidence authority stops or disposes of its evidence.
+
+Declaring `gateway-evidence-carriage/v1` for that device and restarting stages
+its kept artifacts into its lane, after what is already there, in the order
+they arrived, and the fault clears. Declaring `gateway-api/v1` again for a
+device moves its evidence dispositions out of its lane and keeps them, each
+once and in order, even one already sent and not yet acknowledged; an
+acknowledgement for a kept artifact retires nothing, and it is sent again once
+staged. A device removed from `gateway.device_ids` keeps its kept artifacts and
+its paused lane; an artifact returned for it meanwhile joins the lane or is
+kept as the declaration it was removed under says. The return queue directory
+holds, for each configured device, the declaration it was last configured
+under, and for a removed device with no record, `gateway-api/v1` once a
+disposition is kept for it: `.ori-evidence-carriage-<SHA-256 of the device_id>`, owner-only, holding
+exactly `gateway-api/v1` or `gateway-evidence-carriage/v1`. Never edit or move
+it: it is the only record of a removed device's declaration, and a record that
+holds anything else, or that is readable by anyone but its owner, stops the
+gateway from starting. A gateway built before kept artifacts refuses to open a
+return queue directory that holds a carriage record. Moving the records out
+lets it open, but it then treats each kept disposition as a lane entry and
+sends it to a runtime that cannot receive it, so that device's lane stops at
+it; keep the records. Every return queue directory gains its records at the
+first start of a release that keeps artifacts, so this applies to every
+upgraded site; moving the records out is harmless only where nothing is kept
+(`return_path_incompatible` clear). A device that declared
+`gateway-evidence-carriage/v1` under a release that wrote no records, and was
+removed in the same restart as the upgrade, has no record of that declaration:
+its dispositions already in its lane read as kept, and raise
+`return_path_incompatible`, until it is configured again; if a disposition was
+kept for it while it was removed, they are all restaged after its lane's other
+entries when it returns.
+
+Kept artifacts and paused lanes count toward the return store's capacity,
+`max_items` records and `max_bytes` encoded bytes, as lane entries do, and are
+never evicted. When the store is full, a response whose artifacts it cannot
+keep is not staged: its outbound artifact stays at the head of its lane, backs
+off with `last_error` `runtime_sink_unavailable`, and is retried; other devices
+are unaffected. Space returns as runtimes acknowledge their lanes, or as kept
+artifacts are staged and acknowledged once their device is declared
+`gateway-evidence-carriage/v1`. A return store above its capacity, after
+`max_items` or `max_bytes` is lowered for example, does not open, and the
+gateway does not start. Restaging a device's kept artifacts, when it is
+declared `gateway-evidence-carriage/v1`, rewrites each under a new queue
+sequence, which can be a digit longer; a restage that would take the store
+above `max_bytes` writes nothing, and the gateway does not start. Raise
+`max_bytes`, or declare the device `gateway-api/v1` again, and restart. With
+several devices declared at once, those restaged before the refusal stay
+restaged.
+
 ### Stopped custody
 
 The evidence authority can stop a device: it returns an evidence disposition
@@ -318,9 +380,9 @@ when the stop verifies, binds the request it answers and names a disposition
 the same response carries does the gateway move custody; anything else is an
 unrecognised outcome, logged as a stalled head, and moves nothing. A
 disposition for a device that does not declare
-`gateway-evidence-carriage/v1` cannot be carried: it is not staged, the
-outbound entry stays and backs off, and `last_error` reads
-`runtime_sink_unavailable`.
+`gateway-evidence-carriage/v1` cannot be carried to it: the gateway keeps it
+outside every lane (below), and a verified stop naming it moves custody all
+the same.
 
 A verified stop is kept as `.ori-evidence-stop-<SHA-256 of its scope>` in the
 outbound queue directory, owner-only. An `identity` stop covers every queued
@@ -452,6 +514,9 @@ device and lane, as `gateway-evidence-carriage/v1` defines it:
     devices the record only counts overflow, which no admission clears; remove
     the file with the gateway stopped once the topic ACLs are corrected;
   - `reprovisioning_required` exactly while any stopped custody is held;
+  - `return_path_incompatible` exactly while the return store keeps an
+    artifact a device's declared carriage cannot carry (Kept artifacts,
+    above); it does not name the device;
   - `stopped_custody_full` while stopped custody is at or beyond any of its
     bounds;
   - `delivery_impaired` is never raised by this gateway, because it always

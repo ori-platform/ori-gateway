@@ -31,6 +31,11 @@ const (
 	// raised exactly while stopped custody is held, from the durable queue's
 	// state, never through a Recorder.
 	ReprovisioningRequired = "reprovisioning_required"
+	// ReturnPathIncompatible: the return store keeps an authority artifact
+	// its device's declared inbound carriage contract cannot carry. It is
+	// raised exactly while it keeps one, from the store's durable state,
+	// never through a Recorder, and never names the device.
+	ReturnPathIncompatible = "return_path_incompatible"
 	// StoppedCustodyFull: retained stopped custody has reached or exceeds a
 	// stopped-custody bound. It is raised exactly while it does, from the
 	// durable queue's state, never through a Recorder.

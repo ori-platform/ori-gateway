@@ -82,16 +82,6 @@ func (r *laneRig) stage(device string) []byte {
 	return artifact
 }
 
-// stageEpochConfirmation queues device's epoch confirmation and returns its bytes.
-func (r *laneRig) stageEpochConfirmation(device string) []byte {
-	r.t.Helper()
-	artifact := validEpochConfirmationBytes(device)
-	if err := r.sink.Store(context.Background(), AuthorityArtifact{Type: AuthorityEpochConfirmation, DeviceID: device, Payload: artifact}); err != nil {
-		r.t.Fatal(err)
-	}
-	return artifact
-}
-
 // carry advances past the retry interval and carries every lane head the
 // publisher may, returning the devices and artifacts it published, in order.
 func (r *laneRig) carry() map[string][]byte {

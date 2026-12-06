@@ -10,10 +10,13 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/ori-platform/ori-gateway/internal/evidence/faults"
 )
 
 // stagingSink is an authority sink whose durable write can be made to fail
@@ -330,14 +333,14 @@ func TestAReturnSetRidesOnlyOnAnAuthorisedRefusal(t *testing.T) {
 	}
 }
 
-// TestADispositionForALegacyDeviceDiscardsNothing holds the boundary for a
-// device that does not declare gateway-evidence-carriage/v1: an evidence
-// disposition never enters its return lane, and nothing here keeps one outside
-// every lane, so a response returning one, whether it accepts or refuses, is a
-// response carrying an artifact the gateway cannot stage. The envelope stays
-// queued in its lane and backs off; nothing is staged, retired or routed
-// anywhere else.
-func TestADispositionForALegacyDeviceDiscardsNothing(t *testing.T) {
+// TestADispositionForALegacyDeviceIsKeptOutsideItsLane holds the boundary for
+// a device that does not declare gateway-evidence-carriage/v1: an evidence
+// disposition a response returns, whether it accepts or refuses, is staged
+// outside every return lane, kept and never forwarded, and raises
+// return_path_incompatible. The response's own outcome applies: an acceptance
+// retires the envelope and its receipt enters the lane, and a receiver-state
+// refusal waits for a handoff.
+func TestADispositionForALegacyDeviceIsKeptOutsideItsLane(t *testing.T) {
 	const device = "site-a-edge-01"
 	disposition := fmt.Appendf(nil, `{"v":1,"device_id":%q,"scope":"epoch","stop":true,"signature":"ed25519:opaque"}`, device)
 	for _, outcome := range []string{"accepted", "refused"} {
@@ -382,15 +385,23 @@ func TestADispositionForALegacyDeviceDiscardsNothing(t *testing.T) {
 				t.Fatal(err)
 			}
 			running := startWorker(t, worker)
-			waitFor(t, "the response answered", func() bool { return worker.Status().LastError != "" })
+			waitFor(t, "the response answered", func() bool { return q.Len() == 0 || worker.Status().LastError != "" })
 			running.stop()
-			entry, ok := laneState(worker, device)
-			if q.Len() != 1 || sink.Len() != 0 || !ok || entry.State != DeviceBackingOff {
-				t.Fatalf("queued %d, staged %d, state %+v; want the envelope kept, backing off, nothing staged",
-					q.Len(), sink.Len(), entry)
+			head, inLane := sink.queue.PeekDevice(device)
+			if outcome == "accepted" {
+				if q.Len() != 0 || sink.Len() != 2 || !inLane || head.Type != artifactDeliveryReceipt {
+					t.Fatalf("queued %d, staged %d, lane head %+v; want the envelope retired, both staged, the receipt at the head",
+						q.Len(), sink.Len(), head)
+				}
+			} else {
+				entry, ok := laneState(worker, device)
+				if q.Len() != 1 || sink.Len() != 1 || inLane || !ok || entry.State != DeviceWaitingHandoff {
+					t.Fatalf("queued %d, staged %d, lane head %v, state %+v; want the envelope waiting, the disposition kept",
+						q.Len(), sink.Len(), inLane, entry)
+				}
 			}
-			if got := worker.Status().LastError; got != "runtime_sink_unavailable" {
-				t.Fatalf("last_error = %s, want runtime_sink_unavailable", got)
+			if !slices.Contains(worker.Status().Faults, faults.ReturnPathIncompatible) {
+				t.Fatalf("faults %v, want return_path_incompatible", worker.Status().Faults)
 			}
 		})
 	}

@@ -616,9 +616,10 @@ or an authenticated refusal (a `400` bound to its digest, `409`, `422` or
 `507`); anything else, including a stop on a `401`, `403`, `429` or `503`, is
 an unrecognised outcome that moves nothing (`verifyStop`). The
 disposition is staged before the stop is applied, so a response whose staging
-does not complete moves nothing. A disposition for a device that does not
-declare `gateway-evidence-carriage/v1` is not staged and its response is an
-unrecognised outcome. The stop is then kept as a durable stop record,
+does not complete moves nothing. A disposition for a device that declares
+`gateway-api/v1` is staged and kept outside every lane, as the return-order
+paragraph below states, so a verified stop naming it moves custody as any
+does. The stop is then kept as a durable stop record,
 `.ori-evidence-stop-<SHA-256 of its scope>` in the outbound queue directory,
 written atomically and never removed; an identity stop covers every entry of
 its device in both lanes, an epoch stop every entry whose routing
@@ -669,7 +670,7 @@ A delivery envelope's custody acknowledgement is durably staged before
 `TestTheEvidenceStoresAreOpenedWithTheirConfiguration`,
 `TestAnUnwritableStopRecordMovesNothing`, `TestAStopRecordIsReadBack`,
 `TestADispositionIsForwardedByteForByteAndRetiredOnce`,
-`TestADispositionForALegacyDeviceDiscardsNothing` and
+`TestAVerifiedStopForALegacyDeviceKeepsItsDisposition` and
 `TestARealProjectionWithStoppedCustody`.
 
 Return order is per device (`gateway-evidence-carriage/v1`). The return
@@ -687,11 +688,54 @@ in the return store, never deleted, and nothing is published from it, retried on
 it or processed for it, including an acknowledgement; an artifact staged for it
 joins the lane after its entries, and when the same `device_id` is configured
 again its lane resumes from its head, an entry published before the removal
-being redelivered in a newly signed envelope. No state is added: the paused lane
-is the queue's own entries. This revision raises no fault for a paused lane, as
-the contract states. Authority artifacts a device's declared carriage contract
-cannot carry, kept outside every lane with `return_path_incompatible`, are not
-implemented, and those return-path sequences run as pinned expected failures.
+being redelivered in a newly signed envelope. The paused lane is the queue's
+own entries. This revision raises no fault for a paused lane, as the contract
+states.
+
+An authority artifact its device's declared inbound carriage contract
+(`evidence.device_carriage`) cannot carry, an evidence disposition for a
+`gateway-api/v1` device, is staged all the same and kept outside every lane:
+in the return store, byte for byte, idempotent by digest through the ledger,
+in the order the gateway received it, never published, retired or evicted, and
+counted toward the return store's item and byte capacity as a lane entry is.
+Whether an entry is kept is never stored: it follows from its type and its
+device's declaration in force (`DurableQueue.carriesLocked`), so a declaration
+changed to `gateway-api/v1` moves the entries it cannot carry out of the lane,
+each held once in its place, and the lane continues from the first entry left.
+A configured device's declaration is its configuration's. A device not
+configured is staged as under the declaration it was removed under, which its
+carriage record holds: `.ori-evidence-carriage-<SHA-256 of its device_id>` in
+the return queue directory, holding exactly the contract, written atomically
+at open, once the store is known good, for every configured device whose
+record differs; a device with none is `gateway-api/v1`, which is recorded before
+a disposition is kept for it, so its return restages it. A declaration changed to `gateway-evidence-carriage/v1`
+restages the kept artifacts after the entries already in the lane, in arrival
+order: each record is rewritten under a new queue sequence, the last first,
+before the carriage record changes, so a start that stops part-way leaves
+arrival order intact and the next start completes the restage. An
+acknowledgement for a kept artifact retires nothing, since only a lane head is
+matched; once restaged it is published and retired as any entry is.
+`return_path_incompatible` is raised exactly while the return store keeps one,
+read from its state, and names no device. A response the return store cannot
+keep leaves its outbound entry unadvanced and backed off
+(`runtime_sink_unavailable`), and no other device's lane waits. A restage can
+lengthen a record by a digit of its sequence: one that would take the return
+store above its byte bound writes nothing and the store does not open, as a
+store found above its bounds does not. Every
+return-path sequence of the contract corpus is replayed through the real sink,
+publisher and worker, with none pinned. Verified by
+`TestReturnPathSequencesAreReplayed`,
+`TestARestageGoesAfterTheEntriesAlreadyInTheLane`,
+`TestARestageCutShortKeepsArrivalOrder`,
+`TestARemovedDevicesDispositionIsRestagedWhenItReturns`,
+`TestAReturnStoreThatDoesNotOpenIsLeftAsFound`,
+`TestARefusedDispositionWritesNoCarriageRecord`,
+`TestAKeptArtifactCountsTowardTheByteBound`,
+`TestAReturnStoreAboveItsBoundsDoesNotOpen`,
+`TestARestageAboveTheByteBoundWritesNothing`, `TestACarriageRecordIsChecked`,
+`TestADispositionForALegacyDeviceIsKeptOutsideItsLane` and
+`TestTheEvidenceStoresAreOpenedWithTheirConfiguration`.
+
 Each device's publication runs on its own and is never started while one for
 that device is outstanding, so a transport call that waits for the broker
 (a PUBACK) for one device never delays another device's head; the result is
