@@ -952,8 +952,9 @@ Messages naming a device ID outside `gateway.device_ids` share one more set of
 budgets, so a broker client that can publish under any device ID can make the
 gateway parse at most the sum of one set per configured device plus that one,
 before any of it is authenticated; the broker's publish grant (below) keeps
-each runtime to its own topics. The runtime never resends an export page, so an export page
-dropped as volume leaves that request unanswered until its wait bound ends it;
+each runtime to its own topics. The runtime never resends an export page, so
+an export page dropped as volume leaves that request unanswered until its
+wait bound ends it;
 the export budgets are sized so the runtime's four concurrent pages at the
 maximum fit.
 
@@ -1060,9 +1061,14 @@ username must not be a configured `device_id`, so the patterns grant it
 nothing on any configured device's topics. Give runtimes usernames in the
 form `gateway.device_ids` accepts, which has no `/`, `+` or `#`, so `%u`
 always names exactly one device. Adapt the example to your broker; the grant
-by direction is what matters. Check it with each
-identity's own credentials: the runtime of one device must be refused when it
-publishes on another device's topics and on any Gateway -> Runtime topic.
+by direction is what matters. The example covers every gateway-api/v2
+topic, whether or not this gateway version uses it yet. Topics outside
+gateway-api/v2 that share the broker, such as the runtime's firmware
+telemetry (`ori/fw/+/telemetry`), keep their own grants beside these.
+
+Check the grant with each identity's own credentials: the runtime of one
+device must be refused when it publishes on another device's topics and on
+any Gateway -> Runtime topic.
 
 Each refusal is logged as `WARN`: `mqtt ingress refused payloads over their
 topic maximum`, with the `family`, the number `refused`, their `size_classes`
@@ -1111,10 +1117,10 @@ broker's ACLs admit it or because it holds that runtime's credentials. Find
 the publisher from the broker's own logs, since the gateway never records
 which client sent a refused message. `mqtt_ingress` counts refusals only: it
 reports no publishing identity and no ACL, so it is no evidence that the
-publish grant below is deployed. Check the broker's configuration for that. A drop over what one device may hold can also mean the
-gateway itself is slow: a slow reasoning or enrichment provider, or slow
-evidence storage. Check the provider's latency and the storage before the
-runtime.
+publish grant above is deployed. Check the broker's configuration for that.
+A drop over what one device may hold can also mean the gateway itself is
+slow: a slow reasoning or enrichment provider, or slow evidence storage.
+Check the provider's latency and the storage before the runtime.
 
 Provider calls are bounded site-wide: the gateway makes at most 4 reasoning
 provider calls at once and 2 enrichment provider calls at once, however many
