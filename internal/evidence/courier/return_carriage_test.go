@@ -415,6 +415,37 @@ func TestARemovedDevicesDispositionIsRestagedWhenItReturns(t *testing.T) {
 	}
 }
 
+// TestARefusedDispositionWritesNoCarriageRecord holds the removed device's
+// record to a disposition the store keeps: one refused queue_full, on its
+// item or its byte bound, leaves the directory as it was.
+func TestARefusedDispositionWritesNoCarriageRecord(t *testing.T) {
+	for _, limit := range []string{"item", "byte"} {
+		t.Run(limit, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "return")
+			opts := QueueOptions{Directory: dir, MaxItems: 1, MaxBytes: 1 << 20, Devices: []string{"site-b-edge-01"}}
+			if limit == "byte" {
+				probe := openCarriageSink(t, filepath.Join(t.TempDir(), "probe"), false, 10, 1<<20)
+				stageCarriage(t, probe, AuthorityDeliveryReceipt, validReceiptBytes(carriageDevice, 1, 1))
+				opts.MaxItems, opts.MaxBytes = 10, probe.queue.StoredBytes()
+			}
+			sink, err := OpenDurableAuthoritySink(opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			stageCarriage(t, sink, AuthorityDeliveryReceipt, validReceiptBytes(carriageDevice, 1, 1))
+			before := snapshotDir(t, dir)
+			err = sink.Store(context.Background(), AuthorityArtifact{Type: AuthorityEvidenceDisposition, DeviceID: carriageDevice, Payload: carriageDisposition(1)})
+			var full *QueueFullError
+			if !errors.As(err, &full) || full.Limit != limit {
+				t.Fatalf("staging past the %s bound = %v, want queue_full (%s)", limit, err, limit)
+			}
+			if after := snapshotDir(t, dir); !maps.Equal(before, after) {
+				t.Fatalf("a refused disposition changed the store:\nbefore %v\nafter  %v", before, after)
+			}
+		})
+	}
+}
+
 // TestAReturnStoreThatDoesNotOpenIsLeftAsFound holds the carriage records and
 // any restage to a store that opens: one refused for holding an outbound
 // artifact is left byte for byte as it was.

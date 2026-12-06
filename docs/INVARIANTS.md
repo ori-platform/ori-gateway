@@ -729,6 +729,7 @@ publisher and worker, with none pinned. Verified by
 `TestARestageCutShortKeepsArrivalOrder`,
 `TestARemovedDevicesDispositionIsRestagedWhenItReturns`,
 `TestAReturnStoreThatDoesNotOpenIsLeftAsFound`,
+`TestARefusedDispositionWritesNoCarriageRecord`,
 `TestAKeptArtifactCountsTowardTheByteBound`,
 `TestAReturnStoreAboveItsBoundsDoesNotOpen`,
 `TestARestageAboveTheByteBoundWritesNothing`, `TestACarriageRecordIsChecked`,

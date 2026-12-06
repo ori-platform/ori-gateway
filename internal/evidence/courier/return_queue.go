@@ -68,7 +68,8 @@ func OpenDurableAuthoritySink(opts QueueOptions) (*DurableAuthoritySink, error) 
 		}
 	}
 	// The carriage records and any restage are written only once the store
-	// is known good, so a store that does not open is left as it was found.
+	// is known good: a store refused before this point gains no carriage
+	// record and no restage.
 	if err := queue.applyCarriage(); err != nil {
 		return nil, err
 	}

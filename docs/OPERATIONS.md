@@ -350,7 +350,9 @@ upgraded site; moving the records out is harmless only where nothing is kept
 `gateway-evidence-carriage/v1` under a release that wrote no records, and was
 removed in the same restart as the upgrade, has no record of that declaration:
 its dispositions already in its lane read as kept, and raise
-`return_path_incompatible`, until it is configured again.
+`return_path_incompatible`, until it is configured again; if a disposition was
+kept for it while it was removed, they are all restaged after its lane's other
+entries when it returns.
 
 Kept artifacts and paused lanes count toward the return store's capacity,
 `max_items` records and `max_bytes` encoded bytes, as lane entries do, and are
