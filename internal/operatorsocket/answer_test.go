@@ -1,0 +1,79 @@
+// Copyright 2026 Ori Nexus Systems LTD
+// SPDX-License-Identifier: Apache-2.0
+
+package operatorsocket
+
+import (
+	"errors"
+	"strings"
+	"testing"
+)
+
+// TestCheckAnswerReadsOnlyTheContractsForm holds the client's reading of an
+// answer: the corpus's own answers pass (TestTheOperatorSocketCorpus), and
+// every shape below, each one an answer some lenient reading would take as a
+// success or a refusal, is not an answer.
+func TestCheckAnswerReadsOnlyTheContractsForm(t *testing.T) {
+	d := "sha256:" + strings.Repeat("a", 64)
+	key := `"device_id":"site-a-edge-01","anchor_epoch_id":"","artifact_type":"checkpoint","refusal_status":409,"reason":"conflict"`
+	keyObj := "{" + key + "}"
+	entry := func(ack string) string {
+		return `{` + key + `,"count":1,"first_refused_at_ms":1,"last_refused_at_ms":1,"first_digest":"` + d + `","latest_digest":"` + d + `","acknowledgement":` + ack + `}`
+	}
+	acked := entry(`{"at_ms":2,"uid":0,"count":1}`)
+	list := `{"operation":"incidents","after":null}`
+	members := `{"operation":"incident_members","incident":` + keyObj + `,"start":0}`
+	ack := `{"operation":"acknowledge","incident":` + keyObj + `}`
+	success := func(result string) string { return `{"schema_version":1,"ok":true,"result":` + result + `}` }
+	refusal := func(e string) string { return `{"schema_version":1,"ok":false,"error":` + e + `}` }
+
+	for _, tc := range []struct {
+		request, answer string
+		ok              bool
+		code            string
+	}{
+		{list, success(`{"incidents":[` + entry("null") + `],"next":null}`), true, ""},
+		{list, success(`{"incidents":[],"next":null}`), true, ""},
+		{members, success(`{"incident":` + entry("null") + `,"members":["` + d + `"],"next":null}`), true, ""},
+		{ack, success(`{"incident":` + acked + `}`), true, ""},
+		{ack, refusal(`{"code":"store_unavailable","detail":"x"}`), false, CodeStoreUnavailable},
+	} {
+		ok, code, err := CheckAnswer([]byte(tc.request), []byte(tc.answer))
+		if err != nil || ok != tc.ok || code != tc.code {
+			t.Errorf("%s: ok=%v code=%q err=%v; want ok=%v code=%q", tc.answer, ok, code, err, tc.ok, tc.code)
+		}
+	}
+
+	other := strings.Replace(acked, "site-a-edge-01", "site-a-edge-02", 1)
+	for name, tc := range map[string][2]string{
+		"duplicate ok":               {ack, `{"schema_version":1,"ok":false,"ok":true,"result":{"incident":` + acked + `}}`},
+		"schema 2":                   {ack, `{"schema_version":2,"ok":true,"result":{"incident":` + acked + `}}`},
+		"extra top member":           {ack, `{"schema_version":1,"ok":true,"result":{"incident":` + acked + `},"x":1}`},
+		"ok a string":                {ack, `{"schema_version":1,"ok":"true","result":{"incident":` + acked + `}}`},
+		"acknowledgement null":       {ack, success(`{"incident":` + entry("null") + `}`)},
+		"acknowledgement absent":     {ack, success(`{"incident":` + strings.Replace(acked, `,"acknowledgement":{"at_ms":2,"uid":0,"count":1}`, "", 1) + `}`)},
+		"another incident":           {ack, success(`{"incident":` + other + `}`)},
+		"name in another case":       {ack, success(`{"incident":` + strings.Replace(acked, `"device_id"`, `"DEVICE_ID"`, 1) + `}`)},
+		"epoch null":                 {ack, success(`{"incident":` + strings.Replace(acked, `"anchor_epoch_id":""`, `"anchor_epoch_id":null`, 1) + `}`)},
+		"device twice":               {ack, success(`{"incident":` + strings.Replace(acked, `"device_id":"site-a-edge-01"`, `"device_id":"zz","device_id":"site-a-edge-01"`, 1) + `}`)},
+		"result member not the op's": {ack, success(`{"incident":` + acked + `,"bogus":1}`)},
+		"empty result":               {list, success(`{}`)},
+		"result an array":            {list, success(`[]`)},
+		"entries out of order":       {list, success(`{"incidents":[` + other + `,` + acked + `],"next":null}`)},
+		"next not the last":          {list, success(`{"incidents":[` + acked + `],"next":` + strings.Replace(keyObj, "site-a-edge-01", "site-a-edge-09", 1) + `}`)},
+		"member not a digest":        {members, success(`{"incident":` + entry("null") + `,"members":["sha256:aa"],"next":null}`)},
+		"members next wrong":         {members, success(`{"incident":` + entry("null") + `,"members":["` + d + `"],"next":5}`)},
+		"ack covers fewer":           {ack, success(`{"incident":` + strings.Replace(acked, `"uid":0,"count":1}`, `"uid":0,"count":2}`, 1) + `}`)},
+		"code in another case":       {ack, refusal(`{"CODE":"stopping","detail":"x"}`)},
+		"code outside the list":      {ack, refusal(`{"code":"retry_later","detail":"x"}`)},
+		"detail missing":             {ack, refusal(`{"code":"stopping"}`)},
+		"refusal member extra":       {ack, refusal(`{"code":"stopping","detail":"x","x":1}`)},
+		"unknown_incident on a list": {list, refusal(`{"code":"unknown_incident","detail":"x"}`)},
+		"not JSON":                   {list, `ok`},
+		"request not one":            {`{"operation":"close"}`, success(`{}`)},
+	} {
+		if _, _, err := CheckAnswer([]byte(tc[0]), []byte(tc[1])); !errors.Is(err, ErrNotAnAnswer) {
+			t.Errorf("%s: err=%v, want ErrNotAnAnswer", name, err)
+		}
+	}
+}

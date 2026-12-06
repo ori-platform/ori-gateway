@@ -292,14 +292,6 @@ var errArguments = errors.New("the request is not one the contract accepts")
 // invalid_arguments: text that is not one JSON object or has no UTF-8 form,
 // a member named twice at any level, an operation that is absent, not a
 // string or unknown, and a member missing, not accepted or outside its form.
-// CheckRequest refuses a request the server would refuse
-// invalid_arguments, by the server's own grammar, so a client can send
-// nothing it knows to be malformed.
-func CheckRequest(raw []byte) error {
-	_, err := parseRequest(raw)
-	return err
-}
-
 func parseRequest(raw []byte) (request, error) {
 	members, err := canonicaljson.DecodeStrict(raw, nil)
 	if err != nil {
@@ -347,6 +339,14 @@ func parseRequest(raw []byte) (request, error) {
 	return req, nil
 }
 
+// CheckRequest refuses a request the server would refuse
+// invalid_arguments, by the server's own grammar, so a client can send
+// nothing it knows to be malformed.
+func CheckRequest(raw []byte) error {
+	_, err := parseRequest(raw)
+	return err
+}
+
 var (
 	integerForm = regexp.MustCompile(`^-?(0|[1-9][0-9]*)$`)
 	anchorForm  = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
@@ -359,7 +359,13 @@ func parseKey(raw json.RawMessage) (Key, error) {
 	if err != nil || len(members) != 5 {
 		return Key{}, errArguments
 	}
+	return keyOf(members)
+}
+
+// keyOf reads an incident key from exactly its five members.
+func keyOf(members map[string]json.RawMessage) (Key, error) {
 	var key Key
+	var err error
 	for name, value := range members {
 		switch name {
 		case "device_id":

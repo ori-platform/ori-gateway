@@ -827,9 +827,11 @@ refusal (the `error.code` says which), and 2 when it sent nothing or received
 no answer it can read: a flag missing, empty, unknown or given twice, a
 request the gateway's grammar refuses, an account it cannot resolve from
 `/etc/passwd`, a server under another account, no socket, a connection
-that ended, or an answer not of the contract's form (a success whose result
-names another incident, or a refusal with a code not in the table below,
-included). An `acknowledge` that exits 2, or is
+that ended, or an answer not of the contract's form for its request. The
+command reads an answer as strictly as the gateway reads a request: no member
+twice, names exact, every member set closed, a success naming the incident
+it was asked about (an `acknowledge` success with its acknowledgement), and
+a refusal with a code from the table below. An `acknowledge` that exits 2, or is
 refused `store_unavailable` or `internal_error`, may or may not have been
 recorded. Do not send `acknowledge` for that incident again until you have
 read it again with `incidents` or `incident-members`. If the entry has an

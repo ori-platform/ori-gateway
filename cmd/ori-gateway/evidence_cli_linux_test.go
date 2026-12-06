@@ -59,11 +59,13 @@ func TestEachEvidenceCommandSendsTheContractsRequest(t *testing.T) {
 	key := `{"device_id":"site-a-edge-01","anchor_epoch_id":"","artifact_type":"checkpoint","refusal_status":409,"reason":"conflict"}`
 	keyFlags := []string{"--device-id", "site-a-edge-01", "--anchor-epoch-id", "", "--artifact-type", "checkpoint", "--refusal-status", "409", "--reason", "conflict"}
 	afterFlags := []string{"--after-device-id", "site-a-edge-01", "--after-anchor-epoch-id", "", "--after-artifact-type", "checkpoint", "--after-refusal-status", "409", "--after-reason", "conflict"}
-	entry := `{"device_id":"site-a-edge-01","anchor_epoch_id":"","artifact_type":"checkpoint","refusal_status":409,"reason":"conflict","count":1,"first_refused_at_ms":1,"last_refused_at_ms":1,"first_digest":"sha256:aa","latest_digest":"sha256:aa","acknowledgement":null}`
-	other := strings.Replace(entry, "site-a-edge-01", "site-a-edge-02", 1)
+	digest := "sha256:" + strings.Repeat("a", 64)
+	entry := `{"device_id":"site-a-edge-01","anchor_epoch_id":"","artifact_type":"checkpoint","refusal_status":409,"reason":"conflict","count":1,"first_refused_at_ms":1,"last_refused_at_ms":1,"first_digest":"` + digest + `","latest_digest":"` + digest + `","acknowledgement":null}`
+	ackedEntry := strings.Replace(entry, `"acknowledgement":null`, `"acknowledgement":{"at_ms":2,"uid":0,"count":1}`, 1)
+	other := strings.Replace(ackedEntry, "site-a-edge-01", "site-a-edge-02", 1)
 	ok := `{"schema_version":1,"ok":true,"result":{"incidents":[],"next":null}}`
-	members := `{"schema_version":1,"ok":true,"result":{"incident":` + entry + `,"members":["sha256:aa"],"next":null}}`
-	acked := `{"schema_version":1,"ok":true,"result":{"incident":` + entry + `}}`
+	members := `{"schema_version":1,"ok":true,"result":{"incident":` + entry + `,"members":["` + digest + `"],"next":null}}`
+	acked := `{"schema_version":1,"ok":true,"result":{"incident":` + ackedEntry + `}}`
 	refused := `{"schema_version":1,"ok":false,"error":{"code":"unknown_incident","detail":"x"}}`
 	for _, tc := range []struct {
 		name   string
@@ -82,7 +84,8 @@ func TestEachEvidenceCommandSendsTheContractsRequest(t *testing.T) {
 		{"another schema", []string{"incidents"}, `{"operation":"incidents","after":null}`, `{"schema_version":2,"ok":true,"result":{}}`, evidenceExitNoReply},
 		{"another member", []string{"incidents"}, `{"operation":"incidents","after":null}`, `{"schema_version":1,"ok":true,"result":{},"extra":1}`, evidenceExitNoReply},
 		{"another incident acknowledged", append([]string{"acknowledge"}, keyFlags...), `{"operation":"acknowledge","incident":` + key + `}`, `{"schema_version":1,"ok":true,"result":{"incident":` + other + `}}`, evidenceExitNoReply},
-		{"no incident acknowledged", append([]string{"acknowledge"}, keyFlags...), `{"operation":"acknowledge","incident":` + key + `}`, `{"schema_version":1,"ok":true,"result":{}}`, evidenceExitNoReply},
+		{"no incident acknowledged", append([]string{"acknowledge"}, keyFlags...), `{"operation":"acknowledge","incident":` + key + `}`, `{"schema_version":1,"ok":true,"result":{"incident":` + entry + `}}`, evidenceExitNoReply},
+		{"duplicate ok", append([]string{"acknowledge"}, keyFlags...), `{"operation":"acknowledge","incident":` + key + `}`, `{"schema_version":1,"ok":false,"ok":true,"result":{"incident":` + ackedEntry + `}}`, evidenceExitNoReply},
 		{"a code outside the list", append([]string{"acknowledge"}, keyFlags...), `{"operation":"acknowledge","incident":` + key + `}`, `{"schema_version":1,"ok":false,"error":{"code":"retry_later","detail":"x"}}`, evidenceExitNoReply},
 		{"ok not a boolean", []string{"incidents"}, `{"operation":"incidents","after":null}`, `{"schema_version":1,"ok":"false","error":{"code":"stopping","detail":"x"}}`, evidenceExitNoReply},
 	} {

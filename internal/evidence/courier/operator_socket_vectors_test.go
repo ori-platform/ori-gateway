@@ -84,6 +84,12 @@ func TestTheOperatorSocketCorpus(t *testing.T) {
 	if len(corpus.Cases) == 0 {
 		t.Fatal("no cases")
 	}
+	checked := 0
+	defer func() {
+		if checked < 80 {
+			t.Errorf("the client's reading checked only %d of the corpus's answers", checked)
+		}
+	}()
 	for _, tc := range corpus.Cases {
 		t.Run(tc.ID, func(t *testing.T) {
 			var nowMS int64
@@ -144,6 +150,22 @@ func TestTheOperatorSocketCorpus(t *testing.T) {
 				}
 				if diff := compareSocketAnswer(answer, step.Answer); diff != "" {
 					t.Fatalf("step %d: %s", i, diff)
+				}
+				// Every answer the gateway gives a well-formed request is one
+				// the client's strict reading accepts, as what it is.
+				if terminated && operatorsocket.CheckRequest(request) == nil {
+					checked++
+					ok, code, err := operatorsocket.CheckAnswer(request, answer)
+					var want struct {
+						OK    bool `json:"ok"`
+						Error struct {
+							Code string `json:"code"`
+						} `json:"error"`
+					}
+					_ = json.Unmarshal(step.Answer, &want)
+					if err != nil || ok != want.OK || code != want.Error.Code {
+						t.Fatalf("step %d: the client reads the gateway's answer as ok=%v code=%q err=%v\n %s", i, ok, code, err, answer)
+					}
 				}
 			}
 			q.renameFile, q.syncDirectory = nil, nil
