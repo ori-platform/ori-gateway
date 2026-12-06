@@ -30,6 +30,7 @@ const (
 	modulePath = "github.com/ori-platform/ori-gateway"
 	helperDir  = "internal/transportsec"
 	kitImport  = modulePath + "/internal/transportsec/transportsectest"
+	mochiKit   = modulePath + "/internal/mochitest"
 )
 
 // The guard's rules. Each finding names the rule it broke.
@@ -40,9 +41,10 @@ const (
 	rulePolicyAssign    = "policy-assign"    // an assignment to a field named for the policy, on any type
 	ruleImport          = "import"           // a network-capable or external import that is not reviewed
 	ruleReflect         = "reflect"          // reflect or unsafe outside the reviewed files
-	ruleKit             = "kit"              // the probe kit imported by non-test code
+	ruleKit             = "kit"              // a test kit imported by non-test code
 	ruleTLSField        = "tls-field"        // a field of tls.Config or http.Transport, or http.Client.Transport, read or written
-	ruleConfigOverwrite = "config-overwrite" // *x = … where x is a *tls.Config
+	ruleConfigOverwrite = "config-overwrite" // *x = … where x is a *tls.Config, *http.Client or *http.Transport
+	rulePolicyFlow      = "policy-flow"      // a value carrying a policy type flows into a slot of another type
 	ruleGODEBUGEnv      = "godebug-env"      // the environment changed where GODEBUG may be the variable
 	ruleGODEBUGDirect   = "godebug-directive"
 	ruleGODEBUGModule   = "godebug-gomod"
@@ -52,7 +54,10 @@ const (
 const outOfReach = `out of reach of this guard: files not built for this platform are checked
 syntactically only; a child process's environment; assembly; a modified
 toolchain, GOEXPERIMENT at build time, or a patched binary, which are release
-questions`
+questions; a struct that holds a policy pointer in an unexported field
+flows freely, since no decoder reaches that field and zeroing or copying it
+leaves a nil or shared pointer, never a new configuration; reflect and unsafe,
+allowlisted per file, can reach anything`
 
 // reviewedImports are the network-capable standard-library packages (net,
 // net/..., crypto/tls) and the modules outside the standard library that
@@ -172,8 +177,8 @@ func checkSyntax(fset *token.FileSet, file *ast.File, dir, rel string) []finding
 	tlsNames, httpNames := map[string]bool{}, map[string]bool{}
 	for _, spec := range file.Imports {
 		path, _ := strconv.Unquote(spec.Path.Value)
-		if path == kitImport {
-			report(spec, ruleKit, "imports the probe kit, which only tests import")
+		if path == kitImport || path == mochiKit {
+			report(spec, ruleKit, "imports %s, a test kit that only tests import", path)
 		}
 		if path == "reflect" || path == "unsafe" {
 			if reviewedReflect[rel][path] == "" {
@@ -275,13 +280,14 @@ func assignedField(expr ast.Expr) string {
 
 // typeRules holds the objects the type-aware rules refuse.
 type typeRules struct {
-	fields    map[*types.Var]string
-	configPtr types.Type
-	envFuncs  map[*types.Func]bool
+	fields   map[*types.Var]string
+	policy   []types.Type // tls.Config, http.Client and http.Transport
+	envFuncs map[*types.Func]bool
+	carried  map[types.Type]bool
 }
 
 func newTypeRules(imp types.Importer) (typeRules, error) {
-	rules := typeRules{fields: map[*types.Var]string{}, envFuncs: map[*types.Func]bool{}}
+	rules := typeRules{fields: map[*types.Var]string{}, envFuncs: map[*types.Func]bool{}, carried: map[types.Type]bool{}}
 	tlsPkg, err := imp.Import("crypto/tls")
 	if err != nil {
 		return rules, err
@@ -291,7 +297,7 @@ func newTypeRules(imp types.Importer) (typeRules, error) {
 		return rules, err
 	}
 	config := tlsPkg.Scope().Lookup("Config").Type()
-	rules.configPtr = types.NewPointer(config)
+	rules.policy = []types.Type{config, httpPkg.Scope().Lookup("Client").Type(), httpPkg.Scope().Lookup("Transport").Type()}
 	addFields := func(named types.Type, prefix string, only string) {
 		for f := range named.Underlying().(*types.Struct).Fields() {
 			if only == "" || f.Name() == only {
@@ -316,6 +322,211 @@ func newTypeRules(imp types.Importer) (typeRules, error) {
 	return rules, nil
 }
 
+// isPolicy reports whether t is tls.Config, http.Client or http.Transport.
+func (rules typeRules) isPolicy(t types.Type) bool {
+	return slices.ContainsFunc(rules.policy, func(p types.Type) bool { return types.Identical(t, p) })
+}
+
+// carries reports whether a value of type t holds policy state that code
+// the type checker cannot follow could read, build or change:
+//   - a policy type, reached through pointers, slices, arrays, maps,
+//     channels and exported or embedded struct fields, as a reflection-based
+//     decoder reaches it;
+//   - a policy value type held by value in any struct field or array, which
+//     generic code that zeroes or copies a whole value reaches.
+func (rules typeRules) carries(t types.Type) bool {
+	if v, ok := rules.carried[t]; ok {
+		return v
+	}
+	v := rules.walk(t, true, map[types.Type]bool{})
+	rules.carried[t] = v
+	return v
+}
+
+func (rules typeRules) walk(t types.Type, reachable bool, seen map[types.Type]bool) bool {
+	t = types.Unalias(t)
+	if rules.isPolicy(t) {
+		return true
+	}
+	if seen[t] {
+		return false
+	}
+	seen[t] = true
+	switch u := t.Underlying().(type) {
+	case *types.Pointer:
+		return reachable && rules.walk(u.Elem(), true, seen)
+	case *types.Slice:
+		return reachable && rules.walk(u.Elem(), true, seen)
+	case *types.Map:
+		return reachable && (rules.walk(u.Key(), true, seen) || rules.walk(u.Elem(), true, seen))
+	case *types.Chan:
+		return reachable && rules.walk(u.Elem(), true, seen)
+	case *types.Array:
+		return rules.walk(u.Elem(), reachable, seen)
+	case *types.Struct:
+		for f := range u.Fields() {
+			if rules.walk(f.Type(), reachable && (f.Exported() || f.Embedded()), seen) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// checkFlows refuses every place a value whose type carries policy state
+// flows into a slot of another type: an interface, a type parameter, or any
+// type not identical to its own. The slots are call arguments (judged
+// against the generic origin's parameters), conversions, assignments,
+// variable declarations, returns, composite-literal elements, appends and
+// channel sends.
+func (rules typeRules) checkFlows(fset *token.FileSet, files []*ast.File, info *types.Info) []finding {
+	var found []finding
+	into := func(value ast.Expr, slot types.Type, where string) {
+		vt := info.TypeOf(value)
+		if vt == nil || slot == nil || !rules.carries(vt) || types.Identical(vt, slot) {
+			return
+		}
+		found = append(found, finding{rulePolicyFlow, fmt.Sprintf("%s: a %s flows into %s of type %s; it may flow only into a slot of its own type",
+			fset.Position(value.Pos()), vt, where, slot)})
+	}
+	for _, file := range files {
+		var results []*types.Tuple
+		var visit func(ast.Node) bool
+		visit = func(node ast.Node) bool {
+			switch n := node.(type) {
+			case *ast.FuncDecl:
+				if n.Body == nil {
+					return false
+				}
+				tuple := types.NewTuple()
+				if fn, ok := info.Defs[n.Name].(*types.Func); ok {
+					tuple = fn.Signature().Results()
+				}
+				results = append(results, tuple)
+				ast.Inspect(n.Body, visit)
+				results = results[:len(results)-1]
+				return false
+			case *ast.FuncLit:
+				results = append(results, info.TypeOf(n).(*types.Signature).Results())
+				ast.Inspect(n.Body, visit)
+				results = results[:len(results)-1]
+				return false
+			case *ast.ReturnStmt:
+				if len(results) > 0 && len(n.Results) == results[len(results)-1].Len() {
+					for i, r := range n.Results {
+						into(r, results[len(results)-1].At(i).Type(), "a result")
+					}
+				}
+			case *ast.AssignStmt:
+				if len(n.Lhs) == len(n.Rhs) {
+					for i := range n.Lhs {
+						into(n.Rhs[i], info.TypeOf(n.Lhs[i]), "an assignment")
+					}
+				}
+			case *ast.ValueSpec:
+				if n.Type != nil {
+					for _, v := range n.Values {
+						into(v, info.TypeOf(n.Type), "a variable")
+					}
+				}
+			case *ast.SendStmt:
+				if ch, ok := info.TypeOf(n.Chan).Underlying().(*types.Chan); ok {
+					into(n.Value, ch.Elem(), "a channel")
+				}
+			case *ast.CompositeLit:
+				t := info.TypeOf(n)
+				if t == nil {
+					break
+				}
+				for i, elt := range n.Elts {
+					key, value := ast.Expr(nil), elt
+					if kv, ok := elt.(*ast.KeyValueExpr); ok {
+						key, value = kv.Key, kv.Value
+					}
+					switch u := t.Underlying().(type) {
+					case *types.Struct:
+						if id, ok := key.(*ast.Ident); ok {
+							if field, ok := info.Uses[id].(*types.Var); ok {
+								into(value, field.Type(), "a field")
+							}
+						} else if key == nil && i < u.NumFields() {
+							into(value, u.Field(i).Type(), "a field")
+						}
+					case *types.Slice:
+						into(value, u.Elem(), "an element")
+					case *types.Array:
+						into(value, u.Elem(), "an element")
+					case *types.Map:
+						if key != nil {
+							into(key, u.Key(), "a map key")
+						}
+						into(value, u.Elem(), "a map element")
+					}
+				}
+			case *ast.CallExpr:
+				fun := info.Types[n.Fun]
+				switch {
+				case fun.IsType():
+					if len(n.Args) == 1 {
+						into(n.Args[0], fun.Type, "a conversion")
+					}
+				case fun.IsBuiltin():
+					if id, ok := ast.Unparen(n.Fun).(*ast.Ident); ok && id.Name == "append" && len(n.Args) > 1 && !n.Ellipsis.IsValid() {
+						if sl, ok := info.TypeOf(n.Args[0]).Underlying().(*types.Slice); ok {
+							for _, a := range n.Args[1:] {
+								into(a, sl.Elem(), "an appended element")
+							}
+						}
+					}
+				default:
+					sig, ok := fun.Type.Underlying().(*types.Signature)
+					if !ok {
+						break
+					}
+					// A generic function or method is judged by its declared
+					// parameters, not those of its instantiation.
+					if fn, ok := info.Uses[calleeIdent(n.Fun)].(*types.Func); ok {
+						sig = fn.Origin().Type().(*types.Signature)
+					}
+					params := sig.Params()
+					for i, a := range n.Args {
+						var slot types.Type
+						switch {
+						case sig.Variadic() && i >= params.Len()-1:
+							slot = params.At(params.Len() - 1).Type()
+							if !n.Ellipsis.IsValid() {
+								slot = slot.Underlying().(*types.Slice).Elem()
+							}
+						case i < params.Len():
+							slot = params.At(i).Type()
+						}
+						into(a, slot, "a parameter")
+					}
+				}
+			}
+			return true
+		}
+		ast.Inspect(file, visit)
+	}
+	return found
+}
+
+// calleeIdent returns the identifier naming a call's function, through
+// selectors and explicit instantiation.
+func calleeIdent(fun ast.Expr) *ast.Ident {
+	switch f := ast.Unparen(fun).(type) {
+	case *ast.Ident:
+		return f
+	case *ast.SelectorExpr:
+		return f.Sel
+	case *ast.IndexExpr:
+		return calleeIdent(f.X)
+	case *ast.IndexListExpr:
+		return calleeIdent(f.X)
+	}
+	return nil
+}
+
 // checkTyped applies the type-aware rules to one type-checked package.
 func (rules typeRules) checkTyped(fset *token.FileSet, files []*ast.File, info *types.Info) []finding {
 	var found []finding
@@ -330,8 +541,10 @@ func (rules typeRules) checkTyped(fset *token.FileSet, files []*ast.File, info *
 				calls[ast.Unparen(n.Fun)] = n
 			case *ast.AssignStmt:
 				for _, lhs := range n.Lhs {
-					if star, ok := ast.Unparen(lhs).(*ast.StarExpr); ok && types.Identical(info.TypeOf(star.X), rules.configPtr) {
-						report(lhs, ruleConfigOverwrite, "overwrites a *tls.Config, which only transportsec builds")
+					if star, ok := ast.Unparen(lhs).(*ast.StarExpr); ok {
+						if ptr, ok := info.TypeOf(star.X).Underlying().(*types.Pointer); ok && rules.isPolicy(ptr.Elem()) {
+							report(lhs, ruleConfigOverwrite, "overwrites a %s, which only transportsec builds", ptr.Elem())
+						}
 					}
 				}
 			case *ast.Ident:
@@ -527,12 +740,13 @@ func TestEveryTLSClientTakesThePolicy(t *testing.T) {
 			}
 			parsed = append(parsed, file)
 		}
-		info := &types.Info{Uses: map[*ast.Ident]types.Object{}, Types: map[ast.Expr]types.TypeAndValue{}}
+		info := &types.Info{Uses: map[*ast.Ident]types.Object{}, Defs: map[*ast.Ident]types.Object{}, Types: map[ast.Expr]types.TypeAndValue{}}
 		if _, err := (&types.Config{Importer: loaded.imp}).Check(pkg.ImportPath, loaded.fset, parsed, info); err != nil {
 			t.Fatalf("type-check %s: %v", pkg.ImportPath, err)
 		}
 		typed++
 		found = append(found, loaded.rules.checkTyped(loaded.fset, parsed, info)...)
+		found = append(found, loaded.rules.checkFlows(loaded.fset, parsed, info)...)
 	}
 	if typed < 20 {
 		t.Fatalf("type-checked only %d packages", typed)
@@ -596,6 +810,31 @@ func TestTheGuardCatchesEveryPhrasing(t *testing.T) {
 		{"a promoted field", `import "crypto/tls"; type w struct{ *tls.Config }; func f(x w) { x.MinVersion = 0 }`, "", ruleTLSField},
 		{"a transport's TLS configuration", `import "net/http"; func f(c *http.Client) { _ = c.Transport.(interface{}) }`, "", ruleTLSField},
 		{"overwriting a configuration", `import "crypto/tls"; func f(c, d *tls.Config) { *c = *d }`, "", ruleConfigOverwrite},
+		{"overwriting a client", `import "net/http"; func f(c, d *http.Client) { *c = *d }`, "internal/provider", ruleConfigOverwrite},
+		{"overwriting a transport", `import "net/http"; func f(c, d *http.Transport) { *c = *d }`, "internal/provider", ruleConfigOverwrite},
+
+		// Policy values escaping into interface or generic code: the
+		// review's reproductions, then the other slots the rule covers.
+		{"json.Unmarshal into a configuration", `import ("crypto/tls"; "encoding/json"); func f(c *tls.Config, d []byte) { json.Unmarshal(d, c) }`, "", rulePolicyFlow},
+		{"a configuration held in an any", `import ("crypto/tls"; "encoding/json"); func f(c *tls.Config, d []byte) { var a any = c; json.Unmarshal(d, a) }`, "", rulePolicyFlow},
+		{"yaml.Unmarshal into an any holding the configuration", `import ("crypto/tls"; "gopkg.in/yaml.v3"); func f(c *tls.Config, d []byte) { var a any; a = c; yaml.Unmarshal(d, a) }`, "internal/config", rulePolicyFlow},
+		{"a generic zero of a configuration", `import "crypto/tls"; func zero[T any](p *T) { var z T; *p = z }; func f(c *tls.Config) { zero(c) }`, "", rulePolicyFlow},
+		{"a generic zero of a client", `import "net/http"; func zero[T any](p *T) { var z T; *p = z }; func f(c *http.Client) { zero(c) }`, "internal/provider", rulePolicyFlow},
+		{"an explicitly instantiated generic zero", `import "crypto/tls"; func zero[T any](p *T) { var z T; *p = z }; func f(c *tls.Config) { zero[tls.Config](c) }`, "", rulePolicyFlow},
+		{"a generic copy", `import "crypto/tls"; func cp[T any](d, s *T) { *d = *s }; func f(c, e *tls.Config) { cp(c, e) }`, "", rulePolicyFlow},
+		{"a generic method", `import "crypto/tls"; type box[T any] struct{}; func (box[T]) put(p *T) {}; func f(c *tls.Config) { box[tls.Config]{}.put(c) }`, "", rulePolicyFlow},
+		{"json.Unmarshal into a client", `import ("encoding/json"; "net/http"); func f(c *http.Client) { json.Unmarshal([]byte("{\"Transport\":null}"), c) }`, "internal/provider", rulePolicyFlow},
+		{"the address of a configuration", `import ("crypto/tls"; "encoding/json"); func f(c *tls.Config, d []byte) { json.Unmarshal(d, &c) }`, "", rulePolicyFlow},
+		{"a struct that exports a configuration", `import ("crypto/tls"; "encoding/json"); type o struct{ TLS *tls.Config }; func f(v *o, d []byte) { json.Unmarshal(d, v) }`, "", rulePolicyFlow},
+		{"a conversion to any", `import "crypto/tls"; func f(c *tls.Config) any { return any(c) }`, "", rulePolicyFlow},
+		{"a return as any", `import "crypto/tls"; func f(c *tls.Config) any { return c }`, "", rulePolicyFlow},
+		{"a slice element", `import "crypto/tls"; func f(c *tls.Config) []any { return []any{c} }`, "", rulePolicyFlow},
+		{"a map element", `import "crypto/tls"; func f(c *tls.Config) map[string]any { return map[string]any{"c": c} }`, "", rulePolicyFlow},
+		{"a struct field of interface type", `import "crypto/tls"; type h struct{ v any }; func f(c *tls.Config) h { return h{v: c} }`, "", rulePolicyFlow},
+		{"a channel send", `import "crypto/tls"; func f(c *tls.Config, ch chan any) { ch <- c }`, "", rulePolicyFlow},
+		{"an append", `import "crypto/tls"; func f(c *tls.Config) []any { return append([]any{}, c) }`, "", rulePolicyFlow},
+		{"a variadic any", `import ("crypto/tls"; "fmt"); func f(c *tls.Config) { fmt.Println(c) }`, "", rulePolicyFlow},
+		{"a closure's result", `import "crypto/tls"; func f(c *tls.Config) { g := func() any { return c }; _ = g }`, "", rulePolicyFlow},
 		{"os.Setenv on GODEBUG", `import "os"; func f() { os.Setenv("GODEBUG", "tlsmlkem=0") }`, "", ruleGODEBUGEnv},
 		{"os.Setenv on a constant naming GODEBUG", `import "os"; const k = "GODE" + "BUG"; func f() { os.Setenv(k, "tlsmlkem=0") }`, "", ruleGODEBUGEnv},
 		{"os.Setenv on a variable", `import "os"; func f(k string) { os.Setenv(k, "tlsmlkem=0") }`, "", ruleGODEBUGEnv},
@@ -649,9 +888,12 @@ func TestTheGuardCatchesEveryPhrasing(t *testing.T) {
 		{"lowering a version on any type", `func f(c *struct{ MinVersion uint16 }) { c.MinVersion-- }`, "", rulePolicyAssign},
 		{"assigning cipher suites on any type", `func f(c *struct{ CipherSuites []uint16 }) { c.CipherSuites = nil }`, "", rulePolicyAssign},
 		{"the probe kit", `import _ "` + kitImport + `"`, "", ruleKit},
+		{"the in-process broker kit", `import _ "` + mochiKit + `"`, "internal/broker", ruleKit},
 
 		// What the gateway legitimately does.
 		{"a *tls.Config parameter", `import "crypto/tls"; func f(c *tls.Config) {}`, "internal/broker", ""},
+		{"a configuration into its own slots", `import "crypto/tls"; type o struct{ TLS *tls.Config }; func g(*tls.Config) {}; func f(c *tls.Config) (o, []*tls.Config, *tls.Config) { g(c); var d *tls.Config = c; return o{TLS: d}, append([]*tls.Config{}, c), c }`, "internal/broker", ""},
+		{"a type that holds a client unexported, as an interface", `import "net/http"; type p struct{ client *http.Client }; func f(c *http.Client) any { return &p{client: c} }`, "internal/provider", ""},
 		{"passing a configuration on", `import "crypto/tls"; type o struct{ TLS *tls.Config }; func f(c *tls.Config) o { return o{TLS: c} }`, "internal/broker", ""},
 		{"a *http.Client field", `import "net/http"; type s struct{ c *http.Client }`, "internal/provider", ""},
 		{"a request through a given client", `import "net/http"; func f(c *http.Client) { r, _ := http.NewRequest(http.MethodGet, "https://x", nil); c.Do(r) }`, "internal/provider", ""},
@@ -678,9 +920,10 @@ func TestTheGuardCatchesEveryPhrasing(t *testing.T) {
 			found := checkSyntax(loaded.fset, file, dir, dir+"/probe.go")
 			// Packages outside this module's dependencies have no export
 			// data; their cases are judged on the syntactic rules alone.
-			info := &types.Info{Uses: map[*ast.Ident]types.Object{}, Types: map[ast.Expr]types.TypeAndValue{}}
+			info := &types.Info{Uses: map[*ast.Ident]types.Object{}, Defs: map[*ast.Ident]types.Object{}, Types: map[ast.Expr]types.TypeAndValue{}}
 			if _, err := (&types.Config{Importer: loaded.imp, Error: func(error) {}}).Check("example.com/probe", loaded.fset, []*ast.File{file}, info); err == nil {
 				found = append(found, loaded.rules.checkTyped(loaded.fset, []*ast.File{file}, info)...)
+				found = append(found, loaded.rules.checkFlows(loaded.fset, []*ast.File{file}, info)...)
 			} else if !strings.Contains(err.Error(), "no export data") && !strings.Contains(err.Error(), "could not import") {
 				t.Fatalf("type-check: %v", err)
 			}
