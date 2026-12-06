@@ -151,34 +151,52 @@ func (q *DurableQueue) applyCarriage() error {
 // above its byte bound is refused before anything is written, and the store
 // does not open, as one found above its bounds does not.
 func (q *DurableQueue) restageLocked(device string) error {
+	plan := q.restagePlanLocked(device)
+	grown := q.bytes
+	for _, w := range plan {
+		record := q.entries[w.id]
+		record.QueueSeq = w.seq
+		encoded, err := json.Marshal(record)
+		if err != nil {
+			return fmt.Errorf("evidence: encode restaged record: %w", err)
+		}
+		grown += int64(len(encoded)) - q.sizes[w.id]
+	}
+	if grown > q.maxBytes {
+		return fmt.Errorf("evidence: restaging would take the return store above its byte bound")
+	}
+	for _, w := range plan {
+		if err := q.resequenceLocked(w.id, w.seq); err != nil {
+			return err
+		}
+	}
+	q.nextSeq += int64(len(plan))
+	q.sortOrder()
+	return nil
+}
+
+// restageWrite is one record a restage rewrites, and its new sequence.
+type restageWrite struct {
+	id  string
+	seq int64
+}
+
+// restagePlanLocked returns the writes a restage of device makes, in the
+// order it makes them: its kept artifacts, in arrival order, take the next
+// sequences, and are written the last first, so any prefix of the plan
+// leaves those not yet written in front, in arrival order.
+func (q *DurableQueue) restagePlanLocked(device string) []restageWrite {
 	var ids []string
 	for _, id := range q.order {
 		if q.laneOf[id].Device == device && q.entries[id].Type == artifactEvidenceDisposition {
 			ids = append(ids, id)
 		}
 	}
-	base := q.nextSeq
-	grown := q.bytes
-	for i, id := range ids {
-		record := q.entries[id]
-		record.QueueSeq = base + int64(i)
-		encoded, err := json.Marshal(record)
-		if err != nil {
-			return fmt.Errorf("evidence: encode restaged record: %w", err)
-		}
-		grown += int64(len(encoded)) - q.sizes[id]
-	}
-	if grown > q.maxBytes {
-		return fmt.Errorf("evidence: restaging would take the return store above its byte bound")
-	}
+	plan := make([]restageWrite, 0, len(ids))
 	for i, id := range slices.Backward(ids) {
-		if err := q.resequenceLocked(id, base+int64(i)); err != nil {
-			return err
-		}
+		plan = append(plan, restageWrite{id, q.nextSeq + int64(i)})
 	}
-	q.nextSeq = base + int64(len(ids))
-	q.sortOrder()
-	return nil
+	return plan
 }
 
 // resequenceLocked durably rewrites one lane entry's record under seq and

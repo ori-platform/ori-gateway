@@ -177,44 +177,52 @@ func TestAStoreFromBeforeCarriageRecordsKeepsItsOrder(t *testing.T) {
 }
 
 // TestARestageCutShortKeepsArrivalOrder holds a start that stopped part-way
-// through a restage: the restage rewrites the last kept artifact first, so
-// what it left are still in front, in arrival order, and the record still
-// holds gateway-api/v1. A start under gateway-evidence-carriage/v1 restages
-// them all after the lane's entries; a start under gateway-api/v1 keeps them
-// in arrival order.
+// through a restage, after each write the restage makes: the restage
+// rewrites the last kept artifact first, so those it left are still in
+// front, in arrival order, and the record still holds gateway-api/v1. A start
+// under gateway-evidence-carriage/v1 restages them all after the lane's
+// entries; a start under gateway-api/v1 keeps them in arrival order.
 func TestARestageCutShortKeepsArrivalOrder(t *testing.T) {
-	for _, versioned := range []bool{true, false} {
-		t.Run(fmt.Sprint("versioned=", versioned), func(t *testing.T) {
-			dir := filepath.Join(t.TempDir(), "return")
-			names := map[string][]byte{
-				"r1": validReceiptBytes(carriageDevice, 1, 1), "d1": carriageDisposition(1), "d2": carriageDisposition(2),
-				"r2": validReceiptBytes(carriageDevice, 2, 2), "d3": carriageDisposition(3),
-			}
-			sink := openCarriageSink(t, dir, false, 10, 1<<20)
-			for _, name := range []string{"r1", "d1", "d2", "r2", "d3"} {
-				kind := AuthorityDeliveryReceipt
-				if name[0] == 'd' {
-					kind = AuthorityEvidenceDisposition
+	names := map[string][]byte{
+		"r1": validReceiptBytes(carriageDevice, 1, 1), "d1": carriageDisposition(1), "d2": carriageDisposition(2),
+		"r2": validReceiptBytes(carriageDevice, 2, 2), "d3": carriageDisposition(3),
+	}
+	for written := 0; written <= 3; written++ {
+		for _, versioned := range []bool{true, false} {
+			t.Run(fmt.Sprintf("written=%d,versioned=%v", written, versioned), func(t *testing.T) {
+				dir := filepath.Join(t.TempDir(), "return")
+				sink := openCarriageSink(t, dir, false, 10, 1<<20)
+				for _, name := range []string{"r1", "d1", "d2", "r2", "d3"} {
+					kind := AuthorityDeliveryReceipt
+					if name[0] == 'd' {
+						kind = AuthorityEvidenceDisposition
+					}
+					stageCarriage(t, sink, kind, names[name])
 				}
-				stageCarriage(t, sink, kind, names[name])
-			}
-			// The first write of a restage of d1, d2, d3: d3 at base+2.
-			q := sink.queue
-			q.mu.Lock()
-			err := q.resequenceLocked(artifactID(artifactEvidenceDisposition, names["d3"]), q.nextSeq+2)
-			q.mu.Unlock()
-			if err != nil {
-				t.Fatal(err)
-			}
-			sink = openCarriageSink(t, dir, versioned, 10, 1<<20)
-			lane, kept := carriageOrder(t, sink, names)
-			if versioned && (!slices.Equal(lane, []string{"r1", "r2", "d1", "d2", "d3"}) || len(kept) != 0) {
-				t.Fatalf("lane %v kept %v, want r1 r2 d1 d2 d3", lane, kept)
-			}
-			if !versioned && (!slices.Equal(lane, []string{"r1", "r2"}) || !slices.Equal(kept, []string{"d1", "d2", "d3"})) {
-				t.Fatalf("lane %v kept %v, want r1 r2 and d1 d2 d3 kept", lane, kept)
-			}
-		})
+				// The state on disk after the restage's first writes.
+				q := sink.queue
+				q.mu.Lock()
+				plan := q.restagePlanLocked(carriageDevice)
+				var err error
+				for _, w := range plan[:written] {
+					if err = q.resequenceLocked(w.id, w.seq); err != nil {
+						break
+					}
+				}
+				q.mu.Unlock()
+				if err != nil || len(plan) != 3 {
+					t.Fatalf("plan %v: %v", plan, err)
+				}
+				sink = openCarriageSink(t, dir, versioned, 10, 1<<20)
+				lane, kept := carriageOrder(t, sink, names)
+				if versioned && (!slices.Equal(lane, []string{"r1", "r2", "d1", "d2", "d3"}) || len(kept) != 0) {
+					t.Fatalf("lane %v kept %v, want r1 r2 d1 d2 d3", lane, kept)
+				}
+				if !versioned && (!slices.Equal(lane, []string{"r1", "r2"}) || !slices.Equal(kept, []string{"d1", "d2", "d3"})) {
+					t.Fatalf("lane %v kept %v, want r1 r2 and d1 d2 d3 kept", lane, kept)
+				}
+			})
+		}
 	}
 }
 
