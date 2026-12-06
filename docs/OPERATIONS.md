@@ -1463,9 +1463,16 @@ field of `tls.Config` or `http.Transport`, or a client's `Transport`
 `*http.Transport` through its pointer; letting a value of one of those types,
 or one that reaches one through pointers, containers or exported or embedded
 fields, flow into a slot of any other type (an interface such as `any`, a
-type parameter, a conversion, an assignment, a declaration, a return, a
-composite-literal element, an append, a channel send or a call argument);
-serving TLS; importing a network-capable or external package, or `reflect`
+type parameter, or any non-identical type) in every context where the Go
+specification asks a value to be assignable: an assignment, with tuple and
+comma-ok forms; a variable declaration; a return, of a multi-value call
+too; a call argument, spread from a multi-value call, variadic or passed
+with `...`; a composite-literal element or key; a channel send; a range
+variable; a conversion; a method receiver or method value; `append`,
+`delete` and `panic`; a map index; and a comparison or switch case;
+instantiating a generic function, method or type, explicitly or by
+inference and called or used as a value, with a type argument that reaches
+one of those types; serving TLS; importing a network-capable or external package, or `reflect`
 or `unsafe`, that is not reviewed for that package, or a test kit
 (`transportsectest`, `mochitest`); changing GODEBUG through the environment;
 and any `//go:debug` directive or `godebug` line in `go.mod`. Files not built

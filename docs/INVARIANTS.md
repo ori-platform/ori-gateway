@@ -1308,12 +1308,20 @@ a key share for the hybrid, over TLS 1.2 or later. `internal/transportsec`
 holds that policy and builds every TLS configuration, TLS dial and HTTP
 client the gateway uses. Outside it, no non-test code builds one, sets a
 policy field on any type, overwrites a `*tls.Config`, `*http.Client` or
-`*http.Transport` through its pointer, or lets a value that reaches one
+`*http.Transport` through its pointer, lets a value that reaches one
 through pointers, containers or exported or embedded fields flow into a slot
-of another type (an interface, a type parameter, a conversion, an
-assignment, a return, an element, an append, a send or an argument); reflect
-and unsafe, in reviewed files only, and a pointer held in an unexported
-field are outside that rule. A failed
+of another type (an interface, a type parameter, or any type not identical
+to its own) in any context where the Go specification asks a value to be
+assignable (assignment, tuple and comma-ok forms included; a variable
+declaration; a return, of a multi-value call too; a call argument, spread,
+variadic or `...`; a composite-literal element or key; a send; a range
+variable; a conversion; a method receiver or method value; `append`,
+`delete` and `panic`; a map index; a comparison or switch case), or
+instantiates a generic function, method or type, explicitly or by
+inference, with a type argument that reaches one (`copy` and `append` with
+`...` need identical element types and so change none). Reflect and unsafe,
+in reviewed files only, and a pointer held in an unexported field are
+outside that rule. A failed
 handshake is retried under the same configuration, never a reduced one. No
 configuration key selects a group, a mode or a protocol version, and this
 version takes no policy update. The policy and the trust come from the
@@ -1342,5 +1350,6 @@ Verified by `TestEveryTLSClientTakesThePolicy`,
 `TestTheForwardMakesTheReleaseOffer`,
 `TestAnMQTTSDialWithoutAConfigurationIsRefused`,
 `TestGODEBUGThatCanChangeThePolicyOrTrustIsRefused`,
-`TestEveryCryptoSettingOfTheToolchainIsRefused` and
+`TestEveryCryptoSettingOfTheToolchainIsRefused`,
+`TestTheGODEBUGTableReaderFailsClosed` and
 `TestAGODEBUGThatCanChangeThePolicyStopsTheStart`.

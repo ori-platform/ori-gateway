@@ -195,8 +195,9 @@ pinned device reads `unknown(store_unavailable)` and the gateway reports
 from `internal/transportsec`: the groups X25519MLKEM768, x25519 and
 secp256r1, in that order, over TLS 1.2 or later, in offer mode, on every link
 class gateway-config/v2 *Transport security* names. No setting changes it;
-outside that package no code builds, overwrites or passes one into a slot of
-another type. A GODEBUG naming a `tls` or `fips140` setting (transport-security/v1
+outside that package no code builds or overwrites one, passes one into a slot
+of another type in any context the Go specification calls assignable, or
+instantiates generic code with one. A GODEBUG naming a `tls` or `fips140` setting (transport-security/v1
 *Sources*) or an `x509`, `rsa` or `crypto` setting (gateway-config/v2 *Broker
 connection*, applied to every verified link as the gateway's own choice), or
 `dataindependenttiming`, stops the start. Trust and peer verification are
