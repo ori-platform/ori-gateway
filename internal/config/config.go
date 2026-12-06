@@ -95,6 +95,9 @@ type Config struct {
 	SiteHealth    SiteHealthConfig    `yaml:"site_health"`
 	Evidence      EvidenceConfig      `yaml:"evidence"`
 	Posture       PostureConfig       `yaml:"posture"`
+	// AlertDelivery is read from the document as written, never decoded,
+	// so no value of it is coerced (gateway-config/v2 alert_delivery).
+	AlertDelivery AlertDeliveryConfig `yaml:"-"`
 }
 
 // PostureConfig is gateway-config/v2 posture: the key each runtime's posture
@@ -363,9 +366,8 @@ type WebhookBridgeConfig struct {
 }
 
 type fileConfig struct {
-	// alertDeliverySecretEnv is alert_delivery.secret_env as written, read
-	// only for rule password_env_shared: the gateway has no alert-delivery
-	// consumer yet.
+	// alertDeliverySecretEnv is alert_delivery.secret_env as written, for
+	// rule password_env_shared.
 	alertDeliverySecretEnv string
 	// brokerPosture and brokerPostureErr are gateway.broker_posture judged as
 	// written; the refusal is named only after every earlier load rule holds.
@@ -492,6 +494,14 @@ func Load(path string) (Config, error) {
 	if err := validateStateDirectory(cfg); err != nil {
 		return Config{}, fmt.Errorf("validate config %q: %w", path, err)
 	}
+	alertDelivery, err := readAlertDelivery(readAlertDeliveryNodes(&doc))
+	if err == nil {
+		err = validateAlertDelivery(&alertDelivery, cfg)
+	}
+	if err != nil {
+		return Config{}, fmt.Errorf("validate config %q: %w", path, err)
+	}
+	cfg.AlertDelivery = alertDelivery
 
 	return cfg, nil
 }
