@@ -1514,9 +1514,27 @@ never its value. Remove the setting and start again; other settings, such as
 `dataindependenttiming`, the one setting of a crypto package that neither
 prefix reaches, changes neither; it is refused so that every setting of a
 crypto package is, and a test reads the running toolchain's table of
-settings to hold that. This covers GODEBUG, Go's documented override channel.
-A modified toolchain, `GOEXPERIMENT=boringcrypto` at build time, or a patched
-binary is a release question, outside it.
+settings to hold that.
+
+The start is also refused when GODEBUG turns on standard-library debug output
+that writes, to stderr and past the gateway's own log, what the gateway must
+not expose:
+
+- `http2debug` logs every HTTP/2 request header, including the provider and
+  report API keys and bearer tokens the gateway sends. net/http turns it on
+  when the text `http2debug=1` or `http2debug=2` appears anywhere in GODEBUG,
+  even inside another setting's value (`foo=http2debug=1`). So any GODEBUG
+  containing `http2debug` is refused.
+- `netdns` at a debug level of 2 or more (`netdns=2`, `netdns=go+2`, and so
+  on) prints every host name the resolver looks up, the evidence authority's
+  included. Every non-zero level, `netdns=1` included, is refused.
+  `netdns=go` and `netdns=cgo`, which only choose the resolver, are accepted.
+
+A test reads the toolchain's table and holds that every setting of `net` or a
+package under it is refused or has been reviewed. This covers GODEBUG, Go's
+documented override channel; a debugger attached to the process is outside
+it. A modified toolchain, `GOEXPERIMENT=boringcrypto` at build time, or a
+patched binary is a release question, outside it too.
 
 **How it is held.** Package `internal/transportsec` holds the policy and
 builds every TLS configuration, TLS dial and HTTP client the gateway uses.

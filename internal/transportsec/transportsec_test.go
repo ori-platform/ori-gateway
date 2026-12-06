@@ -185,26 +185,82 @@ func TestGODEBUGThatCanChangeThePolicyOrTrustIsRefused(t *testing.T) {
 	}
 }
 
-// reviewedHTTPSettings are the net/http GODEBUG settings of the running
-// toolchain that CheckGODEBUG accepts, each read and found to change neither
-// the groups, cipher suites or versions a link offers nor how a certificate
-// is verified. A net/http setting missing here fails
-// TestEveryCryptoSettingOfTheToolchainIsRefused until it is reviewed.
-var reviewedHTTPSettings = map[string]string{
+// TestGODEBUGDebugOutputThatExposesWhatTheGatewaySendsIsRefused holds the
+// refusal of the standard library's debug output: http2debug wherever its
+// text appears, as net/http finds it, and netdns at any debug level. The
+// refusal names the setting and never repeats the value.
+func TestGODEBUGDebugOutputThatExposesWhatTheGatewaySendsIsRefused(t *testing.T) {
+	for _, godebug := range []string{
+		"http2debug=1",
+		"http2debug=2",
+		"foo=http2debug=1",
+		"http2client=0,http2debug=1",
+		"http2debug=0", // net/http enables only =1 and =2; refused on its text all the same
+		"xhttp2debug=1",
+		"netdns=1",
+		"netdns=2",
+		"netdns=go+1",
+		"netdns=cgo+2",
+		"netdns=2+go",
+		"netdns=10",
+		"netdns=01",
+		"panicnil=1,netdns=go+2",
+	} {
+		err := transportsec.CheckGODEBUG(godebug)
+		if err == nil {
+			t.Errorf("CheckGODEBUG(%q) = nil, want a refusal", godebug)
+			continue
+		}
+		setting := "netdns"
+		if strings.Contains(godebug, "http2debug") {
+			setting = "http2debug"
+		}
+		if !strings.Contains(err.Error(), setting) || strings.Contains(err.Error(), godebug) {
+			t.Errorf("CheckGODEBUG(%q) = %v, want a refusal naming %s and not repeating the value", godebug, err, setting)
+		}
+	}
+	for _, godebug := range []string{
+		"netdns=go",
+		"netdns=cgo",
+		"netdns=0",
+		"netdns=go+0",
+		"netdns=",
+		"netdns",
+		"http2=1",
+		"debug=1",
+		"panicnil=1,http2client=0",
+	} {
+		if err := transportsec.CheckGODEBUG(godebug); err != nil {
+			t.Errorf("CheckGODEBUG(%q) = %v, want no refusal", godebug, err)
+		}
+	}
+}
+
+// reviewedNetSettings are the GODEBUG settings of net and the packages under
+// it, net/http included, that CheckGODEBUG accepts, each read and found to
+// change neither the groups, cipher suites or versions a link offers nor how
+// a certificate is verified, and to write nothing to stderr. A net setting
+// missing here fails TestEveryCryptoSettingOfTheToolchainIsRefused until it
+// is reviewed. http2debug is refused, and netdns at a debug level.
+var reviewedNetSettings = map[string]string{
 	"http2client":                 "HTTP/2 negotiation over the same TLS configuration",
-	"http2debug":                  "HTTP/2 debug logging; it changes no offer and no verification, but it logs request headers, credentials included, which is a refusal of its own",
 	"http2server":                 "the HTTP/2 server",
 	"httpcookiemaxnum":            "cookie parsing",
 	"httplaxcontentlength":        "Content-Length parsing",
 	"httpmuxgo121":                "ServeMux pattern syntax",
 	"httpservecontentkeepheaders": "ServeContent error headers",
 	"httpservecontentmaxranges":   "ServeContent range limits",
+	"multipathtcp":                "whether a dial uses Multipath TCP",
+	"netdns":                      "the resolver choice; a debug level, which prints host names, is refused",
+	"netedns0":                    "the EDNS0 option on DNS queries",
+	"urlmaxqueryparams":           "the URL query parameter limit",
+	"urlstrictcolons":             "URL host colon parsing",
 }
 
 // TestEveryCryptoSettingOfTheToolchainIsRefused reads the GODEBUG table of
 // the toolchain running the test and holds the refusal as a class: every
 // setting of crypto or a package under crypto/ is refused, and every
-// net/http setting accepted has been reviewed.
+// setting of net or a package under net/ accepted has been reviewed.
 func TestEveryCryptoSettingOfTheToolchainIsRefused(t *testing.T) {
 	out, err := exec.Command("go", "env", "GOROOT").Output()
 	if err != nil {
@@ -225,15 +281,15 @@ func TestEveryCryptoSettingOfTheToolchainIsRefused(t *testing.T) {
 			if !refused {
 				t.Errorf("GODEBUG %s (package %s) is accepted; every crypto setting must be refused", name, pkg)
 			}
-		case pkg == "net/http":
+		case pkg == "net" || strings.HasPrefix(pkg, "net/"):
 			http++
-			if _, ok := reviewedHTTPSettings[name]; !refused && !ok {
-				t.Errorf("GODEBUG %s (net/http) is accepted but not reviewed; refuse it or review it into reviewedHTTPSettings", name)
+			if _, ok := reviewedNetSettings[name]; !refused && !ok {
+				t.Errorf("GODEBUG %s (package %s) is accepted but not reviewed; refuse it or review it into reviewedNetSettings", name, pkg)
 			}
 		}
 	}
 	if crypto == 0 || http == 0 {
-		t.Fatalf("read %d crypto and %d net/http settings from %s; the table's format has changed", crypto, http, table)
+		t.Fatalf("read %d crypto and %d net settings from %s; the table's format has changed", crypto, http, table)
 	}
 }
 

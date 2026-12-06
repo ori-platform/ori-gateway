@@ -302,6 +302,8 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 	// the gateway here, before anything starts. The policy follows
 	// transport-security/v1 (Sources); the trust follows gateway-config/v2
 	// (Broker connection), applied by the gateway to every link it verifies.
+	// So does debug output that would write request headers or looked-up
+	// host names to stderr (http2debug, netdns at a debug level).
 	if err := transportsec.CheckGODEBUG(os.Getenv("GODEBUG")); err != nil {
 		return err
 	}
