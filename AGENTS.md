@@ -74,7 +74,8 @@ MQTT URLs, filesystem paths, or lockout risk details.
 
 12. `GW-12` Reporting provider credentials stay out of runtime config. Only
 environment variable names appear in gateway config; secret values are never
-committed, and runtime config examples stay provider-neutral.
+committed, and runtime config examples stay provider-neutral. A GODEBUG holding
+`http2debug`, or `netdns` at a debug level, stops the start.
 
 13. `GW-13` SIM access is opt-in. With SIM disabled, the gateway never
 initialises, opens, probes, or otherwise touches modem or serial hardware.

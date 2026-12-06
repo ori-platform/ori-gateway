@@ -82,6 +82,22 @@ func Dial(dialer *net.Dialer, address string, config *tls.Config) (net.Conn, err
 	return tls.DialWithDialer(dialer, "tcp", address, config)
 }
 
+// netdnsDebugs reports whether a netdns value sets a debug level: a part,
+// either side of its '+', that is a number other than zero, read as the net
+// package reads it, by its leading digits.
+func netdnsDebugs(value string) bool {
+	for part := range strings.SplitSeq(value, "+") {
+		i := 0
+		for i < len(part) && part[i] >= '0' && part[i] <= '9' {
+			i++
+		}
+		if strings.Trim(part[:i], "0") != "" {
+			return true
+		}
+	}
+	return false
+}
+
 // refusedGODEBUGPrefixes name the GODEBUG settings that the start refuses.
 // They fall in two groups, each held for its own reason:
 //
@@ -104,11 +120,28 @@ var refusedGODEBUGPrefixes = []string{"tls", "fips140", "x509", "rsa", "crypto",
 // one of refusedGODEBUGPrefixes, whatever its value. The value is read as
 // the Go runtime reads it, comma-separated key=value entries, and an entry
 // with no '=' names nothing. The refusal names the key, never its value.
+//
+// It also refuses the standard library's debug output that writes to stderr
+// past the gateway's log path what the gateway must not expose:
+//
+//   - http2debug logs every HTTP/2 request header, the credentials the
+//     gateway sends included. net/http enables it on the text
+//     "http2debug=1" or "http2debug=2" anywhere in GODEBUG, not by key, so
+//     any GODEBUG holding "http2debug" is refused, whatever surrounds it.
+//   - netdns with a debug level prints every host name the resolver looks
+//     up, the evidence authority's included. netdns naming only a resolver
+//     ("go" or "cgo") or level 0 prints nothing and is accepted.
 func CheckGODEBUG(godebug string) error {
+	if strings.Contains(godebug, "http2debug") {
+		return fmt.Errorf("GODEBUG enables http2debug, which logs request headers, credentials included; unset it")
+	}
 	for entry := range strings.SplitSeq(godebug, ",") {
-		key, _, ok := strings.Cut(entry, "=")
+		key, value, ok := strings.Cut(entry, "=")
 		if !ok {
 			continue
+		}
+		if key == "netdns" && netdnsDebugs(value) {
+			return fmt.Errorf("GODEBUG sets netdns to a debug level, which prints every host name looked up; unset it")
 		}
 		for _, prefix := range refusedGODEBUGPrefixes {
 			if strings.HasPrefix(key, prefix) {

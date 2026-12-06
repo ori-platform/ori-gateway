@@ -153,6 +153,9 @@ func TestAGODEBUGThatCanChangeThePolicyStopsTheStart(t *testing.T) {
 		{"tlsmlkem=canary-godebug", "tlsmlkem"},
 		{"fips140=canary-godebug", "fips140"},
 		{"http2client=0,x509usefallbackroots=canary-godebug", "x509usefallbackroots"},
+		{"foo=http2debug=1,bar=canary-godebug", "http2debug"},
+		{"netdns=go+2,bar=canary-godebug", "netdns"},
+		{"netdns=go", ""},
 		{"http2client=0", ""},
 		{"", ""},
 		{"tlsmlkem,junk", ""},
@@ -178,7 +181,7 @@ func TestAGODEBUGThatCanChangeThePolicyStopsTheStart(t *testing.T) {
 				}
 				return
 			}
-			if !strings.Contains(run.output, "GODEBUG sets "+tc.refused) || strings.Contains(run.output, "canary-godebug") {
+			if !strings.Contains(run.output, "ori-gateway: GODEBUG") || !strings.Contains(run.output, tc.refused) || strings.Contains(run.output, "canary-godebug") {
 				t.Fatalf("the refusal does not name %s alone; output:\n%s", tc.refused, run.output)
 			}
 			if built {

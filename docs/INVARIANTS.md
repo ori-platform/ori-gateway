@@ -143,6 +143,17 @@ and runtime config examples must remain provider-neutral.
 Only environment variable names may appear in gateway config. Verified by
 `TestReportingAPIKeyEnvMustBeEnvVarName`.
 
+Nor does the standard library's debug output expose them: before anything
+starts, the gateway refuses to start when GODEBUG contains `http2debug`
+anywhere (net/http finds it by text, not by key, and then logs every request
+header) or sets `netdns` to a debug level (which prints every host name
+looked up, the evidence authority's included, GW-19). Every other setting of
+`net` or a package under it is accepted only once reviewed against the
+running toolchain's table. Verified by
+`TestGODEBUGDebugOutputThatExposesWhatTheGatewaySendsIsRefused`,
+`TestEveryCryptoSettingOfTheToolchainIsRefused` and
+`TestAGODEBUGThatCanChangeThePolicyStopsTheStart`.
+
 ## GW-13: SIM access is opt-in
 
 With SIM disabled, gateway must not initialise, open, probe, or otherwise touch
