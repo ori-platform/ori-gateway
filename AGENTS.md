@@ -191,6 +191,13 @@ store in `gateway.state_directory`; while the store is unavailable every
 pinned device reads `unknown(store_unavailable)` and the gateway reports
 `degraded`, but still starts.
 
+26. `GW-26` Every gateway TLS client takes the release's transport policy
+from `internal/transportsec`: the groups X25519MLKEM768, x25519 and
+secp256r1, in that order, over TLS 1.2 or later, in offer mode, on every link
+class gateway-config/v2 *Transport security* names. No setting changes it,
+and a GODEBUG that names a `tls`, `fips140` or `x509` setting stops the start.
+Trust and peer verification are each link's own and unchanged.
+
 ## Verification
 
 Run the gate steps CI runs (`.github/workflows/ci.yml` is authoritative), each
