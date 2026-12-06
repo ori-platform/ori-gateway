@@ -64,7 +64,6 @@ func TestEveryAcceptedEvidenceConfigRuns(t *testing.T) {
 	legacy("a negative legacy store probe", []string{"dev-01"}, map[string]any{"store_probe_interval_s": -1})
 	legacy("a legacy store probe past any duration", []string{"dev-01"}, map[string]any{"store_probe_interval_s": int64(1) << 40})
 	legacy("a one-item legacy queue across two devices", []string{"dev-01", "dev-02"}, map[string]any{"max_items": 1})
-	legacy("a legacy device outside the routing domain", []string{"site a edge 01"}, nil)
 	t.Setenv("GATEWAY_ENVELOPE", "runtime-gateway-envelope-secret")
 	t.Setenv("GATEWAY_CUSTODY", "gateway-custody-secret-with-at-least-32-bytes")
 	// Unreachable, so nothing admitted is retired during the test.

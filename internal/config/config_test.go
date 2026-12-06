@@ -1567,17 +1567,14 @@ provider:
 	}
 }
 
-// TestDeviceIDsMustBeInTheEvidenceRoutingDomain: a device that declares
-// gateway-evidence-carriage/v1 is held to the evidence routing domain, 1 to 128
-// Unicode scalar values with no control character (Cc), no White_Space
-// character, "/", "+" or "#"; no other device is, whether the courier is
-// disabled, enabled with nothing declared, or enabled with another device
-// declaring (gateway-config/v2). Every device is held to gateway.device_ids'
-// own rule: no MQTT separator, wildcard or auth delimiter.
+// TestDeviceIDsMustBeInTheEvidenceRoutingDomain: while evidence is enabled,
+// every gateway.device_ids entry is held to the evidence routing domain, 1 to
+// 128 Unicode scalar values with no control character (Cc), no White_Space
+// character, "/", "+" or "#", whatever carriage it or any other device
+// declares (gateway-config/v2). With evidence disabled a device is held to
+// gateway.device_ids' own rule alone: no MQTT separator, wildcard or auth
+// delimiter.
 func TestDeviceIDsMustBeInTheEvidenceRoutingDomain(t *testing.T) {
-	// Only a device that declares gateway-evidence-carriage/v1 is held to the
-	// routing domain; every other is held to the gateway.device_ids rule alone,
-	// which admits a control character (gateway-config/v2).
 	for _, tc := range []struct {
 		name  string
 		id    string // a YAML double-quoted scalar body
@@ -1633,7 +1630,7 @@ evidence:
 %s`, tc.id, enabled, carriage))
 				cfg, err := Load(path)
 				mqtt := strings.ContainsAny(tc.id, "/+#")
-				refused := mqtt || (mode == "subject declares" && !tc.valid)
+				refused := mqtt || (enabled && !tc.valid)
 				if !refused {
 					if err != nil {
 						t.Fatalf("refused: %v", err)

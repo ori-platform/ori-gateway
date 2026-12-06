@@ -419,6 +419,13 @@ an artifact refused because it alone would pass a byte bound, while what is
 retained is below every bound, raises no fault: it shows only in the runtime's
 kept bytes and the gateway's log.
 
+While `evidence.enabled` is true, every `gateway.device_ids` entry must be
+1 to 128 Unicode characters with no control character, no whitespace, and no
+`/`, `+` or `#`, whatever carriage it declares. A configuration that loaded
+under an earlier release with such an ID and evidence enabled is refused at
+startup after upgrade, under `gateway.device_ids`; rename the device, on the
+runtime and in the gateway together, before upgrading.
+
 Declare `gateway-evidence-carriage/v1` for a device in
 `evidence.device_carriage` only once that device's runtime implements it,
 evidence dispositions included. The declaration states the runtime's inbound

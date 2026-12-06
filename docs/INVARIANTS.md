@@ -598,10 +598,12 @@ handoffs the queue records are decided where an admission commits
 (`DurableQueue.enqueueOrFind`) and where a registration retires
 (`DurableQueue.removeLocked`), each advancing the generation through
 `DurableQueue.handoffLocked`. A
-`gateway.device_ids` entry that declares `gateway-evidence-carriage/v1` must
-be in the evidence routing domain, which refuses a control character (Cc, NUL
-among them); any other entry is held only to the `gateway.device_ids` rule
-(gateway-config/v2). A carriage whose topic names an unconfigured
+While `evidence.enabled` is true, every `gateway.device_ids` entry must be
+in the evidence routing domain, which refuses a control character (Cc, NUL
+among them), whatever carriage any device declares; with evidence disabled an
+entry is held only to the `gateway.device_ids` rule (gateway-config/v2).
+Verified by `TestDeviceIDsMustBeInTheEvidenceRoutingDomain` and the
+evidence-config corpus. A carriage whose topic names an unconfigured
 device is rejected before admission: nothing is admitted, no custody is issued
 and no acknowledgement is published, so the runtime keeps its bytes and
 retries; `queue_full` is only ever a configured device's full share. A
