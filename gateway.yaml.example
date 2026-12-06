@@ -222,3 +222,12 @@ site_health:
 posture:
   runtime_keys: {}
   #   ori-edge-site-a-01: "ed25519:<canonical padded Base64 of the 32-byte key>"
+
+# Custody of runtime alert-delivery/v1 records. Disabled, the gateway
+# subscribes to no alert-delivery topic and records wait in the runtime's own
+# queue. This release forwards nothing: a device's share fills, then each
+# further record is refused queue_full, which the runtime retries.
+alert_delivery:
+  enabled: false
+  queue_directory: "/var/lib/ori-gateway/alert-delivery"
+  max_records_per_device: 4096

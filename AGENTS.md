@@ -204,6 +204,13 @@ connection*, applied to every verified link as the gateway's own choice), or
 `dataindependenttiming`, stops the start. Trust and peer verification are
 each link's own and unchanged.
 
+27. `GW-27` Alert-delivery records are carried, never judged. With
+`alert_delivery.enabled`, records are judged under alert-delivery/v1 checks 3
+to 7 in `internal/alertdelivery` alone, committed durably before `queued` is
+acknowledged, and answered with an acknowledgement signed from the shared
+signing clock; an unavailable custody store degrades the gateway and its
+heartbeat. Nothing retires a record but the forwarding hop's contract.
+
 ## Verification
 
 Run the gate steps CI runs (`.github/workflows/ci.yml` is authoritative), each

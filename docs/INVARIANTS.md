@@ -1411,3 +1411,39 @@ Verified by `TestEveryTLSClientTakesThePolicy`,
 `TestEveryCryptoSettingOfTheToolchainIsRefused`,
 `TestTheGODEBUGTableReaderFailsClosed` and
 `TestAGODEBUGThatCanChangeThePolicyStopsTheStart`.
+
+## GW-27: Alert-delivery records are carried, never judged
+
+With `alert_delivery.enabled`, the gateway subscribes to each configured
+device's `ori/{device_id}/runtime/alert-delivery` and judges each message in
+alert-delivery/v1 *Carriage and custody* order: Payload Size and Volume, the
+member rule, then checks 3 to 7 in `internal/alertdelivery` alone. It never
+verifies a record's signature, judges its outcome or orders records. A record
+is committed, its exact bytes written, synced, renamed into place and the
+directory synced, in the queue directory, opened at start under the state
+directory's rule 2 and held exclusively for the run, before it is
+acknowledged `queued`. A held digest is `replayed`; a full device share is
+`queue_full`; while the store cannot be read or written every record is
+`store_unavailable`, the node's custody reads `unavailable`, and the heartbeat
+and site health report `degraded`, read without waiting on a commit. Each
+commit, replay or refusal at checks 3 to 7 for a configured device is answered
+on `.../alert-delivery/ack`, QoS 1, not retained, signed from the shared
+signing clock with auth on; an unconfigured device is neither admitted nor
+answered. Nothing retires a record but the forwarding hop's contract; this
+release forwards nothing. A forwarding secret whose value is empty or another
+credential's or forwarding key's refuses the start. Disabled, nothing
+subscribes and no store is opened.
+Verified by `TestAlertDeliveryConfigVectors`, `TestJudgeRecordVectors`,
+`TestCarriageSequenceVectors`, `TestCustodySurvivesARestart`,
+`TestAnUnreadableStoreChangesNothing`, `TestAWriteFailureIsStoreUnavailable`,
+`TestTheAcknowledgementIsTheContractsEnvelope`,
+`TestEachAcknowledgementIsSignedLater`, `TestRefusalsAreCountedByReason`,
+`TestAnUnconfiguredDeviceIsNeitherAdmittedNorAnswered`,
+`TestTheAcknowledgementFitsTheFloor`,
+`TestAnAlertDeliveryRecordIsHeldAndAcknowledged`,
+`TestAnUnreadableCustodyStoreDegradesTheGateway`,
+`TestAQueueDirectoryItCannotTakeRefusesTheStart`,
+`TestDisabledAlertDeliveryTouchesNothing`,
+`TestAForwardingSecretMustBeItsOwn`,
+`TestEachNodeCarriesItsAlertDeliveryCustody` and
+`TestHeartbeatIsDegradedWhileAStateStoreIsUnavailable`.

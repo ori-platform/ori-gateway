@@ -1507,6 +1507,54 @@ never resets what the gateway holds under any key.
 Counts of refusals and verdicts, by reason only, are logged at most once a
 minute as `INFO posture record counts since start`.
 
+## Alert-delivery custody
+
+With `alert_delivery.enabled`, the gateway takes custody of each configured
+device's alert-delivery/v1 records on `ori/{device_id}/runtime/alert-delivery`
+and answers each with a signed acknowledgement on
+`ori/{device_id}/runtime/alert-delivery/ack`. It is a blind courier: it never
+verifies a record's signature or judges its outcome, and `queued` says only
+that the gateway holds the bytes durably.
+
+```yaml
+alert_delivery:
+  enabled: true
+  queue_directory: /var/lib/ori-gateway/alert-delivery # absolute; apart from the state and evidence directories
+  max_records_per_device: 4096 # 1 to 65536
+```
+
+The queue directory is opened at start under the state directory's ownership,
+mode and symbolic-link rules and held exclusively for the run; one it cannot
+take refuses the start. Each record is one file named by the SHA-256 of its
+exact bytes, written, synced and renamed into place, the directory synced,
+before `queued` is sent.
+
+**This release forwards nothing.** The forwarding keys (`endpoint_env`,
+`client_id_env`, `secret_env`) are checked at load and at start, where an
+empty secret, or one equal to another credential's or forwarding key's value,
+refuses the start. No record leaves the queue yet: once a device's share
+holds `max_records_per_device` records, each further record is refused
+`queue_full`, which the runtime retries while its own queue keeps the record.
+Size the share for the time until forwarding is configured.
+
+**What site health shows.** Each node carries `alert_delivery`:
+`queued_count`, `oldest_queued_age_ms` (`null` when none is held),
+`store_state` (`available`, `unavailable`, or `disabled`), and `refused`, the
+count since start for each of `not_canonical`, `unsupported_version`,
+`malformed`, `device_mismatch`, `queue_full` and `store_unavailable`. None of
+it changes the node's status. A record replayed is answered `queued` again and
+is not a refusal. Size, volume and member-rule refusals are counted under
+`mqtt_ingress`, with every other topic's.
+
+**An unavailable store.** `store_state` `unavailable`, with the gateway and its
+heartbeat `degraded`, means a read or write of the queue failed, or a file
+named as a record holds bytes whose digest is not its name. Every record is
+then refused `store_unavailable`, which the runtime retries, and the store is
+read again at the next record. Never delete a record file: one the gateway
+acknowledged `queued` is no longer held by the runtime. Fix the directory's
+permissions or disk, or move a file that is not a record out of the
+directory, and keep it.
+
 ## The gateway refuses its broker configuration
 
 The broker connection follows gateway-config/v2 *Broker connection*. A
