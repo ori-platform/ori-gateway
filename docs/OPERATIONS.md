@@ -841,9 +841,10 @@ command reads an answer as strictly as the gateway reads a request: no member
 twice, names exact, every member set closed, a success naming the incident
 it was asked about (an `acknowledge` success with its acknowledgement), and
 a refusal with a code from the table below. It checks form and correspondence
-with the request only, never one member against another or against what the
-store holds: counts, pages, `next` and digest positions are the gateway's
-word, as the contract binds the gateway to them. An `acknowledge` that exits 2, or is
+with the request only (a listing's incidents after `after`, a members `next`
+after `start`), never one member against another or against what the store
+holds: how counts, pages and digest positions agree is the gateway's word, as
+the contract binds the gateway to them. An `acknowledge` that exits 2, or is
 refused `store_unavailable` or `internal_error`, may or may not have been
 recorded. Do not send `acknowledge` for that incident again until you have
 read it again with `incidents` or `incident-members`. If the entry has an
