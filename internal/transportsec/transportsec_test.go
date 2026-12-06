@@ -6,13 +6,17 @@ package transportsec_test
 import (
 	"crypto/tls"
 	"errors"
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -188,7 +192,7 @@ func TestGODEBUGThatCanChangeThePolicyOrTrustIsRefused(t *testing.T) {
 // TestEveryCryptoSettingOfTheToolchainIsRefused until it is reviewed.
 var reviewedHTTPSettings = map[string]string{
 	"http2client":                 "HTTP/2 negotiation over the same TLS configuration",
-	"http2debug":                  "HTTP/2 logging",
+	"http2debug":                  "HTTP/2 debug logging; it changes no offer and no verification, but it logs request headers, credentials included, which is a refusal of its own",
 	"http2server":                 "the HTTP/2 server",
 	"httpcookiemaxnum":            "cookie parsing",
 	"httplaxcontentlength":        "Content-Length parsing",
@@ -207,18 +211,13 @@ func TestEveryCryptoSettingOfTheToolchainIsRefused(t *testing.T) {
 		t.Fatalf("go env GOROOT: %v", err)
 	}
 	table := filepath.Join(strings.TrimSpace(string(out)), "src", "internal", "godebugs", "table.go")
-	src, err := os.ReadFile(table)
+	settings, err := readGODEBUGTable(table)
 	if err != nil {
 		t.Fatalf("read the toolchain's GODEBUG table: %v", err)
 	}
-	entry := regexp.MustCompile(`Name:\s*"([^"]+)",\s*Package:\s*"([^"]+)"`)
 	var crypto, http int
-	for line := range strings.SplitSeq(string(src), "\n") {
-		m := entry.FindStringSubmatch(line)
-		if m == nil {
-			continue
-		}
-		name, pkg := m[1], m[2]
+	for _, setting := range settings {
+		name, pkg := setting.name, setting.pkg
 		refused := transportsec.CheckGODEBUG(name+"=1") != nil
 		switch {
 		case pkg == "crypto" || strings.HasPrefix(pkg, "crypto/"):
@@ -235,6 +234,118 @@ func TestEveryCryptoSettingOfTheToolchainIsRefused(t *testing.T) {
 	}
 	if crypto == 0 || http == 0 {
 		t.Fatalf("read %d crypto and %d net/http settings from %s; the table's format has changed", crypto, http, table)
+	}
+}
+
+type godebugSetting struct{ name, pkg string }
+
+// readGODEBUGTable parses the toolchain's internal/godebugs table with
+// go/parser and returns each entry's Name and Package. It fails on anything
+// it cannot read as the table's literal form, rather than skip it: a missing
+// All, an element that is not a keyed Info literal, a Name or Package that is
+// not a string literal, or an entry without either.
+func readGODEBUGTable(path string) ([]godebugSetting, error) {
+	file, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
+	if err != nil {
+		return nil, err
+	}
+	var all *ast.CompositeLit
+	for _, decl := range file.Decls {
+		gen, ok := decl.(*ast.GenDecl)
+		if !ok || gen.Tok != token.VAR {
+			continue
+		}
+		for _, spec := range gen.Specs {
+			vs := spec.(*ast.ValueSpec)
+			for i, name := range vs.Names {
+				if name.Name != "All" {
+					continue
+				}
+				if len(vs.Values) != len(vs.Names) {
+					return nil, fmt.Errorf("All has no value of its own")
+				}
+				lit, ok := vs.Values[i].(*ast.CompositeLit)
+				if !ok {
+					return nil, fmt.Errorf("All is not a composite literal")
+				}
+				all = lit
+			}
+		}
+	}
+	if all == nil {
+		return nil, fmt.Errorf("no var All")
+	}
+	settings := make([]godebugSetting, 0, len(all.Elts))
+	for i, elt := range all.Elts {
+		lit, ok := elt.(*ast.CompositeLit)
+		if !ok {
+			return nil, fmt.Errorf("element %d is not a literal", i)
+		}
+		var setting godebugSetting
+		for _, field := range lit.Elts {
+			kv, ok := field.(*ast.KeyValueExpr)
+			if !ok {
+				return nil, fmt.Errorf("element %d has an unkeyed field", i)
+			}
+			key, ok := kv.Key.(*ast.Ident)
+			if !ok {
+				return nil, fmt.Errorf("element %d has a field key that is not a name", i)
+			}
+			if key.Name != "Name" && key.Name != "Package" {
+				continue
+			}
+			value, ok := kv.Value.(*ast.BasicLit)
+			if !ok || value.Kind != token.STRING {
+				return nil, fmt.Errorf("element %d: %s is not a string literal", i, key.Name)
+			}
+			text, err := strconv.Unquote(value.Value)
+			if err != nil {
+				return nil, fmt.Errorf("element %d: %s: %v", i, key.Name, err)
+			}
+			if key.Name == "Name" {
+				setting.name = text
+			} else {
+				setting.pkg = text
+			}
+		}
+		if setting.name == "" || setting.pkg == "" {
+			return nil, fmt.Errorf("element %d lacks a Name or a Package", i)
+		}
+		settings = append(settings, setting)
+	}
+	return settings, nil
+}
+
+// TestTheGODEBUGTableReaderFailsClosed holds readGODEBUGTable to failing on
+// a table it cannot read, never skipping an entry.
+func TestTheGODEBUGTableReaderFailsClosed(t *testing.T) {
+	dir := t.TempDir()
+	for name, src := range map[string]string{
+		"no All":             `var Other = []Info{}`,
+		"All not a literal":  `var All = load()`,
+		"an unkeyed element": `var All = []Info{{"tlsmlkem", "crypto/tls"}}`,
+		"a computed name":    `var All = []Info{{Name: "tls" + "mlkem", Package: "crypto/tls"}}`,
+		"a named package":    `const p = "crypto/tls"; var All = []Info{{Name: "tlsmlkem", Package: p}}`,
+		"an element by name": `var x = Info{Name: "tlsmlkem", Package: "crypto/tls"}; var All = []Info{x}`,
+		"a missing package":  `var All = []Info{{Name: "tlsmlkem"}}`,
+		"a missing name":     `var All = []Info{{Package: "crypto/tls"}}`,
+	} {
+		path := filepath.Join(dir, strings.ReplaceAll(name, " ", "_")+".go")
+		if err := os.WriteFile(path, []byte("package godebugs\n"+src+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := readGODEBUGTable(path); err == nil {
+			t.Errorf("%s: read %v, want a failure", name, got)
+		}
+	}
+	path := filepath.Join(dir, "good.go")
+	src := "package godebugs\nvar All = []Info{\n\t{Name: \"tlsmlkem\", Package: \"crypto/tls\", Changed: 24, Old: \"0\"},\n\t{Name: `http2debug`, Package: \"net/http\"},\n}\n"
+	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := readGODEBUGTable(path)
+	if err != nil || !slices.Equal(got, []godebugSetting{{"tlsmlkem", "crypto/tls"}, {"http2debug", "net/http"}}) {
+		t.Errorf("read %v, %v", got, err)
 	}
 }
 
