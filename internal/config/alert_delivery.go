@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"unicode"
@@ -90,6 +91,20 @@ func scalarOf(node *yaml.Node, tag string) bool {
 	return node != nil && node.Kind == yaml.ScalarNode && node.ShortTag() == tag
 }
 
+// yamlCoreInteger is YAML 1.2's core-schema integer forms.
+var yamlCoreInteger = regexp.MustCompile(`^(?:[-+]?[0-9]+|0o[0-7]+|0x[0-9a-fA-F]+)$`)
+
+// integerOf reports whether the document gives node the integer type. The
+// decoder tags a plain integer too wide for 64 bits !!float, or !!str in hex;
+// written plain in an integer form with no tag of its own, it is still an
+// integer. A quoted or tagged value keeps its own type.
+func integerOf(node *yaml.Node) bool {
+	if scalarOf(node, "!!int") {
+		return true
+	}
+	return node != nil && node.Kind == yaml.ScalarNode && node.Style == 0 && yamlCoreInteger.MatchString(node.Value)
+}
+
 // readAlertDelivery applies rule 1, type_mismatch, to the section as written,
 // and returns its values: enabled is judged whenever the section is present,
 // every other key only while enabled is true. A section that is not a mapping
@@ -136,13 +151,16 @@ func readAlertDelivery(n alertDeliveryNodes) (AlertDeliveryConfig, error) {
 		*s.out = s.node.Value
 	}
 	if n.maxRecords != nil {
-		if !scalarOf(n.maxRecords, "!!int") {
+		if !integerOf(n.maxRecords) {
 			return cfg, alertRefusal(AlertRuleTypeMismatch, "alert_delivery.max_records_per_device must be an integer")
 		}
-		value, err := strconv.ParseInt(n.maxRecords.Value, 0, 64)
+		// Parsed as 32-bit: every value beyond it is above the rule's
+		// maximum, so it is out of range either way, and int holds the rest.
+		value, err := strconv.ParseInt(n.maxRecords.Value, 0, 32)
 		switch {
 		case err != nil && errors.Is(err, strconv.ErrRange):
-			// An integer beyond any int64 is out of range, not mistyped.
+			// An integer beyond any int32, however wide, is out of range, not
+			// mistyped.
 			cfg.MaxRecordsPerDevice = 0
 		case err != nil:
 			return cfg, alertRefusal(AlertRuleTypeMismatch, "alert_delivery.max_records_per_device must be an integer")

@@ -9,6 +9,8 @@ import (
 	"errors"
 	"testing"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/ori-platform/ori-gateway/internal/specvectors"
 )
 
@@ -154,5 +156,69 @@ func TestAlertDeliveryTransportConfigVectors(t *testing.T) {
 				t.Fatalf("forwarding %v, want %v", cfg.AlertDelivery.Forwarding(), *tc.Forwarding)
 			}
 		})
+	}
+}
+
+// TestAMaxRecordsBeyondAnyIntIsOutOfRange: an integer beyond the rule's
+// maximum is refused under its range rule however wide it is, past 32 bits,
+// past 64 bits, or below either's minimum, never as mistyped.
+func TestAMaxRecordsBeyondAnyIntIsOutOfRange(t *testing.T) {
+	var corpus struct {
+		Config []struct {
+			AlertDelivery  json.RawMessage `json:"alert_delivery"`
+			StateDirectory string          `json:"state_directory"`
+			Evidence       map[string]any  `json:"evidence"`
+			Valid          bool            `json:"valid"`
+			Rule           string          `json:"rule"`
+		} `json:"config"`
+	}
+	decodeAlertCorpus(t, "alert-delivery/vectors/alert-delivery-v1.json", &corpus)
+	for _, tc := range corpus.Config {
+		if tc.Rule != "max_records_per_device_range" {
+			continue
+		}
+		for _, wide := range []string{"2147483648", "4294967296", "9223372036854775807", "99999999999999999999", "-2147483649", "-99999999999999999999"} {
+			t.Run(wide, func(t *testing.T) {
+				var section map[string]any
+				decoder := json.NewDecoder(bytes.NewReader(tc.AlertDelivery))
+				decoder.UseNumber()
+				if err := decoder.Decode(&section); err != nil {
+					t.Fatal(err)
+				}
+				section["max_records_per_device"] = json.Number(wide)
+				document := map[string]any{
+					"gateway":        map[string]any{"state_directory": tc.StateDirectory},
+					"evidence":       tc.Evidence,
+					"alert_delivery": section,
+				}
+				_, err := Load(writeConfig(t, alertConfigDocument(t, document)))
+				checkAlertVerdict(t, err, false, "max_records_per_device_range")
+			})
+		}
+		return
+	}
+	t.Fatal("the corpus has no max_records_per_device_range case")
+}
+
+// TestAWideOrTaggedValueKeepsItsDocumentType: an explicit !!float tag, or a
+// float form, is no integer, however it reads; only a plain integer form too
+// wide for 64 bits is still one.
+func TestAWideOrTaggedValueKeepsItsDocumentType(t *testing.T) {
+	for raw, want := range map[string]bool{
+		"99999999999999999999":         true,
+		"-99999999999999999999":        true,
+		"0x1FFFFFFFFFFFFFFFFF":         true,
+		"!!float 99999999999999999999": false,
+		"99999999999999999999.0":       false,
+		"1e30":                         false,
+		`"99999999999999999999"`:       false,
+	} {
+		var doc yaml.Node
+		if err := yaml.Unmarshal([]byte("v: "+raw), &doc); err != nil {
+			t.Fatal(err)
+		}
+		if got := integerOf(doc.Content[0].Content[1]); got != want {
+			t.Errorf("%s: integer %v, want %v", raw, got, want)
+		}
 	}
 }
