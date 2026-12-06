@@ -1306,7 +1306,8 @@ The gateway's TLS links adopt transport-security/v1 under gateway-config/v2
 offering the groups X25519MLKEM768, x25519 and secp256r1, in that order, with
 a key share for the hybrid, over TLS 1.2 or later. `internal/transportsec`
 holds that policy and builds every TLS configuration, TLS dial and HTTP
-client the gateway uses. Outside it, no non-test code builds one, sets a
+client the gateway uses. Outside that package and its subpackages, which the
+guard holds only to its directive rule, no non-test code builds one, sets a
 policy field on any type, overwrites a `*tls.Config`, `*http.Client` or
 `*http.Transport` through its pointer, lets a value that reaches one
 through pointers, containers or exported or embedded fields flow into a slot
