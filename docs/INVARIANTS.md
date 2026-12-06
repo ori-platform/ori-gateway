@@ -1217,3 +1217,38 @@ Verified by `TestRecordVectors`, `TestReceiverSequences`,
 `TestHeartbeatIsDegradedWhileAStateStoreIsUnavailable`,
 `TestAPinnedDevicesPostureRecordIsCarriedInSiteHealth` and
 `TestAnUnreadablePostureStoreDegradesTheGatewayButStartsIt`.
+
+## GW-26: Every gateway TLS client takes the release's transport policy
+
+The gateway's TLS links adopt transport-security/v1 under gateway-config/v2
+*Transport security*, with the gateway as the client on `gateway.broker`,
+`gateway.evidence_courier`, `gateway.alert_delivery`, `gateway.weekly_report`,
+`gateway.cloud_llm`, `gateway.gemini`, `gateway.llama_cpp` and
+`gateway.webhook_forward`. Every class is at generation 1, in offer mode,
+offering the groups X25519MLKEM768, x25519 and secp256r1, in that order, with
+a key share for the hybrid, over TLS 1.2 or later. `internal/transportsec`
+holds that policy and builds every TLS configuration, TLS dial and HTTP
+client the gateway uses; nothing else builds or changes one. A failed
+handshake is retried under the same configuration, never a reduced one. No
+configuration key selects a group, a mode or a protocol version, and this
+version takes no policy update. The policy and the trust come from the
+release and the configuration alone: once its configuration loads, and
+before anything else starts, the gateway refuses to start when GODEBUG names
+any setting beginning with `tls`, `fips140` or `x509`, whatever its value,
+naming the key and never the value. Certificate and peer verification are
+each link's own (the broker's `gateway.tls.ca_certfile`, the evidence
+authority's `evidence.authority_ca_file`, the platform store elsewhere) and
+are never weakened.
+Verified by `TestEveryTLSClientTakesThePolicy`,
+`TestTheGuardCatchesEveryPhrasing`, `TestThePolicyIsTheRelease`,
+`TestEveryClassOffersThePolicy`, `TestTheBrokerConnectionMakesTheReleaseOffer`,
+`TestTheGatewayOffersTheReleasePolicyToItsBroker`,
+`TestTheChannelMakesTheReleaseOffer`,
+`TestTheChannelWithoutABundleMakesTheReleaseOffer`,
+`TestTheReasoningProvidersMakeTheReleaseOffer`,
+`TestTheGeminiReportClientMakesTheReleaseOffer`,
+`TestTheCloudDelivererMakesTheReleaseOffer`,
+`TestTheForwardMakesTheReleaseOffer`,
+`TestAnMQTTSDialWithoutAConfigurationIsRefused`,
+`TestGODEBUGThatCanChangeThePolicyOrTrustIsRefused` and
+`TestAGODEBUGThatCanChangeThePolicyStopsTheStart`.
