@@ -27,6 +27,7 @@ const (
 	TierCEnrichmentResponseMessageType = "tier_c_enrichment_response"
 	EvidenceOutboundAckMessageType     = "evidence_outbound_ack"
 	EvidenceInboundMessageType         = "evidence_inbound"
+	AlertDeliveryAckMessageType        = "alert_delivery_ack"
 	EvidenceInboundAckMessageType      = "evidence_inbound_ack"
 	HeartbeatAuthScheme                = "hmac-sha256"
 
@@ -199,6 +200,38 @@ func RuntimePostureTopic(deviceID string) (string, error) {
 		return "", err
 	}
 	return fmt.Sprintf("ori/%s/runtime/posture", deviceID), nil
+}
+
+// RuntimeAlertDeliveryTopic is the device's alert-delivery/v1 record topic
+// (gateway-api/v2 Runtime Alert Delivery Record).
+func RuntimeAlertDeliveryTopic(deviceID string) (string, error) {
+	if err := validateMQTTDeviceID(deviceID); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("ori/%s/runtime/alert-delivery", deviceID), nil
+}
+
+// RuntimeAlertDeliveryAckTopic is the topic of the gateway's custody
+// acknowledgements to the device (gateway-api/v2 Runtime Alert Delivery
+// Acknowledgement).
+func RuntimeAlertDeliveryAckTopic(deviceID string) (string, error) {
+	if err := validateMQTTDeviceID(deviceID); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("ori/%s/runtime/alert-delivery/ack", deviceID), nil
+}
+
+// DeviceIDFromRuntimeAlertDeliveryTopic is the device of an alert-delivery
+// record topic.
+func DeviceIDFromRuntimeAlertDeliveryTopic(topic string) (string, error) {
+	parts := strings.Split(topic, "/")
+	if len(parts) != 4 || parts[0] != "ori" || parts[2] != "runtime" || parts[3] != "alert-delivery" {
+		return "", fmt.Errorf("invalid runtime alert-delivery topic %q", topic)
+	}
+	if err := validateMQTTDeviceID(parts[1]); err != nil {
+		return "", err
+	}
+	return parts[1], nil
 }
 
 func EvidenceOutboundTopic(deviceID string) (string, error) {

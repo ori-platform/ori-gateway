@@ -44,51 +44,122 @@ const (
 	markMaxBytes = 64
 )
 
-// Open prepares the state directory at the clean form of dir: it is created
-// private (0700) when it does not exist, under parents granting no more than
-// 0700; otherwise it must be a directory, not a symlink, owned by this
-// process's user, with no group or other access. It must carry the state
-// marker, or be empty but for the lock and staged marker files, as `install
-// -d` or an interrupted adoption leaves it, and is then adopted by writing the
-// marker. Anything else is refused, so the gateway never adopts a directory
-// that is not its own.
+// Open prepares the state directory at the clean form of dir under
+// PrivateDirectory's rules. It must carry the state marker, or be empty but
+// for the lock and staged marker files, as `install -d` or an interrupted
+// adoption leaves it, and is then adopted by writing the marker. Anything
+// else is refused, so the gateway never adopts a directory that is not its
+// own.
 func Open(dir string) (string, error) {
-	dir = filepath.Clean(strings.TrimSpace(dir))
-	if dir == "." || dir == "" || !filepath.IsAbs(dir) {
-		return "", fmt.Errorf("gateway state directory must be an absolute path")
-	}
-	info, err := os.Lstat(dir)
-	switch {
-	case errors.Is(err, os.ErrNotExist):
-		if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
-			return "", fmt.Errorf("create gateway state parent directory: %w", err)
-		}
-		if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
-			return "", fmt.Errorf("create gateway state directory: %w", err)
-		}
-		if err := os.Chmod(dir, 0o700); err != nil {
-			return "", fmt.Errorf("protect gateway state directory: %w", err)
-		}
-		info, err = os.Lstat(dir)
-		if err != nil {
-			return "", fmt.Errorf("inspect gateway state directory: %w", err)
-		}
-	case err != nil:
-		return "", fmt.Errorf("inspect gateway state directory: %w", err)
-	}
-	if info.Mode()&fs.ModeSymlink != 0 || !info.IsDir() {
-		return "", fmt.Errorf("gateway state directory must be a directory, not a symlink or file")
-	}
-	if info.Mode().Perm()&0o077 != 0 {
-		return "", fmt.Errorf("gateway state directory must not be accessible by group or other users")
-	}
-	if owner, ok := fileOwner(info); ok && owner != geteuid() {
-		return "", fmt.Errorf("gateway state directory must be owned by the user the gateway runs as")
+	dir, err := PrivateDirectory(dir, "gateway state directory")
+	if err != nil {
+		return "", err
 	}
 	if err := ensureMarker(dir); err != nil {
 		return "", err
 	}
 	return dir, nil
+}
+
+// PrivateDirectory applies rule 2 of the state directory's start
+// requirements (gateway-config/v2) to the clean form of dir, which label
+// names in a refusal: it is created private (0700) when it does not exist,
+// under parents granting no more than 0700; otherwise it must be a directory,
+// not a symlink, owned by this process's user, with no group or other access.
+// The path to it is then synced (syncAncestors), so its own entry is
+// durable. It returns the clean path.
+func PrivateDirectory(dir, label string) (string, error) {
+	dir = filepath.Clean(strings.TrimSpace(dir))
+	if dir == "." || dir == "" || !filepath.IsAbs(dir) {
+		return "", fmt.Errorf("%s must be an absolute path", label)
+	}
+	info, err := os.Lstat(dir)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
+			return "", fmt.Errorf("create %s parent directory: %w", label, err)
+		}
+		if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
+			return "", fmt.Errorf("create %s: %w", label, err)
+		}
+		if err := os.Chmod(dir, 0o700); err != nil {
+			return "", fmt.Errorf("protect %s: %w", label, err)
+		}
+		info, err = os.Lstat(dir)
+		if err != nil {
+			return "", fmt.Errorf("inspect %s: %w", label, err)
+		}
+	case err != nil:
+		return "", fmt.Errorf("inspect %s: %w", label, err)
+	}
+	if info.Mode()&fs.ModeSymlink != 0 || !info.IsDir() {
+		return "", fmt.Errorf("%s must be a directory, not a symlink or file", label)
+	}
+	if info.Mode().Perm()&0o077 != 0 {
+		return "", fmt.Errorf("%s must not be accessible by group or other users", label)
+	}
+	if owner, ok := fileOwner(info); ok && owner != geteuid() {
+		return "", fmt.Errorf("%s must be owned by the user the gateway runs as", label)
+	}
+	if err := syncAncestors(dir, label); err != nil {
+		return "", err
+	}
+	return dir, nil
+}
+
+// syncAncestors makes the path to dir durable, on every open: each level's
+// entry is in its parent, so the parent is synced, and the climb goes on
+// while that parent, judged on the path as written (never resolved), is a
+// real directory owned by the gateway's user, the only kind of directory the
+// gateway could have created. A link or a directory of another owner ends it
+// after its own sync; a mount root, judged against the parent resolved, ends
+// it before its parent, which holds no entry of it; so does the root. Nothing is recorded: a start refused or
+// interrupted after creating levels has them synced by the next one.
+func syncAncestors(dir, label string) error {
+	for level := dir; ; {
+		parent := filepath.Dir(level)
+		if parent == level {
+			return nil
+		}
+		// A mount root is never a level mkdir made, and its entry is not in
+		// the filesystem below it: the climb ends there, before its parent.
+		if mounted, err := mountRoot(level, parent); err != nil {
+			return fmt.Errorf("inspect %s ancestor directory: %w", label, err)
+		} else if mounted {
+			return nil
+		}
+		if err := syncParent(parent); err != nil {
+			return fmt.Errorf("sync %s ancestor directory: %w", label, err)
+		}
+		info, err := os.Lstat(parent)
+		if err != nil {
+			return fmt.Errorf("inspect %s ancestor directory: %w", label, err)
+		}
+		if owner, ok := fileOwner(info); !ok || owner != geteuid() || info.Mode()&fs.ModeSymlink != 0 {
+			return nil
+		}
+		level = parent
+	}
+}
+
+// mountRoot reports whether level is on another filesystem than the directory
+// that holds it, parent resolved. Where
+// the filesystem cannot be read (no Stat_t), nothing is a mount root, so the
+// parent is still synced.
+func mountRoot(level, parent string) (bool, error) {
+	below, err := os.Lstat(level)
+	if err != nil {
+		return false, err
+	}
+	// The parent as the kernel resolves it holds level's entry: through a
+	// link, its target.
+	above, err := os.Stat(parent)
+	if err != nil {
+		return false, err
+	}
+	here, okHere := fileDevice(below)
+	there, okThere := fileDevice(above)
+	return okHere && okThere && here != there, nil
 }
 
 func ensureMarker(dir string) error {
@@ -141,6 +212,13 @@ func readAtMost(path string, limit int) (string, error) {
 
 // geteuid is the user the gateway runs as; a test stands in another.
 var geteuid = os.Geteuid
+
+// syncParent syncs one directory on the path to a private directory, and
+// fileDevice reads the filesystem a directory is on; tests replace them.
+var (
+	syncParent = durable.SyncDirectory
+	fileDevice = fileDeviceOf
+)
 
 // commitHook, when set by a test, runs before a staged file is renamed into
 // place; an error stands for a write interrupted there.
@@ -234,7 +312,7 @@ func AcquireUnsigned(dir string) (*Owner, error) {
 	if err != nil {
 		return nil, err
 	}
-	lock, err := lockDirectory(dir)
+	lock, err := LockDirectory(dir, lockName, "gateway state")
 	if err != nil {
 		return nil, err
 	}

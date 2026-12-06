@@ -23,13 +23,14 @@ import (
 // ingressTopics are a concrete topic for each family the gateway receives, on
 // a device whose name must never reach a refusal record.
 var ingressTopics = map[string]string{
-	contracts.FamilyRuntimeHeartbeat:   "ori/dev-secret-7/runtime/heartbeat",
-	contracts.FamilyReasoningRequest:   "ori/dev-secret-7/reasoning/request",
-	contracts.FamilyEnrichmentRequest:  "ori/dev-secret-7/tier_c/enrichment/request",
-	contracts.FamilyExportResponse:     "ori/dev-secret-7/export/response/req-1",
-	contracts.FamilyEvidenceOutbound:   "ori/dev-secret-7/evidence/outbound",
-	contracts.FamilyEvidenceInboundAck: "ori/dev-secret-7/evidence/inbound/ack",
-	contracts.FamilyRuntimePosture:     "ori/dev-secret-7/runtime/posture",
+	contracts.FamilyRuntimeHeartbeat:     "ori/dev-secret-7/runtime/heartbeat",
+	contracts.FamilyReasoningRequest:     "ori/dev-secret-7/reasoning/request",
+	contracts.FamilyEnrichmentRequest:    "ori/dev-secret-7/tier_c/enrichment/request",
+	contracts.FamilyExportResponse:       "ori/dev-secret-7/export/response/req-1",
+	contracts.FamilyEvidenceOutbound:     "ori/dev-secret-7/evidence/outbound",
+	contracts.FamilyEvidenceInboundAck:   "ori/dev-secret-7/evidence/inbound/ack",
+	contracts.FamilyRuntimePosture:       "ori/dev-secret-7/runtime/posture",
+	contracts.FamilyRuntimeAlertDelivery: "ori/dev-secret-7/runtime/alert-delivery",
 }
 
 type ingressMessage struct {
@@ -553,5 +554,20 @@ func TestAMessageTheMemberRuleRefusesFreesItsPlace(t *testing.T) {
 	}
 	if reserved != 2 || released != 1 {
 		t.Fatalf("reserved %d and released %d after a handled message, want the handler to own its place", reserved, released)
+	}
+}
+
+// TestRuntimeRecordBoundsAdmitAtLeastTheContracts pins the runtime-record
+// families to gateway-api/v2 Payload Volume's numbers: a bound admits at
+// least the contract's bucket and byte budget.
+func TestRuntimeRecordBoundsAdmitAtLeastTheContracts(t *testing.T) {
+	for family, floor := range map[string]IngressRate{
+		contracts.FamilyRuntimeAlertDelivery: {PerSecond: 1, Burst: 10, BytesPerSecond: 4096, BurstBytes: 10 * 4096},
+		contracts.FamilyRuntimePosture:       {PerSecond: 0.1, Burst: 5, BytesPerSecond: 4096.0 / 10, BurstBytes: 5 * 4096},
+	} {
+		got := IngressRates[family]
+		if got.PerSecond < floor.PerSecond || got.Burst < floor.Burst || got.BytesPerSecond < floor.BytesPerSecond || got.BurstBytes < floor.BurstBytes {
+			t.Errorf("%s admits %+v, below the contract's %+v", family, got, floor)
+		}
 	}
 }

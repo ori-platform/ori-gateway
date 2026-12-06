@@ -930,6 +930,7 @@ func TestHeartbeatIsDegradedWhileAStateStoreIsUnavailable(t *testing.T) {
 	for name, set := range map[string]func(*Options, func() bool){
 		"posture":           func(o *Options, f func() bool) { o.PostureStoreUnavailable = f },
 		"retained-critical": func(o *Options, f func() bool) { o.RetainedCriticalStoreUnavailable = f },
+		"alert-delivery":    func(o *Options, f func() bool) { o.AlertDeliveryStoreUnavailable = f },
 	} {
 		t.Run(name, func(t *testing.T) { testHeartbeatDegradedWhileUnavailable(t, set) })
 	}

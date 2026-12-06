@@ -51,6 +51,7 @@ type Publisher struct {
 	signingClock *mqttauth.SigningClock
 	posture      func() bool
 	retained     func() bool
+	alerts       func() bool
 
 	mu            sync.Mutex
 	everPublished bool
@@ -83,6 +84,11 @@ type Options struct {
 	// degraded (gateway-config/v2 The retained-critical store). Nil reads as
 	// available.
 	RetainedCriticalStoreUnavailable func() bool
+	// AlertDeliveryStoreUnavailable reports whether the alert-delivery custody
+	// store cannot be read or written; while it cannot, the heartbeat reports
+	// degraded (gateway-config/v2 alert_delivery Start requirements). Nil
+	// when alert delivery is disabled.
+	AlertDeliveryStoreUnavailable func() bool
 }
 
 // NewPublisher constructs a supervised heartbeat publisher.
@@ -146,6 +152,7 @@ func NewPublisher(publish PublishFunc, prov ProviderStatus, sim SIMStatus, opts 
 		signingClock: signingClock,
 		posture:      opts.PostureStoreUnavailable,
 		retained:     opts.RetainedCriticalStoreUnavailable,
+		alerts:       opts.AlertDeliveryStoreUnavailable,
 	}, nil
 }
 
@@ -325,6 +332,10 @@ func (p *Publisher) status(ctx context.Context) string {
 	// So is an unavailable retained-critical store (gateway-config/v2 The
 	// retained-critical store).
 	if p.retained != nil && p.retained() {
+		return StatusDegraded
+	}
+	// And an unavailable alert-delivery custody store.
+	if p.alerts != nil && p.alerts() {
 		return StatusDegraded
 	}
 	if !everPublished {

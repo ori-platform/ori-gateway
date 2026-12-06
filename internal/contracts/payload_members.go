@@ -128,6 +128,19 @@ var definedMembers = map[string][]string{
 		"encryption", "format", "issued_at_ms", "key_id", "key_identity", "nonce",
 		"posture_seq", "release", "scheme", "signature", "signed_at_ms", "v",
 	},
+	FamilyRuntimeAlertDelivery: {
+		"alert_id", "attempt_seq", "attempted_at_ms", "auth", "channel",
+		"ciphertext", "class", "count", "delivery_attempt_id", "detail",
+		"device_id", "encrypted", "encryption", "format", "issued_at_ms",
+		"key_id", "key_identity", "kind", "month", "nonce", "notice",
+		"observation_seq", "outcome", "prior_outcome", "reason", "scheme",
+		"signature", "signed_at_ms", "v",
+	},
+	FamilyRuntimeAlertDeliveryAck: {
+		"acknowledged_at_ms", "auth", "ciphertext", "device_id", "encrypted",
+		"encryption", "format", "key_id", "nonce", "outcome", "reason",
+		"record_digest", "scheme", "signature", "signed_at_ms",
+	},
 	FamilyEvidenceInboundAck: {
 		"acknowledged_at_ms", "artifact_digest", "artifact_type", "auth",
 		"ciphertext", "device_id", "encrypted", "encryption", "format", "key_id",

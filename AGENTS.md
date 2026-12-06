@@ -90,7 +90,8 @@ or inconsistent member reads `unknown`, never `ok`.
 
 15. `GW-15` Gateway process startup and shutdown must be ordered and explicit.
 Startup order is config, the gateway state directory (required in every
-configuration), the evidence stores (with evidence), provider, broker connect, optional
+configuration), the evidence stores (with evidence), the alert-delivery store (with
+alert delivery), provider, broker connect, optional
 modules, heartbeat, dispatcher, then MQTT subscribe; a failed required stage starts
 nothing later. Long-running tasks run under the shared `errgroup` supervisor.
 The decision to stop is one step: it refuses every later broker callback,
@@ -203,6 +204,13 @@ instantiates generic code with one. A GODEBUG naming a `tls` or `fips140` settin
 connection*, applied to every verified link as the gateway's own choice), or
 `dataindependenttiming`, stops the start. Trust and peer verification are
 each link's own and unchanged.
+
+27. `GW-27` Alert-delivery records are carried, never judged. With
+`alert_delivery.enabled`, records are judged under alert-delivery/v1 checks 3
+to 7 in `internal/alertdelivery` alone, committed durably before `queued` is
+acknowledged, and answered with an acknowledgement signed from the shared
+signing clock; an unavailable custody store degrades the gateway and its
+heartbeat. Nothing retires a record but the forwarding hop's contract.
 
 ## Verification
 

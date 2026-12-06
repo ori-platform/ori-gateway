@@ -1,0 +1,300 @@
+// Copyright 2026 Ori Nexus Systems LTD
+// SPDX-License-Identifier: Apache-2.0
+
+package alertdelivery
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/ori-platform/ori-gateway/internal/evidence/durable"
+	"github.com/ori-platform/ori-gateway/internal/gatewaystate"
+)
+
+const (
+	// lockName is the store's lock file: the directory is held exclusively
+	// for the run (gateway-config/v2 alert_delivery Start requirements).
+	lockName = ".ori-alert-delivery.lock"
+	// recordSuffix ends a committed record's file, named by the lowercase
+	// hexadecimal SHA-256 of its exact bytes.
+	recordSuffix = ".record"
+	// stagedPrefix begins a record not yet committed; one found at open is
+	// removed, since nothing acknowledged it.
+	stagedPrefix = ".staged-"
+	// probeName is the file a read and a write of the store are proved on.
+	probeName = ".probe"
+	// maxRecordBytes bounds what is read of one file: a record is at most
+	// its topic's maximum.
+	maxRecordBytes = 4096
+)
+
+// Store states for site health (gateway-api/v2 Alert-delivery custody).
+const (
+	StateAvailable   = "available"
+	StateUnavailable = "unavailable"
+	StateDisabled    = "disabled"
+)
+
+// errStore marks a store that cannot be read or written.
+var errStore = errors.New("alertdelivery: custody store unavailable")
+
+type held struct {
+	device    string
+	committed time.Time
+}
+
+// Store is the gateway's durable custody queue: each record's exact bytes in
+// a file of their own, bounded per device. It never removes a record: only
+// the forwarding hop's contract retires one.
+type Store struct {
+	dir       string
+	maxRecord int
+	now       func() time.Time
+	lock      *os.File
+
+	// available is written under mu and read without it, so a reader such as
+	// the heartbeat never waits on a commit's write.
+	available atomic.Bool
+
+	// syncDir syncs the queue directory; tests replace it.
+	syncDir func(string) error
+
+	mu        sync.Mutex
+	held      map[string]held
+	perDevice map[string]int
+}
+
+// Open opens the queue directory under rule 2 of the state directory's start
+// requirements and holds it exclusively for the run; a refusal of either
+// refuses the start. The records it holds are then read: a store that cannot
+// be read opens unavailable, and every record that reaches it is
+// store_unavailable until a read and a write of it succeed.
+func Open(dir string, maxRecordsPerDevice int, now func() time.Time) (*Store, error) {
+	if maxRecordsPerDevice < 1 {
+		return nil, fmt.Errorf("alertdelivery: max_records_per_device must be positive")
+	}
+	if now == nil {
+		now = time.Now
+	}
+	dir, err := gatewaystate.PrivateDirectory(dir, "alert-delivery queue directory")
+	if err != nil {
+		return nil, err
+	}
+	lock, err := gatewaystate.LockDirectory(dir, lockName, "alert-delivery queue")
+	if err != nil {
+		return nil, err
+	}
+	s := &Store{dir: dir, maxRecord: maxRecordsPerDevice, now: now, lock: lock, syncDir: durable.SyncDirectory}
+	s.mu.Lock()
+	s.available.Store(s.reloadLocked() == nil)
+	s.mu.Unlock()
+	return s, nil
+}
+
+// Close releases the directory. Every commit has returned.
+func (s *Store) Close() error {
+	if s == nil || s.lock == nil {
+		return nil
+	}
+	err := s.lock.Close()
+	s.lock = nil
+	return err
+}
+
+// reloadLocked reads every record the directory holds, after a probe write
+// and read succeed, and syncs the directory before holding any: it is the
+// read and the write that make the store available. A record whose bytes do not match their name, or that is not a
+// record, leaves the store unavailable: the gateway never forgets a record it
+// acknowledged, and never treats bytes it cannot account for as one.
+func (s *Store) reloadLocked() error {
+	if err := s.probe(); err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(s.dir)
+	if err != nil {
+		return errStore
+	}
+	heldNow := map[string]held{}
+	perDevice := map[string]int{}
+	for _, entry := range entries {
+		name := entry.Name()
+		switch {
+		case name == lockName || name == probeName:
+			continue
+		case strings.HasPrefix(name, stagedPrefix):
+			if err := os.Remove(filepath.Join(s.dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return errStore
+			}
+			continue
+		case !strings.HasSuffix(name, recordSuffix):
+			continue
+		}
+		digest := strings.TrimSuffix(name, recordSuffix)
+		info, err := entry.Info()
+		if err != nil || !info.Mode().IsRegular() {
+			return errStore
+		}
+		payload, err := readAtMost(filepath.Join(s.dir, name), maxRecordBytes)
+		if err != nil {
+			return errStore
+		}
+		sum := sha256.Sum256(payload)
+		device, reason := form(payload)
+		if hex.EncodeToString(sum[:]) != digest || reason != "" {
+			return errStore
+		}
+		heldNow[digest] = held{device: device, committed: info.ModTime()}
+		perDevice[device]++
+	}
+	// A record renamed into place whose directory was never synced, by a
+	// failed sync or a crash, is visible before it is durable: it is held,
+	// and answered replayed, only once the directory is synced.
+	if err := s.syncDir(s.dir); err != nil {
+		return errStore
+	}
+	s.held, s.perDevice = heldNow, perDevice
+	return nil
+}
+
+// probe writes and reads back the probe file.
+func (s *Store) probe() error {
+	path := filepath.Join(s.dir, probeName)
+	body := fmt.Appendf(nil, "%d\n", s.now().UnixNano())
+	if err := writeSynced(path, body); err != nil {
+		return errStore
+	}
+	read, err := readAtMost(path, len(body))
+	if err != nil || string(read) != string(body) {
+		return errStore
+	}
+	return nil
+}
+
+// Commit applies check 7 to a record that passed checks 1 to 6, on device's
+// topic: a digest already held is replayed, even with the device's share
+// full; a full share is queue_full; otherwise the record is committed, its
+// bytes written, synced, renamed into place and the directory synced, before
+// it is queued. While the store cannot be read or written the record is
+// store_unavailable, and nothing changes.
+func (s *Store) Commit(device string, payload []byte) (verdict, digest string) {
+	sum := sha256.Sum256(payload)
+	digest = hex.EncodeToString(sum[:])
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.available.Load() {
+		if s.reloadLocked() != nil {
+			return ReasonStoreUnavailable, digest
+		}
+		s.available.Store(true)
+	}
+	if _, ok := s.held[digest]; ok {
+		return VerdictReplayed, digest
+	}
+	if s.perDevice[device] >= s.maxRecord {
+		return ReasonQueueFull, digest
+	}
+	if err := s.write(digest, payload); err != nil {
+		s.available.Store(false)
+		return ReasonStoreUnavailable, digest
+	}
+	s.held[digest] = held{device: device, committed: s.now()}
+	s.perDevice[device]++
+	return VerdictQueued, digest
+}
+
+// write commits payload as digest's record: a staged file written and synced,
+// renamed over the record's name, then the directory synced.
+func (s *Store) write(digest string, payload []byte) error {
+	staged := filepath.Join(s.dir, stagedPrefix+digest)
+	if err := writeSynced(staged, payload); err != nil {
+		_ = os.Remove(staged)
+		return err
+	}
+	if err := os.Rename(staged, filepath.Join(s.dir, digest+recordSuffix)); err != nil {
+		_ = os.Remove(staged)
+		return err
+	}
+	return s.syncDir(s.dir)
+}
+
+// Custody is one device's custody as site health reports it.
+type Custody struct {
+	QueuedCount int
+	// OldestQueuedAgeMS is the oldest record's age on the gateway's clock, or
+	// nil when none is held.
+	OldestQueuedAgeMS *int64
+	StoreState        string
+}
+
+// Custody reports device's backlog and the store's state. While the store is
+// unavailable the backlog is what it last read.
+func (s *Store) Custody(device string) Custody {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c := Custody{StoreState: StateUnavailable}
+	if s.available.Load() {
+		c.StoreState = StateAvailable
+	}
+	var oldest time.Time
+	for _, h := range s.held {
+		if h.device != device {
+			continue
+		}
+		c.QueuedCount++
+		if oldest.IsZero() || h.committed.Before(oldest) {
+			oldest = h.committed
+		}
+	}
+	if c.QueuedCount > 0 {
+		age := max(s.now().Sub(oldest).Milliseconds(), 0)
+		c.OldestQueuedAgeMS = &age
+	}
+	return c
+}
+
+// Available reports whether the store can be read and written, as its last
+// read, write or commit found it. It never waits on a commit.
+func (s *Store) Available() bool { return s.available.Load() }
+
+func writeSynced(path string, body []byte) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(body); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		return err
+	}
+	return f.Close()
+}
+
+// readAtMost reads path, refusing a file longer than limit by reading at most
+// one byte more.
+func readAtMost(path string, limit int) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	body, err := io.ReadAll(io.LimitReader(f, int64(limit)+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(body) > limit {
+		return nil, errStore
+	}
+	return body, nil
+}

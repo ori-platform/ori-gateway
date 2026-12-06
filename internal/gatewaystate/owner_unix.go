@@ -17,3 +17,11 @@ func fileOwner(info os.FileInfo) (int, bool) {
 	}
 	return int(stat.Uid), true
 }
+
+func fileDeviceOf(info os.FileInfo) (uint64, bool) {
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return 0, false
+	}
+	return uint64(stat.Dev), true // Dev is int32 on some platforms.
+}

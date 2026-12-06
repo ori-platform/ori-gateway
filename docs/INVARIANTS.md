@@ -198,7 +198,8 @@ Startup order is config, the gateway state directory (in every configuration,
 gateway-config/v2 `gateway.state_directory` rule `required`, with the
 retained-critical store, and the posture store when a posture key is pinned,
 each read once under its lock), the evidence stores (when evidence is
-enabled), provider, broker
+enabled), the alert-delivery custody store (when alert delivery is enabled,
+its forwarding secret checked first), provider, broker
 connect, optional modules, heartbeat,
 dispatcher, then MQTT subscribe. Failure at any required stage must prevent
 later stages from starting. Shutdown must cancel background work and disconnect
@@ -1207,8 +1208,21 @@ gateway that signs keeps the message clock's mark in `gateway.state_directory`
 under gateway-config/v2, which is required when `gateway.auth.enabled` or a
 posture key is pinned (GW-25 keeps the posture store there) and is
 owned by `internal/gatewaystate` alone: private (0700, the gateway's user,
-never a symlink), marked as the gateway's by a marker written through a staged
-file, apart from evidence storage, and confers no authority. A directory
+never a symlink), the path to it synced on every open (its parent, and
+each parent above while the one below is a real directory the gateway's user
+owns, judged on the path as written; a mount root, a directory on another
+filesystem than the directory holding it (its parent resolved, so a link's
+target), ends the climb before its parent), a sync that fails refusing the
+start
+(`TestAPrivateDirectoryIsDurableInItsParent`,
+`TestTheClimbCoversEveryLevelTheGatewayOwns`,
+`TestARefusedStartIsRefusedAgain`,
+`TestAStateDirectoryUnderALinkedParentOpens`,
+`TestARootGatewayClimbsToTheRootAndStops`,
+`TestTheClimbStopsAtAMountRoot`,
+`TestALinkIntoAnotherFilesystemIsNotAMountRoot`), marked as the gateway's by a
+marker written through a staged file, apart from evidence storage, and
+confers no authority. A directory
 without the marker is adopted only when it is empty but for the lock file and
 staged marker files, each a regular file. The marker, the lock and the mark
 are each refused unless they are regular files, the lock is never opened
@@ -1411,3 +1425,55 @@ Verified by `TestEveryTLSClientTakesThePolicy`,
 `TestEveryCryptoSettingOfTheToolchainIsRefused`,
 `TestTheGODEBUGTableReaderFailsClosed` and
 `TestAGODEBUGThatCanChangeThePolicyStopsTheStart`.
+
+## GW-27: Alert-delivery records are carried, never judged
+
+With `alert_delivery.enabled`, the gateway subscribes to each configured
+device's `ori/{device_id}/runtime/alert-delivery` and judges each message in
+alert-delivery/v1 *Carriage and custody* order: Payload Size and Volume, the
+member rule, then checks 3 to 7 in `internal/alertdelivery` alone. It never
+verifies a record's signature, judges its outcome or orders records. A record
+is committed, its exact bytes written, synced, renamed into place and the
+directory synced, in the queue directory, opened at start under the state
+directory's rule 2, the path to it synced as GW-24 states, and held exclusively
+for the run, before it is acknowledged `queued`; a record read back from the
+directory is held, and answered `replayed`, only once the directory has been
+synced. A held digest is `replayed`; a full device share is
+`queue_full`; while the store cannot be read or written every record is
+`store_unavailable`, the node's custody reads `unavailable`, and the heartbeat
+and site health report the gateway `degraded`, reading the store's state
+without waiting on a commit (a node's custody counts are read under the
+store's lock, and wait on a commit in progress). Each
+commit, replay or refusal at checks 3 to 7 for a configured device is answered
+on `.../alert-delivery/ack`, QoS 1, not retained, signed from the shared
+signing clock with auth on; an unconfigured device is neither admitted nor
+answered. Nothing retires a record but the forwarding hop's contract; this
+release forwards nothing. A forwarding secret whose value is empty or another
+credential's or forwarding key's refuses the start. Disabled, nothing
+subscribes and no store is opened.
+Verified by `TestAlertDeliveryConfigVectors`, `TestJudgeRecordVectors`,
+`TestCarriageSequenceVectors`, `TestCustodySurvivesARestart`,
+`TestAnUnreadableStoreChangesNothing`, `TestAWriteFailureIsStoreUnavailable`,
+`TestTheAcknowledgementIsTheContractsEnvelope`,
+`TestEachAcknowledgementIsSignedLater`, `TestRefusalsAreCountedByReason`,
+`TestAnUnconfiguredDeviceIsNeitherAdmittedNorAnswered`,
+`TestTheAcknowledgementFitsTheFloor`,
+`TestAnAlertDeliveryRecordIsHeldAndAcknowledged`,
+`TestAnUnreadableCustodyStoreDegradesTheGateway`,
+`TestAQueueDirectoryItCannotTakeRefusesTheStart`,
+`TestDisabledAlertDeliveryTouchesNothing`,
+`TestAForwardingSecretMustBeItsOwn`,
+`TestARecordReadBackIsHeldOnlyOnceItsDirectoryIsSynced`,
+`TestEachUnaccountedFileLeavesTheStoreUnavailable`,
+`TestCustodyAgesTheOldestRecord`, `TestEveryRuleEightVariableIsCompared`,
+`TestTheAcknowledgementIsSignedWithAuthOn`,
+`TestTheCustodyStoreIsReleasedAtStop`,
+`TestRuntimeRecordBoundsAdmitAtLeastTheContracts`,
+`TestAPrivateDirectoryIsDurableInItsParent`,
+`TestTheClimbCoversEveryLevelTheGatewayOwns`,
+`TestARefusedStartIsRefusedAgain`,
+`TestAStateDirectoryUnderALinkedParentOpens`,
+`TestARootGatewayClimbsToTheRootAndStops`,
+`TestTheClimbStopsAtAMountRoot`,
+`TestEachNodeCarriesItsAlertDeliveryCustody` and
+`TestHeartbeatIsDegradedWhileAStateStoreIsUnavailable`.

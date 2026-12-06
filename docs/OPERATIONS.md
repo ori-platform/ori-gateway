@@ -1353,8 +1353,30 @@ the first start, private to the gateway's user:
 sudo install -d -m 0700 -o "$GATEWAY_USER" -g "$GATEWAY_GROUP" /var/lib/ori-gateway/state
 ```
 
-or let the gateway create it (0700) under a parent it may write. The gateway
-refuses to start when the directory is a symlink, is readable or writable by
+or let the gateway create it (0700) under a parent it may write. At every
+start the gateway makes the path to the directory durable: it syncs the
+directory's parent, and goes on up, syncing each parent above, while the
+directory it just synced is a real directory (not a link) owned by the
+gateway's user, the only kind it could have created; a link or another
+owner ends the climb after its sync, and a mount root (a directory on another
+filesystem than the directory that holds it, which for a parent that is a
+link is the link's target) ends it before its parent, so a read-only image
+below a mount is never synced; so levels a refused or
+interrupted start created are synced by the next one. A sync opens the
+directory read-only, so the gateway's user must be able to read, not only
+search, each directory the climb syncs: a parent reached through a link is
+its target. A gateway run as root climbs to `/` unless a mount root ends the
+climb first. A level the gateway created and an
+operator then gives to another user ends the climb, and keeping that level
+durable is then the operator's. Under systemd's `DynamicUser`, `StateDirectory=` is a symbolic link
+into the root-only `/var/lib/private`, and the state directory must not be a
+link: put the state directory one level below it (for example
+`StateDirectory=ori-gateway` with `state_directory:
+/var/lib/ori-gateway/state`), so the directory is real, its parent is the
+service's own directory, and the link above it is followed. The gateway
+refuses to start when a directory on that path cannot be opened and synced
+(`sync gateway state directory ancestor directory`, or `inspect …` when one
+changes during the start), when the directory is a symlink, is readable or writable by
 group or other users, is owned by another user, is not empty and not marked as
 the gateway's (`.ori-gateway-state-v1`), holds a corrupt mark, or cannot be
 written. A directory holding only the lock file and staged
@@ -1506,6 +1528,58 @@ never resets what the gateway holds under any key.
 
 Counts of refusals and verdicts, by reason only, are logged at most once a
 minute as `INFO posture record counts since start`.
+
+## Alert-delivery custody
+
+With `alert_delivery.enabled`, the gateway takes custody of each configured
+device's alert-delivery/v1 records on `ori/{device_id}/runtime/alert-delivery`
+and answers each with a signed acknowledgement on
+`ori/{device_id}/runtime/alert-delivery/ack`. It is a blind courier: it never
+verifies a record's signature or judges its outcome, and `queued` says only
+that the gateway holds the bytes durably.
+
+```yaml
+alert_delivery:
+  enabled: true
+  queue_directory: /var/lib/ori-gateway/alert-delivery # absolute; apart from the state and evidence directories
+  max_records_per_device: 4096 # 1 to 65536
+```
+
+The queue directory is opened at start under the state directory's ownership,
+mode and symbolic-link rules and held exclusively for the run; one it cannot
+take refuses the start. Each record is one file named by the SHA-256 of its
+exact bytes, written, synced and renamed into place, the directory synced,
+before `queued` is sent. At each start the directory's own entry is synced in
+its parent, and the path above it, as the state directory's is; one the
+gateway's user cannot read and sync refuses the start.
+
+**This release forwards nothing.** The forwarding keys (`endpoint_env`,
+`client_id_env`, `secret_env`) are checked at load and at start, where an
+empty or blank secret, or one equal to another credential's or forwarding
+key's value, as written or with surrounding whitespace removed, refuses the
+start. No record leaves the queue yet: once a device's share
+holds `max_records_per_device` records, each further record is refused
+`queue_full`, which the runtime retries while its own queue keeps the record.
+Size the share for the time until forwarding is configured.
+
+**What site health shows.** Each node carries `alert_delivery`:
+`queued_count`, `oldest_queued_age_ms` (`null` when none is held),
+`store_state` (`available`, `unavailable`, or `disabled`), and `refused`, the
+count since start for each of `not_canonical`, `unsupported_version`,
+`malformed`, `device_mismatch`, `queue_full` and `store_unavailable`. None of
+it changes the node's status. A record replayed is answered `queued` again and
+is not a refusal. Size, volume and member-rule refusals are counted under
+`mqtt_ingress`, with every other topic's.
+
+**An unavailable store.** `store_state` `unavailable`, with the gateway and its
+heartbeat `degraded`, means a read, write or directory sync of the queue
+failed, or a file named as a record is not a regular file, is not a record,
+or holds bytes whose digest is not its name. Every record is
+then refused `store_unavailable`, which the runtime retries, and the store is
+read again at the next record. Never delete a record file: one the gateway
+acknowledged `queued` is no longer held by the runtime. Fix the directory's
+permissions or disk, or move a file that is not a record out of the
+directory, and keep it.
 
 ## The gateway refuses its broker configuration
 

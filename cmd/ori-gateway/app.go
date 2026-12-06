@@ -23,6 +23,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ori-platform/ori-gateway/internal/alertdelivery"
 	"github.com/ori-platform/ori-gateway/internal/asynclog"
 	"github.com/ori-platform/ori-gateway/internal/broker"
 	"github.com/ori-platform/ori-gateway/internal/config"
@@ -547,6 +548,22 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 		}
 	}
 
+	// The alert-delivery custody store opens with the other stores: a queue
+	// directory it cannot take refuses the start. Registered here, its
+	// release runs only after every broker callback has been joined, so no
+	// commit is outstanding (GW-15).
+	var alertStore *alertdelivery.Store
+	if cfg.AlertDelivery.Enabled {
+		if err := checkForwardingSecret(cfg); err != nil {
+			return err
+		}
+		alertStore, err = alertdelivery.Open(cfg.AlertDelivery.QueueDirectory, cfg.AlertDelivery.MaxRecordsPerDevice, deps.now)
+		if err != nil {
+			return fmt.Errorf("open alert-delivery custody store: %w", err)
+		}
+		defer func() { _ = alertStore.Close() }()
+	}
+
 	reasoningProvider, err := deps.newProvider(cfg.Provider)
 	if err != nil {
 		return fmt.Errorf("construct provider: %w", err)
@@ -812,6 +829,7 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 			SigningClock:                     signingClock,
 			PostureStoreUnavailable:          postureService.Unavailable,
 			RetainedCriticalStoreUnavailable: retained.Unavailable,
+			AlertDeliveryStoreUnavailable:    alertDeliveryUnavailable(alertStore),
 		},
 	)
 	if err != nil {
@@ -1001,6 +1019,38 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 		}
 	}
 
+	// Each configured device's alert-delivery topic. A record is committed
+	// and acknowledged off the client's delivery, one device's records in
+	// the order they arrived.
+	var alertReceiver *alertdelivery.Receiver
+	if alertStore != nil {
+		var alertSecret string
+		if gatewaySecrets.Enabled {
+			alertSecret = gatewaySecrets.CurrentSecret
+		}
+		alertReceiver, err = alertdelivery.NewReceiver(alertStore, cfg.Gateway.DeviceIDs, client.Publish, signingClock, alertSecret, deps.now)
+		if err != nil {
+			shutdownRunners()
+			return fmt.Errorf("construct alert-delivery receiver: %w", err)
+		}
+		alertRecords := newOrderedRequestPool(cfg.Gateway.DeviceIDs, callbacks, ingress, deps.logger, contracts.FamilyRuntimeAlertDelivery)
+		for _, deviceID := range cfg.Gateway.DeviceIDs {
+			topic, err := contracts.RuntimeAlertDeliveryTopic(deviceID)
+			if err != nil {
+				shutdownRunners()
+				return fmt.Errorf("runtime alert-delivery topic: %w", err)
+			}
+			if err := alertRecords.subscribe(runCtx, client, topic, broker.QoSAlertDelivery, func(topic string, payload []byte) {
+				if err := alertReceiver.Handle(runCtx, topic, payload); err != nil {
+					deps.logger.Warn("alert-delivery acknowledgement not published")
+				}
+			}); err != nil {
+				shutdownRunners()
+				return stopCause(fmt.Errorf("subscribe runtime alert-delivery records: %w", err))
+			}
+		}
+	}
+
 	if cfg.Reporting.TierCEnrichment.Enabled {
 		enrichmentProvider, err := deps.newTierCEnrichmentProvider(cfg.Reporting)
 		if err != nil {
@@ -1052,11 +1102,15 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 			ExpectedDeviceIDs: cfg.Gateway.DeviceIDs,
 			NodeTTL:           site.NodeTTL,
 			PostureRecords:    func() map[string]site.PostureRecord { return sitePostureRecords(postureService.States()) },
+			AlertDelivery: func() map[string]site.AlertDelivery {
+				return siteAlertDelivery(cfg.Gateway.DeviceIDs, alertStore, alertReceiver)
+			},
 		})
 		gatewayViewFn := func() site.GatewayView {
 			status := site.SiteStatusHealthy
 			evidenceDelivery := evidenceDeliveryView(evidenceWorker)
 			if !providerStatus.Healthy(runCtx) || signingClock.Degraded() || !hb.Publishing() || postureService.Unavailable() || retained.Unavailable() ||
+				(alertStore != nil && !alertStore.Available()) ||
 				(evidenceDelivery != nil && (evidenceDelivery.Degraded || evidenceDelivery.Blocked)) {
 				status = site.SiteStatusDegraded
 			}
@@ -1801,6 +1855,70 @@ func (b *gatedBroker) Subscribe(ctx context.Context, topic string, qos byte, han
 		defer b.gate.running.Done()
 		handler(topic, payload)
 	})
+}
+
+// checkForwardingSecret refuses, with forwarding configured, a forwarding
+// secret whose value is empty or equal to the value of any variable
+// alert_delivery's rule 8 names (gateway-config/v2 alert_delivery). Values
+// are compared raw and trimmed, so neither form of the secret may be either
+// form of another credential's. It names
+// neither value nor variable.
+func checkForwardingSecret(cfg config.Config) error {
+	ad := cfg.AlertDelivery
+	if !ad.Forwarding() {
+		return nil
+	}
+	secret := os.Getenv(ad.SecretEnv)
+	if strings.TrimSpace(secret) == "" {
+		return fmt.Errorf("alert_delivery.secret_env names an empty value")
+	}
+	forms := []string{secret, strings.TrimSpace(secret)}
+	for _, other := range []string{
+		ad.EndpointEnv, ad.ClientIDEnv,
+		cfg.Gateway.Auth.SharedSecretEnv, cfg.Gateway.Auth.PreviousSharedSecretEnv,
+		cfg.Gateway.Custody.SecretEnv, cfg.Evidence.SecretEnv,
+	} {
+		if other == "" {
+			continue
+		}
+		value := os.Getenv(other)
+		for _, form := range forms {
+			if form == value || form == strings.TrimSpace(value) {
+				return fmt.Errorf("alert_delivery.secret_env holds the value of another credential or forwarding key")
+			}
+		}
+	}
+	return nil
+}
+
+// alertDeliveryUnavailable is the heartbeat's reading of the custody store:
+// nil, read as available, when alert delivery is disabled.
+func alertDeliveryUnavailable(store *alertdelivery.Store) func() bool {
+	if store == nil {
+		return nil
+	}
+	return func() bool { return !store.Available() }
+}
+
+// siteAlertDelivery is each configured device's alert-delivery custody, every
+// counted reason present: disabled, holding nothing, while store is nil.
+func siteAlertDelivery(devices []string, store *alertdelivery.Store, receiver *alertdelivery.Receiver) map[string]site.AlertDelivery {
+	out := make(map[string]site.AlertDelivery, len(devices))
+	for _, deviceID := range devices {
+		view := site.AlertDelivery{StoreState: site.AlertDeliveryDisabled, Refused: make(map[string]int64, len(alertdelivery.CountedReasons))}
+		for _, reason := range alertdelivery.CountedReasons {
+			view.Refused[reason] = 0
+		}
+		if store != nil {
+			custody := store.Custody(deviceID)
+			view.QueuedCount, view.OldestQueuedAgeMS, view.StoreState = custody.QueuedCount, custody.OldestQueuedAgeMS, custody.StoreState
+		}
+		if receiver != nil {
+			view.Refused = receiver.Refused(deviceID)
+		}
+		out[deviceID] = view
+	}
+	return out
 }
 
 // sitePostureRecords carries each device's posture view into the site

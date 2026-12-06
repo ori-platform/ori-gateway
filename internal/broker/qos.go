@@ -8,4 +8,7 @@ const (
 	QoSReasoning = 1
 	// QoSPosture is gateway-api/v2's QoS for a runtime posture record.
 	QoSPosture = 1
+	// QoSAlertDelivery is gateway-api/v2's QoS for an alert-delivery record
+	// and its acknowledgement.
+	QoSAlertDelivery = 1
 )
