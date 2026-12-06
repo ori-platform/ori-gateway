@@ -100,11 +100,17 @@ func checkResult(req request, raw json.RawMessage) error {
 		if err := array(result["members"], &members); err != nil || len(members) != min(MembersPageSize, max(0, entry.Count-req.start)) {
 			return ErrNotAnAnswer
 		}
-		for _, member := range members {
+		// Members are the incident's distinct digests in archive order: the
+		// first is first_digest and the last is latest_digest.
+		seen := make(map[string]bool, len(members))
+		for i, member := range members {
 			var digest string
-			if decodeString(member, &digest) != nil || !digestForm.MatchString(digest) {
+			if decodeString(member, &digest) != nil || !digestForm.MatchString(digest) || seen[digest] ||
+				(req.start == 0 && i == 0 && digest != entry.FirstDigest) ||
+				(req.start+i == entry.Count-1 && digest != entry.LatestDigest) {
 				return ErrNotAnAnswer
 			}
+			seen[digest] = true
 		}
 		more := req.start+len(members) < entry.Count
 		if isNull(result["next"]) != !more || (more && !isInteger(result["next"], int64(req.start+len(members)))) {

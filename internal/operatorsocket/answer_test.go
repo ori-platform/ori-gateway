@@ -5,6 +5,7 @@ package operatorsocket
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -45,32 +46,59 @@ func TestCheckAnswerReadsOnlyTheContractsForm(t *testing.T) {
 	}
 
 	other := strings.Replace(acked, "site-a-edge-01", "site-a-edge-02", 1)
+	digest := func(c string) string { return "sha256:" + strings.Repeat(c, 64) }
+	// counted is an unacknowledged entry with count members, its first and
+	// latest digests as given.
+	counted := func(count int, first, latest string) string {
+		return fmt.Sprintf(`{%s,"count":%d,"first_refused_at_ms":1,"last_refused_at_ms":2,"first_digest":"%s","latest_digest":"%s","acknowledgement":null}`, key, count, first, latest)
+	}
+	three := counted(3, digest("a"), digest("c"))
+	threeMembers := func(page string) string {
+		return success(`{"incident":` + three + `,"members":[` + page + `],"next":null}`)
+	}
+	quoted := func(cs ...string) string {
+		out := make([]string, len(cs))
+		for i, c := range cs {
+			out[i] = `"` + digest(c) + `"`
+		}
+		return strings.Join(out, ",")
+	}
+	if ok, _, err := CheckAnswer([]byte(members), []byte(threeMembers(quoted("a", "b", "c")))); err != nil || !ok {
+		t.Fatalf("a three-member page: ok=%v err=%v", ok, err)
+	}
 	for name, tc := range map[string][2]string{
-		"duplicate ok":               {ack, `{"schema_version":1,"ok":false,"ok":true,"result":{"incident":` + acked + `}}`},
-		"schema 2":                   {ack, `{"schema_version":2,"ok":true,"result":{"incident":` + acked + `}}`},
-		"extra top member":           {ack, `{"schema_version":1,"ok":true,"result":{"incident":` + acked + `},"x":1}`},
-		"ok a string":                {ack, `{"schema_version":1,"ok":"true","result":{"incident":` + acked + `}}`},
-		"acknowledgement null":       {ack, success(`{"incident":` + entry("null") + `}`)},
-		"acknowledgement absent":     {ack, success(`{"incident":` + strings.Replace(acked, `,"acknowledgement":{"at_ms":2,"uid":0,"count":1}`, "", 1) + `}`)},
-		"another incident":           {ack, success(`{"incident":` + other + `}`)},
-		"name in another case":       {ack, success(`{"incident":` + strings.Replace(acked, `"device_id"`, `"DEVICE_ID"`, 1) + `}`)},
-		"epoch null":                 {ack, success(`{"incident":` + strings.Replace(acked, `"anchor_epoch_id":""`, `"anchor_epoch_id":null`, 1) + `}`)},
-		"device twice":               {ack, success(`{"incident":` + strings.Replace(acked, `"device_id":"site-a-edge-01"`, `"device_id":"zz","device_id":"site-a-edge-01"`, 1) + `}`)},
-		"result member not the op's": {ack, success(`{"incident":` + acked + `,"bogus":1}`)},
-		"empty result":               {list, success(`{}`)},
-		"result an array":            {list, success(`[]`)},
-		"entries out of order":       {list, success(`{"incidents":[` + other + `,` + acked + `],"next":null}`)},
-		"next not the last":          {list, success(`{"incidents":[` + acked + `],"next":` + strings.Replace(keyObj, "site-a-edge-01", "site-a-edge-09", 1) + `}`)},
-		"member not a digest":        {members, success(`{"incident":` + entry("null") + `,"members":["sha256:aa"],"next":null}`)},
-		"members next wrong":         {members, success(`{"incident":` + entry("null") + `,"members":["` + d + `"],"next":5}`)},
-		"ack covers fewer":           {ack, success(`{"incident":` + strings.Replace(acked, `"uid":0,"count":1}`, `"uid":0,"count":2}`, 1) + `}`)},
-		"code in another case":       {ack, refusal(`{"CODE":"stopping","detail":"x"}`)},
-		"code outside the list":      {ack, refusal(`{"code":"retry_later","detail":"x"}`)},
-		"detail missing":             {ack, refusal(`{"code":"stopping"}`)},
-		"refusal member extra":       {ack, refusal(`{"code":"stopping","detail":"x","x":1}`)},
-		"unknown_incident on a list": {list, refusal(`{"code":"unknown_incident","detail":"x"}`)},
-		"not JSON":                   {list, `ok`},
-		"request not one":            {`{"operation":"close"}`, success(`{}`)},
+		"duplicate ok":                   {ack, `{"schema_version":1,"ok":false,"ok":true,"result":{"incident":` + acked + `}}`},
+		"schema 2":                       {ack, `{"schema_version":2,"ok":true,"result":{"incident":` + acked + `}}`},
+		"extra top member":               {ack, `{"schema_version":1,"ok":true,"result":{"incident":` + acked + `},"x":1}`},
+		"ok a string":                    {ack, `{"schema_version":1,"ok":"true","result":{"incident":` + acked + `}}`},
+		"acknowledgement null":           {ack, success(`{"incident":` + entry("null") + `}`)},
+		"acknowledgement absent":         {ack, success(`{"incident":` + strings.Replace(acked, `,"acknowledgement":{"at_ms":2,"uid":0,"count":1}`, "", 1) + `}`)},
+		"another incident":               {ack, success(`{"incident":` + other + `}`)},
+		"name in another case":           {ack, success(`{"incident":` + strings.Replace(acked, `"device_id"`, `"DEVICE_ID"`, 1) + `}`)},
+		"epoch null":                     {ack, success(`{"incident":` + strings.Replace(acked, `"anchor_epoch_id":""`, `"anchor_epoch_id":null`, 1) + `}`)},
+		"device twice":                   {ack, success(`{"incident":` + strings.Replace(acked, `"device_id":"site-a-edge-01"`, `"device_id":"zz","device_id":"site-a-edge-01"`, 1) + `}`)},
+		"result member not the op's":     {ack, success(`{"incident":` + acked + `,"bogus":1}`)},
+		"empty result":                   {list, success(`{}`)},
+		"result an array":                {list, success(`[]`)},
+		"entries out of order":           {list, success(`{"incidents":[` + other + `,` + acked + `],"next":null}`)},
+		"next not the last":              {list, success(`{"incidents":[` + acked + `],"next":` + strings.Replace(keyObj, "site-a-edge-01", "site-a-edge-09", 1) + `}`)},
+		"member not a digest":            {members, success(`{"incident":` + entry("null") + `,"members":["sha256:aa"],"next":null}`)},
+		"members next wrong":             {members, success(`{"incident":` + entry("null") + `,"members":["` + d + `"],"next":5}`)},
+		"short incidents page with next": {list, success(`{"incidents":[` + acked + `],"next":` + keyObj + `}`)},
+		"members page short":             {members, threeMembers(quoted("a", "b"))},
+		"two members, one digest":        {members, success(`{"incident":` + counted(2, d, d) + `,"members":[` + quoted("a", "b") + `],"next":null}`)},
+		"one member, two digests":        {members, success(`{"incident":` + counted(1, digest("a"), digest("b")) + `,"members":[` + quoted("a") + `],"next":null}`)},
+		"members repeat a digest":        {members, threeMembers(quoted("a", "a", "c"))},
+		"first member not first_digest":  {members, threeMembers(quoted("b", "a", "c"))},
+		"last member not latest_digest":  {members, threeMembers(quoted("a", "c", "b"))},
+		"ack covers fewer":               {ack, success(`{"incident":` + strings.Replace(acked, `"uid":0,"count":1}`, `"uid":0,"count":2}`, 1) + `}`)},
+		"code in another case":           {ack, refusal(`{"CODE":"stopping","detail":"x"}`)},
+		"code outside the list":          {ack, refusal(`{"code":"retry_later","detail":"x"}`)},
+		"detail missing":                 {ack, refusal(`{"code":"stopping"}`)},
+		"refusal member extra":           {ack, refusal(`{"code":"stopping","detail":"x","x":1}`)},
+		"unknown_incident on a list":     {list, refusal(`{"code":"unknown_incident","detail":"x"}`)},
+		"not JSON":                       {list, `ok`},
+		"request not one":                {`{"operation":"close"}`, success(`{}`)},
 	} {
 		if _, _, err := CheckAnswer([]byte(tc[0]), []byte(tc[1])); !errors.Is(err, ErrNotAnAnswer) {
 			t.Errorf("%s: err=%v, want ErrNotAnAnswer", name, err)
