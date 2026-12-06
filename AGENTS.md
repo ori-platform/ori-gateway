@@ -191,9 +191,13 @@ pinned device reads `unknown(store_unavailable)` and the gateway reports
 26. `GW-26` Every gateway TLS client takes the release's transport policy
 from `internal/transportsec`: the groups X25519MLKEM768, x25519 and
 secp256r1, in that order, over TLS 1.2 or later, in offer mode, on every link
-class gateway-config/v2 *Transport security* names. No setting changes it,
-and a GODEBUG that names a `tls`, `fips140` or `x509` setting stops the start.
-Trust and peer verification are each link's own and unchanged.
+class gateway-config/v2 *Transport security* names. No setting changes it;
+outside that package no code builds, overwrites or passes one into a slot of
+another type. A GODEBUG naming a `tls` or `fips140` setting (transport-security/v1
+*Sources*) or an `x509`, `rsa` or `crypto` setting (gateway-config/v2 *Broker
+connection*, applied to every verified link as the gateway's own choice), or
+`dataindependenttiming`, stops the start. Trust and peer verification are
+each link's own and unchanged.
 
 ## Verification
 

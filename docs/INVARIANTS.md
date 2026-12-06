@@ -1228,14 +1228,27 @@ The gateway's TLS links adopt transport-security/v1 under gateway-config/v2
 offering the groups X25519MLKEM768, x25519 and secp256r1, in that order, with
 a key share for the hybrid, over TLS 1.2 or later. `internal/transportsec`
 holds that policy and builds every TLS configuration, TLS dial and HTTP
-client the gateway uses; nothing else builds or changes one. A failed
+client the gateway uses. Outside it, no non-test code builds one, sets a
+policy field on any type, overwrites a `*tls.Config`, `*http.Client` or
+`*http.Transport` through its pointer, or lets a value that reaches one
+through pointers, containers or exported or embedded fields flow into a slot
+of another type (an interface, a type parameter, a conversion, an
+assignment, a return, an element, an append, a send or an argument); reflect
+and unsafe, in reviewed files only, and a pointer held in an unexported
+field are outside that rule. A failed
 handshake is retried under the same configuration, never a reduced one. No
 configuration key selects a group, a mode or a protocol version, and this
 version takes no policy update. The policy and the trust come from the
 release and the configuration alone: once its configuration loads, and
 before anything else starts, the gateway refuses to start when GODEBUG names
-any setting beginning with `tls`, `fips140` or `x509`, whatever its value,
-naming the key and never the value. Certificate and peer verification are
+any setting beginning with `tls`, `fips140`, `x509`, `rsa` or `crypto`, or
+`dataindependenttiming`, whatever its value, naming the key and never the
+value. `tls` and `fips140` settings are refused under transport-security/v1
+*Sources*; `x509`, `rsa` and `crypto` settings under gateway-config/v2
+*Broker connection* ("No setting disables either check"; no trust "other
+than the configured one"), applied to every verified link as the gateway's
+own conformance choice; `dataindependenttiming` so that every crypto
+package's setting is refused. Certificate and peer verification are
 each link's own (the broker's `gateway.tls.ca_certfile`, the evidence
 authority's `evidence.authority_ca_file`, the platform store elsewhere) and
 are never weakened.
@@ -1250,5 +1263,6 @@ Verified by `TestEveryTLSClientTakesThePolicy`,
 `TestTheCloudDelivererMakesTheReleaseOffer`,
 `TestTheForwardMakesTheReleaseOffer`,
 `TestAnMQTTSDialWithoutAConfigurationIsRefused`,
-`TestGODEBUGThatCanChangeThePolicyOrTrustIsRefused` and
+`TestGODEBUGThatCanChangeThePolicyOrTrustIsRefused`,
+`TestEveryCryptoSettingOfTheToolchainIsRefused` and
 `TestAGODEBUGThatCanChangeThePolicyStopsTheStart`.

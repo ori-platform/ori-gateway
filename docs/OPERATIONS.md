@@ -1347,21 +1347,34 @@ What an operator sees:
   policy and trust. The broker is never dialled through a proxy.
 - Redirects behave as they did before this policy: a class that follows one
   follows it with the same client, so under the same policy and trust, and
-  the evidence courier follows none.
+  the evidence courier follows none. A redirect from `https://` to an
+  `http://` address leaves TLS entirely, so neither the policy nor the trust
+  covers that request; that also predates this policy and is unchanged.
 
 **GODEBUG stops the start.** Go's GODEBUG variable can change which groups,
 cipher suites or protocol versions the TLS library offers, and how it
 verifies a certificate. Once its configuration loads, and before anything
 else starts, the gateway refuses to start when GODEBUG names any setting that
-begins with `tls`, `fips140` or `x509`, whatever its value; the exit line
-names the setting, never its value. Remove the setting and start again;
-other settings, such as `http2client`, are accepted. `x509` settings are
-refused as well because gateway-config/v2 *Broker connection* says "No
-setting disables either check" and that the gateway "MUST NOT connect ...
-under any trust other than the configured one", which holds wherever the
-gateway verifies a certificate. This covers GODEBUG, Go's documented override
-channel. A modified toolchain, `GOEXPERIMENT=boringcrypto` at build time, or
-a patched binary is a release question, outside it.
+begins with `tls`, `fips140`, `x509`, `rsa` or `crypto`, or names
+`dataindependenttiming`, whatever its value; the exit line names the setting,
+never its value. Remove the setting and start again; other settings, such as
+`http2client`, are accepted. The refusal rests on two sources:
+
+- `tls` and `fips140` settings change the groups, the mode or the protocol
+  version, which transport-security/v1 (*Sources*) puts in the release.
+- `x509`, `rsa` and `crypto` settings reach certificate verification.
+  gateway-config/v2 *Broker connection* says "No setting disables either
+  check" and that the gateway "MUST NOT connect ... under any trust other
+  than the configured one". Refusing them wherever the gateway verifies a
+  certificate, not on the broker link alone, is the gateway's own conformance
+  choice.
+
+`dataindependenttiming`, the one setting of a crypto package that neither
+prefix reaches, changes neither; it is refused so that every setting of a
+crypto package is, and a test reads the running toolchain's table of
+settings to hold that. This covers GODEBUG, Go's documented override channel.
+A modified toolchain, `GOEXPERIMENT=boringcrypto` at build time, or a patched
+binary is a release question, outside it.
 
 **How it is held.** Package `internal/transportsec` holds the policy and
 builds every TLS configuration, TLS dial and HTTP client the gateway uses.
@@ -1369,11 +1382,20 @@ builds every TLS configuration, TLS dial and HTTP client the gateway uses.
 building a `tls.Config`, a TLS dial, an `http.Client` or `http.Transport`;
 naming the library's default client or transport; reading or writing any
 field of `tls.Config` or `http.Transport`, or a client's `Transport`
-(type-checked); overwriting a `*tls.Config`; serving TLS; importing a
-network-capable or external package, or `reflect` or `unsafe`, that is not
-reviewed for that package; changing GODEBUG through the environment; and any
-`//go:debug` directive or `godebug` line in `go.mod`. Files not built for the
-test platform are checked by syntax alone.
+(type-checked); overwriting a `*tls.Config`, `*http.Client` or
+`*http.Transport` through its pointer; letting a value of one of those types,
+or one that reaches one through pointers, containers or exported or embedded
+fields, flow into a slot of any other type (an interface such as `any`, a
+type parameter, a conversion, an assignment, a declaration, a return, a
+composite-literal element, an append, a channel send or a call argument);
+serving TLS; importing a network-capable or external package, or `reflect`
+or `unsafe`, that is not reviewed for that package, or a test kit
+(`transportsectest`, `mochitest`); changing GODEBUG through the environment;
+and any `//go:debug` directive or `godebug` line in `go.mod`. Files not built
+for the test platform are checked by syntax alone. Outside its reach: code in
+a file reviewed for `reflect` or `unsafe`, and a policy pointer held in an
+unexported field, which flows freely since no decoder reaches it and zeroing
+or copying it yields a nil or shared pointer, never a new configuration.
 
 The offer-mode probes run through each class's real connection path: the
 broker's resolved configuration, and the real MQTT client end to end through
