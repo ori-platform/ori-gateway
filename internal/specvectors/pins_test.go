@@ -20,7 +20,6 @@ import (
 // pin may name: exactly one issue for each, and an issue serves only the
 // requirements listed against it here.
 var requirementIssues = []struct{ Requirement, Issue string }{
-	{Requirement: "missing_requirement:incident-acknowledgement", Issue: "https://github.com/ori-platform/ori-gateway/issues/101"},
 	{Requirement: "missing_requirement:lan-disclosure", Issue: "https://github.com/ori-platform/ori-gateway/issues/117"},
 	{Requirement: "missing_requirement:lan-reply-relay", Issue: "https://github.com/ori-platform/ori-gateway/issues/119"},
 }

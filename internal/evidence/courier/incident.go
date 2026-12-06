@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"github.com/ori-platform/ori-gateway/internal/evidence/refusal"
+	"github.com/ori-platform/ori-gateway/internal/operatorsocket"
 )
 
 // The incident archive (gateway-evidence-carriage/v1, incidents): an archived
@@ -47,6 +48,12 @@ type IncidentRecord struct {
 	// Members are the distinct member digests in archive order: the first
 	// is first_digest, the last latest_digest, and their number count.
 	Members []string `json:"members"`
+	// Acknowledgement is the incident's acknowledgement through the operator
+	// socket (gateway-operator-socket/v1), absent while it is
+	// unacknowledged. A distinct member archived afterwards removes it, in
+	// the same write. A record without one is written as an earlier release
+	// wrote it.
+	Acknowledgement *operatorsocket.Acknowledgement `json:"acknowledgement,omitempty"`
 }
 
 // incidentName is the file an incident's key names.
@@ -77,6 +84,10 @@ func validateIncident(r IncidentRecord) error {
 		return fmt.Errorf("no members")
 	case r.FirstRefusedAtMS <= 0 || r.LastRefusedAtMS < r.FirstRefusedAtMS:
 		return fmt.Errorf("refusal times out of order")
+	case r.Acknowledgement != nil && (r.Acknowledgement.AtMS <= 0 || r.Acknowledgement.Count != len(r.Members)):
+		// A member archived after an acknowledgement removes it, so one
+		// held always covers every member.
+		return fmt.Errorf("acknowledgement does not cover the members")
 	}
 	seen := make(map[string]bool, len(r.Members))
 	for _, digest := range r.Members {
@@ -112,32 +123,49 @@ func (q *DurableQueue) Archive(id string, retained Retention) error {
 	if retained.ArtifactDigest != digest || retained.ArtifactType != record.Type || retained.DeviceID != recordDevice(record.Payload) {
 		return fmt.Errorf("evidence: retention does not name the queued artifact")
 	}
-	name := incidentName(retained.DeviceID, retained.AnchorEpochID, record.Type, retained.RefusalStatus, retained.Reason)
-	incident, exists := q.incidents[name]
-	if !exists || !slices.Contains(incident.Members, digest) {
-		now := q.now().UnixMilli()
-		next := incident
-		if !exists {
-			next = IncidentRecord{
-				V: incidentRecordVersion, DeviceID: retained.DeviceID, AnchorEpochID: retained.AnchorEpochID,
-				ArtifactType: record.Type, RefusalStatus: retained.RefusalStatus, Reason: retained.Reason,
-				FirstRefusedAtMS: now,
-			}
-		}
-		next.Members = append(slices.Clone(next.Members), digest)
-		next.LastRefusedAtMS = max(now, next.FirstRefusedAtMS)
-		encoded, err := json.Marshal(next)
-		if err != nil {
-			return fmt.Errorf("evidence: encode incident: %w", err)
-		}
-		if err := q.writeFileAtomic(name, encoded); err != nil {
-			return err
-		}
-		q.incidents[name] = next
+	key := IncidentRecord{
+		V: incidentRecordVersion, DeviceID: retained.DeviceID, AnchorEpochID: retained.AnchorEpochID,
+		ArtifactType: record.Type, RefusalStatus: retained.RefusalStatus, Reason: retained.Reason,
+	}
+	if err := q.archiveMemberLocked(key, digest); err != nil {
+		return err
 	}
 	err := q.removeLocked(id, false)
 	q.noteStore(err)
 	return err
+}
+
+// archiveMemberLocked adds digest to the incident key names, creating it,
+// and commits it. A digest already a member changes nothing. A distinct
+// member reopens an acknowledged incident: its acknowledgement is removed in
+// the same write, so an acknowledgement and an archive are ordered one
+// against the other under the queue lock. The caller holds q.mu.
+func (q *DurableQueue) archiveMemberLocked(key IncidentRecord, digest string) error {
+	name := key.name()
+	incident, exists := q.incidents[name]
+	if exists && slices.Contains(incident.Members, digest) {
+		return nil
+	}
+	now := q.now().UnixMilli()
+	next := incident
+	if !exists {
+		next = key
+		next.Members = nil
+		next.Acknowledgement = nil
+		next.FirstRefusedAtMS = now
+	}
+	next.Members = append(slices.Clone(next.Members), digest)
+	next.LastRefusedAtMS = max(now, next.FirstRefusedAtMS)
+	next.Acknowledgement = nil
+	encoded, err := json.Marshal(next)
+	if err != nil {
+		return fmt.Errorf("evidence: encode incident: %w", err)
+	}
+	if err := q.writeFileAtomic(name, encoded); err != nil {
+		return err
+	}
+	q.incidents[name] = next
+	return nil
 }
 
 // statusSnapshot reads the queue's counts and every incident's summary under
@@ -164,6 +192,11 @@ func (q *DurableQueue) statusSnapshot() queueSnapshot {
 	incidents := make([]IncidentStatus, 0, len(names))
 	for _, name := range names {
 		incident := q.incidents[name]
+		if incident.Acknowledgement != nil {
+			// An acknowledged incident leaves the site-health incidents
+			// and stops degrading the gateway (gateway-evidence-carriage/v1).
+			continue
+		}
 		incidents = append(incidents, IncidentStatus{
 			DeviceID: incident.DeviceID, AnchorEpochID: incident.AnchorEpochID, ArtifactType: incident.ArtifactType,
 			RefusalStatus: incident.RefusalStatus, Reason: incident.Reason, Count: len(incident.Members),

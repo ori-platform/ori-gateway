@@ -180,6 +180,10 @@ type DurableQueue struct {
 
 	faults      *faults.Recorder
 	faultSource string
+	// renameFile and syncDirectory, when set, replace os.Rename and
+	// durable.SyncDirectory in the atomic write; tests set them to fail.
+	renameFile    func(oldpath, newpath string) error
+	syncDirectory func(dir string) error
 
 	unconfigured         map[string]bool
 	unconfiguredOverflow bool
@@ -986,13 +990,22 @@ func (q *DurableQueue) writeFileAtomicRaw(name string, encoded []byte) error {
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("evidence: close queue record: %w", err)
 	}
-	if err := os.Rename(tmpName, filepath.Join(q.dir, name)); err != nil {
+	rename, syncDirectory := os.Rename, durable.SyncDirectory
+	if q.renameFile != nil {
+		rename = q.renameFile
+	}
+	if q.syncDirectory != nil {
+		syncDirectory = q.syncDirectory
+	}
+	if err := rename(tmpName, filepath.Join(q.dir, name)); err != nil {
 		return fmt.Errorf("evidence: commit queue record: %w", err)
 	}
-	if err := durable.SyncDirectory(q.dir); err != nil {
-		return fmt.Errorf("evidence: persist queue commit: %w", err)
-	}
 	committed = true
+	if err := syncDirectory(q.dir); err != nil {
+		// The file is in place, and its directory entry may not survive a
+		// crash.
+		return fmt.Errorf("evidence: persist queue commit: %w", errors.Join(errRenamedUnsynced, err))
+	}
 	return nil
 }
 
