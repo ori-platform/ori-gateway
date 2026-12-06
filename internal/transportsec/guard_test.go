@@ -394,7 +394,8 @@ func (rules typeRules) walk(t types.Type, reachable bool, seen map[types.Type]bo
 //   - conversion;
 //   - receivers of method calls and method values, judged against the
 //     method's generic origin;
-//   - the built-ins append, copy, delete and panic;
+//   - the built-ins append, delete and panic; copy, and append with ...,
+//     need identical element types, which the type checker holds;
 //   - a map index's key;
 //   - comparison, in == and != and in a switch case.
 //
@@ -441,14 +442,6 @@ func (rules typeRules) checkFlows(fset *token.FileSet, files []*ast.File, info *
 			flow(exprs[min(i, len(exprs)-1)], vs[i], slots[i], where)
 		}
 	}
-	// slotOf returns the type an assignment target holds; nil for the blank
-	// identifier, which keeps nothing.
-	slotOf := func(e ast.Expr) types.Type {
-		if id, ok := e.(*ast.Ident); ok && id.Name == "_" {
-			return nil
-		}
-		return info.TypeOf(e)
-	}
 	for _, file := range files {
 		var results []*types.Tuple
 		var visit func(ast.Node) bool
@@ -483,13 +476,13 @@ func (rules typeRules) checkFlows(fset *token.FileSet, files []*ast.File, info *
 			case *ast.AssignStmt:
 				slots := make([]types.Type, len(n.Lhs))
 				for i, lhs := range n.Lhs {
-					slots[i] = slotOf(lhs)
+					slots[i] = info.TypeOf(lhs)
 				}
 				into(n.Rhs, slots, "an assignment")
 			case *ast.ValueSpec:
 				slots := make([]types.Type, len(n.Names))
 				for i, name := range n.Names {
-					slots[i] = slotOf(name)
+					slots[i] = info.TypeOf(name)
 				}
 				into(n.Values, slots, "a variable")
 			case *ast.SendStmt:
@@ -500,7 +493,7 @@ func (rules typeRules) checkFlows(fset *token.FileSet, files []*ast.File, info *
 				yields := rangeValues(info.TypeOf(n.X))
 				for i, lhs := range []ast.Expr{n.Key, n.Value} {
 					if lhs != nil && i < len(yields) {
-						flow(lhs, yields[i], slotOf(lhs), "an iteration variable")
+						flow(lhs, yields[i], info.TypeOf(lhs), "an iteration variable")
 					}
 				}
 			case *ast.BinaryExpr:
@@ -615,8 +608,9 @@ func (rules typeRules) checkFlows(fset *token.FileSet, files []*ast.File, info *
 }
 
 // builtinFlows judges the built-ins whose arguments the specification asks to
-// be assignable to a type, or to share an element type: append's elements,
-// copy's source, delete's key and panic's value.
+// be assignable to a type: append's elements, delete's key and panic's
+// value. copy, and append with ..., ask for identical element types, so no
+// value changes type there.
 func builtinFlows(n *ast.CallExpr, info *types.Info, flow func(ast.Node, types.Type, types.Type, string)) {
 	id, ok := ast.Unparen(n.Fun).(*ast.Ident)
 	if !ok || len(n.Args) == 0 {
@@ -629,22 +623,11 @@ func builtinFlows(n *ast.CallExpr, info *types.Info, flow func(ast.Node, types.T
 		if !ok {
 			return
 		}
-		for _, a := range n.Args[1:] {
-			if n.Ellipsis.IsValid() {
-				if src, ok := coreType(info.TypeOf(a)).(*types.Slice); ok {
-					flow(a, src.Elem(), sl.Elem(), "an appended element")
-				}
-				continue
-			}
-			flow(a, info.TypeOf(a), sl.Elem(), "an appended element")
-		}
-	case "copy":
-		dst, ok := first.(*types.Slice)
-		if !ok || len(n.Args) != 2 {
+		if n.Ellipsis.IsValid() {
 			return
 		}
-		if src, ok := coreType(info.TypeOf(n.Args[1])).(*types.Slice); ok {
-			flow(n.Args[1], src.Elem(), dst.Elem(), "a copied element")
+		for _, a := range n.Args[1:] {
+			flow(a, info.TypeOf(a), sl.Elem(), "an appended element")
 		}
 	case "delete":
 		if m, ok := first.(*types.Map); ok && len(n.Args) == 2 {
@@ -1131,6 +1114,8 @@ func TestTheGuardCatchesEveryPhrasing(t *testing.T) {
 		{"a panic with a configuration", `import "crypto/tls"; func f(c *tls.Config) { panic(c) }`, "", rulePolicyFlow},
 		{"a map index keyed by a configuration", `import "crypto/tls"; func f(c *tls.Config, m map[any]int) int { return m[c] }`, "", rulePolicyFlow},
 		{"a comparison with an any", `import "crypto/tls"; func f(c *tls.Config, a any) bool { return c == a }`, "", rulePolicyFlow},
+		{"a comparison of an any with a configuration", `import "crypto/tls"; func f(c *tls.Config, a any) bool { return a != c }`, "", rulePolicyFlow},
+		{"a typed declaration of the blank identifier", `import "crypto/tls"; func f(c *tls.Config) { var _ any = c }`, "", rulePolicyFlow},
 		{"a switch case comparing with an any", `import "crypto/tls"; func f(c *tls.Config, a any) { switch a { case c: } }`, "", rulePolicyFlow},
 		{"a switch tag compared with an any", `import "crypto/tls"; func f(c *tls.Config, a any) { switch c { case a: } }`, "", rulePolicyFlow},
 		{"os.Setenv on GODEBUG", `import "os"; func f() { os.Setenv("GODEBUG", "tlsmlkem=0") }`, "", ruleGODEBUGEnv},
@@ -1190,6 +1175,7 @@ func TestTheGuardCatchesEveryPhrasing(t *testing.T) {
 
 		// What the gateway legitimately does.
 		{"a *tls.Config parameter", `import "crypto/tls"; func f(c *tls.Config) {}`, "internal/broker", ""},
+		{"a variadic of the configuration's own type", `import "crypto/tls"; func g(...*tls.Config) {}; func f(c *tls.Config, cs []*tls.Config) { g(c, c); g(cs...); _ = append(cs, cs...) }`, "internal/broker", ""},
 		{"comparing a client with nil", `import "net/http"; func f(c *http.Client) bool { return c != nil && c == c }`, "internal/provider", ""},
 		{"a copy between slices of configurations", `import "crypto/tls"; type l []*tls.Config; func f(d l, s []*tls.Config) { copy(d, s) }`, "internal/broker", ""},
 		{"a range over configurations", `import "crypto/tls"; func g(*tls.Config) {}; func f(cs []*tls.Config) { for _, c := range cs { g(c) }; var c *tls.Config; for _, c = range cs {}; _ = c }`, "internal/broker", ""},
