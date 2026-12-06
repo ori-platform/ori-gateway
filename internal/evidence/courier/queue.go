@@ -104,9 +104,10 @@ type QueueOptions struct {
 	// VersionedDevices are the devices that declare
 	// gateway-evidence-carriage/v1, whose device_id is held to the
 	// evidence-exchange/v2 routing domain. For every other device this queue
-	// checks only that device_id is present: configuration holds every
-	// configured device to the domain while evidence is enabled, so only a
-	// device removed from gateway.device_ids reaches that check. On the authority
+	// checks only that device_id is present. Configuration holds every
+	// configured device to the domain while evidence is enabled, so that
+	// check passes only a removed device's ID, or an ID refused next for
+	// naming a device other than the queued one. On the authority
 	// return store they are the configured devices whose lane carries an
 	// evidence disposition.
 	VersionedDevices []string
@@ -331,7 +332,8 @@ func openDurableQueue(opts QueueOptions, returnStore bool) (*DurableQueue, error
 // queue: within the evidence-exchange/v2 routing domain for a device that
 // declares gateway-evidence-carriage/v1, and present for any other.
 // Configuration holds every configured device to the domain while evidence
-// is enabled, so the second check is reached only for a removed device.
+// is enabled, so the second check passes only a removed device's ID, or an
+// ID refused next for naming a device other than the queued one.
 func (q *DurableQueue) RoutingDeviceID(device string) bool {
 	if q != nil && q.versioned[device] {
 		return validRoutingDeviceID(device)

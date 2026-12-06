@@ -32,11 +32,12 @@ var codes = map[string]bool{
 // an acknowledge success an acknowledgement. Beyond each member's form it
 // checks these consistency rules only: incidents in key order after the
 // request's, with next only on a full page and equal to the last; a members
-// page of exactly the length count and start give, its digests distinct, the
-// first at start 0 equal to first_digest and the last of the incident equal to
-// latest_digest, with next present exactly when more remain; first_digest
-// equal to latest_digest exactly when count is 1; and an acknowledgement by
-// uid 0 covering count.
+// page of exactly the length count and start give, its digests distinct
+// within the page, first_digest at index 0 only and latest_digest at index
+// count-1 only, with next present exactly when more remain and then equal to
+// start plus the page's length; first_digest equal to latest_digest exactly
+// when count is 1; last_refused_at_ms not below first_refused_at_ms; and an
+// acknowledgement by uid 0 covering count.
 func CheckAnswer(request, answer []byte) (ok bool, code string, err error) {
 	req, err := parseRequest(request)
 	if err != nil {
@@ -107,14 +108,15 @@ func checkResult(req request, raw json.RawMessage) error {
 		if err := array(result["members"], &members); err != nil || len(members) != min(MembersPageSize, max(0, entry.Count-req.start)) {
 			return ErrNotAnAnswer
 		}
-		// Members are the incident's distinct digests in archive order: the
-		// first is first_digest and the last is latest_digest.
+		// Members are the incident's distinct digests in archive order:
+		// first_digest is at index 0 only, and latest_digest at index
+		// count-1 only.
 		seen := make(map[string]bool, len(members))
 		for i, member := range members {
 			var digest string
 			if decodeString(member, &digest) != nil || !digestForm.MatchString(digest) || seen[digest] ||
-				(req.start == 0 && i == 0 && digest != entry.FirstDigest) ||
-				(req.start+i == entry.Count-1 && digest != entry.LatestDigest) {
+				(digest == entry.FirstDigest) != (req.start+i == 0) ||
+				(digest == entry.LatestDigest) != (req.start+i == entry.Count-1) {
 				return ErrNotAnAnswer
 			}
 			seen[digest] = true

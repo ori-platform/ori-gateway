@@ -63,6 +63,28 @@ func TestCheckAnswerReadsOnlyTheContractsForm(t *testing.T) {
 		}
 		return strings.Join(out, ",")
 	}
+	// pageWith is a full members page from start of an incident of 200,
+	// distinct filler digests but for the first at index 0, the latest at
+	// index 199, and c at index at.
+	pageWith := func(start, at int, c string) string {
+		out := []string{}
+		for i := start; i < min(start+MembersPageSize, 200); i++ {
+			switch {
+			case i == at:
+				out = append(out, `"`+digest(c)+`"`)
+			case i == 0:
+				out = append(out, `"`+digest("a")+`"`)
+			case i == 199:
+				out = append(out, `"`+digest("f")+`"`)
+			default:
+				out = append(out, fmt.Sprintf(`"sha256:%064x"`, 0x1000+i))
+			}
+		}
+		return strings.Join(out, ",")
+	}
+	if ok, _, err := CheckAnswer([]byte(`{"operation":"incident_members","incident":`+keyObj+`,"start":128}`), []byte(success(`{"incident":`+counted(200, digest("a"), digest("f"))+`,"members":[`+pageWith(128, -1, "")+`],"next":null}`))); err != nil || !ok {
+		t.Fatalf("a last page of 200: ok=%v err=%v", ok, err)
+	}
 	if ok, _, err := CheckAnswer([]byte(members), []byte(threeMembers(quoted("a", "b", "c")))); err != nil || !ok {
 		t.Fatalf("a three-member page: ok=%v err=%v", ok, err)
 	}
@@ -91,6 +113,10 @@ func TestCheckAnswerReadsOnlyTheContractsForm(t *testing.T) {
 		"members repeat a digest":        {members, threeMembers(quoted("a", "a", "c"))},
 		"first member not first_digest":  {members, threeMembers(quoted("b", "a", "c"))},
 		"last member not latest_digest":  {members, threeMembers(quoted("a", "c", "b"))},
+		"latest_digest early on a page":  {members, success(`{"incident":` + counted(200, digest("a"), digest("f")) + `,"members":[` + pageWith(0, 5, "f") + `],"next":128}`)},
+		"first_digest late on a page":    {`{"operation":"incident_members","incident":` + keyObj + `,"start":128}`, success(`{"incident":` + counted(200, digest("a"), digest("f")) + `,"members":[` + pageWith(128, 130, "a") + `],"next":null}`)},
+		"last refused before first":      {list, success(`{"incidents":[` + strings.Replace(counted(3, digest("a"), digest("c")), `"last_refused_at_ms":2`, `"last_refused_at_ms":0`, 1) + `],"next":null}`)},
+		"members next not start+len":     {members, success(`{"incident":` + three + `,"members":[` + quoted("a", "b") + `],"next":7}`)},
 		"ack covers fewer":               {ack, success(`{"incident":` + strings.Replace(acked, `"uid":0,"count":1}`, `"uid":0,"count":2}`, 1) + `}`)},
 		"code in another case":           {ack, refusal(`{"CODE":"stopping","detail":"x"}`)},
 		"code outside the list":          {ack, refusal(`{"code":"retry_later","detail":"x"}`)},
