@@ -506,6 +506,14 @@ func (q *DurableQueue) insertLocked(kind ArtifactType, payload []byte, id string
 		// Not queue_full: an unconfigured device holds no share to be full.
 		return QueuedArtifact{}, faults.ErrUnconfiguredDevice
 	}
+	if q.returnStore && kind == artifactEvidenceDisposition && q.configured != nil && !q.configured[device] {
+		// A removed device's disposition is kept under the declaration it was
+		// removed under; one with no record is gateway-api/v1, and recording
+		// that before the entry lets its return restage it.
+		if err := q.recordRemovedCarriageLocked(device); err != nil {
+			return QueuedArtifact{}, err
+		}
+	}
 	if !q.returnStore && q.coveredLocked(device, recordEpoch(payload)) {
 		// A stop covers it: it enters stopped custody directly and never
 		// becomes sendable, within the stopped-custody bounds alone.

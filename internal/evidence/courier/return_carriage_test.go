@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -340,6 +341,10 @@ func TestACarriageRecordIsChecked(t *testing.T) {
 		{"an unknown contract", func(t *testing.T, dir string) {
 			writePrivate(t, filepath.Join(dir, carriageRecordName(carriageDevice)), carriageVersioned+"\n")
 		}},
+		{"a digest name in upper case", func(t *testing.T, dir string) {
+			name := carriageRecordName(carriageDevice)
+			writePrivate(t, filepath.Join(dir, carriageRecordPrefix+strings.ToUpper(strings.TrimPrefix(name, carriageRecordPrefix))), carriageVersioned)
+		}},
 		{"a name that is not a digest", func(t *testing.T, dir string) {
 			writePrivate(t, filepath.Join(dir, carriageRecordPrefix+"site-a"), carriageVersioned)
 		}},
@@ -374,6 +379,60 @@ func TestACarriageRecordIsChecked(t *testing.T) {
 				t.Fatal("the return store opened")
 			}
 		})
+	}
+}
+
+// TestARemovedDevicesDispositionIsRestagedWhenItReturns holds a device with
+// no carriage record that is not configured when a disposition is staged for
+// it: the disposition is kept under gateway-api/v1, which is recorded, and
+// when the device returns declaring gateway-evidence-carriage/v1 it is
+// restaged after the entries already in its lane.
+func TestARemovedDevicesDispositionIsRestagedWhenItReturns(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "return")
+	names := map[string][]byte{
+		"r1": validReceiptBytes(carriageDevice, 1, 1), "d1": carriageDisposition(1), "r2": validReceiptBytes(carriageDevice, 2, 2),
+	}
+	removed, err := OpenDurableAuthoritySink(QueueOptions{Directory: dir, MaxItems: 10, MaxBytes: 1 << 20, Devices: []string{"site-b-edge-01"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"r1", "d1", "r2"} {
+		kind := AuthorityDeliveryReceipt
+		if name[0] == 'd' {
+			kind = AuthorityEvidenceDisposition
+		}
+		stageCarriage(t, removed, kind, names[name])
+	}
+	if !removed.KeepsIncompatible() {
+		t.Fatal("the removed device's disposition is not kept")
+	}
+	if raw, err := os.ReadFile(filepath.Join(dir, carriageRecordName(carriageDevice))); err != nil || string(raw) != carriageGatewayAPI {
+		t.Fatalf("record %q, %v; want %s", raw, err, carriageGatewayAPI)
+	}
+	sink := openCarriageSink(t, dir, true, 10, 1<<20)
+	if lane, kept := carriageOrder(t, sink, names); !slices.Equal(lane, []string{"r1", "r2", "d1"}) || len(kept) != 0 {
+		t.Fatalf("lane %v kept %v, want r1 r2 d1", lane, kept)
+	}
+}
+
+// TestAReturnStoreThatDoesNotOpenIsLeftAsFound holds the carriage records and
+// any restage to a store that opens: one refused for holding an outbound
+// artifact is left byte for byte as it was.
+func TestAReturnStoreThatDoesNotOpenIsLeftAsFound(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "return")
+	sink := openCarriageSink(t, dir, false, 10, 1<<20)
+	stageCarriage(t, sink, AuthorityEvidenceDisposition, carriageDisposition(1))
+	stageCarriage(t, sink, AuthorityDeliveryReceipt, validReceiptBytes(carriageDevice, 1, 1))
+	if _, err := sink.queue.enqueue(ArtifactCheckpoint, checkpointBytes(1)); err != nil {
+		t.Fatal(err)
+	}
+	before := snapshotDir(t, dir)
+	if _, err := OpenDurableAuthoritySink(QueueOptions{Directory: dir, MaxItems: 10, MaxBytes: 1 << 20,
+		Devices: []string{carriageDevice}, VersionedDevices: []string{carriageDevice}}); err == nil {
+		t.Fatal("a return store holding an outbound artifact opened")
+	}
+	if after := snapshotDir(t, dir); !maps.Equal(before, after) {
+		t.Fatalf("a store that did not open was changed:\nbefore %v\nafter  %v", before, after)
 	}
 }
 

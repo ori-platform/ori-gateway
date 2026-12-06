@@ -44,9 +44,6 @@ func OpenDurableAuthoritySink(opts QueueOptions) (*DurableAuthoritySink, error) 
 	if err != nil {
 		return nil, err
 	}
-	if err := queue.applyCarriage(); err != nil {
-		return nil, err
-	}
 	for _, id := range queue.order {
 		if record := queue.entries[id]; record.Type != artifactDeliveryReceipt && record.Type != artifactEpochConfirmation &&
 			record.Type != artifactCustodyAcknowledgement && record.Type != artifactEvidenceDisposition {
@@ -69,6 +66,11 @@ func OpenDurableAuthoritySink(opts QueueOptions) (*DurableAuthoritySink, error) 
 		if err := staged.record(recordDevice(record.Payload), newStagedKey(kind, record.Payload)); err != nil {
 			return nil, err
 		}
+	}
+	// The carriage records and any restage are written only once the store
+	// is known good, so a store that does not open is left as it was found.
+	if err := queue.applyCarriage(); err != nil {
+		return nil, err
 	}
 	return &DurableAuthoritySink{queue: queue, staged: staged}, nil
 }

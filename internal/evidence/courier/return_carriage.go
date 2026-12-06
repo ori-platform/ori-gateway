@@ -220,6 +220,22 @@ func (q *DurableQueue) resequenceLocked(id string, seq int64) error {
 	return nil
 }
 
+// recordRemovedCarriageLocked writes gateway-api/v1 as the carriage record of
+// device, which is not configured, when it has none: the declaration its
+// artifacts are already staged under. A record it has is left as it is. The
+// caller holds q.mu.
+func (q *DurableQueue) recordRemovedCarriageLocked(device string) error {
+	name := carriageRecordName(device)
+	if _, ok := q.carriage[name]; ok {
+		return nil
+	}
+	if err := q.writeFileAtomic(name, []byte(carriageGatewayAPI)); err != nil {
+		return err
+	}
+	q.carriage[name] = carriageGatewayAPI
+	return nil
+}
+
 // keepsIncompatible reports whether the store keeps an artifact outside every
 // lane, which return_path_incompatible reports.
 func (q *DurableQueue) keepsIncompatible() bool {
