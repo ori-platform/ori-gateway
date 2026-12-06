@@ -168,7 +168,7 @@ func (s *Store) reloadLocked() error {
 // probe writes and reads back the probe file.
 func (s *Store) probe() error {
 	path := filepath.Join(s.dir, probeName)
-	body := []byte(fmt.Sprintf("%d\n", s.now().UnixNano()))
+	body := fmt.Appendf(nil, "%d\n", s.now().UnixNano())
 	if err := writeSynced(path, body); err != nil {
 		return errStore
 	}
