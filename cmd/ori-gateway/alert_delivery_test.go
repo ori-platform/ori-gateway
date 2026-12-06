@@ -1,0 +1,234 @@
+// Copyright 2026 Ori Nexus Systems LTD
+// SPDX-License-Identifier: Apache-2.0
+
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/ori-platform/ori-gateway/internal/broker"
+	"github.com/ori-platform/ori-gateway/internal/config"
+	"github.com/ori-platform/ori-gateway/internal/specvectors"
+)
+
+const alertDevice = "site-a-edge-01"
+
+// alertRecord is the alert-delivery corpus's first carried record, for
+// alertDevice.
+func alertRecord(t *testing.T) []byte {
+	t.Helper()
+	raw, err := specvectors.Read("alert-delivery/vectors/alert-delivery-v1.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var corpus struct {
+		CarriageSequences []struct {
+			Events []struct {
+				TopicDevice string `json:"topic_device"`
+				Message     string `json:"message"`
+			} `json:"events"`
+		} `json:"carriage_sequences"`
+	}
+	if err := json.Unmarshal(raw, &corpus); err != nil {
+		t.Fatal(err)
+	}
+	event := corpus.CarriageSequences[0].Events[0]
+	if event.TopicDevice != alertDevice {
+		t.Fatalf("corpus record is for %s", event.TopicDevice)
+	}
+	return []byte(event.Message)
+}
+
+type alertHealth struct {
+	Gateway struct {
+		Status string `json:"status"`
+	} `json:"gateway"`
+	Nodes []struct {
+		DeviceID      string `json:"device_id"`
+		AlertDelivery struct {
+			QueuedCount       int              `json:"queued_count"`
+			OldestQueuedAgeMS *int64           `json:"oldest_queued_age_ms"`
+			StoreState        string           `json:"store_state"`
+			Refused           map[string]int64 `json:"refused"`
+		} `json:"alert_delivery"`
+	} `json:"nodes"`
+}
+
+func readAlertHealth(addr string) (alertHealth, bool) {
+	resp, err := http.Get("http://" + addr + "/health") //nolint:noctx
+	if err != nil {
+		return alertHealth{}, false
+	}
+	defer resp.Body.Close()
+	var health alertHealth
+	if json.NewDecoder(resp.Body).Decode(&health) != nil || len(health.Nodes) != 1 {
+		return alertHealth{}, false
+	}
+	return health, true
+}
+
+// awaitAlertHealth polls site health until ok holds of it.
+func awaitAlertHealth(t *testing.T, addr, what string, ok func(alertHealth) bool) alertHealth {
+	t.Helper()
+	deadline := time.Now().Add(eventBound)
+	for {
+		health, served := readAlertHealth(addr)
+		if served && ok(health) {
+			return health
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%s: site health %+v", what, health)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func alertConfig(t *testing.T, enabled bool) config.Config {
+	t.Helper()
+	cfg := validConfig()
+	cfg.Gateway.DeviceIDs = []string{alertDevice}
+	cfg.Gateway.StateDirectory = filepath.Join(t.TempDir(), "gateway-state")
+	cfg.SiteHealth = config.SiteHealthConfig{Enabled: true, ListenAddr: loopbackAddr(t)}
+	if enabled {
+		cfg.AlertDelivery = config.AlertDeliveryConfig{
+			Enabled: true, QueueDirectory: filepath.Join(t.TempDir(), "alert-delivery"), MaxRecordsPerDevice: 4,
+		}
+	}
+	return cfg
+}
+
+func runAlertGateway(t *testing.T, cfg config.Config) *fakeBroker {
+	t.Helper()
+	fb := newFakeBroker()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- runGateway(ctx, "gateway.yaml", baseDeps(t, cfg, fb, &fakeProvider{healthy: true}, newFakeHeartbeat()))
+	}()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(eventBound):
+			t.Error("gateway did not stop")
+		}
+	})
+	return fb
+}
+
+// TestAnAlertDeliveryRecordIsHeldAndAcknowledged drives a record through the
+// gateway's own subscription: it is committed to the queue directory,
+// acknowledged queued on the device's ack topic at QoS 1, not retained, and
+// reported in the node's site health.
+func TestAnAlertDeliveryRecordIsHeldAndAcknowledged(t *testing.T) {
+	cfg := alertConfig(t, true)
+	fb := runAlertGateway(t, cfg)
+	const topic = "ori/" + alertDevice + "/runtime/alert-delivery"
+	waitUntil(t, "the alert-delivery subscription", func() bool { return fb.handlerFor(topic) != nil })
+	fb.mu.Lock()
+	qos := fb.subscribeQoSByTopic[topic]
+	fb.mu.Unlock()
+	if qos != broker.QoSAlertDelivery {
+		t.Fatalf("subscribed at QoS %d", qos)
+	}
+	fb.handlerFor(topic)(topic, alertRecord(t))
+	var ack publishedMessage
+	waitUntil(t, "the custody acknowledgement", func() bool {
+		fb.mu.Lock()
+		defer fb.mu.Unlock()
+		for _, m := range fb.published {
+			if m.topic == topic+"/ack" {
+				ack = m
+				return true
+			}
+		}
+		return false
+	})
+	var members map[string]any
+	if err := json.Unmarshal(ack.payload, &members); err != nil {
+		t.Fatal(err)
+	}
+	if ack.qos != 1 || ack.retain || members["outcome"] != "queued" || members["reason"] != "" || members["device_id"] != alertDevice {
+		t.Fatalf("acknowledgement qos %d retained %v: %s", ack.qos, ack.retain, ack.payload)
+	}
+	entries, err := os.ReadDir(cfg.AlertDelivery.QueueDirectory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	records := 0
+	for _, e := range entries {
+		if strings.HasSuffix(e.Name(), ".record") {
+			records++
+		}
+	}
+	if records != 1 {
+		t.Fatalf("the queue directory holds %d records", records)
+	}
+	health := awaitAlertHealth(t, cfg.SiteHealth.ListenAddr, "the record held", func(h alertHealth) bool {
+		return h.Nodes[0].AlertDelivery.QueuedCount == 1
+	})
+	custody := health.Nodes[0].AlertDelivery
+	if custody.StoreState != "available" || custody.OldestQueuedAgeMS == nil || len(custody.Refused) != 6 {
+		t.Fatalf("custody %+v", custody)
+	}
+}
+
+// TestAnUnreadableCustodyStoreDegradesTheGateway: a store holding bytes that
+// are not the record their name says starts unavailable, and the gateway
+// reports itself degraded.
+func TestAnUnreadableCustodyStoreDegradesTheGateway(t *testing.T) {
+	cfg := alertConfig(t, true)
+	if err := os.MkdirAll(cfg.AlertDelivery.QueueDirectory, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cfg.AlertDelivery.QueueDirectory, strings.Repeat("0", 64)+".record"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runAlertGateway(t, cfg)
+	health := awaitAlertHealth(t, cfg.SiteHealth.ListenAddr, "an unavailable store", func(h alertHealth) bool {
+		return h.Nodes[0].AlertDelivery.StoreState == "unavailable"
+	})
+	if health.Gateway.Status != "degraded" {
+		t.Fatalf("gateway %s with its custody store unavailable", health.Gateway.Status)
+	}
+}
+
+// TestAQueueDirectoryItCannotTakeRefusesTheStart: a queue directory that is a
+// regular file refuses the start.
+func TestAQueueDirectoryItCannotTakeRefusesTheStart(t *testing.T) {
+	cfg := alertConfig(t, true)
+	if err := os.WriteFile(cfg.AlertDelivery.QueueDirectory, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := runGateway(context.Background(), "gateway.yaml", baseDeps(t, cfg, newFakeBroker(), &fakeProvider{healthy: true}, newFakeHeartbeat()))
+	if err == nil || !strings.Contains(err.Error(), "alert-delivery custody store") {
+		t.Fatalf("start = %v, want it refused at the custody store", err)
+	}
+}
+
+// TestDisabledAlertDeliveryTouchesNothing: with alert_delivery off, nothing
+// subscribes to the topic, and each node reads
+// disabled with every counted reason at zero.
+func TestDisabledAlertDeliveryTouchesNothing(t *testing.T) {
+	cfg := alertConfig(t, false)
+	fb := runAlertGateway(t, cfg)
+	health := awaitAlertHealth(t, cfg.SiteHealth.ListenAddr, "site health", func(alertHealth) bool { return true })
+	custody := health.Nodes[0].AlertDelivery
+	if custody.StoreState != "disabled" || custody.QueuedCount != 0 || custody.OldestQueuedAgeMS != nil || len(custody.Refused) != 6 {
+		t.Fatalf("disabled custody %+v", custody)
+	}
+	fb.mu.Lock()
+	defer fb.mu.Unlock()
+	for _, topic := range fb.subscribeTopics {
+		if strings.Contains(topic, "alert-delivery") {
+			t.Fatalf("subscribed %s with alert_delivery disabled", topic)
+		}
+	}
+}

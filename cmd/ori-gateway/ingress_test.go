@@ -87,6 +87,9 @@ func TestEverySubscriptionHasAPayloadMaximum(t *testing.T) {
 		Gemini:          config.ReportingGeminiConfig{APIKeyEnv: "GEMINI_API_KEY", Model: "gemini-2.5-flash"},
 		TierCEnrichment: config.TierCEnrichmentConfig{Enabled: true},
 	}
+	cfg.AlertDelivery = config.AlertDeliveryConfig{
+		Enabled: true, QueueDirectory: filepath.Join(t.TempDir(), "alert-delivery"), MaxRecordsPerDevice: 4,
+	}
 	cfg.SiteHealth = config.SiteHealthConfig{Enabled: true, ListenAddr: loopbackAddr(t)}
 
 	mainBroker, evidenceBroker := newFakeBroker(), newFakeBroker()

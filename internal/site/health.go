@@ -50,7 +50,26 @@ type SiteNode struct {
 	// that reads it may present it as protection, actuation availability or
 	// authority (gateway-api/v2 Site Health, The runtime posture record).
 	PostureRecord PostureRecord `json:"posture_record"`
+	// AlertDelivery is the gateway's custody of the node's alert-delivery/v1
+	// records. All of it is the gateway's assertion; it never changes the
+	// node's status (gateway-api/v2 Site Health, Alert-delivery custody).
+	AlertDelivery AlertDelivery `json:"alert_delivery"`
 }
+
+// AlertDelivery is one node's alert-delivery custody: the records held, the
+// oldest one's age on the gateway's clock (null when none is held), the store
+// state, and the refusals at checks 3, 4, 6 and 7 since the gateway started,
+// by reason.
+type AlertDelivery struct {
+	QueuedCount       int              `json:"queued_count"`
+	OldestQueuedAgeMS *int64           `json:"oldest_queued_age_ms"`
+	StoreState        string           `json:"store_state"`
+	Refused           map[string]int64 `json:"refused"`
+}
+
+// AlertDeliveryDisabled is a node's custody while alert_delivery.enabled is
+// false.
+const AlertDeliveryDisabled = "disabled"
 
 // PostureRecord mirrors posture.View for the projection.
 type PostureRecord struct {
@@ -272,6 +291,9 @@ type ProjectOptions struct {
 	// PostureRecords returns each configured device's posture record view.
 	// Nil, or a device it omits, reads unknown(no_pinned_key).
 	PostureRecords func() map[string]PostureRecord
+	// AlertDelivery returns each configured device's alert-delivery custody.
+	// Nil, or a device it omits, reads disabled with nothing held.
+	AlertDelivery func() map[string]AlertDelivery
 }
 
 // Viewer is the narrow interface for consumers of site health projections.
@@ -313,6 +335,17 @@ func (p *Projector) Project(now time.Time, gateway GatewayView) SiteHealth {
 		return noPinnedKey
 	}
 
+	var custody map[string]AlertDelivery
+	if p.opts.AlertDelivery != nil {
+		custody = p.opts.AlertDelivery()
+	}
+	custodyOf := func(deviceID string) AlertDelivery {
+		if view, ok := custody[deviceID]; ok {
+			return view
+		}
+		return AlertDelivery{StoreState: AlertDeliveryDisabled, Refused: map[string]int64{}}
+	}
+
 	nodes := make([]SiteNode, 0, len(p.opts.ExpectedDeviceIDs))
 	for _, deviceID := range p.opts.ExpectedDeviceIDs {
 		n, seen := observed[deviceID]
@@ -332,6 +365,7 @@ func (p *Projector) Project(now time.Time, gateway GatewayView) SiteHealth {
 				GatewayObserved: false,
 				Stale:           true,
 				PostureRecord:   postureOf(deviceID),
+				AlertDelivery:   custodyOf(deviceID),
 			})
 			continue
 		}
@@ -364,6 +398,7 @@ func (p *Projector) Project(now time.Time, gateway GatewayView) SiteHealth {
 			Posture:            n.Posture,
 			Evidence:           n.Evidence,
 			PostureRecord:      postureOf(deviceID),
+			AlertDelivery:      custodyOf(deviceID),
 		})
 	}
 
