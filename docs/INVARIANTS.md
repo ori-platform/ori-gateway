@@ -706,8 +706,9 @@ A configured device's declaration is its configuration's. A device not
 configured is staged as under the declaration it was removed under, which its
 carriage record holds: `.ori-evidence-carriage-<SHA-256 of its device_id>` in
 the return queue directory, holding exactly the contract, written atomically
-at open for every configured device whose record differs; a device with none is
-`gateway-api/v1`. A declaration changed to `gateway-evidence-carriage/v1`
+at open, once the store is known good, for every configured device whose
+record differs; a device with none is `gateway-api/v1`, which is recorded before
+a disposition is kept for it, so its return restages it. A declaration changed to `gateway-evidence-carriage/v1`
 restages the kept artifacts after the entries already in the lane, in arrival
 order: each record is rewritten under a new queue sequence, the last first,
 before the carriage record changes, so a start that stops part-way leaves
@@ -726,6 +727,8 @@ publisher and worker, with none pinned. Verified by
 `TestReturnPathSequencesAreReplayed`,
 `TestARestageGoesAfterTheEntriesAlreadyInTheLane`,
 `TestARestageCutShortKeepsArrivalOrder`,
+`TestARemovedDevicesDispositionIsRestagedWhenItReturns`,
+`TestAReturnStoreThatDoesNotOpenIsLeftAsFound`,
 `TestAKeptArtifactCountsTowardTheByteBound`,
 `TestAReturnStoreAboveItsBoundsDoesNotOpen`,
 `TestARestageAboveTheByteBoundWritesNothing`, `TestACarriageRecordIsChecked`,

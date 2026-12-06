@@ -334,7 +334,8 @@ staged. A device removed from `gateway.device_ids` keeps its kept artifacts and
 its paused lane; an artifact returned for it meanwhile joins the lane or is
 kept as the declaration it was removed under says. The return queue directory
 holds, for each configured device, the declaration it was last configured
-under: `.ori-evidence-carriage-<SHA-256 of the device_id>`, owner-only, holding
+under, and for a removed device with no record, `gateway-api/v1` once a
+disposition is kept for it: `.ori-evidence-carriage-<SHA-256 of the device_id>`, owner-only, holding
 exactly `gateway-api/v1` or `gateway-evidence-carriage/v1`. Never edit or move
 it: it is the only record of a removed device's declaration, and a record that
 holds anything else, or that is readable by anyone but its owner, stops the
@@ -342,7 +343,14 @@ gateway from starting. A gateway built before kept artifacts refuses to open a
 return queue directory that holds a carriage record. Moving the records out
 lets it open, but it then treats each kept disposition as a lane entry and
 sends it to a runtime that cannot receive it, so that device's lane stops at
-it; keep the records.
+it; keep the records. Every return queue directory gains its records at the
+first start of a release that keeps artifacts, so this applies to every
+upgraded site; moving the records out is harmless only where nothing is kept
+(`return_path_incompatible` clear). A device that declared
+`gateway-evidence-carriage/v1` under a release that wrote no records, and was
+removed in the same restart as the upgrade, has no record of that declaration:
+its dispositions already in its lane read as kept, and raise
+`return_path_incompatible`, until it is configured again.
 
 Kept artifacts and paused lanes count toward the return store's capacity,
 `max_items` records and `max_bytes` encoded bytes, as lane entries do, and are
@@ -352,8 +360,14 @@ off with `last_error` `runtime_sink_unavailable`, and is retried; other devices
 are unaffected. Space returns as runtimes acknowledge their lanes, or as kept
 artifacts are staged and acknowledged once their device is declared
 `gateway-evidence-carriage/v1`. A return store above its capacity, after
-`max_items` or `max_bytes` is lowered for example, still opens, delivers, and
-refuses new staging until it is below.
+`max_items` or `max_bytes` is lowered for example, does not open, and the
+gateway does not start. Restaging a device's kept artifacts, when it is
+declared `gateway-evidence-carriage/v1`, rewrites each under a new queue
+sequence, which can be a digit longer; a restage that would take the store
+above `max_bytes` writes nothing, and the gateway does not start. Raise
+`max_bytes`, or declare the device `gateway-api/v1` again, and restart. With
+several devices declared at once, those restaged before the refusal stay
+restaged.
 
 ### Stopped custody
 
