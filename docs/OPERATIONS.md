@@ -1359,7 +1359,8 @@ directory's parent, and goes on up, syncing each parent above, while the
 directory it just synced is a real directory (not a link) owned by the
 gateway's user, the only kind it could have created; a link or another
 owner ends the climb after its sync, and a mount root (a directory on another
-filesystem than its parent) ends it before its parent, so a read-only image
+filesystem than the directory that holds it, which for a parent that is a
+link is the link's target) ends it before its parent, so a read-only image
 below a mount is never synced; so levels a refused or
 interrupted start created are synced by the next one. A sync opens the
 directory read-only, so the gateway's user must be able to read, not only

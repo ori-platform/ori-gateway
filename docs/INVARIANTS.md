@@ -1210,14 +1210,17 @@ posture key is pinned (GW-25 keeps the posture store there) and is
 owned by `internal/gatewaystate` alone: private (0700, the gateway's user,
 never a symlink), the path to it synced on every open (its parent, and
 each parent above while the one below is a real directory the gateway's user
-owns, judged on the path as written; a mount root ends the climb before its
-parent), a sync that fails refusing the start
+owns, judged on the path as written; a mount root, a directory on another
+filesystem than the directory holding it (its parent resolved, so a link's
+target), ends the climb before its parent), a sync that fails refusing the
+start
 (`TestAPrivateDirectoryIsDurableInItsParent`,
 `TestTheClimbCoversEveryLevelTheGatewayOwns`,
 `TestARefusedStartIsRefusedAgain`,
 `TestAStateDirectoryUnderALinkedParentOpens`,
 `TestARootGatewayClimbsToTheRootAndStops`,
-`TestTheClimbStopsAtAMountRoot`), marked as the gateway's by a
+`TestTheClimbStopsAtAMountRoot`,
+`TestALinkIntoAnotherFilesystemIsNotAMountRoot`), marked as the gateway's by a
 marker written through a staged file, apart from evidence storage, and
 confers no authority. A directory
 without the marker is adopted only when it is empty but for the lock file and

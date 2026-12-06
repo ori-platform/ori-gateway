@@ -142,7 +142,8 @@ func syncAncestors(dir, label string) error {
 	}
 }
 
-// mountRoot reports whether level is on another filesystem than parent. Where
+// mountRoot reports whether level is on another filesystem than the directory
+// that holds it, parent resolved. Where
 // the filesystem cannot be read (no Stat_t), nothing is a mount root, so the
 // parent is still synced.
 func mountRoot(level, parent string) (bool, error) {
@@ -150,7 +151,9 @@ func mountRoot(level, parent string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	above, err := os.Lstat(parent)
+	// The parent as the kernel resolves it holds level's entry: through a
+	// link, its target.
+	above, err := os.Stat(parent)
 	if err != nil {
 		return false, err
 	}
