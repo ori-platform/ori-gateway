@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -73,7 +74,7 @@ func TestDialRefusesAMissingConfiguration(t *testing.T) {
 }
 
 // dialConnect is the broker's path: transportsec.Dial under ClientConfig.
-func dialConnect(ca transportsectest.CA) transportsectest.Connect {
+func dialConnect(ca transportsectest.CA) connectFunc {
 	return func(t testing.TB, addr string) (tls.ConnectionState, error) {
 		conn, err := transportsec.Dial(&net.Dialer{Timeout: 5 * time.Second}, addr, transportsec.ClientConfig(ca.Pool, "127.0.0.1"))
 		if err != nil {
@@ -86,7 +87,7 @@ func dialConnect(ca transportsectest.CA) transportsectest.Connect {
 
 // httpConnect is every HTTPS class's path: one NewHTTPClient, reused across
 // calls as each class reuses its own.
-func httpConnect(ca transportsectest.CA) transportsectest.Connect {
+func httpConnect(ca transportsectest.CA) connectFunc {
 	client := transportsec.NewHTTPClient(5*time.Second, ca.Pool)
 	return func(t testing.TB, addr string) (tls.ConnectionState, error) {
 		resp, err := client.Get("https://" + addr + "/")
@@ -105,7 +106,7 @@ func TestEveryClassOffersThePolicy(t *testing.T) {
 	ca := transportsectest.NewCA(t, "class CA")
 	for _, class := range []struct {
 		name    string
-		connect transportsectest.Connect
+		connect connectFunc
 	}{
 		{"gateway.broker", dialConnect(ca)},
 		{"gateway.evidence_courier", httpConnect(ca)},
@@ -121,3 +122,54 @@ func TestEveryClassOffersThePolicy(t *testing.T) {
 		})
 	}
 }
+
+func TestGODEBUGThatCanChangeThePolicyOrTrustIsRefused(t *testing.T) {
+	for _, tc := range []struct {
+		godebug string
+		key     string
+	}{
+		{"tlsmlkem=0", "tlsmlkem"},
+		{"tlssecpmlkem=0", "tlssecpmlkem"},
+		{"fips140=on", "fips140"},
+		{"fips140=only", "fips140"},
+		{"tlsrsakex=1", "tlsrsakex"},
+		{"tls3des=1", "tls3des"},
+		{"tls10server=1", "tls10server"},
+		{"tlsfoo=1", "tlsfoo"},
+		{"x509usefallbackroots=1", "x509usefallbackroots"},
+		{"x509sha1=1", "x509sha1"},
+		{"x509negativeserial=1", "x509negativeserial"},
+		{"x509foo=1", "x509foo"},
+		{"http2client=0,tlsmlkem=0", "tlsmlkem"},
+		{"tlsmlkem=", "tlsmlkem"},
+		{"tlsmlkem=a=b", "tlsmlkem"},
+		{"junk,x509sha1=1#bisect", "x509sha1"},
+	} {
+		err := transportsec.CheckGODEBUG(tc.godebug)
+		if err == nil || !strings.Contains(err.Error(), tc.key) {
+			t.Errorf("CheckGODEBUG(%q) = %v, want a refusal naming %s", tc.godebug, err, tc.key)
+			continue
+		}
+		if err := transportsec.CheckGODEBUG(tc.key + "=canary-7f3a"); err == nil || strings.Contains(err.Error(), "canary-7f3a") {
+			t.Errorf("CheckGODEBUG(%s=canary) = %v, want a refusal that never repeats the value", tc.key, err)
+		}
+	}
+	for _, godebug := range []string{
+		"",
+		"http2client=0",
+		"http2client=0,panicnil=1",
+		"tlsmlkem",          // no '=': names nothing
+		",,",                // empty entries
+		"tls",               // no '='
+		" tlsmlkem=0",       // the key is " tlsmlkem", which no setting has
+		"gotls=1,myx509=1",  // the prefix must begin the key
+		"=tlsmlkem",         // an empty key
+		"fips14=on,fips=on", // not fips140
+	} {
+		if err := transportsec.CheckGODEBUG(godebug); err != nil {
+			t.Errorf("CheckGODEBUG(%q) = %v, want no refusal", godebug, err)
+		}
+	}
+}
+
+type connectFunc = func(t testing.TB, addr string) (tls.ConnectionState, error)

@@ -21,8 +21,10 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -78,4 +80,30 @@ func Dial(dialer *net.Dialer, address string, config *tls.Config) (net.Conn, err
 		return nil, ErrNoConfig
 	}
 	return tls.DialWithDialer(dialer, "tcp", address, config)
+}
+
+// refusedGODEBUGPrefixes name the GODEBUG settings that change, in the
+// standard library, which groups, cipher suites or protocol versions a TLS
+// client offers, or how a certificate is verified.
+var refusedGODEBUGPrefixes = []string{"tls", "fips140", "x509"}
+
+// CheckGODEBUG refuses a GODEBUG value that names a setting beginning with
+// tls, fips140 or x509, whatever its value: the policy and the trust come
+// from the release and the configuration, never from the environment. The
+// value is read as the Go runtime reads it, comma-separated key=value
+// entries, and an entry with no '=' names nothing. The refusal names the
+// key, never its value.
+func CheckGODEBUG(godebug string) error {
+	for entry := range strings.SplitSeq(godebug, ",") {
+		key, _, ok := strings.Cut(entry, "=")
+		if !ok {
+			continue
+		}
+		for _, prefix := range refusedGODEBUGPrefixes {
+			if strings.HasPrefix(key, prefix) {
+				return fmt.Errorf("GODEBUG sets %s, which can change the TLS policy or certificate verification; unset it", key)
+			}
+		}
+	}
+	return nil
 }

@@ -11,6 +11,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/rsa"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -92,6 +93,31 @@ func (ca CA) Leaf(t testing.TB) tls.Certificate {
 	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
 }
 
+// LeafRSA issues an RSA server certificate for localhost and 127.0.0.1, for
+// a server whose only cipher suites use RSA key exchange.
+func (ca CA) LeafRSA(t testing.TB) tls.Certificate {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(time.Now().UnixNano()),
+		Subject:      pkix.Name{CommonName: "probe RSA server"},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		DNSNames:     []string{"localhost"},
+		IPAddresses:  []net.IP{net.ParseIP("127.0.0.1")},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, ca.Cert, &key.PublicKey, ca.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
+}
+
 // Profile is what a probe server accepts.
 type Profile struct {
 	Name string
@@ -99,9 +125,13 @@ type Profile struct {
 	Groups     []tls.CurveID
 	MinVersion uint16
 	MaxVersion uint16
-	// FailFirst refuses the first n handshakes once their ClientHello is
-	// recorded.
-	FailFirst int
+	// CipherSuites, when set, are the only TLS 1.2 suites the server takes.
+	CipherSuites []uint16
+	// RSA presents an RSA certificate in place of the P-256 one.
+	RSA bool
+	// FailAt refuses the handshakes of these numbers, counted from 1, once
+	// their ClientHello is recorded.
+	FailAt []int
 }
 
 var (
@@ -117,15 +147,36 @@ var (
 	P384Only = Profile{Name: "secp384r1 only", Groups: []tls.CurveID{tls.CurveP384}}
 	// TLS12P256 accepts only TLS 1.2 with secp256r1.
 	TLS12P256 = Profile{Name: "TLS 1.2 only, secp256r1", Groups: []tls.CurveID{tls.CurveP256}, MinVersion: tls.VersionTLS12, MaxVersion: tls.VersionTLS12}
+	// RSAKexOnly accepts only TLS 1.2 with a static-RSA key exchange.
+	RSAKexOnly = Profile{Name: "TLS 1.2 only, static RSA key exchange", MinVersion: tls.VersionTLS12, MaxVersion: tls.VersionTLS12,
+		CipherSuites: []uint16{tls.TLS_RSA_WITH_AES_128_GCM_SHA256}, RSA: true}
 	// HybridAndClassical accepts the hybrid and x25519, as a mainstream
 	// server does.
 	HybridAndClassical = Profile{Name: "hybrid and x25519", Groups: []tls.CurveID{tls.X25519MLKEM768, tls.X25519}}
 )
 
-// Recorder holds the ClientHellos a probe server saw.
+// Recorder holds what a probe server saw: each ClientHello's groups, and
+// the group of each TLS 1.3 handshake the server completed its own flight
+// of, whatever the client then made of it.
 type Recorder struct {
-	mu     sync.Mutex
-	hellos [][]tls.CurveID
+	mu       sync.Mutex
+	hellos   [][]tls.CurveID
+	selected []tls.CurveID
+}
+
+// Selected waits up to a second for the server to have selected n groups and
+// returns those it selected.
+func (r *Recorder) Selected(n int) []tls.CurveID {
+	deadline := time.Now().Add(time.Second)
+	for {
+		r.mu.Lock()
+		got := slices.Clone(r.selected)
+		r.mu.Unlock()
+		if len(got) >= n || time.Now().After(deadline) {
+			return got
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 }
 
 // Hellos returns the supported groups of each ClientHello, in order.
@@ -135,7 +186,7 @@ func (r *Recorder) Hellos() [][]tls.CurveID {
 	return slices.Clone(r.hellos)
 }
 
-// ErrRefusedByProfile is the server's refusal of a handshake under FailFirst.
+// ErrRefusedByProfile is the server's refusal of a handshake under FailAt.
 var ErrRefusedByProfile = errors.New("probe server refuses this handshake")
 
 // ServerConfig returns a server configuration presenting cert under p, and
@@ -146,6 +197,7 @@ func ServerConfig(cert tls.Certificate, p Profile) (*tls.Config, *Recorder) {
 	config := &tls.Config{
 		Certificates:     []tls.Certificate{cert},
 		CurvePreferences: slices.Clone(p.Groups),
+		CipherSuites:     slices.Clone(p.CipherSuites),
 		MinVersion:       p.MinVersion,
 		MaxVersion:       p.MaxVersion,
 	}
@@ -154,10 +206,20 @@ func ServerConfig(cert tls.Certificate, p Profile) (*tls.Config, *Recorder) {
 		rec.hellos = append(rec.hellos, slices.Clone(hello.SupportedCurves))
 		n := len(rec.hellos)
 		rec.mu.Unlock()
-		if n <= p.FailFirst {
+		if slices.Contains(p.FailAt, n) {
 			return nil, ErrRefusedByProfile
 		}
 		return nil, nil
+	}
+	// A TLS 1.3 server calls this once its own flight is sent, before it
+	// reads anything more from the client.
+	config.VerifyConnection = func(state tls.ConnectionState) error {
+		if state.Version == tls.VersionTLS13 {
+			rec.mu.Lock()
+			rec.selected = append(rec.selected, state.CurveID)
+			rec.mu.Unlock()
+		}
+		return nil
 	}
 	return config, rec
 }
@@ -189,6 +251,10 @@ const (
 	// DropHybrid closes every connection whose ClientHello offers
 	// X25519MLKEM768.
 	DropHybrid
+	// ServerPicksUnoffered relays the ClientHello unchanged and rewrites the
+	// group of the TLS 1.3 ServerHello's key_share to secp521r1, which the
+	// client never offered.
+	ServerPicksUnoffered
 )
 
 // Proxy is an active attacker between a client and a server.
@@ -302,6 +368,23 @@ func (p *Proxy) relay(client net.Conn, target string, mode ProxyMode) {
 	if _, err := server.Write(record); err != nil {
 		return
 	}
+	if mode == ServerPicksUnoffered {
+		reply, err := readRecord(server)
+		if err != nil {
+			p.fail(fmt.Errorf("read ServerHello record: %w", err))
+			return
+		}
+		if reply, err = rewriteServerGroup(reply, uint16(tls.CurveP521)); err != nil {
+			p.fail(err)
+			return
+		}
+		p.mu.Lock()
+		p.rewrites++
+		p.mu.Unlock()
+		if _, err := client.Write(reply); err != nil {
+			return
+		}
+	}
 	done := make(chan struct{}, 2)
 	go func() { _, _ = io.Copy(server, client); done <- struct{}{} }()
 	go func() { _, _ = io.Copy(client, server); done <- struct{}{} }()
@@ -309,6 +392,43 @@ func (p *Proxy) relay(client net.Conn, target string, mode ProxyMode) {
 	_ = client.Close()
 	_ = server.Close()
 	<-done
+}
+
+// rewriteServerGroup returns record, a ServerHello filling one record, with
+// its key_share group set to group. The key exchange data is left as it is:
+// the client must refuse the group before it reads the key.
+func rewriteServerGroup(record []byte, group uint16) ([]byte, error) {
+	out := slices.Clone(record)
+	body := out[5:]
+	if len(body) < 4 || body[0] != 2 {
+		return nil, errors.New("the record does not start with a ServerHello")
+	}
+	length := int(body[1])<<16 | int(body[2])<<8 | int(body[3])
+	if length != len(body)-4 {
+		return nil, errors.New("the ServerHello does not fill exactly one record")
+	}
+	msg := body[4:]
+	at := 2 + 32
+	if at >= len(msg) {
+		return nil, errors.New("short ServerHello")
+	}
+	at += 1 + int(msg[at]) + 2 + 1 // session id, cipher suite, compression
+	if at+2 > len(msg) || at+2+int(binary.BigEndian.Uint16(msg[at:])) != len(msg) {
+		return nil, errors.New("malformed ServerHello extensions")
+	}
+	for raw := msg[at+2:]; len(raw) >= 4; {
+		kind := binary.BigEndian.Uint16(raw)
+		size := int(binary.BigEndian.Uint16(raw[2:]))
+		if len(raw) < 4+size {
+			return nil, errors.New("truncated ServerHello extension")
+		}
+		if kind == extKeyShare && size >= 2 {
+			binary.BigEndian.PutUint16(raw[4:], group)
+			return out, nil
+		}
+		raw = raw[4+size:]
+	}
+	return nil, errors.New("the ServerHello has no key_share")
 }
 
 // readRecord reads one TLS record, header included.
@@ -471,57 +591,101 @@ func stripGroup(record []byte, group uint16) ([]byte, error) {
 	return append(out, newMsg...), nil
 }
 
-// Connect makes one handshake to addr (host:port) through a link class's real
-// connection path, with peer verification on, and returns the session the
-// client completed.
-type Connect func(t testing.TB, addr string) (tls.ConnectionState, error)
+// Host returns host:port from an https URL or an address.
+func Host(rawURL string) string {
+	host, _ := strings.CutPrefix(rawURL, "https://")
+	return host
+}
 
-// Host returns addr's host:port from an https URL or an address.
-func Host(t testing.TB, rawURL string) string {
-	t.Helper()
-	if host, ok := strings.CutPrefix(rawURL, "https://"); ok {
-		return host
+// Probe is a link class's real connection path.
+type Probe struct {
+	// Attempt makes one attempt through the path to addr (host:port) and
+	// returns the session the client completed, or its error. One Probe's
+	// attempts share whatever client the path keeps, as its retries do.
+	Attempt func(t testing.TB, addr string) (tls.ConnectionState, error)
+	// Verified is true when the path trusts the probe CA. A path that trusts
+	// only the platform store fails every handshake at the certificate
+	// check, so how far a handshake got is judged from that: in TLS 1.3 the
+	// certificate travels under keys from the negotiated group, so reaching
+	// its check shows the group was accepted, and the group is read from the
+	// server. In TLS 1.2 the certificate comes before the key exchange, so
+	// reaching it shows only that the version and offer were accepted.
+	Verified bool
+	// Handshakes is how many handshakes one attempt makes; zero means one.
+	Handshakes int
+}
+
+// ReachedCertificateCheck reports whether err is the client's refusal of
+// the server's certificate.
+func ReachedCertificateCheck(err error) bool {
+	var verification *tls.CertificateVerificationError
+	var authority x509.UnknownAuthorityError
+	return errors.As(err, &verification) || errors.As(err, &authority)
+}
+
+// RunOfferProbes runs RunProbes through a path that trusts ca.
+func RunOfferProbes(t *testing.T, ca CA, want []tls.CurveID, connect func(t testing.TB, addr string) (tls.ConnectionState, error)) {
+	RunProbes(t, ca, want, Probe{Attempt: connect, Verified: true})
+}
+
+// RunProbes runs transport-security/v1's offer-mode conformance probes
+// through probe. want is the release's offer. ca certifies the servers.
+func RunProbes(t *testing.T, ca CA, want []tls.CurveID, probe Probe) {
+	leaf, rsaLeaf := ca.Leaf(t), ca.LeafRSA(t)
+	per := max(probe.Handshakes, 1)
+	start := func(t *testing.T, p Profile) (string, *Recorder) {
+		cert := leaf
+		if p.RSA {
+			cert = rsaLeaf
+		}
+		url, rec := StartHTTPS(t, cert, p)
+		return Host(url), rec
 	}
-	return rawURL
-}
-
-// CaptureOffer starts a server that accepts the hybrid and x25519 under a
-// certificate from a CA no platform store holds, calls connect, and returns
-// the ClientHellos the server saw and connect's error. For a class whose
-// path trusts only the platform store, the error is the verification
-// failure: the offer is sent before any certificate is seen.
-func CaptureOffer(t testing.TB, connect func(addr string) error) ([][]tls.CurveID, error) {
-	t.Helper()
-	ca := NewCA(t, "unrelated probe CA")
-	url, rec := StartHTTPS(t, ca.Leaf(t), HybridAndClassical)
-	err := connect(Host(t, url))
-	return rec.Hellos(), err
-}
-
-// RunOfferProbes runs transport-security/v1's offer-mode conformance probes
-// through connect, whose path trusts ca. want is the release's offer.
-func RunOfferProbes(t *testing.T, ca CA, want []tls.CurveID, connect Connect) {
-	leaf := ca.Leaf(t)
+	// accepted fails unless the attempt's outcome shows the handshake
+	// accepted under version and group.
+	accepted := func(t *testing.T, state tls.ConnectionState, err error, rec *Recorder, version uint16, group tls.CurveID) {
+		t.Helper()
+		if probe.Verified {
+			if err != nil {
+				t.Fatalf("the handshake failed: %v", err)
+			}
+			if state.Version != version || state.CurveID != group {
+				t.Fatalf("negotiated version %#x group %v, want %#x %v", state.Version, state.CurveID, version, group)
+			}
+			return
+		}
+		if !ReachedCertificateCheck(err) {
+			t.Fatalf("the handshake stopped before the certificate check: %v", err)
+		}
+		if version == tls.VersionTLS13 {
+			if selected := rec.Selected(len(rec.Hellos())); len(selected) == 0 || selected[len(selected)-1] != group {
+				t.Fatalf("the server selected %v, want %v", selected, group)
+			}
+		}
+	}
+	// refused fails unless the attempt failed before any certificate check.
+	refused := func(t *testing.T, state tls.ConnectionState, err error) {
+		t.Helper()
+		if err == nil {
+			t.Fatalf("the handshake succeeded under %v", state.CurveID)
+		}
+		if ReachedCertificateCheck(err) {
+			t.Fatalf("the handshake got as far as the certificate check: %v", err)
+		}
+	}
 	succeeds := func(t *testing.T, p Profile, version uint16, group tls.CurveID) {
 		t.Helper()
-		url, rec := StartHTTPS(t, leaf, p)
-		state, err := connect(t, Host(t, url))
-		if err != nil {
-			t.Fatalf("handshake against a %s server failed: %v", p.Name, err)
-		}
-		if state.Version != version || state.CurveID != group {
-			t.Fatalf("negotiated version %#x group %v, want %#x %v", state.Version, state.CurveID, version, group)
-		}
-		assertOffers(t, rec.Hellos(), want, 1)
+		addr, rec := start(t, p)
+		state, err := probe.Attempt(t, addr)
+		accepted(t, state, err, rec, version, group)
+		assertOffers(t, rec.Hellos(), want, per)
 	}
-	refused := func(t *testing.T, p Profile) {
+	refusedBy := func(t *testing.T, p Profile) {
 		t.Helper()
-		url, rec := StartHTTPS(t, leaf, p)
-		state, err := connect(t, Host(t, url))
-		if err == nil {
-			t.Fatalf("handshake against a %s server succeeded with group %v", p.Name, state.CurveID)
-		}
-		assertOffers(t, rec.Hellos(), want, 1)
+		addr, rec := start(t, p)
+		state, err := probe.Attempt(t, addr)
+		refused(t, state, err)
+		assertOffers(t, rec.Hellos(), want, per)
 	}
 
 	t.Run("the offer is exactly the policy, hybrid first", func(t *testing.T) {
@@ -540,67 +704,76 @@ func RunOfferProbes(t *testing.T, ca CA, want []tls.CurveID, connect Connect) {
 		succeeds(t, TLS12P256, tls.VersionTLS12, tls.CurveP256)
 	})
 	t.Run("a secp521r1-only server is refused", func(t *testing.T) {
-		refused(t, P521Only)
+		refusedBy(t, P521Only)
 	})
 	t.Run("a secp384r1-only server is refused", func(t *testing.T) {
-		refused(t, P384Only)
+		refusedBy(t, P384Only)
+	})
+	t.Run("a static-RSA key exchange server is refused", func(t *testing.T) {
+		refusedBy(t, RSAKexOnly)
 	})
 	t.Run("the attacker's relay is transparent when it rewrites nothing", func(t *testing.T) {
-		url, _ := StartHTTPS(t, leaf, HybridAndClassical)
-		proxy := StartProxy(t, Host(t, url), PassThrough)
-		state, err := connect(t, proxy.Addr)
-		if err != nil || state.CurveID != tls.X25519MLKEM768 {
-			t.Fatalf("through a pass-through relay: group %v, error %v", state.CurveID, err)
-		}
+		addr, rec := start(t, HybridAndClassical)
+		proxy := StartProxy(t, addr, PassThrough)
+		state, err := probe.Attempt(t, proxy.Addr)
+		accepted(t, state, err, rec, tls.VersionTLS13, tls.X25519MLKEM768)
 	})
 	t.Run("an attacker that strips the hybrid from the ClientHello is refused", func(t *testing.T) {
-		url, rec := StartHTTPS(t, leaf, HybridAndClassical)
-		proxy := StartProxy(t, Host(t, url), StripHybrid)
-		state, err := connect(t, proxy.Addr)
-		if err == nil {
-			t.Fatalf("a ClientHello stripped of the hybrid yielded a session under %v", state.CurveID)
-		}
+		addr, rec := start(t, HybridAndClassical)
+		proxy := StartProxy(t, addr, StripHybrid)
+		state, err := probe.Attempt(t, proxy.Addr)
+		refused(t, state, err)
 		if errs := proxy.Errors(); len(errs) != 0 {
 			t.Fatalf("the attacker failed on its own: %v", errs)
 		}
 		if proxy.Rewrites() == 0 {
 			t.Fatal("the attacker rewrote no ClientHello")
 		}
-		assertOffers(t, proxy.Offered(), want, 1)
+		assertOffers(t, proxy.Offered(), want, per)
 		// The server saw the rewritten offer, so the refusal is the
 		// transcript's, not a relay fault.
 		stripped := slices.DeleteFunc(slices.Clone(want), func(g tls.CurveID) bool { return g == tls.X25519MLKEM768 })
-		hellos := rec.Hellos()
-		if len(hellos) != 1 || !slices.Equal(hellos[0], stripped) {
-			t.Fatalf("the server saw %v, want the offer without the hybrid", hellos)
-		}
+		assertOffers(t, rec.Hellos(), stripped, per)
 	})
 	t.Run("an attacker that drops every hybrid offer never yields a session", func(t *testing.T) {
-		url, rec := StartHTTPS(t, leaf, HybridAndClassical)
-		proxy := StartProxy(t, Host(t, url), DropHybrid)
+		addr, rec := start(t, HybridAndClassical)
+		proxy := StartProxy(t, addr, DropHybrid)
 		const attempts = 3
-		for i := range attempts {
-			if state, err := connect(t, proxy.Addr); err == nil {
-				t.Fatalf("attempt %d yielded a session under %v", i+1, state.CurveID)
-			}
+		for range attempts {
+			state, err := probe.Attempt(t, proxy.Addr)
+			refused(t, state, err)
 		}
-		assertOffers(t, proxy.Offered(), want, attempts)
+		assertOffers(t, proxy.Offered(), want, attempts*per)
 		if hellos := rec.Hellos(); len(hellos) != 0 {
 			t.Fatalf("a ClientHello reached the server past the attacker: %v", hellos)
 		}
 	})
+	t.Run("a server that selects a group never offered is refused", func(t *testing.T) {
+		addr, _ := start(t, HybridAndClassical)
+		proxy := StartProxy(t, addr, ServerPicksUnoffered)
+		state, err := probe.Attempt(t, proxy.Addr)
+		refused(t, state, err)
+		if errs := proxy.Errors(); len(errs) != 0 || proxy.Rewrites() == 0 {
+			t.Fatalf("the attacker rewrote %d ServerHellos, errors %v", proxy.Rewrites(), proxy.Errors())
+		}
+		// crypto/tls refuses the group in processServerHello, before any key
+		// is derived, so the cause is the group and not the transcript.
+		if !strings.Contains(err.Error(), "server selected unsupported group") {
+			t.Fatalf("refused for another reason: %v", err)
+		}
+	})
 	t.Run("a retry after a failed handshake makes the same offer", func(t *testing.T) {
 		p := HybridAndClassical
-		p.Name, p.FailFirst = "first-handshake-refusing", 1
-		url, rec := StartHTTPS(t, leaf, p)
-		if _, err := connect(t, Host(t, url)); err == nil {
-			t.Fatal("the server's refusal of the first handshake did not fail it")
+		p.Name = "first-attempt-refusing"
+		for n := 1; n <= per; n++ {
+			p.FailAt = append(p.FailAt, n)
 		}
-		state, err := connect(t, Host(t, url))
-		if err != nil || state.CurveID != tls.X25519MLKEM768 {
-			t.Fatalf("the retry: group %v, error %v", state.CurveID, err)
-		}
-		assertOffers(t, rec.Hellos(), want, 2)
+		addr, rec := start(t, p)
+		state, err := probe.Attempt(t, addr)
+		refused(t, state, err)
+		state, err = probe.Attempt(t, addr)
+		accepted(t, state, err, rec, tls.VersionTLS13, tls.X25519MLKEM768)
+		assertOffers(t, rec.Hellos(), want, 2*per)
 	})
 }
 
@@ -616,25 +789,4 @@ func assertOffers(t testing.TB, hellos [][]tls.CurveID, want []tls.CurveID, n in
 			t.Fatalf("ClientHello %d offered %v, want exactly %v", i+1, groups, want)
 		}
 	}
-}
-
-// AssertCapturedOffer fails unless CaptureOffer saw a ClientHello, each one
-// offering exactly the release's groups, and the client refused the
-// server's certificate, which no trust it holds certifies.
-func AssertCapturedOffer(t testing.TB, hellos [][]tls.CurveID, err error) {
-	t.Helper()
-	AssertOffered(t, hellos)
-	if err == nil || !strings.Contains(err.Error(), "certificate") {
-		t.Fatalf("the client did not refuse an unknown CA: %v", err)
-	}
-}
-
-// AssertOffered fails unless there is a ClientHello and each offered exactly
-// the release's groups, in order.
-func AssertOffered(t testing.TB, hellos [][]tls.CurveID) {
-	t.Helper()
-	if len(hellos) == 0 {
-		t.Fatal("the server saw no ClientHello")
-	}
-	assertOffers(t, hellos, []tls.CurveID{tls.X25519MLKEM768, tls.X25519, tls.CurveP256}, len(hellos))
 }

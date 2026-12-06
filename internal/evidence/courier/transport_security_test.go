@@ -38,7 +38,8 @@ func TestTheChannelMakesTheReleaseOffer(t *testing.T) {
 }
 
 // TestTheChannelWithoutABundleMakesTheReleaseOffer: with no bundle the
-// channel trusts the platform store, and still offers exactly the policy.
+// channel trusts the platform store alone, so the probes are judged up to
+// its certificate check.
 func TestTheChannelWithoutABundleMakesTheReleaseOffer(t *testing.T) {
 	channel, err := NewHTTPChannel(HTTPChannelOptions{
 		Endpoint: "https://127.0.0.1:1" + ingestPath,
@@ -48,12 +49,15 @@ func TestTheChannelWithoutABundleMakesTheReleaseOffer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	hellos, err := transportsectest.CaptureOffer(t, func(addr string) error {
-		resp, err := channel.client.Get("https://" + addr + ingestPath)
-		if err == nil {
+	release := []tls.CurveID{tls.X25519MLKEM768, tls.X25519, tls.CurveP256}
+	transportsectest.RunProbes(t, transportsectest.NewCA(t, "unrelated CA"), release, transportsectest.Probe{
+		Attempt: func(t testing.TB, addr string) (tls.ConnectionState, error) {
+			resp, err := channel.client.Get("https://" + addr + ingestPath)
+			if err != nil {
+				return tls.ConnectionState{}, err
+			}
 			resp.Body.Close()
-		}
-		return err
+			return *resp.TLS, nil
+		},
 	})
-	transportsectest.AssertCapturedOffer(t, hellos, err)
 }

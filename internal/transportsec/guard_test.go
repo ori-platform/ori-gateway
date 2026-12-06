@@ -4,22 +4,121 @@
 package transportsec_test
 
 import (
+	"bufio"
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"go/ast"
+	"go/constant"
+	"go/importer"
 	"go/parser"
 	"go/token"
+	"go/types"
+	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 )
 
 const (
-	helperDir = "internal/transportsec"
-	kitImport = "github.com/ori-platform/ori-gateway/internal/transportsec/transportsectest"
+	modulePath = "github.com/ori-platform/ori-gateway"
+	helperDir  = "internal/transportsec"
+	kitImport  = modulePath + "/internal/transportsec/transportsectest"
 )
+
+// The guard's rules. Each finding names the rule it broke.
+const (
+	ruleTLSName         = "tls-name"         // crypto/tls named other than as *tls.Config
+	ruleHTTPName        = "http-name"        // the default client or transport, a request helper, http.Transport, an http.Client value
+	ruleTLSServer       = "tls-server"       // ServeTLS or ListenAndServeTLS, called or as a value
+	rulePolicyAssign    = "policy-assign"    // an assignment to a field named for the policy, on any type
+	ruleImport          = "import"           // a network-capable or external import that is not reviewed
+	ruleReflect         = "reflect"          // reflect or unsafe outside the reviewed files
+	ruleKit             = "kit"              // the probe kit imported by non-test code
+	ruleTLSField        = "tls-field"        // a field of tls.Config or http.Transport, or http.Client.Transport, read or written
+	ruleConfigOverwrite = "config-overwrite" // *x = … where x is a *tls.Config
+	ruleGODEBUGEnv      = "godebug-env"      // the environment changed where GODEBUG may be the variable
+	ruleGODEBUGDirect   = "godebug-directive"
+	ruleGODEBUGModule   = "godebug-gomod"
+)
+
+// outOfReach is what this guard cannot see, named in every failure.
+const outOfReach = `out of reach of this guard: files not built for this platform are checked
+syntactically only; a child process's environment; assembly; a modified
+toolchain, GOEXPERIMENT at build time, or a patched binary, which are release
+questions`
+
+// reviewedImports are the network-capable standard-library packages (net,
+// net/..., crypto/tls) and the modules outside the standard library that
+// each production package may import, with the reason it may. Outside
+// internal/transportsec, any other such import fails until it is reviewed
+// here. The module's own packages need no entry.
+var reviewedImports = map[string]map[string]string{
+	"cmd/ori-gateway": {
+		"crypto/tls":                 "names *tls.Config for the broker connection that transportsec builds",
+		"golang.org/x/sync/errgroup": "supervises the run's goroutines; no I/O",
+	},
+	"internal/broker": {
+		"crypto/tls":                          "names *tls.Config in the broker options",
+		"github.com/eclipse/paho.mqtt.golang": "the MQTT client; every connection is dialled by dialDirect through transportsec.Dial",
+		"net":                                 "dialDirect's TCP dialer",
+		"net/url":                             "the broker endpoint",
+	},
+	"internal/config": {
+		"gopkg.in/yaml.v3": "parses the configuration file",
+		"net":              "parses broker hosts and listen addresses; dials nothing",
+		"net/netip":        "parses addresses and prefixes",
+		"net/url":          "parses configured URLs",
+	},
+	"internal/contracts":        {"github.com/ori-platform/ori-canonicaljson": "canonical JSON; no I/O"},
+	"internal/evidence/custody": {"github.com/ori-platform/ori-canonicaljson": "canonical JSON; no I/O"},
+	"internal/evidence/courier": {
+		"github.com/ori-platform/ori-canonicaljson": "canonical JSON; no I/O",
+		"net/http": "the evidence channel, over transportsec.NewHTTPClient or an injected client",
+		"net/url":  "the ingest endpoint",
+	},
+	"internal/evidence/refusal": {"net/http": "status codes only"},
+	"internal/exportseal":       {"github.com/ori-platform/ori-canonicaljson": "canonical JSON; no I/O"},
+	"internal/mochitest": {
+		"github.com/mochi-mqtt/server/v2":           "an in-process broker that only tests start",
+		"github.com/mochi-mqtt/server/v2/listeners": "an in-process broker that only tests start",
+	},
+	"internal/mqttauth": {"github.com/ori-platform/ori-canonicaljson": "canonical JSON; no I/O"},
+	"internal/posture":  {"github.com/ori-platform/ori-canonicaljson": "canonical JSON; no I/O"},
+	"internal/provider": {
+		"net/http": "the reasoning providers, over transportsec.NewHTTPClient or an injected client",
+		"net/url":  "provider endpoints",
+	},
+	"internal/reporting": {
+		"net/http": "report generation and delivery, over transportsec.NewHTTPClient or an injected client",
+		"net/url":  "report endpoints",
+	},
+	"internal/runtimeclient": {"github.com/ori-platform/ori-canonicaljson": "canonical JSON; no I/O"},
+	"internal/site": {
+		"net":      "the loopback health listener",
+		"net/http": "the plain-HTTP health server",
+	},
+	"internal/webhookbridge": {
+		"net":       "the plain-HTTP bridge listener and source addresses",
+		"net/http":  "the bridge server, and its forward over transportsec.NewHTTPClient or an injected client",
+		"net/netip": "provider source prefixes",
+		"net/url":   "the forward target",
+	},
+}
+
+// reviewedReflect are the production files that may import reflect or
+// unsafe, with the reason.
+var reviewedReflect = map[string]map[string]string{
+	"internal/evidence/courier/routing.go":          {"reflect": "reads the JSON member names of a decode target's type"},
+	"internal/evidence/courier/return_publisher.go": {"reflect": "derives the member names of an acknowledgement type"},
+	"internal/contracts/membertest/membertest.go":   {"reflect": "walks a payload type's members for tests"},
+}
 
 // forbiddenHTTP are the net/http names that reach the library's default
 // client or transport, build a transport, or serve TLS.
@@ -35,51 +134,73 @@ var forbiddenHTTP = map[string]string{
 	"ServeTLS":          "the gateway terminates no TLS",
 }
 
-// policyFields are the fields that carry a TLS client's groups, versions or
+// policyFields are the field names that carry a TLS client's policy or
 // transport. Outside transportsec nothing assigns to a field of these names,
-// on any type.
+// on any type; the type-aware rule covers every other use.
 var policyFields = map[string]bool{
 	"CurvePreferences": true,
+	"CipherSuites":     true,
 	"MinVersion":       true,
 	"MaxVersion":       true,
 	"TLSClientConfig":  true,
 	"Transport":        true,
 }
 
-// checkFile returns every way file builds or changes TLS outside the
-// transport policy. Outside transportsec, crypto/tls may be named only as the
-// pointer type *tls.Config; net/http's client only as *http.Client; nothing
-// names the default client or transport, the package-level request helpers,
-// http.Transport or a TLS server; nothing assigns a policy field; and only
-// tests import the probe kit.
-func checkFile(fset *token.FileSet, file *ast.File) []string {
-	var found []string
-	report := func(node ast.Node, format string, args ...any) {
-		pos := fset.Position(node.Pos())
-		found = append(found, pos.String()+": "+fmt.Sprintf(format, args...))
+type finding struct {
+	rule string
+	msg  string
+}
+
+func (f finding) String() string { return f.msg + " [" + f.rule + "]" }
+
+// needsReview reports whether importing path needs a reviewed entry.
+func needsReview(path string) bool {
+	if path == "C" || path == "crypto/tls" || path == "net" || strings.HasPrefix(path, "net/") {
+		return true
+	}
+	first, _, _ := strings.Cut(path, "/")
+	return strings.Contains(first, ".") && path != modulePath && !strings.HasPrefix(path, modulePath+"/")
+}
+
+// checkSyntax applies the syntactic rules to file, a non-test file of the
+// package in dir (module-relative) at rel.
+func checkSyntax(fset *token.FileSet, file *ast.File, dir, rel string) []finding {
+	var found []finding
+	report := func(node ast.Node, rule, format string, args ...any) {
+		found = append(found, finding{rule, fset.Position(node.Pos()).String() + ": " + fmt.Sprintf(format, args...)})
 	}
 	tlsNames, httpNames := map[string]bool{}, map[string]bool{}
 	for _, spec := range file.Imports {
 		path, _ := strconv.Unquote(spec.Path.Value)
 		if path == kitImport {
-			report(spec, "imports the probe kit, which only tests import")
+			report(spec, ruleKit, "imports the probe kit, which only tests import")
 		}
-		if path != "crypto/tls" && path != "net/http" {
-			continue
+		if path == "reflect" || path == "unsafe" {
+			if reviewedReflect[rel][path] == "" {
+				report(spec, ruleReflect, "imports %s, which is not reviewed for this file", path)
+			}
+		}
+		if needsReview(path) && reviewedImports[dir][path] == "" {
+			report(spec, ruleImport, "imports %s, which is not reviewed for %s", path, dir)
 		}
 		name := filepath.Base(path)
 		if spec.Name != nil {
 			name = spec.Name.Name
 		}
-		switch name {
-		case ".":
-			report(spec, "dot-imports %s", path)
-		case "_":
-		default:
-			if path == "crypto/tls" {
-				tlsNames[name] = true
-			} else {
-				httpNames[name] = true
+		if name == "." && (path == "crypto/tls" || path == "net/http") {
+			report(spec, ruleImport, "dot-imports %s", path)
+		}
+		switch path {
+		case "crypto/tls":
+			tlsNames[name] = true
+		case "net/http":
+			httpNames[name] = true
+		}
+	}
+	for _, group := range file.Comments {
+		for _, comment := range group.List {
+			if strings.HasPrefix(comment.Text, "//go:debug") {
+				report(comment, ruleGODEBUGDirect, "sets a //go:debug default")
 			}
 		}
 	}
@@ -89,13 +210,16 @@ func checkFile(fset *token.FileSet, file *ast.File) []string {
 			stack = stack[:len(stack)-1]
 			return true
 		}
-		parent := ast.Node(nil)
+		var parent ast.Node
 		if len(stack) > 0 {
 			parent = stack[len(stack)-1]
 		}
 		stack = append(stack, node)
 		switch n := node.(type) {
 		case *ast.SelectorExpr:
+			if n.Sel.Name == "ListenAndServeTLS" || n.Sel.Name == "ServeTLS" {
+				report(n, ruleTLSServer, "names %s: the gateway terminates no TLS", n.Sel.Name)
+			}
 			pkg, ok := n.X.(*ast.Ident)
 			if !ok || pkg.Obj != nil {
 				break
@@ -105,24 +229,24 @@ func checkFile(fset *token.FileSet, file *ast.File) []string {
 			switch {
 			case tlsNames[pkg.Name]:
 				if n.Sel.Name != "Config" || !pointerType {
-					report(n, "names crypto/tls.%s; only *tls.Config may be named outside transportsec", n.Sel.Name)
+					report(n, ruleTLSName, "names crypto/tls.%s; only *tls.Config may be named outside transportsec", n.Sel.Name)
 				}
 			case httpNames[pkg.Name]:
 				if why, bad := forbiddenHTTP[n.Sel.Name]; bad {
-					report(n, "names net/http.%s: %s", n.Sel.Name, why)
+					report(n, ruleHTTPName, "names net/http.%s: %s", n.Sel.Name, why)
 				} else if n.Sel.Name == "Client" && !pointerType {
-					report(n, "builds an http.Client; transportsec.NewHTTPClient builds every client")
+					report(n, ruleHTTPName, "builds an http.Client; transportsec.NewHTTPClient builds every client")
 				}
-			}
-		case *ast.CallExpr:
-			if sel, ok := n.Fun.(*ast.SelectorExpr); ok && (sel.Sel.Name == "ListenAndServeTLS" || sel.Sel.Name == "ServeTLS") {
-				report(n, "calls %s: the gateway terminates no TLS", sel.Sel.Name)
 			}
 		case *ast.AssignStmt:
 			for _, lhs := range n.Lhs {
 				if field := assignedField(lhs); policyFields[field] {
-					report(lhs, "assigns %s, which only transportsec sets", field)
+					report(lhs, rulePolicyAssign, "assigns %s, which only transportsec sets", field)
 				}
+			}
+		case *ast.IncDecStmt:
+			if field := assignedField(n.X); policyFields[field] {
+				report(n, rulePolicyAssign, "changes %s, which only transportsec sets", field)
 			}
 		}
 		return true
@@ -149,17 +273,191 @@ func assignedField(expr ast.Expr) string {
 	}
 }
 
-// TestEveryTLSClientTakesThePolicy holds gateway-config/v2's "the gateway
-// sets its groups on every connection it makes" over every non-test Go file
-// of the module: TLS is configured, and HTTP clients and transports are
-// built, only through transportsec.
-func TestEveryTLSClientTakesThePolicy(t *testing.T) {
+// typeRules holds the objects the type-aware rules refuse.
+type typeRules struct {
+	fields    map[*types.Var]string
+	configPtr types.Type
+	envFuncs  map[*types.Func]bool
+}
+
+func newTypeRules(imp types.Importer) (typeRules, error) {
+	rules := typeRules{fields: map[*types.Var]string{}, envFuncs: map[*types.Func]bool{}}
+	tlsPkg, err := imp.Import("crypto/tls")
+	if err != nil {
+		return rules, err
+	}
+	httpPkg, err := imp.Import("net/http")
+	if err != nil {
+		return rules, err
+	}
+	config := tlsPkg.Scope().Lookup("Config").Type()
+	rules.configPtr = types.NewPointer(config)
+	addFields := func(named types.Type, prefix string, only string) {
+		for f := range named.Underlying().(*types.Struct).Fields() {
+			if only == "" || f.Name() == only {
+				rules.fields[f] = prefix + "." + f.Name()
+			}
+		}
+	}
+	addFields(config, "tls.Config", "")
+	addFields(httpPkg.Scope().Lookup("Transport").Type(), "http.Transport", "")
+	addFields(httpPkg.Scope().Lookup("Client").Type(), "http.Client", "Transport")
+	for _, path := range []string{"os", "syscall"} {
+		pkg, err := imp.Import(path)
+		if err != nil {
+			return rules, err
+		}
+		for _, name := range []string{"Setenv", "Unsetenv", "Clearenv"} {
+			if fn, ok := pkg.Scope().Lookup(name).(*types.Func); ok {
+				rules.envFuncs[fn] = true
+			}
+		}
+	}
+	return rules, nil
+}
+
+// checkTyped applies the type-aware rules to one type-checked package.
+func (rules typeRules) checkTyped(fset *token.FileSet, files []*ast.File, info *types.Info) []finding {
+	var found []finding
+	report := func(node ast.Node, rule, format string, args ...any) {
+		found = append(found, finding{rule, fset.Position(node.Pos()).String() + ": " + fmt.Sprintf(format, args...)})
+	}
+	for _, file := range files {
+		calls := map[ast.Expr]*ast.CallExpr{}
+		ast.Inspect(file, func(node ast.Node) bool {
+			switch n := node.(type) {
+			case *ast.CallExpr:
+				calls[ast.Unparen(n.Fun)] = n
+			case *ast.AssignStmt:
+				for _, lhs := range n.Lhs {
+					if star, ok := ast.Unparen(lhs).(*ast.StarExpr); ok && types.Identical(info.TypeOf(star.X), rules.configPtr) {
+						report(lhs, ruleConfigOverwrite, "overwrites a *tls.Config, which only transportsec builds")
+					}
+				}
+			case *ast.Ident:
+				obj := info.Uses[n]
+				if v, ok := obj.(*types.Var); ok && v.IsField() {
+					if name := rules.fields[v]; name != "" {
+						report(n, ruleTLSField, "uses %s, which only transportsec reads or sets", name)
+					}
+				}
+			}
+			return true
+		})
+		ast.Inspect(file, func(node ast.Node) bool {
+			var ident *ast.Ident
+			var expr ast.Expr
+			switch n := node.(type) {
+			case *ast.SelectorExpr:
+				ident, expr = n.Sel, n
+			case *ast.Ident:
+				ident, expr = n, n
+			default:
+				return true
+			}
+			fn, ok := info.Uses[ident].(*types.Func)
+			if !ok || !rules.envFuncs[fn] {
+				return true
+			}
+			call := calls[expr]
+			switch {
+			case call == nil:
+				report(expr, ruleGODEBUGEnv, "uses %s.%s as a value, which could change GODEBUG", fn.Pkg().Path(), fn.Name())
+			case fn.Name() == "Clearenv":
+				report(expr, ruleGODEBUGEnv, "clears the environment, GODEBUG included")
+			default:
+				tv := info.Types[call.Args[0]]
+				if tv.Value == nil || tv.Value.Kind() != constant.String {
+					report(expr, ruleGODEBUGEnv, "calls %s.%s with a variable it may name GODEBUG", fn.Pkg().Path(), fn.Name())
+				} else if constant.StringVal(tv.Value) == "GODEBUG" {
+					report(expr, ruleGODEBUGEnv, "calls %s.%s on GODEBUG", fn.Pkg().Path(), fn.Name())
+				}
+			}
+			return false
+		})
+	}
+	return found
+}
+
+// listedPackage is what go list reports of one package.
+type listedPackage struct {
+	ImportPath string
+	Dir        string
+	GoFiles    []string
+	Export     string
+	Standard   bool
+	Error      *struct{ Err string }
+}
+
+var (
+	loadOnce sync.Once
+	loaded   struct {
+		pkgs    []listedPackage
+		fset    *token.FileSet
+		imp     types.Importer
+		rules   typeRules
+		loadErr error
+	}
+)
+
+// load lists the module's packages and their dependencies with export data,
+// once, and builds one importer over it, so every package shares the same
+// crypto/tls objects.
+func load(t *testing.T, root string) {
+	t.Helper()
+	loadOnce.Do(func() {
+		cmd := exec.Command("go", "list", "-e", "-deps", "-export", "-json=ImportPath,Dir,GoFiles,Export,Standard,Error", "./...")
+		cmd.Dir = root
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
+		out, err := cmd.Output()
+		if err != nil {
+			loaded.loadErr = fmt.Errorf("go list: %v: %s", err, stderr.String())
+			return
+		}
+		exports := map[string]string{}
+		decoder := json.NewDecoder(bytes.NewReader(out))
+		for decoder.More() {
+			var pkg listedPackage
+			if err := decoder.Decode(&pkg); err != nil {
+				loaded.loadErr = err
+				return
+			}
+			exports[pkg.ImportPath] = pkg.Export
+			loaded.pkgs = append(loaded.pkgs, pkg)
+		}
+		loaded.fset = token.NewFileSet()
+		loaded.imp = importer.ForCompiler(loaded.fset, "gc", func(path string) (io.ReadCloser, error) {
+			file := exports[path]
+			if file == "" {
+				return nil, fmt.Errorf("no export data for %s", path)
+			}
+			return os.Open(file)
+		})
+		loaded.rules, loaded.loadErr = newTypeRules(loaded.imp)
+	})
+	if loaded.loadErr != nil {
+		t.Fatal(loaded.loadErr)
+	}
+}
+
+func moduleRoot(t *testing.T) string {
+	t.Helper()
 	root, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
 		t.Fatal(err)
 	}
+	return root
+}
+
+// TestEveryTLSClientTakesThePolicy holds gateway-config/v2's "the gateway
+// sets its groups on every connection it makes", and its policy's source,
+// over every non-test Go file of the module outside internal/transportsec.
+func TestEveryTLSClientTakesThePolicy(t *testing.T) {
+	root := moduleRoot(t)
+	var found []finding
 	files := 0
-	err = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -170,7 +468,7 @@ func TestEveryTLSClientTakesThePolicy(t *testing.T) {
 				return nil
 			}
 			name := entry.Name()
-			if strings.HasPrefix(name, ".") || name == "vendor" || name == "testdata" || rel == helperDir {
+			if strings.HasPrefix(name, ".") || name == "vendor" || name == "testdata" {
 				return filepath.SkipDir
 			}
 			// A nested module is not this module's code.
@@ -183,16 +481,21 @@ func TestEveryTLSClientTakesThePolicy(t *testing.T) {
 			return nil
 		}
 		fset := token.NewFileSet()
-		parsed, err := parser.ParseFile(fset, path, nil, 0)
+		parsed, err := parser.ParseFile(fset, path, nil, parser.ParseComments)
 		if err != nil {
 			return err
 		}
 		files++
-		for _, finding := range checkFile(fset, parsed) {
-			if r, err := filepath.Rel(root, finding); err == nil && !strings.HasPrefix(r, "..") {
-				finding = r
+		dir := filepath.ToSlash(filepath.Dir(rel))
+		for _, f := range checkSyntax(fset, parsed, dir, rel) {
+			// The policy's own package sets the policy; it is held to the
+			// directive rule alone.
+			if dir == helperDir || strings.HasPrefix(dir, helperDir+"/") {
+				if f.rule != ruleGODEBUGDirect {
+					continue
+				}
 			}
-			t.Error(finding)
+			found = append(found, f)
 		}
 		return nil
 	})
@@ -202,74 +505,200 @@ func TestEveryTLSClientTakesThePolicy(t *testing.T) {
 	if files < 50 {
 		t.Fatalf("walked only %d non-test Go files from %s; the module root is wrong", files, root)
 	}
-}
+	found = append(found, checkGoMod(t, root)...)
 
-// TestTheGuardCatchesEveryPhrasing feeds the guard each way of building or
-// changing TLS outside the policy, and the ways the gateway legitimately
-// names these types.
-func TestTheGuardCatchesEveryPhrasing(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		src  string
-		bad  bool
-	}{
-		{"a tls.Config literal", `import "crypto/tls"; var c = &tls.Config{}`, true},
-		{"a renamed tls import", `import ctls "crypto/tls"; var c = ctls.Config{}`, true},
-		{"new(tls.Config)", `import "crypto/tls"; var c = new(tls.Config)`, true},
-		{"a tls.Config value", `import "crypto/tls"; var c tls.Config`, true},
-		{"a TLS dial", `import "crypto/tls"; func f() { tls.Dial("tcp", "x:1", nil) }`, true},
-		{"a TLS dial with a dialer", `import "crypto/tls"; func f() { tls.DialWithDialer(nil, "tcp", "x:1", nil) }`, true},
-		{"a TLS client over a conn", `import "crypto/tls"; func f() { tls.Client(nil, nil) }`, true},
-		{"a version constant", `import "crypto/tls"; var v = tls.VersionTLS12`, true},
-		{"a group constant", `import "crypto/tls"; var g = tls.CurveP521`, true},
-		{"a dot import of tls", `import . "crypto/tls"; var c = &Config{}`, true},
-		{"a dot import of http", `import . "net/http"; var c = DefaultClient`, true},
-		{"http.DefaultClient", `import "net/http"; var c = http.DefaultClient`, true},
-		{"http.DefaultTransport", `import "net/http"; var c = http.DefaultTransport`, true},
-		{"a renamed http import", `import h "net/http"; var c = h.DefaultClient`, true},
-		{"http.Get", `import "net/http"; func f() { http.Get("https://x") }`, true},
-		{"http.Post", `import "net/http"; func f() { http.Post("https://x", "", nil) }`, true},
-		{"http.PostForm", `import "net/http"; func f() { http.PostForm("https://x", nil) }`, true},
-		{"http.Head", `import "net/http"; func f() { http.Head("https://x") }`, true},
-		{"an http.Client literal", `import "net/http"; var c = &http.Client{}`, true},
-		{"an http.Client literal with a transport", `import "net/http"; var c = &http.Client{Transport: nil}`, true},
-		{"new(http.Client)", `import "net/http"; var c = new(http.Client)`, true},
-		{"an http.Client value", `import "net/http"; var c http.Client`, true},
-		{"an http.Transport literal", `import "net/http"; var c = &http.Transport{}`, true},
-		{"an *http.Transport field", `import "net/http"; type s struct{ t *http.Transport }`, true},
-		{"a TLS listener", `import "net/http"; func f() { http.ListenAndServeTLS("", "", "", nil) }`, true},
-		{"a TLS server method", `func f(s interface{ ListenAndServeTLS(string, string) error }) { s.ListenAndServeTLS("", "") }`, true},
-		{"assigning a client's transport", `func f(c *struct{ Transport any }) { c.Transport = nil }`, true},
-		{"assigning a TLS configuration", `func f(c *struct{ TLSClientConfig any }) { c.TLSClientConfig = nil }`, true},
-		{"assigning groups", `func f(c *struct{ CurvePreferences []int }) { c.CurvePreferences = nil }`, true},
-		{"assigning one group", `func f(c *struct{ CurvePreferences []int }) { c.CurvePreferences[0] = 1 }`, true},
-		{"appending a group", `func f(c *struct{ CurvePreferences []int }) { c.CurvePreferences = append(c.CurvePreferences, 25) }`, true},
-		{"lowering the version", `func f(c *struct{ MinVersion uint16 }) { c.MinVersion = 0x0301 }`, true},
-		{"raising the maximum", `func f(c *struct{ MaxVersion uint16 }) { (c).MaxVersion = 0 }`, true},
-		{"the probe kit", `import _ "` + kitImport + `"`, true},
-
-		{"a *tls.Config parameter", `import "crypto/tls"; func f(c *tls.Config) {}`, false},
-		{"a *tls.Config field", `import "crypto/tls"; type s struct{ c *tls.Config }`, false},
-		{"a *http.Client field", `import "net/http"; type s struct{ c *http.Client }`, false},
-		{"a request", `import "net/http"; func f() { http.NewRequest(http.MethodGet, "https://x", nil) }`, false},
-		{"a server on plain HTTP", `import "net/http"; var s = &http.Server{Addr: ":1"}`, false},
-		{"a copy of a given client", `import "net/http"; func f(c *http.Client) { d := *c; _ = d }`, false},
-		{"a local variable named tls", `func f() { tls := struct{ Config int }{}; _ = tls.Config }`, false},
-		{"a blank import", `import _ "crypto/tls"`, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			fset := token.NewFileSet()
-			file, err := parser.ParseFile(fset, "probe.go", "package probe; "+tc.src, 0)
+	load(t, root)
+	typed := 0
+	for _, pkg := range loaded.pkgs {
+		if pkg.Standard || !(pkg.ImportPath == modulePath || strings.HasPrefix(pkg.ImportPath, modulePath+"/")) {
+			continue
+		}
+		if pkg.ImportPath == modulePath+"/"+helperDir || strings.HasPrefix(pkg.ImportPath, modulePath+"/"+helperDir+"/") {
+			continue
+		}
+		if pkg.Error != nil {
+			t.Fatalf("%s: %s", pkg.ImportPath, pkg.Error.Err)
+		}
+		var parsed []*ast.File
+		for _, name := range pkg.GoFiles {
+			file, err := parser.ParseFile(loaded.fset, filepath.Join(pkg.Dir, name), nil, 0)
 			if err != nil {
 				t.Fatal(err)
 			}
-			found := checkFile(fset, file)
-			if tc.bad && len(found) == 0 {
-				t.Fatal("the guard passed it")
+			parsed = append(parsed, file)
+		}
+		info := &types.Info{Uses: map[*ast.Ident]types.Object{}, Types: map[ast.Expr]types.TypeAndValue{}}
+		if _, err := (&types.Config{Importer: loaded.imp}).Check(pkg.ImportPath, loaded.fset, parsed, info); err != nil {
+			t.Fatalf("type-check %s: %v", pkg.ImportPath, err)
+		}
+		typed++
+		found = append(found, loaded.rules.checkTyped(loaded.fset, parsed, info)...)
+	}
+	if typed < 20 {
+		t.Fatalf("type-checked only %d packages", typed)
+	}
+	if len(found) > 0 {
+		for _, f := range found {
+			if r, err := filepath.Rel(root, f.msg); err == nil && !strings.HasPrefix(r, "..") {
+				f.msg = r
 			}
-			if !tc.bad && len(found) != 0 {
-				t.Fatalf("the guard refused it: %v", found)
+			t.Error(f)
+		}
+		t.Log(outOfReach)
+	}
+}
+
+// checkGoMod refuses a godebug line or block in go.mod.
+func checkGoMod(t *testing.T, root string) []finding {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(root, "go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return goModFindings(data)
+}
+
+func goModFindings(data []byte) []finding {
+	var found []finding
+	scanner := bufio.NewScanner(bytes.NewReader(data))
+	for line := 1; scanner.Scan(); line++ {
+		fields := strings.Fields(scanner.Text())
+		if len(fields) > 0 && (fields[0] == "godebug" || strings.HasPrefix(fields[0], "godebug(")) {
+			found = append(found, finding{ruleGODEBUGModule, fmt.Sprintf("go.mod:%d: sets godebug defaults", line)})
+		}
+	}
+	return found
+}
+
+// TestTheGuardCatchesEveryPhrasing feeds each rule the ways production code
+// could build or change TLS outside the policy, including every bypass an
+// independent review found, and the ways the gateway legitimately names
+// these types.
+func TestTheGuardCatchesEveryPhrasing(t *testing.T) {
+	load(t, moduleRoot(t))
+	const probeDir = "internal/probe"
+	for _, tc := range []struct {
+		name string
+		src  string
+		dir  string // the package's module-relative directory; probeDir if empty
+		want string // the rule that must fire; empty for none at all
+	}{
+		// The type-aware rules: the review's bypasses through the policy's
+		// fields, the configuration and the environment.
+		{"copy into the groups", `import "crypto/tls"; func f(c *tls.Config) { copy(c.CurvePreferences, []tls.CurveID{tls.CurveP521}) }`, "", ruleTLSField},
+		{"slices.Delete on the groups", `import ("crypto/tls"; "slices"); func f(c *tls.Config) { c2 := slices.Delete(c.CurvePreferences, 0, 1); _ = c2 }`, "", ruleTLSField},
+		{"decrementing the minimum", `import "crypto/tls"; func f(c *tls.Config) { c.MinVersion-- }`, "", ruleTLSField},
+		{"incrementing the maximum", `import "crypto/tls"; func f(c *tls.Config) { c.MaxVersion++ }`, "", ruleTLSField},
+		{"a pointer to the minimum", `import "crypto/tls"; func f(c *tls.Config) { p := &c.MinVersion; *p = 0x0301 }`, "", ruleTLSField},
+		{"a pointer to the groups", `import "crypto/tls"; func f(c *tls.Config) { p := &c.CurvePreferences; *p = nil }`, "", ruleTLSField},
+		{"cipher suites", `import "crypto/tls"; func f(c *tls.Config) { c.CipherSuites = []uint16{0x009c} }`, "", ruleTLSField},
+		{"reading the groups", `import "crypto/tls"; func f(c *tls.Config) int { return len(c.CurvePreferences) }`, "", ruleTLSField},
+		{"a promoted field", `import "crypto/tls"; type w struct{ *tls.Config }; func f(x w) { x.MinVersion = 0 }`, "", ruleTLSField},
+		{"a transport's TLS configuration", `import "net/http"; func f(c *http.Client) { _ = c.Transport.(interface{}) }`, "", ruleTLSField},
+		{"overwriting a configuration", `import "crypto/tls"; func f(c, d *tls.Config) { *c = *d }`, "", ruleConfigOverwrite},
+		{"os.Setenv on GODEBUG", `import "os"; func f() { os.Setenv("GODEBUG", "tlsmlkem=0") }`, "", ruleGODEBUGEnv},
+		{"os.Setenv on a constant naming GODEBUG", `import "os"; const k = "GODE" + "BUG"; func f() { os.Setenv(k, "tlsmlkem=0") }`, "", ruleGODEBUGEnv},
+		{"os.Setenv on a variable", `import "os"; func f(k string) { os.Setenv(k, "tlsmlkem=0") }`, "", ruleGODEBUGEnv},
+		{"os.Unsetenv on GODEBUG", `import "os"; func f() { os.Unsetenv("GODEBUG") }`, "", ruleGODEBUGEnv},
+		{"os.Setenv as a value", `import "os"; var set = os.Setenv`, "", ruleGODEBUGEnv},
+		{"syscall.Setenv on GODEBUG", `import "syscall"; func f() { syscall.Setenv("GODEBUG", "x509sha1=1") }`, "", ruleGODEBUGEnv},
+		{"os.Clearenv", `import "os"; func f() { os.Clearenv() }`, "", ruleGODEBUGEnv},
+		{"a //go:debug line", "//go:debug tlsmlkem=0\n\n", "", ruleGODEBUGDirect},
+
+		// The closed import set: the review's bypasses through other
+		// network-capable packages.
+		{"net/smtp.SendMail", `import "net/smtp"; func f() { smtp.SendMail("x:25", nil, "", nil, nil) }`, "", ruleImport},
+		{"httputil.NewSingleHostReverseProxy", `import ("net/http/httputil"; "net/url"); var p = httputil.NewSingleHostReverseProxy(&url.URL{})`, "internal/provider", ruleImport},
+		{"websocket.DefaultDialer", `import "github.com/gorilla/websocket"; var d = websocket.DefaultDialer`, "", ruleImport},
+		{"a websocket.Dialer literal", `import "github.com/gorilla/websocket"; var d = websocket.Dialer{TLSClientConfig: nil}`, "", ruleImport},
+		{"an http2.Transport literal", `import "golang.org/x/net/http2"; var t = &http2.Transport{}`, "", ruleImport},
+		{"paho's own dial", `import mqtt "github.com/eclipse/paho.mqtt.golang"; var c = mqtt.NewClient(mqtt.NewClientOptions())`, "internal/provider", ruleImport},
+		{"a plain net dial", `import "net"; func f() { net.Dial("tcp", "x:443") }`, "", ruleImport},
+		{"cgo", `import "C"`, "", ruleImport},
+		{"a dot import of tls", `import . "crypto/tls"; var c = &Config{}`, "internal/broker", ruleImport},
+		{"a dot import of http", `import . "net/http"; var c = DefaultClient`, "internal/provider", ruleImport},
+
+		// Reflection: the review's zero http.Client through reflect.New.
+		{"reflect.New of a client", `import ("net/http"; "reflect"); var c = reflect.New(reflect.TypeFor[http.Client]()).Interface().(*http.Client)`, "internal/provider", ruleReflect},
+		{"unsafe", `import "unsafe"; var _ = unsafe.Sizeof(0)`, "", ruleReflect},
+
+		// A TLS server, called or as a value.
+		{"a ServeTLS method value", `import "net/http"; func f(s *http.Server) { serve := s.ServeTLS; _ = serve }`, "internal/site", ruleTLSServer},
+		{"a TLS server method", `func f(s interface{ ListenAndServeTLS(string, string) error }) { s.ListenAndServeTLS("", "") }`, "", ruleTLSServer},
+
+		// The names: building TLS or a client outside the policy.
+		{"a tls.Config literal", `import "crypto/tls"; var c = &tls.Config{}`, "internal/broker", ruleTLSName},
+		{"a renamed tls import", `import ctls "crypto/tls"; var c = ctls.Config{}`, "internal/broker", ruleTLSName},
+		{"new(tls.Config)", `import "crypto/tls"; var c = new(tls.Config)`, "internal/broker", ruleTLSName},
+		{"a tls.Config value", `import "crypto/tls"; var c tls.Config`, "internal/broker", ruleTLSName},
+		{"a TLS dial", `import "crypto/tls"; func f() { tls.Dial("tcp", "x:1", nil) }`, "internal/broker", ruleTLSName},
+		{"a TLS client over a conn", `import "crypto/tls"; func f() { tls.Client(nil, nil) }`, "internal/broker", ruleTLSName},
+		{"a group constant", `import "crypto/tls"; var g = tls.CurveP521`, "internal/broker", ruleTLSName},
+		{"http.DefaultClient", `import "net/http"; var c = http.DefaultClient`, "internal/provider", ruleHTTPName},
+		{"http.DefaultTransport", `import "net/http"; var c = http.DefaultTransport`, "internal/provider", ruleHTTPName},
+		{"http.Get", `import "net/http"; func f() { http.Get("https://x") }`, "internal/provider", ruleHTTPName},
+		{"http.Post", `import "net/http"; func f() { http.Post("https://x", "", nil) }`, "internal/provider", ruleHTTPName},
+		{"http.PostForm", `import "net/http"; func f() { http.PostForm("https://x", nil) }`, "internal/provider", ruleHTTPName},
+		{"http.Head", `import "net/http"; func f() { http.Head("https://x") }`, "internal/provider", ruleHTTPName},
+		{"an http.Client literal", `import "net/http"; var c = &http.Client{}`, "internal/provider", ruleHTTPName},
+		{"new(http.Client)", `import "net/http"; var c = new(http.Client)`, "internal/provider", ruleHTTPName},
+		{"an http.Client value", `import "net/http"; var c http.Client`, "internal/provider", ruleHTTPName},
+		{"an http.Transport literal", `import "net/http"; var c = &http.Transport{}`, "internal/provider", ruleHTTPName},
+		{"an *http.Transport field", `import "net/http"; type s struct{ t *http.Transport }`, "internal/provider", ruleHTTPName},
+		{"assigning a transport on any type", `func f(c *struct{ Transport any }) { c.Transport = nil }`, "", rulePolicyAssign},
+		{"lowering a version on any type", `func f(c *struct{ MinVersion uint16 }) { c.MinVersion-- }`, "", rulePolicyAssign},
+		{"assigning cipher suites on any type", `func f(c *struct{ CipherSuites []uint16 }) { c.CipherSuites = nil }`, "", rulePolicyAssign},
+		{"the probe kit", `import _ "` + kitImport + `"`, "", ruleKit},
+
+		// What the gateway legitimately does.
+		{"a *tls.Config parameter", `import "crypto/tls"; func f(c *tls.Config) {}`, "internal/broker", ""},
+		{"passing a configuration on", `import "crypto/tls"; type o struct{ TLS *tls.Config }; func f(c *tls.Config) o { return o{TLS: c} }`, "internal/broker", ""},
+		{"a *http.Client field", `import "net/http"; type s struct{ c *http.Client }`, "internal/provider", ""},
+		{"a request through a given client", `import "net/http"; func f(c *http.Client) { r, _ := http.NewRequest(http.MethodGet, "https://x", nil); c.Do(r) }`, "internal/provider", ""},
+		{"a server on plain HTTP", `import "net/http"; var s = &http.Server{Addr: ":1"}`, "internal/site", ""},
+		{"a copy of a given client with its redirects set", `import "net/http"; func f(c *http.Client) { d := *c; d.CheckRedirect = nil; _ = d }`, "internal/provider", ""},
+		{"a local variable named tls", `func f() { tls := struct{ Config int }{}; _ = tls.Config }`, "", ""},
+		{"setting another variable", `import "os"; func f() { os.Setenv("TZ", "UTC") }`, "", ""},
+		{"a reviewed module", `import "gopkg.in/yaml.v3"; var _ = yaml.Marshal`, "internal/config", ""},
+		{"the module's own package", `import _ "` + modulePath + `/internal/config"`, "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := tc.dir
+			if dir == "" {
+				dir = probeDir
+			}
+			src := "package probe; " + tc.src
+			if strings.HasPrefix(tc.src, "//go:debug") {
+				src = tc.src + "package probe"
+			}
+			file, err := parser.ParseFile(loaded.fset, dir+"/probe.go", src, parser.ParseComments)
+			if err != nil {
+				t.Fatal(err)
+			}
+			found := checkSyntax(loaded.fset, file, dir, dir+"/probe.go")
+			// Packages outside this module's dependencies have no export
+			// data; their cases are judged on the syntactic rules alone.
+			info := &types.Info{Uses: map[*ast.Ident]types.Object{}, Types: map[ast.Expr]types.TypeAndValue{}}
+			if _, err := (&types.Config{Importer: loaded.imp, Error: func(error) {}}).Check("example.com/probe", loaded.fset, []*ast.File{file}, info); err == nil {
+				found = append(found, loaded.rules.checkTyped(loaded.fset, []*ast.File{file}, info)...)
+			} else if !strings.Contains(err.Error(), "no export data") && !strings.Contains(err.Error(), "could not import") {
+				t.Fatalf("type-check: %v", err)
+			}
+			if tc.want == "" {
+				if len(found) != 0 {
+					t.Fatalf("the guard refused it: %v", found)
+				}
+				return
+			}
+			if !slices.ContainsFunc(found, func(f finding) bool { return f.rule == tc.want }) {
+				t.Fatalf("rule %s did not fire; found %v", tc.want, found)
 			}
 		})
+	}
+	if got := goModFindings([]byte("module m\n\ngo 1.26.0\n\ngodebug tlsmlkem=0\n")); len(got) != 1 {
+		t.Errorf("a godebug line in go.mod: %v", got)
+	}
+	if got := goModFindings([]byte("module m\n\ngodebug (\n\tx509sha1=1\n)\n")); len(got) != 1 {
+		t.Errorf("a godebug block in go.mod: %v", got)
 	}
 }
