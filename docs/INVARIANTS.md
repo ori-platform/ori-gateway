@@ -221,7 +221,8 @@ stops the signing clock, which from then on refuses to sign and starts no
 write of its mark, so a callback still running sends no reply, stops the
 posture receiver, which from then on admits no record and starts no read or
 write of the posture store, stops the retained-critical store, which from
-then on starts no read or write, and cancels the run. It is taken where the stop happens: when the supervised runners' context ends, on the
+then on starts no read or write, refuses every later operator-socket request
+`stopping`, and cancels the run. It is taken where the stop happens: when the supervised runners' context ends, on the
 parent's cancellation or a runner's failure, and in the callback that reaches
 the request failure limit, as well as on every other stop path; it always
 comes before any callback is joined or the state directory released. Every
@@ -578,9 +579,19 @@ cannot commit, the head is held in memory only and each restart sends it once
 more. A re-offer of an archived artifact's bytes is queued, counted and held
 like any admission, and archiving it again changes no field of its incident;
 so does the resend of a head whose incident committed but whose record could
-not be removed. Every incident is projected in site health, and none can be
-acknowledged: this revision defines no acknowledgement surface. The
-acknowledgement contract cases run as pinned expected failures. Lane capacity, lane head
+not be removed. An incident is acknowledged only through the operator socket
+(gateway-operator-socket/v1), served on Linux at `operator.sock` in
+`gateway.state_directory` and admitting only a peer whose effective user ID,
+read with `SO_PEERCRED`, is `0`. An acknowledgement records the time, that
+user ID and the incident's member count in the incident's own file, and
+changes nothing else: no queued artifact, lane, hold, back-off, handoff or
+custody. An incident is acknowledged exactly while that count equals its
+member count, so a distinct member archived after it reopens the incident and
+a member archived again does not; the acknowledgement that no longer covers
+it stays recorded. Every unacknowledged incident is projected in site health.
+Verified by `TestAcknowledgementIsAlertOnly`,
+`TestIncidentReopensOnNewRefusal`, `TestTheOperatorSocketCorpus` and
+`TestIncidentSequences`. Lane capacity, lane head
 selection and the retirement handoff's signal are each decided in one place
 (`laneShareRefusalLocked`, `deliveryLane.head`, `deliveryLane.retired`); the
 handoffs the queue records are decided where an admission commits
@@ -818,7 +829,7 @@ states: one entry per device and lane that is not clean (`held`,
 `blocked` true exactly when pending is positive, every pending artifact is in a
 listed lane and every listed lane is held, and `degraded` true exactly when
 `faults`, `devices`, `incidents` or `stopped_custody` is not empty. `incidents` is always
-carried, one entry per incident, each its coalescing key (`device_id`,
+carried, one entry per unacknowledged incident, each its coalescing key (`device_id`,
 `anchor_epoch_id`, `artifact_type`, `refusal_status`, `reason`), `count` of
 distinct member digests, `first_refused_at_ms`, `last_refused_at_ms`,
 `first_digest` and `latest_digest`, all read from the durable incident archive

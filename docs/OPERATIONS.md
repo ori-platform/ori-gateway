@@ -38,8 +38,9 @@ incident keeps the digest of every distinct member and its first and last
 refusal time on the gateway clock, survives restarts, and is never trimmed:
 it grows by about 74 bytes for each distinct retained refusal, which the
 evidence authority's per-identity retention allowance bounds. Every incident
-is reported in site health under `incidents` and degrades the gateway; no
-incident can be acknowledged yet. If the incident cannot be written, the
+is reported in site health under `incidents` and degrades the gateway until
+it is acknowledged (see [Acknowledging an evidence
+incident](#acknowledging-an-evidence-incident)). If the incident cannot be written, the
 artifact stays queued and its lane is held in memory only, the store is
 reported `store_unavailable`, and each restart sends it once more until an
 archive commits. If the incident is written but the queue record cannot be
@@ -770,6 +771,85 @@ Continuing past a refused artifact automatically, acknowledging a hold, or
 releasing it with an explicit operator command, is an open decision and not
 current behaviour. No acknowledgement command exists yet, so `acknowledged` is
 always `false`.
+
+## Acknowledging an evidence incident
+
+An acknowledgement records that an operator has taken an incident in hand. It
+removes the incident from site health `incidents`, so it stops degrading the
+gateway, and changes nothing else: no artifact is released, deleted or sent
+again, and no lane, hold or custody changes. The incident and every member
+digest stay in the outbound queue directory. When a refusal with a digest the
+incident does not already hold is archived into it, the incident reopens and
+is reported again; the same artifact archived again does not reopen it.
+
+On Linux the gateway serves gateway-operator-socket/v1 at `operator.sock` in
+`gateway.state_directory`, with mode `0600`, once the outbound store is open.
+It admits only root: the caller's effective user ID, as the kernel reports it,
+must be `0`; any other caller is answered `unauthenticated`. Each connection
+carries one JSON request on one line and gets one JSON answer.
+
+`ori-gateway operator` sends one request read from stdin and prints the answer
+as the gateway sent it. Run it as root, and name the account the gateway runs
+as, by number or by local account name; the command checks the server's
+account before it sends anything, and sends nothing if it differs.
+
+```bash
+# List incidents, four a page; pass the answer's `next` as `after` for the next page.
+echo '{"operation":"incidents","after":null}' |
+  sudo ori-gateway operator -state-directory /var/lib/ori-gateway -gateway-user ori-gateway
+
+# List an incident's member digests, 128 a page from `start`.
+echo '{"operation":"incident_members","incident":{"device_id":"site-a-edge-01","anchor_epoch_id":"","artifact_type":"checkpoint","refusal_status":409,"reason":"conflict"},"start":0}' |
+  sudo ori-gateway operator -state-directory /var/lib/ori-gateway -gateway-user ori-gateway
+
+# Acknowledge it: the incident key exactly as the listing reports it.
+echo '{"operation":"acknowledge","incident":{"device_id":"site-a-edge-01","anchor_epoch_id":"","artifact_type":"checkpoint","refusal_status":409,"reason":"conflict"}}' |
+  sudo ori-gateway operator -state-directory /var/lib/ori-gateway -gateway-user ori-gateway
+```
+
+The command exits 0 when the gateway answered `ok`, 1 when it answered a
+refusal (the `error.code` says which), and 2 when it sent nothing or received
+no answer: a missing argument, an account it cannot resolve from
+`/etc/passwd`, a server under another account, no socket, or a connection
+that ended. After a 2 on `acknowledge`, list the incident again: an
+acknowledgement may have been recorded although no answer arrived, and
+acknowledging again is harmless.
+
+| Answer | Meaning |
+| --- | --- |
+| `unauthenticated` | the caller is not root |
+| `stopping` | the gateway is shutting down; retry once it runs |
+| `store_unavailable` | the outbound store cannot be read or written; see `faults` in site health |
+| `unknown_incident` | no incident has that key |
+| `invalid_arguments`, `payload_too_large` | the request is malformed or over 16,384 bytes |
+
+If the socket cannot be bound, the gateway runs without it, logs `the operator
+socket is not served; evidence incidents cannot be acknowledged` at WARN, and
+every incident stays unacknowledged. It binds nothing when the path holds
+anything but a socket, a symbolic link included, which it leaves in place, or
+when the path is over 107 bytes; a socket left there by an earlier run is
+replaced.
+
+Limits:
+
+- **Linux only.** On any other platform no socket is served and incidents
+  cannot be acknowledged.
+- **Root only, an account and not a person.** Every acknowledgement records
+  user ID `0`; under `sudo` it does not say which operator made it. The
+  command's check of the server tells the gateway's account from another, not
+  the gateway from another process under the same account.
+- **No snapshot.** A listing is read page by page from the live store: an
+  incident created during it is listed only if its key sorts after the pages
+  already read.
+- **Stopping can wait on a client.** The gateway answers every connection it
+  has accepted before it releases the state directory, so a client that
+  connects and sends slowly can delay the stop by up to 10 seconds, the
+  socket's read and write deadlines. Only root and the gateway's own account
+  can connect.
+- **No rollback past an acknowledgement.** A gateway built before the operator
+  socket refuses to open an outbound queue directory holding an acknowledged
+  incident. Rolling back is not supported once an incident has been
+  acknowledged.
 
 ## No production claim for evidence registration
 
