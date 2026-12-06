@@ -33,7 +33,11 @@ var queueWriters = map[string]bool{"writeFileAtomic": true, "writeFileAtomicRaw"
 // TestEveryQueueWriterFollowsALandedWrite holds the class: a write whose
 // rename lands but whose directory sync fails is read by a reopen, so every
 // function that commits a queue file passes that write's own result through
-// landed, which keeps memory with it, unless it is reviewed above.
+// landed, which keeps memory with it, unless it is reviewed above. The guard
+// is syntactic: it matches the write's variable by name and the first landed
+// after it, and follows no data flow. The behaviour tests in landed_test.go,
+// which make each writer's sync fail and compare memory with a reopen, are
+// the oracle; the guard catches a writer that calls landed not at all.
 func TestEveryQueueWriterFollowsALandedWrite(t *testing.T) {
 	files, err := filepath.Glob("*.go")
 	if err != nil {

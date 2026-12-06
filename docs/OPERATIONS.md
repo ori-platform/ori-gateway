@@ -506,7 +506,11 @@ device and lane, as `gateway-evidence-carriage/v1` defines it:
     before the probe clears the fault; it never touches a queue record. A failed probe or a failed store operation raises
     it; only that store's next successful probe clears it, so after the store
     recovers it can stay raised for up to one probe interval, and a
-    successful admission or other write never clears it;
+    successful admission or other write never clears it. While it is
+    raised, a carriage of bytes already held is answered nothing and raises
+    `admission_failed`, so the runtime keeps them and retries. The gateway's
+    user must be able to read the directory that holds each store, as the
+    probe opens it to sync;
   - `admission_failed` while evidence for a configured device could not be
     durably queued, or a delivery envelope's custody acknowledgement could not
     be durably staged. It clears only when a later admission of the same kind
