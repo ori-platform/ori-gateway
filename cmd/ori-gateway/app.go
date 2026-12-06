@@ -299,8 +299,9 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 	}
 	// The TLS policy and the trust come from the release and this
 	// configuration alone: a GODEBUG setting that could change either stops
-	// the gateway here, before anything starts (transport-security/v1
-	// Sources).
+	// the gateway here, before anything starts. The policy follows
+	// transport-security/v1 (Sources); the trust follows gateway-config/v2
+	// (Broker connection), applied by the gateway to every link it verifies.
 	if err := transportsec.CheckGODEBUG(os.Getenv("GODEBUG")); err != nil {
 		return err
 	}

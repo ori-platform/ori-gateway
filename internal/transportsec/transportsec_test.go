@@ -8,6 +8,10 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -144,6 +148,11 @@ func TestGODEBUGThatCanChangeThePolicyOrTrustIsRefused(t *testing.T) {
 		{"tlsmlkem=", "tlsmlkem"},
 		{"tlsmlkem=a=b", "tlsmlkem"},
 		{"junk,x509sha1=1#bisect", "x509sha1"},
+		{"rsa1024min=0", "rsa1024min"},
+		{"rsafoo=1", "rsafoo"},
+		{"cryptocustomrand=1", "cryptocustomrand"},
+		{"cryptofoo=1", "cryptofoo"},
+		{"dataindependenttiming=1", "dataindependenttiming"},
 	} {
 		err := transportsec.CheckGODEBUG(tc.godebug)
 		if err == nil || !strings.Contains(err.Error(), tc.key) {
@@ -169,6 +178,63 @@ func TestGODEBUGThatCanChangeThePolicyOrTrustIsRefused(t *testing.T) {
 		if err := transportsec.CheckGODEBUG(godebug); err != nil {
 			t.Errorf("CheckGODEBUG(%q) = %v, want no refusal", godebug, err)
 		}
+	}
+}
+
+// reviewedHTTPSettings are the net/http GODEBUG settings of the running
+// toolchain that CheckGODEBUG accepts, each read and found to change neither
+// the groups, cipher suites or versions a link offers nor how a certificate
+// is verified. A net/http setting missing here fails
+// TestEveryCryptoSettingOfTheToolchainIsRefused until it is reviewed.
+var reviewedHTTPSettings = map[string]string{
+	"http2client":                 "HTTP/2 negotiation over the same TLS configuration",
+	"http2debug":                  "HTTP/2 logging",
+	"http2server":                 "the HTTP/2 server",
+	"httpcookiemaxnum":            "cookie parsing",
+	"httplaxcontentlength":        "Content-Length parsing",
+	"httpmuxgo121":                "ServeMux pattern syntax",
+	"httpservecontentkeepheaders": "ServeContent error headers",
+	"httpservecontentmaxranges":   "ServeContent range limits",
+}
+
+// TestEveryCryptoSettingOfTheToolchainIsRefused reads the GODEBUG table of
+// the toolchain running the test and holds the refusal as a class: every
+// setting of crypto or a package under crypto/ is refused, and every
+// net/http setting accepted has been reviewed.
+func TestEveryCryptoSettingOfTheToolchainIsRefused(t *testing.T) {
+	out, err := exec.Command("go", "env", "GOROOT").Output()
+	if err != nil {
+		t.Fatalf("go env GOROOT: %v", err)
+	}
+	table := filepath.Join(strings.TrimSpace(string(out)), "src", "internal", "godebugs", "table.go")
+	src, err := os.ReadFile(table)
+	if err != nil {
+		t.Fatalf("read the toolchain's GODEBUG table: %v", err)
+	}
+	entry := regexp.MustCompile(`Name:\s*"([^"]+)",\s*Package:\s*"([^"]+)"`)
+	var crypto, http int
+	for line := range strings.SplitSeq(string(src), "\n") {
+		m := entry.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		name, pkg := m[1], m[2]
+		refused := transportsec.CheckGODEBUG(name+"=1") != nil
+		switch {
+		case pkg == "crypto" || strings.HasPrefix(pkg, "crypto/"):
+			crypto++
+			if !refused {
+				t.Errorf("GODEBUG %s (package %s) is accepted; every crypto setting must be refused", name, pkg)
+			}
+		case pkg == "net/http":
+			http++
+			if _, ok := reviewedHTTPSettings[name]; !refused && !ok {
+				t.Errorf("GODEBUG %s (net/http) is accepted but not reviewed; refuse it or review it into reviewedHTTPSettings", name)
+			}
+		}
+	}
+	if crypto == 0 || http == 0 {
+		t.Fatalf("read %d crypto and %d net/http settings from %s; the table's format has changed", crypto, http, table)
 	}
 }
 
