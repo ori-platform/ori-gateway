@@ -259,3 +259,47 @@ func TestDisabledAlertDeliveryTouchesNothing(t *testing.T) {
 		}
 	}
 }
+
+// TestAForwardingSecretMustBeItsOwn refuses the start, before the queue
+// directory is opened, when the forwarding secret's value is empty or is the
+// value of another credential or forwarding key, naming neither.
+func TestAForwardingSecretMustBeItsOwn(t *testing.T) {
+	for name, tc := range map[string]struct {
+		secret, envelope, endpoint string
+		refused                    bool
+	}{
+		"its own":               {"forwarding-secret", "envelope-secret", "https://receiver.invalid", false},
+		"empty":                 {"", "envelope-secret", "https://receiver.invalid", true},
+		"the envelope secret's": {"shared-value", "shared-value", "https://receiver.invalid", true},
+		"the endpoint's":        {"https://receiver.invalid", "envelope-secret", "https://receiver.invalid", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("AD_SECRET", tc.secret)
+			t.Setenv("AD_ENDPOINT", tc.endpoint)
+			t.Setenv("AD_CLIENT", "site-a-gateway")
+			t.Setenv("GATEWAY_ENVELOPE", tc.envelope)
+			cfg := alertConfig(t, true)
+			cfg.Gateway.Auth.SharedSecretEnv = "GATEWAY_ENVELOPE"
+			cfg.AlertDelivery.EndpointEnv, cfg.AlertDelivery.ClientIDEnv, cfg.AlertDelivery.SecretEnv = "AD_ENDPOINT", "AD_CLIENT", "AD_SECRET"
+			err := checkForwardingSecret(cfg)
+			if (err != nil) != tc.refused {
+				t.Fatalf("check = %v, want refused %v", err, tc.refused)
+			}
+			if err != nil && (strings.Contains(err.Error(), tc.secret) && tc.secret != "" || strings.Contains(err.Error(), "AD_") || strings.Contains(err.Error(), "GATEWAY_ENVELOPE")) {
+				t.Fatalf("the refusal names a value or a variable: %v", err)
+			}
+		})
+	}
+	cfg := alertConfig(t, true)
+	t.Setenv("AD_SECRET", "")
+	cfg.AlertDelivery.EndpointEnv, cfg.AlertDelivery.ClientIDEnv, cfg.AlertDelivery.SecretEnv = "AD_ENDPOINT", "AD_CLIENT", "AD_SECRET"
+	ctx, cancel := context.WithTimeout(context.Background(), eventBound)
+	defer cancel()
+	err := runGateway(ctx, "gateway.yaml", baseDeps(t, cfg, newFakeBroker(), &fakeProvider{healthy: true}, newFakeHeartbeat()))
+	if err == nil || !strings.Contains(err.Error(), "secret_env") {
+		t.Fatalf("start = %v, want it refused", err)
+	}
+	if _, statErr := os.Stat(cfg.AlertDelivery.QueueDirectory); !os.IsNotExist(statErr) {
+		t.Fatal("the queue directory was opened before the secret was checked")
+	}
+}
