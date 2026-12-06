@@ -76,8 +76,16 @@ func PrivateDirectory(dir, label string) (string, error) {
 	info, err := os.Lstat(dir)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
+		created := missingAncestors(filepath.Dir(dir))
 		if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
 			return "", fmt.Errorf("create %s parent directory: %w", label, err)
+		}
+		// Each level created here is an entry in the level above it, synced
+		// from the top down, so the path to the directory is durable.
+		for _, level := range created {
+			if err := syncParent(filepath.Dir(level)); err != nil {
+				return "", fmt.Errorf("sync %s parent directory: %w", label, err)
+			}
 		}
 		if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
 			return "", fmt.Errorf("create %s: %w", label, err)
@@ -108,6 +116,22 @@ func PrivateDirectory(dir, label string) (string, error) {
 		return "", fmt.Errorf("sync %s parent directory: %w", label, err)
 	}
 	return dir, nil
+}
+
+// missingAncestors returns dir and each ancestor of it that does not exist,
+// the topmost first: the levels MkdirAll(dir) creates.
+func missingAncestors(dir string) []string {
+	var missing []string
+	for level := dir; ; level = filepath.Dir(level) {
+		if _, err := os.Lstat(level); !errors.Is(err, os.ErrNotExist) {
+			break
+		}
+		missing = append([]string{level}, missing...)
+		if filepath.Dir(level) == level {
+			break
+		}
+	}
+	return missing
 }
 
 func ensureMarker(dir string) error {

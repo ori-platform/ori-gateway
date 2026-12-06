@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -629,5 +630,23 @@ func TestAPrivateDirectoryIsDurableInItsParent(t *testing.T) {
 	}
 	if _, err := Open(filepath.Join(parent, "state")); err == nil {
 		t.Fatal("a state directory whose parent cannot be synced was opened")
+	}
+}
+
+// TestEachCreatedLevelIsDurableInItsParent: every level a first start
+// creates is synced into the level above it, from the top down, then the
+// directory's own parent.
+func TestEachCreatedLevelIsDurableInItsParent(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "var", "lib", "queue")
+	var synced []string
+	syncParent = func(d string) error { synced = append(synced, d); return nil }
+	t.Cleanup(func() { syncParent = durable.SyncDirectory })
+	if _, err := PrivateDirectory(dir, "queue"); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{root, filepath.Join(root, "var"), filepath.Join(root, "var", "lib")}
+	if !slices.Equal(synced, want) {
+		t.Fatalf("synced %v, want %v", synced, want)
 	}
 }
