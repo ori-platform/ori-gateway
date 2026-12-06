@@ -45,10 +45,10 @@ const (
 // directory synced. A failure raises this store's store_unavailable and a
 // success clears it: a successful probe is the only thing that clears it
 // (gateway-evidence-carriage/v1). Neither affects admission_failed. The
-// result is noted under the queue lock the probe's write holds, as every
-// write's failure is, so a probe never clears a fault a later write raised:
-// a clear always follows a directory sync that came after every earlier
-// write.
+// result is noted under the queue lock the probe's write holds, as is the
+// failure of every write that lock orders, so a probe never clears a fault a
+// later such write raised: a clear always follows a directory sync that came
+// after every earlier one.
 func (q *DurableQueue) Probe() error {
 	if q == nil {
 		return fmt.Errorf("evidence: nil durable queue")
