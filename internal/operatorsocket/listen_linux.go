@@ -1,0 +1,169 @@
+// Copyright 2026 Ori Nexus Systems LTD
+// SPDX-License-Identifier: Apache-2.0
+
+//go:build linux
+
+package operatorsocket
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net"
+	"os"
+	"sync"
+	"syscall"
+	"time"
+)
+
+// The release's deadlines for reading a request and writing an answer.
+const (
+	ReadDeadline  = 5 * time.Second
+	WriteDeadline = 5 * time.Second
+)
+
+// Listener serves the operator socket on one path.
+type Listener struct {
+	ln     *net.UnixListener
+	server *Server
+	conns  sync.WaitGroup
+	once   sync.Once
+}
+
+// Listen binds the socket at path for server. A path longer than a Linux
+// socket address holds, or any file at the path but a socket, a symbolic link
+// included, is left in place and binds nothing: ErrUnavailable. A socket left
+// at the path is stale, since the caller holds the state directory's lock, and
+// is removed. The socket grants no access to group or other users.
+func Listen(path string, server *Server) (*Listener, error) {
+	if len(path) > MaxSocketPathBytes {
+		return nil, fmt.Errorf("%w: the socket path exceeds %d bytes", ErrUnavailable, MaxSocketPathBytes)
+	}
+	switch info, err := os.Lstat(path); {
+	case err == nil && info.Mode().Type() == fs.ModeSocket:
+		if err := os.Remove(path); err != nil {
+			return nil, fmt.Errorf("%w: remove the stale socket: %w", ErrUnavailable, err)
+		}
+	case err == nil:
+		return nil, fmt.Errorf("%w: a file that is not a socket is at the path", ErrUnavailable)
+	case !errors.Is(err, fs.ErrNotExist):
+		return nil, fmt.Errorf("%w: inspect the socket path: %w", ErrUnavailable, err)
+	}
+	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	if err != nil {
+		return nil, fmt.Errorf("%w: bind: %w", ErrUnavailable, err)
+	}
+	ln.SetUnlinkOnClose(true)
+	if err := os.Chmod(path, 0o600); err != nil {
+		_ = ln.Close()
+		return nil, fmt.Errorf("%w: protect the socket: %w", ErrUnavailable, err)
+	}
+	return &Listener{ln: ln, server: server}, nil
+}
+
+// Serve accepts connections until the listener is closed, answering each in
+// its own goroutine; it returns nil once closed.
+func (l *Listener) Serve(ctx context.Context) error {
+	stop := context.AfterFunc(ctx, func() { _ = l.Close() })
+	defer stop()
+	for {
+		conn, err := l.ln.AcceptUnix()
+		if err != nil {
+			if errors.Is(err, net.ErrClosed) {
+				return nil
+			}
+			var ne net.Error
+			if errors.As(err, &ne) && ne.Timeout() {
+				continue
+			}
+			return fmt.Errorf("operator socket: accept: %w", err)
+		}
+		l.conns.Add(1)
+		go func() {
+			defer l.conns.Done()
+			l.serve(conn)
+		}()
+	}
+}
+
+// Close stops accepting connections and waits for every connection already
+// accepted to be answered or to pass its deadlines, so an acknowledgement
+// that began completes or fails before Close returns. The caller has decided
+// to stop first, so each request checked from then on is refused stopping.
+func (l *Listener) Close() error {
+	var err error
+	l.once.Do(func() { err = l.ln.Close() })
+	l.conns.Wait()
+	return err
+}
+
+func (l *Listener) serve(conn *net.UnixConn) {
+	defer conn.Close()
+	peer := peerOf(conn)
+	_ = conn.SetReadDeadline(time.Now().Add(ReadDeadline))
+	request, terminated := ReadRequest(conn)
+	answer := l.server.Answer(request, terminated, peer)
+	_ = conn.SetWriteDeadline(time.Now().Add(WriteDeadline))
+	_, _ = conn.Write(append(answer, '\n'))
+}
+
+// peerOf reads the peer's credentials with SO_PEERCRED.
+func peerOf(conn *net.UnixConn) Peer {
+	uid, err := peerUID(conn)
+	if err != nil {
+		return Peer{}
+	}
+	return Peer{Known: true, UID: uid}
+}
+
+func peerUID(conn *net.UnixConn) (uint32, error) {
+	raw, err := conn.SyscallConn()
+	if err != nil {
+		return 0, err
+	}
+	var cred *syscall.Ucred
+	var credErr error
+	if err := raw.Control(func(fd uintptr) {
+		cred, credErr = syscall.GetsockoptUcred(int(fd), syscall.SOL_SOCKET, syscall.SO_PEERCRED)
+	}); err != nil {
+		return 0, err
+	}
+	if credErr != nil {
+		return 0, credErr
+	}
+	return cred.Uid, nil
+}
+
+// Request sends one request to the socket at path and returns the answer,
+// without its LF, once it has verified the server: its effective user ID, read
+// with SO_PEERCRED, must be serverUID, which the caller knows from a source
+// independent of the socket (ResolveUID). A server it cannot verify is sent
+// nothing: ErrUnverified.
+func Request(ctx context.Context, path string, serverUID uint32, request []byte) ([]byte, error) {
+	var dialer net.Dialer
+	c, err := dialer.DialContext(ctx, "unix", path)
+	if err != nil {
+		return nil, err
+	}
+	conn := c.(*net.UnixConn)
+	defer conn.Close()
+	uid, err := peerUID(conn)
+	if err != nil {
+		return nil, fmt.Errorf("%w: read the server's credentials: %w", ErrUnverified, err)
+	}
+	if uid != serverUID {
+		return nil, fmt.Errorf("%w: the server runs as uid %d, not %d", ErrUnverified, uid, serverUID)
+	}
+	if deadline, ok := ctx.Deadline(); ok {
+		_ = conn.SetDeadline(deadline)
+	}
+	if _, err := conn.Write(append(append([]byte{}, request...), '\n')); err != nil {
+		return nil, err
+	}
+	answer, terminated := readAnswer(conn)
+	if !terminated {
+		return nil, fmt.Errorf("operator socket: the answer was cut short")
+	}
+	return answer, nil
+}

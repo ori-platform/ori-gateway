@@ -16,7 +16,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -435,4 +437,50 @@ func ReadRequest(r io.Reader) ([]byte, bool) {
 		}
 	}
 	return buf, false
+}
+
+// SocketName is the socket's file in gateway.state_directory, and
+// MaxSocketPathBytes the longest path a Linux socket address holds.
+const (
+	SocketName         = "operator.sock"
+	MaxSocketPathBytes = 107
+)
+
+var (
+	// ErrUnavailable: the gateway binds no operator socket, and serves no
+	// acknowledgement.
+	ErrUnavailable = errors.New("operatorsocket: the operator socket is not served")
+	// ErrUnverified: a client could not verify the server, and sent nothing.
+	ErrUnverified = errors.New("operatorsocket: the gateway is unverified")
+)
+
+// readAnswer reads an answer as a request is read: the bytes before its LF.
+func readAnswer(r io.Reader) ([]byte, bool) { return ReadRequest(r) }
+
+// ResolveUID returns the user ID a client is told the gateway runs as: a
+// decimal number, or the name of a local account, resolved from the host's
+// own account file passwd alone, never a network directory. A name passwd
+// does not hold is an error, and the client sends nothing.
+func ResolveUID(numberOrName, passwd string) (uint32, error) {
+	if n, err := strconv.ParseUint(numberOrName, 10, 32); err == nil {
+		return uint32(n), nil
+	}
+	if numberOrName == "" {
+		return 0, fmt.Errorf("%w: no gateway account given", ErrUnverified)
+	}
+	raw, err := os.ReadFile(passwd)
+	if err != nil {
+		return 0, fmt.Errorf("%w: read %s: %w", ErrUnverified, passwd, err)
+	}
+	for line := range strings.SplitSeq(string(raw), "\n") {
+		fields := strings.Split(line, ":")
+		if len(fields) >= 3 && fields[0] == numberOrName {
+			n, err := strconv.ParseUint(fields[2], 10, 32)
+			if err != nil {
+				return 0, fmt.Errorf("%w: account %q has no numeric uid", ErrUnverified, numberOrName)
+			}
+			return uint32(n), nil
+		}
+	}
+	return 0, fmt.Errorf("%w: no local account %q", ErrUnverified, numberOrName)
 }
