@@ -101,7 +101,11 @@ var reviewedImports = map[string]map[string]string{
 		"github.com/mochi-mqtt/server/v2/listeners": "an in-process broker that only tests start",
 	},
 	"internal/mqttauth": {"github.com/ori-platform/ori-canonicaljson": "canonical JSON; no I/O"},
-	"internal/posture":  {"github.com/ori-platform/ori-canonicaljson": "canonical JSON; no I/O"},
+	"internal/operatorsocket": {
+		"github.com/ori-platform/ori-canonicaljson": "canonical JSON; no I/O",
+		"net": "the operator socket: a Unix-domain listener and dialer only, no TCP or TLS",
+	},
+	"internal/posture": {"github.com/ori-platform/ori-canonicaljson": "canonical JSON; no I/O"},
 	"internal/provider": {
 		"net/http": "the reasoning providers, over transportsec.NewHTTPClient or an injected client",
 		"net/url":  "provider endpoints",

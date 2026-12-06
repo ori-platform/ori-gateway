@@ -805,8 +805,9 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 		// Cancelling the run closes it, and its runner returns only once
 		// every accepted connection is answered, so an acknowledgement that
 		// began completes or fails before the store and the state directory
-		// are released. Where it cannot be bound the gateway runs without it,
-		// and every incident stays unacknowledged.
+		// are released. Where it cannot be bound the gateway runs without it:
+		// no new acknowledgement can be made, and those already recorded stay
+		// in effect.
 		operatorServer := &operatorsocket.Server{Store: evidenceQueue.OperatorStore(), Now: deps.now, Admit: operatorRequests.admit}
 		if listener, err := operatorsocket.Listen(filepath.Join(cfg.Gateway.StateDirectory, operatorsocket.SocketName), operatorServer); err != nil {
 			deps.logger.Warn("the operator socket is not served; evidence incidents cannot be acknowledged", "error", err)

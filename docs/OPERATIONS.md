@@ -860,7 +860,8 @@ nothing.
 
 If the socket cannot be bound, the gateway runs without it, logs `the operator
 socket is not served; evidence incidents cannot be acknowledged` at WARN, and
-every incident stays unacknowledged. It binds nothing when the path holds
+no new acknowledgement can be made; acknowledgements already recorded stay in
+effect. It binds nothing when the path holds
 anything but a socket, a symbolic link included, which it leaves in place, or
 when the path is over 107 bytes; a socket left there by an earlier run is
 replaced.
