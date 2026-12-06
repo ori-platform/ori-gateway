@@ -146,7 +146,10 @@ func (q *DurableQueue) applyCarriage() error {
 
 // restageLocked stages device's kept artifacts again, after every entry
 // already in its lane, in the order the gateway received them: each is
-// rewritten, byte for byte, under a new queue sequence, the last first.
+// rewritten, byte for byte, under a new queue sequence, the last first. A new
+// sequence can be a digit longer, so a restage that would take the store
+// above its byte bound is refused before anything is written, and the store
+// does not open, as one found above its bounds does not.
 func (q *DurableQueue) restageLocked(device string) error {
 	var ids []string
 	for _, id := range q.order {
@@ -155,6 +158,19 @@ func (q *DurableQueue) restageLocked(device string) error {
 		}
 	}
 	base := q.nextSeq
+	grown := q.bytes
+	for i, id := range ids {
+		record := q.entries[id]
+		record.QueueSeq = base + int64(i)
+		encoded, err := json.Marshal(record)
+		if err != nil {
+			return fmt.Errorf("evidence: encode restaged record: %w", err)
+		}
+		grown += int64(len(encoded)) - q.sizes[id]
+	}
+	if grown > q.maxBytes {
+		return fmt.Errorf("evidence: restaging would take the return store above its byte bound")
+	}
 	for i, id := range slices.Backward(ids) {
 		if err := q.resequenceLocked(id, base+int64(i)); err != nil {
 			return err

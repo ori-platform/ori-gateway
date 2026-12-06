@@ -717,16 +717,18 @@ matched; once restaged it is published and retired as any entry is.
 `return_path_incompatible` is raised exactly while the return store keeps one,
 read from its state, and names no device. A response the return store cannot
 keep leaves its outbound entry unadvanced and backed off
-(`runtime_sink_unavailable`), and no other device's lane waits. The return
-store, which never evicts, opens above its bounds and refuses new staging until
-below them: a restage can lengthen a record by a digit of its sequence. Every
+(`runtime_sink_unavailable`), and no other device's lane waits. A restage can
+lengthen a record by a digit of its sequence: one that would take the return
+store above its byte bound writes nothing and the store does not open, as a
+store found above its bounds does not. Every
 return-path sequence of the contract corpus is replayed through the real sink,
 publisher and worker, with none pinned. Verified by
 `TestReturnPathSequencesAreReplayed`,
 `TestARestageGoesAfterTheEntriesAlreadyInTheLane`,
 `TestARestageCutShortKeepsArrivalOrder`,
 `TestAKeptArtifactCountsTowardTheByteBound`,
-`TestAReturnStoreAboveItsBoundsOpens`, `TestACarriageRecordIsChecked`,
+`TestAReturnStoreAboveItsBoundsDoesNotOpen`,
+`TestARestageAboveTheByteBoundWritesNothing`, `TestACarriageRecordIsChecked`,
 `TestADispositionForALegacyDeviceIsKeptOutsideItsLane` and
 `TestTheEvidenceStoresAreOpenedWithTheirConfiguration`.
 

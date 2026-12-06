@@ -920,11 +920,8 @@ func (q *DurableQueue) load() error {
 	q.sortOrder()
 	// Stopped custody is bounded apart: a queue whose retained stopped
 	// custody is above a stopped-custody bound still opens, reports it, and
-	// refuses additional stopped custody (gateway-evidence-carriage/v1). The
-	// return store holds what it never evicts, kept artifacts and paused
-	// lanes, and a restage can lengthen a record by a digit of its sequence:
-	// it opens above its bounds and refuses new staging until below them.
-	if !q.returnStore && (q.activeItems > q.maxItems || q.bytes > q.maxBytes) {
+	// refuses additional stopped custody (gateway-evidence-carriage/v1).
+	if q.activeItems > q.maxItems || q.bytes > q.maxBytes {
 		return fmt.Errorf("evidence: existing durable queue exceeds configured bounds")
 	}
 	// Per-device shares gate new admissions only. A queue written while

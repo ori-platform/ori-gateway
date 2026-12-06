@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -240,33 +241,73 @@ func TestAKeptArtifactCountsTowardTheByteBound(t *testing.T) {
 	}
 }
 
-// TestAReturnStoreAboveItsBoundsOpens holds the return store, which never
-// evicts what it keeps, opening above its bounds and refusing new staging
-// until it is below them, where the outbound queue refuses to open.
-func TestAReturnStoreAboveItsBoundsOpens(t *testing.T) {
+// TestAReturnStoreAboveItsBoundsDoesNotOpen holds the return store to the
+// outbound queue's rule: found above its bounds, it does not open.
+func TestAReturnStoreAboveItsBoundsDoesNotOpen(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "return")
 	sink := openCarriageSink(t, dir, false, 10, 1<<20)
 	stageCarriage(t, sink, AuthorityEvidenceDisposition, carriageDisposition(1))
 	stageCarriage(t, sink, AuthorityDeliveryReceipt, validReceiptBytes(carriageDevice, 1, 1))
-	sink = openCarriageSink(t, dir, false, 1, 1<<20)
-	if err := sink.Store(context.Background(), AuthorityArtifact{Type: AuthorityDeliveryReceipt, DeviceID: carriageDevice,
-		Payload: validReceiptBytes(carriageDevice, 2, 2)}); !errors.Is(err, ErrQueueFull) {
-		t.Fatalf("staging above the bound = %v, want queue_full", err)
+	if _, err := OpenDurableAuthoritySink(QueueOptions{Directory: dir, MaxItems: 1, MaxBytes: 1 << 20, Devices: []string{carriageDevice}}); err == nil {
+		t.Fatal("a return store above its item bound opened")
 	}
-	if sink.Len() != 2 {
-		t.Fatalf("stored %d, want 2", sink.Len())
+	if _, err := OpenDurableAuthoritySink(QueueOptions{Directory: dir, MaxItems: 10, MaxBytes: sink.queue.StoredBytes() - 1, Devices: []string{carriageDevice}}); err == nil {
+		t.Fatal("a return store above its byte bound opened")
 	}
+}
 
-	outbound := filepath.Join(t.TempDir(), "outbound")
-	q := openTestQueueAt(t, outbound, 10, 1<<20)
-	for i := 1; i <= 2; i++ {
-		if _, err := q.Enqueue(ArtifactDeliveryEnvelope, deviceEnvelope(carriageDevice, i)); err != nil {
+// TestARestageAboveTheByteBoundWritesNothing holds a restage whose new
+// sequence lengthens a record past the store's byte bound: it writes nothing,
+// leaves the carriage record as it was, and the store does not open; under a
+// bound with room, the same start restages.
+func TestARestageAboveTheByteBoundWritesNothing(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "return")
+	sink := openCarriageSink(t, dir, false, 20, 1<<20)
+	stageCarriage(t, sink, AuthorityEvidenceDisposition, carriageDisposition(1))
+	// Enough receipts behind it that the restaged sequence has one digit more
+	// than the disposition's own.
+	for i := 1; sink.queue.nextSeq < 10; i++ {
+		stageCarriage(t, sink, AuthorityDeliveryReceipt, validReceiptBytes(carriageDevice, i, i))
+	}
+	full := sink.queue.StoredBytes()
+	before := snapshotDir(t, dir)
+	opts := QueueOptions{Directory: dir, MaxItems: 20, MaxBytes: full, Devices: []string{carriageDevice}, VersionedDevices: []string{carriageDevice}}
+	if _, err := OpenDurableAuthoritySink(opts); err == nil {
+		t.Fatal("a restage past the byte bound opened the store")
+	}
+	if after := snapshotDir(t, dir); !maps.Equal(before, after) {
+		t.Fatalf("a refused restage changed the store:\nbefore %v\nafter  %v", before, after)
+	}
+	opts.MaxBytes = full + 1
+	sink, err := OpenDurableAuthoritySink(opts)
+	if err != nil {
+		t.Fatalf("a restage within the bound: %v", err)
+	}
+	if sink.KeepsIncompatible() || sink.queue.StoredBytes() != full+1 {
+		t.Fatalf("kept %v, stored %d; want the disposition restaged, one byte longer", sink.KeepsIncompatible(), sink.queue.StoredBytes())
+	}
+}
+
+// snapshotDir returns each file of dir by name, with its contents, but the
+// writability probe every open rewrites.
+func snapshotDir(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := make(map[string]string, len(entries))
+	for _, entry := range entries {
+		if entry.Name() == probeFileName {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(dir, entry.Name()))
+		if err != nil {
 			t.Fatal(err)
 		}
+		out[entry.Name()] = string(raw)
 	}
-	if _, err := OpenDurableQueue(QueueOptions{Directory: outbound, MaxItems: 1, MaxBytes: 1 << 20}); err == nil {
-		t.Fatal("an outbound queue above its bounds opened")
-	}
+	return out
 }
 
 // TestACarriageRecordIsChecked refuses to open a return store whose carriage
