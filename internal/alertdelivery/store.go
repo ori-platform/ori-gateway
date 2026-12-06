@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ori-platform/ori-gateway/internal/evidence/durable"
@@ -60,8 +61,11 @@ type Store struct {
 	now       func() time.Time
 	lock      *os.File
 
+	// available is written under mu and read without it, so a reader such as
+	// the heartbeat never waits on a commit's write.
+	available atomic.Bool
+
 	mu        sync.Mutex
-	available bool
 	held      map[string]held
 	perDevice map[string]int
 }
@@ -88,7 +92,7 @@ func Open(dir string, maxRecordsPerDevice int, now func() time.Time) (*Store, er
 	}
 	s := &Store{dir: dir, maxRecord: maxRecordsPerDevice, now: now, lock: lock}
 	s.mu.Lock()
-	s.available = s.reloadLocked() == nil
+	s.available.Store(s.reloadLocked() == nil)
 	s.mu.Unlock()
 	return s, nil
 }
@@ -177,11 +181,11 @@ func (s *Store) Commit(device string, payload []byte) (verdict, digest string) {
 	digest = hex.EncodeToString(sum[:])
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.available {
+	if !s.available.Load() {
 		if s.reloadLocked() != nil {
 			return ReasonStoreUnavailable, digest
 		}
-		s.available = true
+		s.available.Store(true)
 	}
 	if _, ok := s.held[digest]; ok {
 		return VerdictReplayed, digest
@@ -190,7 +194,7 @@ func (s *Store) Commit(device string, payload []byte) (verdict, digest string) {
 		return ReasonQueueFull, digest
 	}
 	if err := s.write(digest, payload); err != nil {
-		s.available = false
+		s.available.Store(false)
 		return ReasonStoreUnavailable, digest
 	}
 	s.held[digest] = held{device: device, committed: s.now()}
@@ -228,7 +232,7 @@ func (s *Store) Custody(device string) Custody {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	c := Custody{StoreState: StateUnavailable}
-	if s.available {
+	if s.available.Load() {
 		c.StoreState = StateAvailable
 	}
 	var oldest time.Time
@@ -249,12 +253,8 @@ func (s *Store) Custody(device string) Custody {
 }
 
 // Available reports whether the store can be read and written, as its last
-// read, write or commit found it.
-func (s *Store) Available() bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.available
-}
+// read, write or commit found it. It never waits on a commit.
+func (s *Store) Available() bool { return s.available.Load() }
 
 func writeSynced(path string, body []byte) error {
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)

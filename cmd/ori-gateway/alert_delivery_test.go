@@ -15,6 +15,7 @@ import (
 
 	"github.com/ori-platform/ori-gateway/internal/broker"
 	"github.com/ori-platform/ori-gateway/internal/config"
+	"github.com/ori-platform/ori-gateway/internal/heartbeat"
 	"github.com/ori-platform/ori-gateway/internal/specvectors"
 )
 
@@ -106,11 +107,26 @@ func alertConfig(t *testing.T, enabled bool) config.Config {
 
 func runAlertGateway(t *testing.T, cfg config.Config) *fakeBroker {
 	t.Helper()
+	fb, _ := runAlertGatewayWith(t, cfg)
+	return fb
+}
+
+// runAlertGatewayWith also returns the options the heartbeat was built with,
+// once it has been.
+func runAlertGatewayWith(t *testing.T, cfg config.Config) (*fakeBroker, <-chan heartbeat.Options) {
+	t.Helper()
 	fb := newFakeBroker()
+	hb := newFakeHeartbeat()
+	deps := baseDeps(t, cfg, fb, &fakeProvider{healthy: true}, hb)
+	built := make(chan heartbeat.Options, 1)
+	deps.newHeartbeat = func(_ heartbeat.PublishFunc, _ heartbeat.ProviderStatus, _ heartbeat.SIMStatus, opts heartbeat.Options) (heartbeatRunner, error) {
+		built <- opts
+		return hb, nil
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		done <- runGateway(ctx, "gateway.yaml", baseDeps(t, cfg, fb, &fakeProvider{healthy: true}, newFakeHeartbeat()))
+		done <- runGateway(ctx, "gateway.yaml", deps)
 	}()
 	t.Cleanup(func() {
 		cancel()
@@ -120,7 +136,7 @@ func runAlertGateway(t *testing.T, cfg config.Config) *fakeBroker {
 			t.Error("gateway did not stop")
 		}
 	})
-	return fb
+	return fb, built
 }
 
 // TestAnAlertDeliveryRecordIsHeldAndAcknowledged drives a record through the
@@ -196,12 +212,15 @@ func TestAnUnreadableCustodyStoreDegradesTheGateway(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(cfg.AlertDelivery.QueueDirectory, strings.Repeat("0", 64)+".record"), []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	runAlertGateway(t, cfg)
+	_, built := runAlertGatewayWith(t, cfg)
 	health := awaitAlertHealth(t, cfg.SiteHealth.ListenAddr, "an unavailable store", func(h alertHealth) bool {
 		return h.Nodes[0].AlertDelivery.StoreState == "unavailable"
 	})
 	if health.Gateway.Status != "degraded" {
 		t.Fatalf("gateway %s with its custody store unavailable", health.Gateway.Status)
+	}
+	if opts := <-built; opts.AlertDeliveryStoreUnavailable == nil || !opts.AlertDeliveryStoreUnavailable() {
+		t.Fatal("the heartbeat does not read the custody store as unavailable")
 	}
 }
 

@@ -826,6 +826,7 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 			SigningClock:                     signingClock,
 			PostureStoreUnavailable:          postureService.Unavailable,
 			RetainedCriticalStoreUnavailable: retained.Unavailable,
+			AlertDeliveryStoreUnavailable:    alertDeliveryUnavailable(alertStore),
 		},
 	)
 	if err != nil {
@@ -1855,6 +1856,15 @@ func (b *gatedBroker) Subscribe(ctx context.Context, topic string, qos byte, han
 
 // sitePostureRecords carries each device's posture view into the site
 // projection unchanged.
+// alertDeliveryUnavailable is the heartbeat's reading of the custody store:
+// nil, read as available, when alert delivery is disabled.
+func alertDeliveryUnavailable(store *alertdelivery.Store) func() bool {
+	if store == nil {
+		return nil
+	}
+	return func() bool { return !store.Available() }
+}
+
 // siteAlertDelivery is each configured device's alert-delivery custody, every
 // counted reason present: disabled, holding nothing, while store is nil.
 func siteAlertDelivery(devices []string, store *alertdelivery.Store, receiver *alertdelivery.Receiver) map[string]site.AlertDelivery {
