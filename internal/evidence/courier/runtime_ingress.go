@@ -85,7 +85,8 @@ const (
 )
 
 // SetHandoff names what to call on a handoff for deviceID: as soon as an
-// artifact is durably queued as a new entry, whatever later step fails, and
+// artifact is held as a new entry (committed, or landed with its directory
+// sync failed), whatever later step fails, and
 // when an authenticated admission is refused queue_full. A carriage refused
 // for anything else, with or without an acknowledgement, is not a handoff, and
 // neither is a carriage of bytes already queued.
@@ -158,8 +159,9 @@ func (h *RuntimeIngress) Handle(ctx context.Context, topic string, payload []byt
 	}
 	admission, err := h.courier.Admit(kind, artifactBytes)
 	if admission.New {
-		// Durably queued as a new entry: the handoff is not lost to a later
-		// failure, since the runtime's retry finds the bytes already queued.
+		// Held as a new entry, committed or landed unsynced: the handoff is
+		// not lost to a later failure, since the runtime's retry finds the
+		// bytes already held.
 		h.handedOff(deviceID, HandoffAdmitted)
 	}
 	if err != nil {

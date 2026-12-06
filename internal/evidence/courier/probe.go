@@ -41,8 +41,8 @@ const (
 
 // Probe checks the store without touching a queue record: it reads the
 // directory, then atomically replaces the fixed probe file — a private temp
-// file with fresh bytes, synced, renamed over the probe file, and the
-// directory synced. A failure raises this store's store_unavailable and a
+// file with fresh bytes, synced, renamed over the probe file, the directory
+// synced, and then the directory that holds it synced. A failure raises this store's store_unavailable and a
 // success clears it: a successful probe is the only thing that clears it
 // (gateway-evidence-carriage/v1). Neither affects admission_failed. The
 // result is noted under the queue lock the probe's write holds, as is the
@@ -59,8 +59,25 @@ func (q *DurableQueue) Probe() error {
 	if err == nil {
 		err = q.writeFileAtomicRaw(probeFileName, body)
 	}
+	if err == nil {
+		err = q.syncParent()
+	}
 	q.faults.Note(faults.StoreUnavailable, q.faultSource, err)
 	return err
+}
+
+// syncParent syncs the directory holding the queue directory, so the queue
+// directory's own entry, created at some open, is durable before a probe
+// clears store_unavailable.
+func (q *DurableQueue) syncParent() error {
+	sync := durable.SyncDirectory
+	if q.syncDirectory != nil {
+		sync = q.syncDirectory
+	}
+	if err := sync(filepath.Dir(q.dir)); err != nil {
+		return fmt.Errorf("evidence: probe sync parent: %w", err)
+	}
+	return nil
 }
 
 // probeBody reads the directory and returns the probe file's fresh bytes.

@@ -87,8 +87,9 @@ var (
 type Admission struct {
 	Queued  QueuedArtifact
 	Custody *custody.Acknowledgement
-	// New is false when the bytes were already queued: the runtime carried
-	// again an artifact it had already handed off.
+	// New reports a newly held entry: committed, or landed with its
+	// directory sync failed. It is false when the bytes were already queued
+	// and on every refusal.
 	New bool
 }
 

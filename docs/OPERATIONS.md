@@ -501,8 +501,9 @@ device and lane, as `gateway-evidence-carriage/v1` defines it:
     900 seconds on a site that declares nothing, even when nothing is being
     delivered, so an idle store that has become unwritable is reported within
     that interval. The probe reads the
-    directory and atomically replaces `.ori-evidence-probe` in it; it never
-    touches a queue record. A failed probe or a failed store operation raises
+    directory, atomically replaces `.ori-evidence-probe` in it, and syncs the
+    directory that holds the store, so the store's own directory is durable
+    before the probe clears the fault; it never touches a queue record. A failed probe or a failed store operation raises
     it; only that store's next successful probe clears it, so after the store
     recovers it can stay raised for up to one probe interval, and a
     successful admission or other write never clears it;

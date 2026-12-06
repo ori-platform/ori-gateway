@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -347,5 +348,132 @@ func TestALandedNewEntryIsAHandoff(t *testing.T) {
 	}
 	if got := q.HandoffGeneration(device); got != before+1 {
 		t.Fatalf("the retry advanced the handoff generation to %d", got)
+	}
+}
+
+// TestALandedNewEntryIsHandedOffThroughIngress: a carriage whose new entry
+// lands unsynced is a handoff, once, and is answered nothing; the runtime's
+// retry, once a probe has synced the directory, is answered queued and is no
+// second handoff.
+func TestALandedNewEntryIsHandedOffThroughIngress(t *testing.T) {
+	q, opts := landedQueue(t, QueueOptions{})
+	courier, err := NewCourier(q, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.UnixMilli(1787000000950)
+	var published []outboundAck
+	in, err := NewRuntimeIngress(courier, testReturnSink(t, now), testAckClock(t, func() time.Time { return now }),
+		func(_ context.Context, _ string, _ byte, _ bool, payload []byte) error {
+			var ack outboundAck
+			if err := json.Unmarshal(payload, &ack); err != nil {
+				t.Fatal(err)
+			}
+			published = append(published, ack)
+			return nil
+		}, "runtime-gateway-envelope-secret", func() time.Time { return now })
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.SetFaultRecorder(opts.Faults)
+	var handoffs []HandoffKind
+	in.SetHandoff(func(_ string, kind HandoffKind) { handoffs = append(handoffs, kind) })
+	const device = "site-a-edge-01"
+	carriage := carriageOf(device, ArtifactCheckpoint, deviceCheckpoint(device, 1))
+
+	failSync(q)
+	if err := in.Handle(context.Background(), outboundTopic(device), carriage); !errors.Is(err, errRenamedUnsynced) {
+		t.Fatalf("the landed carriage returned %v", err)
+	}
+	q.syncDirectory = nil
+	if !reflect.DeepEqual(handoffs, []HandoffKind{HandoffAdmitted}) || len(published) != 0 ||
+		!opts.Faults.Holds(faults.AdmissionFailed, admissionQueueSource) {
+		t.Fatalf("handoffs %v, published %d, admission_failed %v; want one admitted handoff, nothing published, admission_failed",
+			handoffs, len(published), opts.Faults.Holds(faults.AdmissionFailed, admissionQueueSource))
+	}
+	if err := q.Probe(); err != nil {
+		t.Fatal(err)
+	}
+	if err := in.Handle(context.Background(), outboundTopic(device), carriage); err != nil {
+		t.Fatal(err)
+	}
+	if len(handoffs) != 1 || len(published) != 1 || published[0].Outcome != "queued" {
+		t.Fatalf("the retry: handoffs %v, published %+v; want no second handoff and queued", handoffs, published)
+	}
+}
+
+// TestAnEntryReadBackIsAnsweredOnlyOnceTheOpenHasSynced: an entry a reopen
+// finds may never have been synced, and the probe that ends the open is the
+// directory sync that makes it durable. When that probe fails, the store
+// holds store_unavailable and a carriage of the same bytes is refused, never
+// answered as already queued.
+func TestAnEntryReadBackIsAnsweredOnlyOnceTheOpenHasSynced(t *testing.T) {
+	q, opts := landedQueue(t, QueueOptions{})
+	const device = "site-a-edge-01"
+	cp := deviceCheckpoint(device, 1)
+	failSync(q)
+	if _, err := q.Enqueue(ArtifactCheckpoint, cp); !errors.Is(err, errRenamedUnsynced) {
+		t.Fatalf("the landed enqueue returned %v", err)
+	}
+	probe := filepath.Join(opts.Directory, probeFileName)
+	if err := os.Remove(probe); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(probe, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	opts.Faults = faults.NewRecorder()
+	reopened, err := OpenDurableQueue(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !opts.Faults.Holds(faults.StoreUnavailable, opts.FaultSource) {
+		t.Fatal("an open whose probe failed does not hold store_unavailable")
+	}
+	courier, err := NewCourier(reopened, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if admission, err := courier.Admit(ArtifactCheckpoint, cp); err == nil || admission.New {
+		t.Fatalf("the entry read back was answered: %+v, %v", admission, err)
+	}
+}
+
+// TestAProbeMakesTheQueueDirectoryItselfDurable: the queue directory's own
+// entry is in its parent, so a probe that cannot sync the parent does not
+// clear store_unavailable, and an entry already held is not answered.
+func TestAProbeMakesTheQueueDirectoryItselfDurable(t *testing.T) {
+	q, opts := landedQueue(t, QueueOptions{})
+	const device = "site-a-edge-01"
+	cp := deviceCheckpoint(device, 1)
+	if _, err := q.Enqueue(ArtifactCheckpoint, cp); err != nil {
+		t.Fatal(err)
+	}
+	parent := filepath.Dir(opts.Directory)
+	var synced []string
+	q.syncDirectory = func(dir string) error {
+		synced = append(synced, dir)
+		if dir == parent {
+			return errSyncFails
+		}
+		return nil
+	}
+	opts.Faults.Note(faults.StoreUnavailable, opts.FaultSource, errSyncFails)
+	if err := q.Probe(); !errors.Is(err, errSyncFails) {
+		t.Fatalf("the probe returned %v", err)
+	}
+	if !opts.Faults.Holds(faults.StoreUnavailable, opts.FaultSource) || !slices.Contains(synced, parent) {
+		t.Fatalf("store_unavailable %v, synced %v", opts.Faults.Holds(faults.StoreUnavailable, opts.FaultSource), synced)
+	}
+	courier, err := NewCourier(q, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := courier.Admit(ArtifactCheckpoint, cp); err == nil {
+		t.Fatal("an entry was answered while its queue directory may not be durable")
+	}
+	q.syncDirectory = nil
+	if err := q.Probe(); err != nil || opts.Faults.Holds(faults.StoreUnavailable, opts.FaultSource) {
+		t.Fatalf("the probe after: %v", err)
 	}
 }

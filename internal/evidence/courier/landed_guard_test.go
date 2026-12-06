@@ -4,11 +4,13 @@
 package courier
 
 import (
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -30,9 +32,8 @@ var queueWriters = map[string]bool{"writeFileAtomic": true, "writeFileAtomicRaw"
 
 // TestEveryQueueWriterFollowsALandedWrite holds the class: a write whose
 // rename lands but whose directory sync fails is read by a reopen, so every
-// function that commits a queue file passes each write's result through
-// landed, which keeps memory with it, unless it is reviewed above. A writer
-// is never taken as a value, so every write is a call this guard sees.
+// function that commits a queue file passes that write's own result through
+// landed, which keeps memory with it, unless it is reviewed above.
 func TestEveryQueueWriterFollowsALandedWrite(t *testing.T) {
 	files, err := filepath.Glob("*.go")
 	if err != nil {
@@ -52,47 +53,155 @@ func TestEveryQueueWriterFollowsALandedWrite(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, decl := range file.Decls {
-			fn, ok := decl.(*ast.FuncDecl)
-			if !ok || fn.Body == nil {
-				continue
-			}
-			writes, follows := 0, 0
-			called := map[*ast.SelectorExpr]bool{}
-			ast.Inspect(fn.Body, func(n ast.Node) bool {
-				if call, ok := n.(*ast.CallExpr); ok {
-					switch f := call.Fun.(type) {
-					case *ast.SelectorExpr:
-						if queueWriters[f.Sel.Name] {
-							called[f] = true
-							writes++
-						}
-					case *ast.Ident:
-						if f.Name == "landed" {
-							follows++
-						}
-					}
-				}
-				return true
-			})
-			ast.Inspect(fn.Body, func(n ast.Node) bool {
-				if sel, ok := n.(*ast.SelectorExpr); ok && queueWriters[sel.Sel.Name] && !called[sel] {
-					t.Errorf("%s: %s takes a queue writer as a value", fset.Position(sel.Pos()), fn.Name.Name)
-				}
-				return true
-			})
-			if writes == 0 {
-				continue
-			}
-			seen[fn.Name.Name] = true
-			if _, reviewed := writersNotFollowingLanded[fn.Name.Name]; follows < writes && !reviewed {
-				t.Errorf("%s: %s commits %d queue files and passes %d through landed", fset.Position(fn.Pos()), fn.Name.Name, writes, follows)
-			}
+		for _, violation := range landedViolations(fset, file, seen) {
+			t.Error(violation)
 		}
 	}
 	for name := range writersNotFollowingLanded {
 		if !seen[name] {
 			t.Errorf("%s is reviewed but no longer writes a queue file", name)
 		}
+	}
+}
+
+// landedViolations returns every way file breaks the rule, and marks in seen
+// each function that commits a queue file. A writer is only ever called,
+// inside a function: never taken as a value, never named outside one. Each
+// call's result is assigned to a variable, and landed is called on that
+// variable after the write and before the variable is next assigned, so a
+// landed call answers for one write only.
+func landedViolations(fset *token.FileSet, file *ast.File, seen map[string]bool) []string {
+	var out []string
+	called := map[*ast.SelectorExpr]bool{}
+	ast.Inspect(file, func(n ast.Node) bool {
+		if call, ok := n.(*ast.CallExpr); ok {
+			if sel, ok := call.Fun.(*ast.SelectorExpr); ok {
+				called[sel] = true
+			}
+		}
+		return true
+	})
+	ast.Inspect(file, func(n ast.Node) bool {
+		if sel, ok := n.(*ast.SelectorExpr); ok && queueWriters[sel.Sel.Name] && !called[sel] {
+			out = append(out, fmt.Sprintf("%s: a queue writer is taken as a value", fset.Position(sel.Pos())))
+		}
+		return true
+	})
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Body == nil {
+			ast.Inspect(decl, func(n ast.Node) bool {
+				if call, ok := n.(*ast.CallExpr); ok && isQueueWrite(call) {
+					out = append(out, fmt.Sprintf("%s: a queue file is committed outside a function", fset.Position(call.Pos())))
+				}
+				return true
+			})
+			continue
+		}
+		out = append(out, functionViolations(fset, fn, seen)...)
+	}
+	return out
+}
+
+func isQueueWrite(call *ast.CallExpr) bool {
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	return ok && queueWriters[sel.Sel.Name]
+}
+
+func functionViolations(fset *token.FileSet, fn *ast.FuncDecl, seen map[string]bool) []string {
+	type write struct {
+		call *ast.CallExpr
+		into string
+	}
+	var writes []write
+	assigned := map[*ast.CallExpr]string{}
+	assignments := map[string][]token.Pos{}
+	lands := map[string][]token.Pos{}
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.AssignStmt:
+			for _, lhs := range n.Lhs {
+				if id, ok := lhs.(*ast.Ident); ok {
+					assignments[id.Name] = append(assignments[id.Name], n.Pos())
+				}
+			}
+			if len(n.Lhs) == 1 && len(n.Rhs) == 1 {
+				id, isIdent := n.Lhs[0].(*ast.Ident)
+				call, isCall := n.Rhs[0].(*ast.CallExpr)
+				if isIdent && isCall {
+					assigned[call] = id.Name
+				}
+			}
+		case *ast.CallExpr:
+			if isQueueWrite(n) {
+				writes = append(writes, write{n, assigned[n]})
+			}
+			if f, ok := n.Fun.(*ast.Ident); ok && f.Name == "landed" && len(n.Args) == 1 {
+				if arg, ok := n.Args[0].(*ast.Ident); ok {
+					lands[arg.Name] = append(lands[arg.Name], n.Pos())
+				}
+			}
+		}
+		return true
+	})
+	if len(writes) == 0 {
+		return nil
+	}
+	seen[fn.Name.Name] = true
+	if _, reviewed := writersNotFollowingLanded[fn.Name.Name]; reviewed {
+		return nil
+	}
+	var out []string
+	for _, w := range writes {
+		at := fset.Position(w.call.Pos())
+		if w.into == "" {
+			out = append(out, fmt.Sprintf("%s: %s commits a queue file without keeping its result", at, fn.Name.Name))
+			continue
+		}
+		end := fn.Body.End()
+		for _, pos := range assignments[w.into] {
+			if pos > w.call.Pos() && pos < end {
+				end = pos
+			}
+		}
+		if !slices.ContainsFunc(lands[w.into], func(pos token.Pos) bool { return pos > w.call.End() && pos < end }) {
+			out = append(out, fmt.Sprintf("%s: %s does not pass this write's %s through landed", at, fn.Name.Name, w.into))
+		}
+	}
+	return out
+}
+
+// TestTheLandedGuardRefusesEachEscape plants each way a write could leave
+// memory behind it, and the one way that keeps it.
+func TestTheLandedGuardRefusesEachEscape(t *testing.T) {
+	method := func(body string) string {
+		return "package courier\n\nfunc (q *DurableQueue) plant(r queueRecord, b []byte, n string) (err error) {\n\t" + body + "\n}\n"
+	}
+	for name, src := range map[string]string{
+		"kept":                        method("err = q.writeRecord(r, b)\n\tif !landed(err) {\n\t\treturn err\n\t}\n\treturn err"),
+		"in a defer":                  method("defer q.writeRecord(r, b)"),
+		"in a go statement":           method("go q.writeRecord(r, b)"),
+		"returned":                    method("return q.writeFileAtomicRaw(n, b)"),
+		"taken as a method value":     method("f := q.writeRecord\n\t_ = f"),
+		"assigned to the blank":       method("_ = q.writeRecord(r, b)"),
+		"landed only before":          method("_ = landed(err)\n\terr = q.writeRecord(r, b)"),
+		"two writes, one landed":      method("err = q.writeRecord(r, b)\n\terr = q.writeFileAtomic(n, b)\n\t_ = landed(err)"),
+		"one write landed twice":      method("err = q.writeRecord(r, b)\n\t_ = landed(err)\n\t_ = landed(err)\n\terr = q.writeFileAtomic(n, b)"),
+		"a landed of nothing":         method("_ = landed(nil)\n\terr = q.writeRecord(r, b)"),
+		"landed on another variable":  method("werr := q.writeRecord(r, b)\n\t_ = landed(err)\n\t_ = werr"),
+		"in a package-level function": "package courier\n\nvar w = func(q *DurableQueue) error { return q.writeRecord(r, b) }\n",
+		"a package-level method expr": "package courier\n\nvar v = (*DurableQueue).writeFileAtomic\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			fset := token.NewFileSet()
+			file, err := parser.ParseFile(fset, "plant.go", src, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := landedViolations(fset, file, map[string]bool{})
+			if (name == "kept") != (len(got) == 0) {
+				t.Fatalf("violations %q", got)
+			}
+		})
 	}
 }
