@@ -89,22 +89,44 @@ func TestCheckAnswerReadsOnlyTheContractsForm(t *testing.T) {
 		t.Fatalf("a three-member page: ok=%v err=%v", ok, err)
 	}
 	for name, tc := range map[string][2]string{
-		"duplicate ok":                   {ack, `{"schema_version":1,"ok":false,"ok":true,"result":{"incident":` + acked + `}}`},
-		"schema 2":                       {ack, `{"schema_version":2,"ok":true,"result":{"incident":` + acked + `}}`},
-		"extra top member":               {ack, `{"schema_version":1,"ok":true,"result":{"incident":` + acked + `},"x":1}`},
-		"ok a string":                    {ack, `{"schema_version":1,"ok":"true","result":{"incident":` + acked + `}}`},
-		"acknowledgement null":           {ack, success(`{"incident":` + entry("null") + `}`)},
-		"acknowledgement absent":         {ack, success(`{"incident":` + strings.Replace(acked, `,"acknowledgement":{"at_ms":2,"uid":0,"count":1}`, "", 1) + `}`)},
-		"another incident":               {ack, success(`{"incident":` + other + `}`)},
-		"name in another case":           {ack, success(`{"incident":` + strings.Replace(acked, `"device_id"`, `"DEVICE_ID"`, 1) + `}`)},
-		"epoch null":                     {ack, success(`{"incident":` + strings.Replace(acked, `"anchor_epoch_id":""`, `"anchor_epoch_id":null`, 1) + `}`)},
-		"device twice":                   {ack, success(`{"incident":` + strings.Replace(acked, `"device_id":"site-a-edge-01"`, `"device_id":"zz","device_id":"site-a-edge-01"`, 1) + `}`)},
-		"result member not the op's":     {ack, success(`{"incident":` + acked + `,"bogus":1}`)},
-		"empty result":                   {list, success(`{}`)},
-		"result an array":                {list, success(`[]`)},
+		"duplicate ok":                  {ack, `{"schema_version":1,"ok":false,"ok":true,"result":{"incident":` + acked + `}}`},
+		"schema 2":                      {ack, `{"schema_version":2,"ok":true,"result":{"incident":` + acked + `}}`},
+		"extra top member":              {ack, `{"schema_version":1,"ok":true,"result":{"incident":` + acked + `},"x":1}`},
+		"ok a string":                   {ack, `{"schema_version":1,"ok":"true","result":{"incident":` + acked + `}}`},
+		"acknowledgement null":          {ack, success(`{"incident":` + entry("null") + `}`)},
+		"acknowledgement absent":        {ack, success(`{"incident":` + strings.Replace(acked, `,"acknowledgement":{"at_ms":2,"uid":0,"count":1}`, "", 1) + `}`)},
+		"another incident":              {ack, success(`{"incident":` + other + `}`)},
+		"name in another case":          {ack, success(`{"incident":` + strings.Replace(acked, `"device_id"`, `"DEVICE_ID"`, 1) + `}`)},
+		"epoch null":                    {ack, success(`{"incident":` + strings.Replace(acked, `"anchor_epoch_id":""`, `"anchor_epoch_id":null`, 1) + `}`)},
+		"device twice":                  {ack, success(`{"incident":` + strings.Replace(acked, `"device_id":"site-a-edge-01"`, `"device_id":"zz","device_id":"site-a-edge-01"`, 1) + `}`)},
+		"result member not the op's":    {ack, success(`{"incident":` + acked + `,"bogus":1}`)},
+		"empty result":                  {list, success(`{}`)},
+		"result an array":               {list, success(`[]`)},
+		"member not a digest":           {members, success(`{"incident":` + entry("null") + `,"members":["sha256:aa"],"next":null}`)},
+		"incidents page over its limit": {list, success(`{"incidents":[` + strings.Repeat(entry("null")+",", IncidentsPageSize) + entry("null") + `],"next":null}`)},
+		"members page over its limit":   {`{"operation":"incident_members","incident":` + keyObj + `,"start":0}`, success(`{"incident":` + counted(200, digest("a"), digest("f")) + `,"members":[` + pageWith(0, -1, "") + `,"` + digest("e") + `"],"next":null}`)},
+		"negative count":                {list, success(`{"incidents":[` + strings.Replace(entry("null"), `"count":1`, `"count":-1`, 1) + `],"next":null}`)},
+		"negative members next":         {members, success(`{"incident":` + entry("null") + `,"members":["` + d + `"],"next":-1}`)},
+		"acknowledged by uid 1":         {ack, success(`{"incident":` + strings.Replace(acked, `"uid":0`, `"uid":1`, 1) + `}`)},
+		"code in another case":          {ack, refusal(`{"CODE":"stopping","detail":"x"}`)},
+		"code outside the list":         {ack, refusal(`{"code":"retry_later","detail":"x"}`)},
+		"detail missing":                {ack, refusal(`{"code":"stopping"}`)},
+		"refusal member extra":          {ack, refusal(`{"code":"stopping","detail":"x","x":1}`)},
+		"unknown_incident on a list":    {list, refusal(`{"code":"unknown_incident","detail":"x"}`)},
+		"not JSON":                      {list, `ok`},
+		"request not one":               {`{"operation":"close"}`, success(`{}`)},
+	} {
+		if _, _, err := CheckAnswer([]byte(tc[0]), []byte(tc[1])); !errors.Is(err, ErrNotAnAnswer) {
+			t.Errorf("%s: err=%v, want ErrNotAnAnswer", name, err)
+		}
+	}
+
+	// Answers that contradict the store, or one member another, are the
+	// gateway's word: CheckAnswer reads form and correspondence with the
+	// request only, and accepts each of these.
+	for name, tc := range map[string][2]string{
 		"entries out of order":           {list, success(`{"incidents":[` + other + `,` + acked + `],"next":null}`)},
 		"next not the last":              {list, success(`{"incidents":[` + acked + `],"next":` + strings.Replace(keyObj, "site-a-edge-01", "site-a-edge-09", 1) + `}`)},
-		"member not a digest":            {members, success(`{"incident":` + entry("null") + `,"members":["sha256:aa"],"next":null}`)},
 		"members next wrong":             {members, success(`{"incident":` + entry("null") + `,"members":["` + d + `"],"next":5}`)},
 		"short incidents page with next": {list, success(`{"incidents":[` + acked + `],"next":` + keyObj + `}`)},
 		"members page short":             {members, success(`{"incident":` + three + `,"members":[` + quoted("a", "b") + `],"next":2}`)},
@@ -118,16 +140,9 @@ func TestCheckAnswerReadsOnlyTheContractsForm(t *testing.T) {
 		"last refused before first":      {list, success(`{"incidents":[` + strings.Replace(counted(3, digest("a"), digest("c")), `"last_refused_at_ms":2`, `"last_refused_at_ms":0`, 1) + `],"next":null}`)},
 		"members next not start+len":     {members, success(`{"incident":` + counted(200, digest("a"), digest("f")) + `,"members":[` + pageWith(0, -1, "") + `],"next":7}`)},
 		"ack covers fewer":               {ack, success(`{"incident":` + strings.Replace(acked, `"uid":0,"count":1}`, `"uid":0,"count":2}`, 1) + `}`)},
-		"code in another case":           {ack, refusal(`{"CODE":"stopping","detail":"x"}`)},
-		"code outside the list":          {ack, refusal(`{"code":"retry_later","detail":"x"}`)},
-		"detail missing":                 {ack, refusal(`{"code":"stopping"}`)},
-		"refusal member extra":           {ack, refusal(`{"code":"stopping","detail":"x","x":1}`)},
-		"unknown_incident on a list":     {list, refusal(`{"code":"unknown_incident","detail":"x"}`)},
-		"not JSON":                       {list, `ok`},
-		"request not one":                {`{"operation":"close"}`, success(`{}`)},
 	} {
-		if _, _, err := CheckAnswer([]byte(tc[0]), []byte(tc[1])); !errors.Is(err, ErrNotAnAnswer) {
-			t.Errorf("%s: err=%v, want ErrNotAnAnswer", name, err)
+		if _, _, err := CheckAnswer([]byte(tc[0]), []byte(tc[1])); err != nil {
+			t.Errorf("%s: err=%v, want the gateway's word accepted", name, err)
 		}
 	}
 }

@@ -28,16 +28,13 @@ var codes = map[string]bool{
 // named twice at any level, names compared exactly, and every object's
 // members closed. It returns whether the answer is a success, and a
 // refusal's code; an answer not of the contract's form for that request is
-// ErrNotAnAnswer. A success must report the incident the request named, and
-// an acknowledge success an acknowledgement. Beyond each member's form it
-// checks these consistency rules only: incidents in key order after the
-// request's, with next only on a full page and equal to the last; a members
-// page of exactly the length count and start give, its digests distinct
-// within the page, first_digest at index 0 only and latest_digest at index
-// count-1 only, with next present exactly when more remain and then equal to
-// start plus the page's length; first_digest equal to latest_digest exactly
-// when count is 1; last_refused_at_ms not below first_refused_at_ms; and an
-// acknowledgement by uid 0 covering count.
+// ErrNotAnAnswer. It checks form and correspondence with the request only:
+// each member in its own form, a page no longer than its limit, a success
+// naming the incident the request named, and an acknowledge success carrying
+// an acknowledgement. It never checks an answer against the store or one
+// member against another: what the store holds is the gateway's word,
+// which no client can verify (gateway-operator-socket/v1 binds the server
+// to it, and a client only to authenticating the server).
 func CheckAnswer(request, answer []byte) (ok bool, code string, err error) {
 	req, err := parseRequest(request)
 	if err != nil {
@@ -79,22 +76,16 @@ func checkResult(req request, raw json.RawMessage) error {
 		if err := array(result["incidents"], &items); err != nil || len(items) > IncidentsPageSize {
 			return ErrNotAnAnswer
 		}
-		previous := req.after
 		for _, item := range items {
-			entry, err := entryOf(item)
-			if err != nil || (previous != nil && Compare(entry.Key, *previous) <= 0) {
-				return ErrNotAnAnswer
+			if _, err := entryOf(item); err != nil {
+				return err
 			}
-			previous = &entry.Key
 		}
 		if isNull(result["next"]) {
 			return nil
 		}
-		next, err := parseKey(result["next"])
-		if err != nil || len(items) != IncidentsPageSize || next != *previous {
-			return ErrNotAnAnswer
-		}
-		return nil
+		_, err = parseKey(result["next"])
+		return err
 	case opIncidentMembers:
 		result, err := object(raw, "incident", "members", "next")
 		if err != nil {
@@ -105,27 +96,20 @@ func checkResult(req request, raw json.RawMessage) error {
 			return ErrNotAnAnswer
 		}
 		var members []json.RawMessage
-		if err := array(result["members"], &members); err != nil || len(members) != min(MembersPageSize, max(0, entry.Count-req.start)) {
+		if err := array(result["members"], &members); err != nil || len(members) > MembersPageSize {
 			return ErrNotAnAnswer
 		}
-		// Members are the incident's distinct digests in archive order:
-		// first_digest is at index 0 only, and latest_digest at index
-		// count-1 only.
-		seen := make(map[string]bool, len(members))
-		for i, member := range members {
+		for _, member := range members {
 			var digest string
-			if decodeString(member, &digest) != nil || !digestForm.MatchString(digest) || seen[digest] ||
-				(digest == entry.FirstDigest) != (req.start+i == 0) ||
-				(digest == entry.LatestDigest) != (req.start+i == entry.Count-1) {
+			if decodeString(member, &digest) != nil || !digestForm.MatchString(digest) {
 				return ErrNotAnAnswer
 			}
-			seen[digest] = true
 		}
-		more := req.start+len(members) < entry.Count
-		if isNull(result["next"]) != !more || (more && !isInteger(result["next"], int64(req.start+len(members)))) {
-			return ErrNotAnAnswer
+		if isNull(result["next"]) {
+			return nil
 		}
-		return nil
+		_, err = natural(result["next"])
+		return err
 	case opAcknowledge:
 		result, err := object(raw, "incident")
 		if err != nil {
@@ -161,13 +145,12 @@ func entryOf(raw json.RawMessage) (Entry, error) {
 		return Entry{}, ErrNotAnAnswer
 	}
 	entry := Entry{Key: key}
-	count, err1 := parseInteger(members["count"])
-	first, err2 := parseInteger(members["first_refused_at_ms"])
-	last, err3 := parseInteger(members["last_refused_at_ms"])
-	if errors.Join(err1, err2, err3) != nil || count < 1 || first < 0 || last < first ||
+	count, err1 := natural(members["count"])
+	first, err2 := natural(members["first_refused_at_ms"])
+	last, err3 := natural(members["last_refused_at_ms"])
+	if errors.Join(err1, err2, err3) != nil ||
 		decodeString(members["first_digest"], &entry.FirstDigest) != nil || !digestForm.MatchString(entry.FirstDigest) ||
-		decodeString(members["latest_digest"], &entry.LatestDigest) != nil || !digestForm.MatchString(entry.LatestDigest) ||
-		(entry.FirstDigest == entry.LatestDigest) != (count == 1) {
+		decodeString(members["latest_digest"], &entry.LatestDigest) != nil || !digestForm.MatchString(entry.LatestDigest) {
 		return Entry{}, ErrNotAnAnswer
 	}
 	entry.Count, entry.FirstRefusedAtMS, entry.LastRefusedAtMS = int(count), first, last
@@ -178,10 +161,12 @@ func entryOf(raw json.RawMessage) (Entry, error) {
 	if err != nil {
 		return Entry{}, err
 	}
-	at, err1 := parseInteger(ack["at_ms"])
-	uid, err2 := parseInteger(ack["uid"])
-	covered, err3 := parseInteger(ack["count"])
-	if errors.Join(err1, err2, err3) != nil || at < 0 || uid != RootUID || covered < 1 || covered != count {
+	at, err1 := natural(ack["at_ms"])
+	uid, err2 := natural(ack["uid"])
+	covered, err3 := natural(ack["count"])
+	// In this version uid is always 0 (gateway-operator-socket/v1 An
+	// incident entry): a value the contract fixes, not one read from a store.
+	if errors.Join(err1, err2, err3) != nil || uid != RootUID {
 		return Entry{}, ErrNotAnAnswer
 	}
 	entry.Acknowledgement = &Acknowledgement{AtMS: at, UID: uint32(uid), Count: int(covered)}
@@ -211,6 +196,16 @@ func array(raw json.RawMessage, out *[]json.RawMessage) error {
 		return ErrNotAnAnswer
 	}
 	return json.Unmarshal(raw, out)
+}
+
+// natural reads a count, a time or an index: an integer of the contract's
+// form, not below zero.
+func natural(raw json.RawMessage) (int64, error) {
+	n, err := parseInteger(raw)
+	if err != nil || n < 0 {
+		return 0, ErrNotAnAnswer
+	}
+	return n, nil
 }
 
 func isNull(raw json.RawMessage) bool { return string(bytes.TrimSpace(raw)) == "null" }
