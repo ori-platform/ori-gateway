@@ -128,12 +128,13 @@ var refusedGODEBUGPrefixes = []string{"tls", "fips140", "x509", "rsa", "crypto",
 //     gateway sends included. net/http enables it on the text
 //     "http2debug=1" or "http2debug=2" anywhere in GODEBUG, not by key, so
 //     any GODEBUG holding "http2debug" is refused, whatever surrounds it.
-//   - netdns with a debug level prints every host name the resolver looks
-//     up, the evidence authority's included. netdns naming only a resolver
-//     ("go" or "cgo") or level 0 prints nothing and is accepted.
+//   - netdns at a debug level of 2 or more prints every host name the
+//     resolver looks up, the evidence authority's included; every non-zero
+//     level is refused. netdns naming only a resolver ("go" or "cgo"), or
+//     level 0, prints nothing and is accepted.
 func CheckGODEBUG(godebug string) error {
 	if strings.Contains(godebug, "http2debug") {
-		return fmt.Errorf("GODEBUG enables http2debug, which logs request headers, credentials included; unset it")
+		return fmt.Errorf("GODEBUG contains http2debug, which can log request headers, credentials included; unset it")
 	}
 	for entry := range strings.SplitSeq(godebug, ",") {
 		key, value, ok := strings.Cut(entry, "=")
