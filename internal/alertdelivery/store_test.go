@@ -188,6 +188,13 @@ func TestEachUnaccountedFileLeavesTheStoreUnavailable(t *testing.T) {
 		"a directory named as a record": func(dir string) error {
 			return os.Mkdir(filepath.Join(dir, digestOf(record)+recordSuffix), 0o700)
 		},
+		"a link named as a record": func(dir string) error {
+			outside := filepath.Join(filepath.Dir(dir), "outside")
+			if err := os.WriteFile(outside, record, 0o600); err != nil {
+				return err
+			}
+			return os.Symlink(outside, filepath.Join(dir, digestOf(record)+recordSuffix))
+		},
 		"a probe it cannot write": func(dir string) error {
 			if err := os.Remove(filepath.Join(dir, probeName)); err != nil {
 				return err
