@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ori-platform/ori-gateway/internal/evidence/durable"
 	"github.com/ori-platform/ori-gateway/internal/mqttauth"
 )
 
@@ -593,5 +594,40 @@ func TestAMarkIsAtMostSixtyFourBytes(t *testing.T) {
 				t.Fatalf("found %d, %v; want 42", got, ok)
 			}
 		})
+	}
+}
+
+// TestAPrivateDirectoryIsDurableInItsParent: a private directory's own entry
+// is in its parent, which is synced on every open; a parent that cannot be
+// synced refuses it, so nothing is committed in a directory a crash could
+// take away.
+func TestAPrivateDirectoryIsDurableInItsParent(t *testing.T) {
+	parent := t.TempDir()
+	dir := filepath.Join(parent, "queue")
+	var synced []string
+	failing := false
+	syncParent = func(d string) error {
+		synced = append(synced, d)
+		if failing {
+			return errors.New("the parent cannot be synced")
+		}
+		return nil
+	}
+	t.Cleanup(func() { syncParent = durable.SyncDirectory })
+	for _, open := range []string{"created", "existing"} {
+		synced = nil
+		if _, err := PrivateDirectory(dir, "queue"); err != nil {
+			t.Fatalf("%s: %v", open, err)
+		}
+		if len(synced) != 1 || synced[0] != parent {
+			t.Fatalf("%s: synced %v, want the parent once", open, synced)
+		}
+	}
+	failing = true
+	if _, err := PrivateDirectory(dir, "queue"); err == nil {
+		t.Fatal("a directory whose parent cannot be synced was opened")
+	}
+	if _, err := Open(filepath.Join(parent, "state")); err == nil {
+		t.Fatal("a state directory whose parent cannot be synced was opened")
 	}
 }

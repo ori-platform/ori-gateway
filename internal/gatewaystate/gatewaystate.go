@@ -66,7 +66,8 @@ func Open(dir string) (string, error) {
 // names in a refusal: it is created private (0700) when it does not exist,
 // under parents granting no more than 0700; otherwise it must be a directory,
 // not a symlink, owned by this process's user, with no group or other access.
-// It returns the clean path.
+// Its parent is then synced, so its own entry is durable. It returns the
+// clean path.
 func PrivateDirectory(dir, label string) (string, error) {
 	dir = filepath.Clean(strings.TrimSpace(dir))
 	if dir == "." || dir == "" || !filepath.IsAbs(dir) {
@@ -99,6 +100,12 @@ func PrivateDirectory(dir, label string) (string, error) {
 	}
 	if owner, ok := fileOwner(info); ok && owner != geteuid() {
 		return "", fmt.Errorf("%s must be owned by the user the gateway runs as", label)
+	}
+	// Its own entry is in its parent: synced here, on every open, so a
+	// directory created by this start or by one that crashed is durable
+	// before anything committed in it is answered.
+	if err := syncParent(filepath.Dir(dir)); err != nil {
+		return "", fmt.Errorf("sync %s parent directory: %w", label, err)
 	}
 	return dir, nil
 }
@@ -153,6 +160,10 @@ func readAtMost(path string, limit int) (string, error) {
 
 // geteuid is the user the gateway runs as; a test stands in another.
 var geteuid = os.Geteuid
+
+// syncParent syncs the directory that holds a private directory; tests
+// replace it to fail.
+var syncParent = durable.SyncDirectory
 
 // commitHook, when set by a test, runs before a staged file is renamed into
 // place; an error stands for a write interrupted there.

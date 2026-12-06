@@ -1527,12 +1527,14 @@ The queue directory is opened at start under the state directory's ownership,
 mode and symbolic-link rules and held exclusively for the run; one it cannot
 take refuses the start. Each record is one file named by the SHA-256 of its
 exact bytes, written, synced and renamed into place, the directory synced,
-before `queued` is sent.
+before `queued` is sent. At each start the directory's own entry is synced in
+its parent, as the state directory's is.
 
 **This release forwards nothing.** The forwarding keys (`endpoint_env`,
 `client_id_env`, `secret_env`) are checked at load and at start, where an
-empty secret, or one equal to another credential's or forwarding key's value,
-refuses the start. No record leaves the queue yet: once a device's share
+empty or blank secret, or one equal to another credential's or forwarding
+key's value, as written or with surrounding whitespace removed, refuses the
+start. No record leaves the queue yet: once a device's share
 holds `max_records_per_device` records, each further record is refused
 `queue_full`, which the runtime retries while its own queue keeps the record.
 Size the share for the time until forwarding is configured.
@@ -1547,8 +1549,9 @@ is not a refusal. Size, volume and member-rule refusals are counted under
 `mqtt_ingress`, with every other topic's.
 
 **An unavailable store.** `store_state` `unavailable`, with the gateway and its
-heartbeat `degraded`, means a read or write of the queue failed, or a file
-named as a record holds bytes whose digest is not its name. Every record is
+heartbeat `degraded`, means a read, write or directory sync of the queue
+failed, or a file named as a record is not a regular file, is not a record,
+or holds bytes whose digest is not its name. Every record is
 then refused `store_unavailable`, which the runtime retries, and the store is
 read again at the next record. Never delete a record file: one the gateway
 acknowledged `queued` is no longer held by the runtime. Fix the directory's

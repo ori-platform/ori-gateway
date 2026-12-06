@@ -1422,9 +1422,10 @@ member rule, then checks 3 to 7 in `internal/alertdelivery` alone. It never
 verifies a record's signature, judges its outcome or orders records. A record
 is committed, its exact bytes written, synced, renamed into place and the
 directory synced, in the queue directory, opened at start under the state
-directory's rule 2 and held exclusively for the run, before it is
-acknowledged `queued`; a record read back from the directory is held, and
-answered `replayed`, only once the directory has been synced. A held digest is `replayed`; a full device share is
+directory's rule 2, its own entry synced in its parent, and held exclusively
+for the run, before it is acknowledged `queued`; a record read back from the
+directory is held, and answered `replayed`, only once the directory has been
+synced. A held digest is `replayed`; a full device share is
 `queue_full`; while the store cannot be read or written every record is
 `store_unavailable`, the node's custody reads `unavailable`, and the heartbeat
 and site health report the gateway `degraded`, reading the store's state
@@ -1449,5 +1450,12 @@ Verified by `TestAlertDeliveryConfigVectors`, `TestJudgeRecordVectors`,
 `TestAQueueDirectoryItCannotTakeRefusesTheStart`,
 `TestDisabledAlertDeliveryTouchesNothing`,
 `TestAForwardingSecretMustBeItsOwn`,
+`TestARecordReadBackIsHeldOnlyOnceItsDirectoryIsSynced`,
+`TestEachUnaccountedFileLeavesTheStoreUnavailable`,
+`TestCustodyAgesTheOldestRecord`, `TestEveryRuleEightVariableIsCompared`,
+`TestTheAcknowledgementIsSignedWithAuthOn`,
+`TestTheCustodyStoreIsReleasedAtStop`,
+`TestRuntimeRecordBoundsAdmitAtLeastTheContracts`,
+`TestAPrivateDirectoryIsDurableInItsParent`,
 `TestEachNodeCarriesItsAlertDeliveryCustody` and
 `TestHeartbeatIsDegradedWhileAStateStoreIsUnavailable`.

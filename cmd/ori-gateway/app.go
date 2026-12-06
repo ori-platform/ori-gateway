@@ -1860,8 +1860,8 @@ func (b *gatedBroker) Subscribe(ctx context.Context, topic string, qos byte, han
 // checkForwardingSecret refuses, with forwarding configured, a forwarding
 // secret whose value is empty or equal to the value of any variable
 // alert_delivery's rule 8 names (gateway-config/v2 alert_delivery). Values
-// are compared as written and with surrounding whitespace removed, the form
-// the gateway uses its secrets in, so neither form can be another's. It names
+// are compared raw and trimmed, so neither form of the secret may be either
+// form of another credential's. It names
 // neither value nor variable.
 func checkForwardingSecret(cfg config.Config) error {
 	ad := cfg.AlertDelivery
