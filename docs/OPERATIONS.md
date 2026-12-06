@@ -1357,13 +1357,14 @@ or let the gateway create it (0700) under a parent it may write. At every
 start the gateway makes the path to the directory durable: it syncs the
 directory's parent, and goes on up, syncing each parent above, while the
 directory it just synced is a real directory (not a link) owned by the
-gateway's user and on the same filesystem as the directory above it, the
-only kind it could have created; a link, another owner or a mount point ends
-the climb; so levels a refused or
+gateway's user, the only kind it could have created; a link or another
+owner ends the climb after its sync, and a mount root (a directory on another
+filesystem than its parent) ends it before its parent, so a read-only image
+below a mount is never synced; so levels a refused or
 interrupted start created are synced by the next one. A sync opens the
 directory read-only, so the gateway's user must be able to read, not only
 search, each directory the climb syncs: a parent reached through a link is
-its target. A gateway run as root climbs to `/` unless a mount point ends the
+its target. A gateway run as root climbs to `/` unless a mount root ends the
 climb first. A level the gateway created and an
 operator then gives to another user ends the climb, and keeping that level
 durable is then the operator's. Under systemd's `DynamicUser`, `StateDirectory=` is a symbolic link

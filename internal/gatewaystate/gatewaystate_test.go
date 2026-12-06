@@ -764,7 +764,12 @@ func TestARootGatewayClimbsToTheRootAndStops(t *testing.T) {
 	if owner, ok := fileOwner(info); !ok || owner != 0 {
 		t.Skip("/usr is not root's")
 	}
-	if err := syncAncestors("/usr/ori-gateway-climb", "queue"); err != nil {
+	for _, pair := range [][2]string{{"/usr/bin", "/usr"}, {"/usr", "/"}} {
+		if mounted, err := mountRoot(pair[0], pair[1]); err != nil || mounted {
+			t.Skip("/usr/bin, /usr and / are not on one filesystem here")
+		}
+	}
+	if err := syncAncestors("/usr/bin", "queue"); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(*synced, []string{"/usr", "/"}) {
@@ -772,32 +777,48 @@ func TestARootGatewayClimbsToTheRootAndStops(t *testing.T) {
 	}
 }
 
-// TestTheClimbStopsAtAMountPoint: a directory on another filesystem than the
-// one above it is a mount point, never a level the gateway made, so the climb
-// syncs it and goes no higher, even when the gateway's user owns everything.
-func TestTheClimbStopsAtAMountPoint(t *testing.T) {
-	real := geteuid
-	geteuid = func() int { return 0 }
-	t.Cleanup(func() { geteuid = real })
+// TestTheClimbStopsAtAMountRoot: a directory on another filesystem than its
+// parent is a mount root, never a level the gateway made, and its parent,
+// perhaps a filesystem with no directory sync, holds no entry of it: the
+// climb ends at it without syncing its parent, whether it is the directory
+// itself or a level above.
+func TestTheClimbStopsAtAMountRoot(t *testing.T) {
 	t.Cleanup(func() { fileDevice = fileDeviceOf })
 	fileDevice = func(info os.FileInfo) (uint64, bool) {
-		if info.Name() == "/" {
+		if strings.HasPrefix(info.Name(), "mnt") || info.Name() == "state" {
 			return 2, true
 		}
 		return 1, true
 	}
+	root := t.TempDir()
+	for _, tc := range []struct {
+		dir  string
+		want []string
+	}{
+		{filepath.Join(root, "mnt-a"), nil},
+		{filepath.Join(root, "mnt-b", "state"), []string{filepath.Join(root, "mnt-b")}},
+	} {
+		synced := recordSyncs(t, func(d string) bool { return d == root })
+		if _, err := PrivateDirectory(tc.dir, "queue"); err != nil {
+			t.Fatalf("%s: %v", tc.dir, err)
+		}
+		if !slices.Equal(*synced, tc.want) {
+			t.Fatalf("%s: synced %v, want %v", tc.dir, *synced, tc.want)
+		}
+	}
+}
+
+// TestAnUnknownFilesystemStillSyncsTheParent: where a directory's filesystem
+// cannot be read, nothing is taken for a mount root, so the parent is synced.
+func TestAnUnknownFilesystemStillSyncsTheParent(t *testing.T) {
+	t.Cleanup(func() { fileDevice = fileDeviceOf })
+	fileDevice = func(os.FileInfo) (uint64, bool) { return 0, false }
+	parent := t.TempDir()
 	synced := recordSyncs(t, nil)
-	info, err := os.Lstat("/usr")
-	if err != nil {
-		t.Skip("no /usr")
-	}
-	if owner, ok := fileOwner(info); !ok || owner != 0 {
-		t.Skip("/usr is not root's")
-	}
-	if err := syncAncestors("/usr/ori-gateway-climb", "queue"); err != nil {
+	if _, err := PrivateDirectory(filepath.Join(parent, "queue"), "queue"); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(*synced, []string{"/usr"}) {
-		t.Fatalf("synced %v, want /usr alone", *synced)
+	if len(*synced) == 0 || (*synced)[0] != parent {
+		t.Fatalf("synced %v, want the parent first", *synced)
 	}
 }

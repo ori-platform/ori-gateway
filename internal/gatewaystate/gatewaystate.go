@@ -110,15 +110,22 @@ func PrivateDirectory(dir, label string) (string, error) {
 // syncAncestors makes the path to dir durable, on every open: each level's
 // entry is in its parent, so the parent is synced, and the climb goes on
 // while that parent, judged on the path as written (never resolved), is a
-// real directory owned by the gateway's user on the same filesystem as the
-// directory above it, the only kind of directory the gateway could have
-// created. A link, a directory of another owner, a mount point or the root
-// ends it, after its own sync. Nothing is recorded: a start refused or
+// real directory owned by the gateway's user, the only kind of directory the
+// gateway could have created. A link or a directory of another owner ends it
+// after its own sync; a mount root ends it before its parent, which holds no
+// entry of it; so does the root. Nothing is recorded: a start refused or
 // interrupted after creating levels has them synced by the next one.
 func syncAncestors(dir, label string) error {
 	for level := dir; ; {
 		parent := filepath.Dir(level)
 		if parent == level {
+			return nil
+		}
+		// A mount root is never a level mkdir made, and its entry is not in
+		// the filesystem below it: the climb ends there, before its parent.
+		if mounted, err := mountRoot(level, parent); err != nil {
+			return fmt.Errorf("inspect %s ancestor directory: %w", label, err)
+		} else if mounted {
 			return nil
 		}
 		if err := syncParent(parent); err != nil {
@@ -131,19 +138,25 @@ func syncAncestors(dir, label string) error {
 		if owner, ok := fileOwner(info); !ok || owner != geteuid() || info.Mode()&fs.ModeSymlink != 0 {
 			return nil
 		}
-		// A mount point is never a level mkdir made: the climb does not
-		// leave the filesystem it is on.
-		above, err := os.Lstat(filepath.Dir(parent))
-		if err != nil {
-			return fmt.Errorf("inspect %s ancestor directory: %w", label, err)
-		}
-		here, okHere := fileDevice(info)
-		there, okThere := fileDevice(above)
-		if !okHere || !okThere || here != there {
-			return nil
-		}
 		level = parent
 	}
+}
+
+// mountRoot reports whether level is on another filesystem than parent. Where
+// the filesystem cannot be read (no Stat_t), nothing is a mount root, so the
+// parent is still synced.
+func mountRoot(level, parent string) (bool, error) {
+	below, err := os.Lstat(level)
+	if err != nil {
+		return false, err
+	}
+	above, err := os.Lstat(parent)
+	if err != nil {
+		return false, err
+	}
+	here, okHere := fileDevice(below)
+	there, okThere := fileDevice(above)
+	return okHere && okThere && here != there, nil
 }
 
 func ensureMarker(dir string) error {
