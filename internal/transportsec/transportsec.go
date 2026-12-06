@@ -82,17 +82,28 @@ func Dial(dialer *net.Dialer, address string, config *tls.Config) (net.Conn, err
 	return tls.DialWithDialer(dialer, "tcp", address, config)
 }
 
-// refusedGODEBUGPrefixes name the GODEBUG settings that change, in the
-// standard library, which groups, cipher suites or protocol versions a TLS
-// client offers, or how a certificate is verified.
-var refusedGODEBUGPrefixes = []string{"tls", "fips140", "x509"}
+// refusedGODEBUGPrefixes name the GODEBUG settings that the start refuses.
+// They fall in two groups, each held for its own reason:
+//
+//   - tls and fips140 change which groups, cipher suites or protocol
+//     versions a TLS link offers or accepts; the release policy comes from
+//     transport-security/v1 (Sources), never from the environment.
+//   - x509, rsa and crypto reach certificate verification and the keys and
+//     randomness it relies on; gateway-config/v2 (Broker connection) lets no
+//     setting disable either check and admits no trust but the configured
+//     one, and the gateway applies that, as its own conformance choice,
+//     wherever it verifies a certificate.
+//
+// dataindependenttiming, the one setting of a crypto package outside both
+// prefixes' reach, changes neither; it is refused so that every setting of
+// a crypto package is, and a test reads the running toolchain's table of
+// settings to hold that.
+var refusedGODEBUGPrefixes = []string{"tls", "fips140", "x509", "rsa", "crypto", "dataindependenttiming"}
 
 // CheckGODEBUG refuses a GODEBUG value that names a setting beginning with
-// tls, fips140 or x509, whatever its value: the policy and the trust come
-// from the release and the configuration, never from the environment. The
-// value is read as the Go runtime reads it, comma-separated key=value
-// entries, and an entry with no '=' names nothing. The refusal names the
-// key, never its value.
+// one of refusedGODEBUGPrefixes, whatever its value. The value is read as
+// the Go runtime reads it, comma-separated key=value entries, and an entry
+// with no '=' names nothing. The refusal names the key, never its value.
 func CheckGODEBUG(godebug string) error {
 	for entry := range strings.SplitSeq(godebug, ",") {
 		key, _, ok := strings.Cut(entry, "=")
