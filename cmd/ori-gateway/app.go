@@ -242,8 +242,8 @@ func runCLI(args []string, stdout io.Writer, stderr io.Writer) int {
 // runCLIWith is runCLI with the dependencies the run is given, so a test can
 // drive the whole process path, its exit status included.
 func runCLIWith(args []string, stdout io.Writer, stderr io.Writer, dependencies func() appDependencies) int {
-	if len(args) > 0 && args[0] == "operator" {
-		return runOperator(args[1:], os.Stdin, stdout, stderr)
+	if len(args) > 0 && args[0] == "evidence" {
+		return runEvidence(args[1:], stdout, stderr)
 	}
 	flags := flag.NewFlagSet("ori-gateway", flag.ContinueOnError)
 	flags.SetOutput(stderr)

@@ -664,7 +664,8 @@ A hold belongs to one device. The steps below release that device only; other
 devices are not stopped by the hold and are not touched by the procedure, though
 the gateway process as a whole is stopped while the files are moved.
 
-There is no command for this. The gateway has no operator CLI for its queues.
+There is no command for this: `ori-gateway evidence` reads and acknowledges
+incidents only, and touches no queue or hold.
 The procedure moves the held record, and its refused-head record, into a
 quarantine directory with the gateway stopped. The record is the only copy the
 site holds of that artifact — for a checkpoint or anchor registration the
@@ -788,29 +789,41 @@ It admits only root: the caller's effective user ID, as the kernel reports it,
 must be `0`; any other caller is answered `unauthenticated`. Each connection
 carries one JSON request on one line and gets one JSON answer.
 
-`ori-gateway operator` sends one request read from stdin and prints the answer
-as the gateway sent it. Run it as root, and name the account the gateway runs
-as, by number or by local account name; the command checks the server's
-account before it sends anything, and sends nothing if it differs.
+`ori-gateway evidence` has one command for each request. Each builds its
+request from its flags, sends nothing the gateway's grammar would refuse, and
+prints the answer as the gateway sent it, on one line. Run it as root, and
+name the account the gateway runs as with `--gateway-user`, by number or by
+local account name. The command checks the server's account before it sends
+anything, and sends nothing if it differs. `--state-directory` names the
+gateway's `gateway.state_directory`; `--socket` names the socket's path
+instead.
 
 ```bash
-# List incidents, four a page; pass the answer's `next` as `after` for the next page.
-echo '{"operation":"incidents","after":null}' |
-  sudo ori-gateway operator -state-directory /var/lib/ori-gateway -gateway-user ori-gateway
+G='--state-directory /var/lib/ori-gateway --gateway-user ori-gateway'
 
-# List an incident's member digests, 128 a page from `start`.
-echo '{"operation":"incident_members","incident":{"device_id":"site-a-edge-01","anchor_epoch_id":"","artifact_type":"checkpoint","refusal_status":409,"reason":"conflict"},"start":0}' |
-  sudo ori-gateway operator -state-directory /var/lib/ori-gateway -gateway-user ori-gateway
+# List incidents, four a page.
+sudo ori-gateway evidence incidents $G
+# The next page: the previous answer's `next`, field by field.
+sudo ori-gateway evidence incidents $G \
+  --after-device-id site-a-edge-01 --after-anchor-epoch-id '' --after-artifact-type checkpoint \
+  --after-refusal-status 409 --after-reason conflict
 
-# Acknowledge it: the incident key exactly as the listing reports it.
-echo '{"operation":"acknowledge","incident":{"device_id":"site-a-edge-01","anchor_epoch_id":"","artifact_type":"checkpoint","refusal_status":409,"reason":"conflict"}}' |
-  sudo ori-gateway operator -state-directory /var/lib/ori-gateway -gateway-user ori-gateway
+# An incident's member digests, 128 a page from --start (default 0).
+sudo ori-gateway evidence incident-members $G \
+  --device-id site-a-edge-01 --anchor-epoch-id '' --artifact-type checkpoint \
+  --refusal-status 409 --reason conflict --start 0
+
+# Acknowledge it, named exactly as the listing reports it.
+sudo ori-gateway evidence acknowledge $G \
+  --device-id site-a-edge-01 --anchor-epoch-id '' --artifact-type checkpoint \
+  --refusal-status 409 --reason conflict
 ```
 
 The command exits 0 when the gateway answered `ok`, 1 when it answered a
 refusal (the `error.code` says which), and 2 when it sent nothing or received
-no answer it can read: a missing argument, an account it cannot resolve
-from `/etc/passwd`, a server under another account, no socket, a connection
+no answer it can read: a flag missing, empty, unknown or given twice, a
+request the gateway's grammar refuses, an account it cannot resolve from
+`/etc/passwd`, a server under another account, no socket, a connection
 that ended, or an answer that is not one. An `acknowledge` that exits 2, or is
 refused `store_unavailable` or `internal_error`, may or may not have been
 recorded. Do not send `acknowledge` for that incident again until you have
@@ -853,9 +866,9 @@ Limits:
   socket's read and write deadlines. Only root and the gateway's own account
   can connect.
 - **Root paths are not exercised in CI.** CI's only root step runs one
-  evidence test, so an admitted request through the real socket, `stopping`
-  through it, and the command's exit 0 are tested only by running the tests
-  as root; the contract corpus covers the same answers without the socket.
+  evidence test, so an admitted request through the real socket and
+  `stopping` through it are tested only by running the tests as root; the
+  contract corpus covers the same answers without the socket.
 - **The socket's mode is set after it is bound.** For the moment between
   them, the socket has the mode the process's umask gives it; the private
   state directory still keeps other users out.
