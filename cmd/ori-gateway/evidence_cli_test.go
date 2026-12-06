@@ -55,6 +55,7 @@ func TestAnEvidenceCommandSendsNothingItCannotBuildOrVerify(t *testing.T) {
 		"unknown flag":         with([]string{"acknowledge", "--note", "x"}, base, key),
 		"flag twice":           with([]string{"acknowledge", "--reason", "conflict"}, base, key),
 		"missing field":        with([]string{"acknowledge"}, base, key[:8]),
+		"not UTF-8":            with([]string{"acknowledge"}, base, []string{"--device-id", "site-\xff"}, key[2:]),
 		"empty device":         with([]string{"acknowledge"}, base, []string{"--device-id", ""}, key[2:]),
 		"status not a number":  with([]string{"acknowledge"}, base, key[:6], []string{"--refusal-status", "4o9"}, key[8:]),
 		"grammar refuses":      with([]string{"acknowledge"}, base, key[:8], []string{"--reason", "not_a_reason"}),
@@ -74,7 +75,7 @@ func TestAnEvidenceCommandSendsNothingItCannotBuildOrVerify(t *testing.T) {
 		// Past the flag parser, the command itself refuses: never the
 		// client after it has tried the socket.
 		if parsed := !strings.HasPrefix(name, "no command") && !strings.HasPrefix(name, "unknown") &&
-			name != "flag twice" && name != "key on incidents"; parsed && !strings.Contains(stderr.String(), "nothing was sent") {
+			name != "flag twice" && name != "not UTF-8" && name != "key on incidents"; parsed && !strings.Contains(stderr.String(), "nothing was sent") {
 			t.Errorf("%s: stderr %q, want the command's own refusal", name, stderr.String())
 		}
 	}

@@ -799,22 +799,25 @@ gateway's `gateway.state_directory`; `--socket` names the socket's path
 instead.
 
 ```bash
-G='--state-directory /var/lib/ori-gateway --gateway-user ori-gateway'
-
 # List incidents, four a page.
-sudo ori-gateway evidence incidents $G
+sudo ori-gateway evidence incidents \
+  --state-directory /var/lib/ori-gateway --gateway-user ori-gateway
+
 # The next page: the previous answer's `next`, field by field.
-sudo ori-gateway evidence incidents $G \
+sudo ori-gateway evidence incidents \
+  --state-directory /var/lib/ori-gateway --gateway-user ori-gateway \
   --after-device-id site-a-edge-01 --after-anchor-epoch-id '' --after-artifact-type checkpoint \
   --after-refusal-status 409 --after-reason conflict
 
 # An incident's member digests, 128 a page from --start (default 0).
-sudo ori-gateway evidence incident-members $G \
+sudo ori-gateway evidence incident-members \
+  --state-directory /var/lib/ori-gateway --gateway-user ori-gateway \
   --device-id site-a-edge-01 --anchor-epoch-id '' --artifact-type checkpoint \
   --refusal-status 409 --reason conflict --start 0
 
 # Acknowledge it, named exactly as the listing reports it.
-sudo ori-gateway evidence acknowledge $G \
+sudo ori-gateway evidence acknowledge \
+  --state-directory /var/lib/ori-gateway --gateway-user ori-gateway \
   --device-id site-a-edge-01 --anchor-epoch-id '' --artifact-type checkpoint \
   --refusal-status 409 --reason conflict
 ```
@@ -824,10 +827,12 @@ refusal (the `error.code` says which), and 2 when it sent nothing or received
 no answer it can read: a flag missing, empty, unknown or given twice, a
 request the gateway's grammar refuses, an account it cannot resolve from
 `/etc/passwd`, a server under another account, no socket, a connection
-that ended, or an answer that is not one. An `acknowledge` that exits 2, or is
+that ended, or an answer not of the contract's form (a success whose result
+names another incident, or a refusal with a code not in the table below,
+included). An `acknowledge` that exits 2, or is
 refused `store_unavailable` or `internal_error`, may or may not have been
 recorded. Do not send `acknowledge` for that incident again until you have
-read it again with `incidents` or `incident_members`. If the entry has an
+read it again with `incidents` or `incident-members`. If the entry has an
 `acknowledgement`, that is the outcome. If not, the incident may have reopened
 since: a new `acknowledge` covers every member it now holds, so check those
 members before you send it. Any other refusal, `stopping` included, recorded
@@ -860,6 +865,10 @@ Limits:
 - **No snapshot.** A listing is read page by page from the live store: an
   incident created during it is listed only if its key sorts after the pages
   already read.
+- **A socket that stops accepting stays down.** If accepting a connection
+  fails for any reason but the stop, the gateway logs `the operator socket
+  stopped accepting; evidence incidents cannot be acknowledged` at WARN and
+  keeps running without the socket until it restarts.
 - **Stopping can wait on a client.** The gateway answers every connection it
   has accepted before it releases the state directory, so a client that
   connects and sends slowly can delay the stop by up to 10 seconds, the

@@ -44,28 +44,35 @@ const (
 // file with fresh bytes, synced, renamed over the probe file, and the
 // directory synced. A failure raises this store's store_unavailable and a
 // success clears it: a successful probe is the only thing that clears it
-// (gateway-evidence-carriage/v1). Neither affects admission_failed.
+// (gateway-evidence-carriage/v1). Neither affects admission_failed. The
+// result is noted under the queue lock the probe's write holds, as every
+// write's failure is, so a probe never clears a fault a later write raised:
+// a clear always follows a directory sync that came after every earlier
+// write.
 func (q *DurableQueue) Probe() error {
 	if q == nil {
 		return fmt.Errorf("evidence: nil durable queue")
 	}
-	err := q.probe()
+	body, err := q.probeBody()
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if err == nil {
+		err = q.writeFileAtomicRaw(probeFileName, body)
+	}
 	q.faults.Note(faults.StoreUnavailable, q.faultSource, err)
 	return err
 }
 
-func (q *DurableQueue) probe() error {
+// probeBody reads the directory and returns the probe file's fresh bytes.
+func (q *DurableQueue) probeBody() ([]byte, error) {
 	if _, err := os.ReadDir(q.dir); err != nil {
-		return fmt.Errorf("evidence: probe read: %w", err)
+		return nil, fmt.Errorf("evidence: probe read: %w", err)
 	}
 	fresh := make([]byte, 16)
 	if _, err := rand.Read(fresh); err != nil {
-		return fmt.Errorf("evidence: probe bytes: %w", err)
+		return nil, fmt.Errorf("evidence: probe bytes: %w", err)
 	}
-	body := fmt.Appendf(nil, "%s %d\n", hex.EncodeToString(fresh), time.Now().UnixNano())
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	return q.writeFileAtomicRaw(probeFileName, body)
+	return fmt.Appendf(nil, "%s %d\n", hex.EncodeToString(fresh), time.Now().UnixNano()), nil
 }
 
 // ProbeLoop probes the store every interval until ctx ends. It runs

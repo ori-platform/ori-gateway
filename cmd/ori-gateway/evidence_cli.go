@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ori-platform/ori-gateway/internal/operatorsocket"
 )
@@ -49,6 +50,9 @@ func (f *onceFlag) String() string { return f.value }
 func (f *onceFlag) Set(value string) error {
 	if f.set {
 		return errors.New("given more than once")
+	}
+	if !utf8.ValidString(value) {
+		return errors.New("not UTF-8")
 	}
 	f.value, f.set = value, true
 	return nil
@@ -148,6 +152,7 @@ func runEvidence(args []string, stdout, stderr io.Writer) int {
 	}
 
 	var request any
+	var sentKey *operatorsocket.Key // the incident an answer must name
 	switch command {
 	case "incidents":
 		var next *operatorsocket.Key
@@ -178,6 +183,7 @@ func runEvidence(args []string, stdout, stderr io.Writer) int {
 			Incident  operatorsocket.Key `json:"incident"`
 			Start     int                `json:"start"`
 		}{"incident_members", key, index}
+		sentKey = &key
 	case "acknowledge":
 		key, err := incident.key()
 		if err != nil {
@@ -187,6 +193,7 @@ func runEvidence(args []string, stdout, stderr io.Writer) int {
 			Operation string             `json:"operation"`
 			Incident  operatorsocket.Key `json:"incident"`
 		}{"acknowledge", key}
+		sentKey = &key
 	}
 	raw, err := json.Marshal(request)
 	if err != nil {
@@ -209,19 +216,55 @@ func runEvidence(args []string, stdout, stderr io.Writer) int {
 	if _, err := stdout.Write(append(answer, '\n')); err != nil {
 		return evidenceExitNoReply
 	}
-	var verdict struct {
-		OK    *bool `json:"ok"`
-		Error *struct {
-			Code string `json:"code"`
-		} `json:"error"`
-	}
-	switch {
-	case json.Unmarshal(answer, &verdict) != nil || verdict.OK == nil:
-	case *verdict.OK:
-		return evidenceExitOK
-	case verdict.Error != nil && verdict.Error.Code != "":
-		return evidenceExitRefused
+	if code := evidenceVerdict(answer, sentKey); code != evidenceExitNoReply {
+		return code
 	}
 	fmt.Fprintln(stderr, "ori-gateway evidence: the answer is not one the gateway gives")
+	return evidenceExitNoReply
+}
+
+// evidenceCodes are the contract's closed list of error codes.
+var evidenceCodes = map[string]bool{
+	operatorsocket.CodePayloadTooLarge: true, operatorsocket.CodeInvalidArguments: true,
+	operatorsocket.CodeUnauthenticated: true, operatorsocket.CodeStopping: true,
+	operatorsocket.CodeStoreUnavailable: true, operatorsocket.CodeUnknownIncident: true,
+	operatorsocket.CodeInternalError: true,
+}
+
+// evidenceVerdict is the exit status an answer earns: ok only for a success
+// of exactly the contract's form whose result is an object and, for a request
+// that named an incident, names that incident; refused only for a refusal of
+// exactly the contract's form with a code from its closed list. Anything else
+// is not an answer the gateway gives.
+func evidenceVerdict(answer []byte, sent *operatorsocket.Key) int {
+	var members map[string]json.RawMessage
+	if json.Unmarshal(answer, &members) != nil || len(members) != 3 || string(members["schema_version"]) != "1" {
+		return evidenceExitNoReply
+	}
+	switch string(members["ok"]) {
+	case "true":
+		var result map[string]json.RawMessage
+		if json.Unmarshal(members["result"], &result) != nil || result == nil {
+			return evidenceExitNoReply
+		}
+		if sent != nil {
+			var named struct {
+				operatorsocket.Key
+			}
+			if json.Unmarshal(result["incident"], &named) != nil || named.Key != *sent {
+				return evidenceExitNoReply
+			}
+		}
+		return evidenceExitOK
+	case "false":
+		var refusal struct {
+			Code   string `json:"code"`
+			Detail string `json:"detail"`
+		}
+		if json.Unmarshal(members["error"], &refusal) != nil || !evidenceCodes[refusal.Code] {
+			return evidenceExitNoReply
+		}
+		return evidenceExitRefused
+	}
 	return evidenceExitNoReply
 }

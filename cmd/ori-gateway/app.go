@@ -811,7 +811,15 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 		if listener, err := operatorsocket.Listen(filepath.Join(cfg.Gateway.StateDirectory, operatorsocket.SocketName), operatorServer); err != nil {
 			deps.logger.Warn("the operator socket is not served; evidence incidents cannot be acknowledged", "error", err)
 		} else {
-			runners.start("operator socket", listener.Serve)
+			// A socket that stops accepting is a socket not served: the
+			// gateway keeps running, as it does when the bind fails.
+			runners.start("operator socket", func(ctx context.Context) error {
+				if err := listener.Serve(ctx); err != nil {
+					deps.logger.Warn("the operator socket stopped accepting; evidence incidents cannot be acknowledged", "error", err)
+					<-ctx.Done()
+				}
+				return nil
+			})
 		}
 	}
 	if webhookBridge != nil {
