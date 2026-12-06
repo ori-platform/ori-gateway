@@ -90,8 +90,13 @@ func checkResult(req request, raw json.RawMessage) error {
 		if isNull(result["next"]) {
 			return nil
 		}
-		_, err = parseKey(result["next"])
-		return err
+		// next is the key of the page's last incident, so after the
+		// request's after.
+		next, err := parseKey(result["next"])
+		if err != nil || (req.after != nil && Compare(next, *req.after) <= 0) {
+			return ErrNotAnAnswer
+		}
+		return nil
 	case opIncidentMembers:
 		result, err := object(raw, "incident", "members", "next")
 		if err != nil {

@@ -317,3 +317,35 @@ func (a *holdThenStopAuthority) times(digest string) int {
 	defer a.mu.Unlock()
 	return a.answered[digest]
 }
+
+// TestALandedNewEntryIsAHandoff: a new outbound entry whose write lands
+// unsynced is newly held, so its admission reports it new and its device's
+// handoff generation advances once; the retry that finds it is not new.
+func TestALandedNewEntryIsAHandoff(t *testing.T) {
+	q, _ := landedQueue(t, QueueOptions{})
+	courier, err := NewCourier(q, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const device = "site-a-edge-01"
+	cp := deviceCheckpoint(device, 1)
+	before := q.HandoffGeneration(device)
+	failSync(q)
+	admission, err := courier.Admit(ArtifactCheckpoint, cp)
+	if !errors.Is(err, errRenamedUnsynced) || !admission.New {
+		t.Fatalf("admission %+v, %v; want it new with the sync's error", admission, err)
+	}
+	q.syncDirectory = nil
+	if got := q.HandoffGeneration(device); got != before+1 {
+		t.Fatalf("handoff generation %d, want %d", got, before+1)
+	}
+	if err := q.Probe(); err != nil {
+		t.Fatal(err)
+	}
+	if admission, err := courier.Admit(ArtifactCheckpoint, cp); err != nil || admission.New {
+		t.Fatalf("the retry: %+v, %v; want it found, not new", admission, err)
+	}
+	if got := q.HandoffGeneration(device); got != before+1 {
+		t.Fatalf("the retry advanced the handoff generation to %d", got)
+	}
+}

@@ -119,7 +119,8 @@ func (c *Courier) Admit(kind ArtifactType, payload []byte) (Admission, error) {
 	}
 	queued, isNew, err := c.queue.enqueueOutbound(kind, payload)
 	if err != nil {
-		return Admission{}, err
+		// A new entry whose write landed unsynced is still a handoff.
+		return Admission{New: isNew}, err
 	}
 	admission := Admission{Queued: queued, New: isNew}
 	if kind != ArtifactDeliveryEnvelope || c.signer == nil {

@@ -115,6 +115,7 @@ func TestCheckAnswerReadsOnlyTheContractsForm(t *testing.T) {
 		"members next at start":         {members, success(`{"incident":` + entry("null") + `,"members":["` + d + `"],"next":0}`)},
 		"an incident at after":          {`{"operation":"incidents","after":` + keyObj + `}`, success(`{"incidents":[` + entry("null") + `],"next":null}`)},
 		"an incident before after":      {`{"operation":"incidents","after":` + strings.Replace(keyObj, "site-a-edge-01", "site-a-edge-02", 1) + `}`, success(`{"incidents":[` + entry("null") + `],"next":null}`)},
+		"incidents next at after":       {`{"operation":"incidents","after":` + keyObj + `}`, success(`{"incidents":[],"next":` + keyObj + `}`)},
 		"acknowledged by uid 1":         {ack, success(`{"incident":` + strings.Replace(acked, `"uid":0`, `"uid":1`, 1) + `}`)},
 		"code in another case":          {ack, refusal(`{"CODE":"stopping","detail":"x"}`)},
 		"code outside the list":         {ack, refusal(`{"code":"retry_later","detail":"x"}`)},

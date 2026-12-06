@@ -18,16 +18,21 @@ import (
 // drift from what a reopen reads.
 var writersNotFollowingLanded = map[string]string{
 	"writeRecord":             "the queue-record wrapper; every caller of it is held to this rule",
+	"writeFileAtomic":         "the wrapper that notes the store's fault; every caller of it is held to this rule",
+	"Probe":                   "the probe file is never a queue record",
 	"writeUnconfiguredLocked": "writes what memory already holds, rebuilt from memory at each note",
 	"removeLocked":            "restores a record memory still holds after a failed unlink",
 	"resequenceLocked":        "runs only at open, where a failure fails the open",
 }
 
+// queueWriters are the methods that commit a queue file.
+var queueWriters = map[string]bool{"writeFileAtomic": true, "writeFileAtomicRaw": true, "writeRecord": true}
+
 // TestEveryQueueWriterFollowsALandedWrite holds the class: a write whose
 // rename lands but whose directory sync fails is read by a reopen, so every
-// function that commits a queue file through writeFileAtomic or writeRecord
-// passes its result through landed, which keeps memory with it, unless it is
-// reviewed above.
+// function that commits a queue file passes each write's result through
+// landed, which keeps memory with it, unless it is reviewed above. A writer
+// is never taken as a value, so every write is a call this guard sees.
 func TestEveryQueueWriterFollowsALandedWrite(t *testing.T) {
 	files, err := filepath.Glob("*.go")
 	if err != nil {
@@ -52,26 +57,36 @@ func TestEveryQueueWriterFollowsALandedWrite(t *testing.T) {
 			if !ok || fn.Body == nil {
 				continue
 			}
-			writes, follows := false, false
+			writes, follows := 0, 0
+			called := map[*ast.SelectorExpr]bool{}
 			ast.Inspect(fn.Body, func(n ast.Node) bool {
-				call, ok := n.(*ast.CallExpr)
-				if !ok {
-					return true
-				}
-				switch f := call.Fun.(type) {
-				case *ast.SelectorExpr:
-					writes = writes || f.Sel.Name == "writeFileAtomic" || f.Sel.Name == "writeRecord"
-				case *ast.Ident:
-					follows = follows || f.Name == "landed"
+				if call, ok := n.(*ast.CallExpr); ok {
+					switch f := call.Fun.(type) {
+					case *ast.SelectorExpr:
+						if queueWriters[f.Sel.Name] {
+							called[f] = true
+							writes++
+						}
+					case *ast.Ident:
+						if f.Name == "landed" {
+							follows++
+						}
+					}
 				}
 				return true
 			})
-			if !writes {
+			ast.Inspect(fn.Body, func(n ast.Node) bool {
+				if sel, ok := n.(*ast.SelectorExpr); ok && queueWriters[sel.Sel.Name] && !called[sel] {
+					t.Errorf("%s: %s takes a queue writer as a value", fset.Position(sel.Pos()), fn.Name.Name)
+				}
+				return true
+			})
+			if writes == 0 {
 				continue
 			}
 			seen[fn.Name.Name] = true
-			if _, reviewed := writersNotFollowingLanded[fn.Name.Name]; !follows && !reviewed {
-				t.Errorf("%s: %s commits a queue file without landed", fset.Position(fn.Pos()), fn.Name.Name)
+			if _, reviewed := writersNotFollowingLanded[fn.Name.Name]; follows < writes && !reviewed {
+				t.Errorf("%s: %s commits %d queue files and passes %d through landed", fset.Position(fn.Pos()), fn.Name.Name, writes, follows)
 			}
 		}
 	}

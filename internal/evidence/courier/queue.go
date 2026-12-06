@@ -451,13 +451,13 @@ func (q *DurableQueue) Enqueue(kind ArtifactType, payload []byte) (QueuedArtifac
 }
 
 // enqueueOutbound is Enqueue, also reporting whether the artifact is newly
-// queued rather than an entry already held for the same bytes.
+// held rather than an entry already held for the same bytes, even when the
+// write that holds it returns an error.
 func (q *DurableQueue) enqueueOutbound(kind ArtifactType, payload []byte) (QueuedArtifact, bool, error) {
 	if !validOutboundArtifactType(kind) {
 		return QueuedArtifact{}, false, fmt.Errorf("evidence: unsupported outbound artifact type %q", kind)
 	}
-	queued, existing, err := q.enqueueOrFind(kind, payload)
-	return queued, err == nil && !existing, err
+	return q.enqueueOrFind(kind, payload)
 }
 
 func (q *DurableQueue) enqueue(kind ArtifactType, payload []byte) (QueuedArtifact, error) {
@@ -466,7 +466,8 @@ func (q *DurableQueue) enqueue(kind ArtifactType, payload []byte) (QueuedArtifac
 }
 
 // enqueueOrFind queues payload, or returns the entry already held for the
-// same bytes and reports that it was already held. It advances the device's
+// same bytes, and reports whether the entry is newly held: committed, or
+// written and landed unsynced, which a reopen also reads. It advances the device's
 // handoff generation, under the same lock as the admission commits, when the
 // entry is new or the share refuses it queue_full. Only the outbound queue's
 // generation is read; a return queue's is never a handoff.
@@ -490,13 +491,16 @@ func (q *DurableQueue) enqueueOrFind(kind ArtifactType, payload []byte) (QueuedA
 		if q.faults.Holds(faults.StoreUnavailable, q.faultSource) {
 			return QueuedArtifact{}, false, errStoreUnavailable
 		}
-		return recordArtifact(existing), true, nil
+		return recordArtifact(existing), false, nil
 	}
 	queued, err := q.insertLocked(kind, payload, id)
-	if _, held := q.entries[id]; held || errors.Is(err, ErrQueueFull) {
+	// Newly held is a handoff, a write that landed unsynced included: a
+	// retry finds the entry already held and is not one.
+	_, held := q.entries[id]
+	if held || errors.Is(err, ErrQueueFull) {
 		q.handoffLocked(recordDevice(payload))
 	}
-	return queued, false, err
+	return queued, held, err
 }
 
 // handoffLocked advances device's handoff generation.
