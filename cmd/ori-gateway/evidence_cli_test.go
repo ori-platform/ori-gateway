@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -69,6 +70,12 @@ func TestAnEvidenceCommandSendsNothingItCannotBuildOrVerify(t *testing.T) {
 		var stdout, stderr bytes.Buffer
 		if code := runCLI(append([]string{"evidence"}, args...), &stdout, &stderr); code != evidenceExitNoReply || stdout.Len() != 0 {
 			t.Errorf("%s: exit %d, stdout %q; want %d and nothing", name, code, stdout.String(), evidenceExitNoReply)
+		}
+		// Past the flag parser, the command itself refuses: never the
+		// client after it has tried the socket.
+		if parsed := !strings.HasPrefix(name, "no command") && !strings.HasPrefix(name, "unknown") &&
+			name != "flag twice" && name != "key on incidents"; parsed && !strings.Contains(stderr.String(), "nothing was sent") {
+			t.Errorf("%s: stderr %q, want the command's own refusal", name, stderr.String())
 		}
 	}
 	select {
