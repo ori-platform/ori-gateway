@@ -685,11 +685,11 @@ func coreType(t types.Type) types.Type {
 	}
 	var terms func(*types.Interface) bool
 	terms = func(iface *types.Interface) bool {
-		for i := range iface.NumEmbeddeds() {
-			switch e := iface.EmbeddedType(i).(type) {
+		for embedded := range iface.EmbeddedTypes() {
+			switch e := embedded.(type) {
 			case *types.Union:
-				for j := range e.Len() {
-					if !add(e.Term(j).Type().Underlying()) {
+				for term := range e.Terms() {
+					if !add(term.Type().Underlying()) {
 						return false
 					}
 				}
