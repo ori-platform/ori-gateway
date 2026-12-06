@@ -1475,11 +1475,18 @@ inference and called or used as a value, with a type argument that reaches
 one of those types; serving TLS; importing a network-capable or external package, or `reflect`
 or `unsafe`, that is not reviewed for that package, or a test kit
 (`transportsectest`, `mochitest`); changing GODEBUG through the environment;
-and any `//go:debug` directive or `godebug` line in `go.mod`. Files not built
-for the test platform are checked by syntax alone. Outside its reach: code in
-a file reviewed for `reflect` or `unsafe`, and a policy pointer held in an
-unexported field, which flows freely since no decoder reaches it and zeroing
-or copying it yields a nil or shared pointer, never a new configuration.
+and any `//go:debug` directive or `godebug` line in `go.mod`. It also refuses
+assigning or changing a field named for the policy (`CurvePreferences`,
+`CipherSuites`, `MinVersion`, `MaxVersion`, `TLSClientConfig`, `Transport`) on
+any type. Files not built for the test platform are checked by syntax alone,
+and the `internal/transportsec` tree, subpackages included, is held only to
+the directive rule. Outside its reach: code in a file reviewed for `reflect`
+or `unsafe`; a policy pointer held in an unexported field, directly or in a
+slice, map or channel there, which flows freely since no decoder reaches it
+and zeroing or copying it yields a nil or shared pointer, never a new
+configuration; and a function or interface value, which is not judged by what
+it returns, so a reflection-based reader such as `text/template` can read a
+configuration's fields through a method or closure, though never write them.
 
 The offer-mode probes run through each class's real connection path: the
 broker's resolved configuration, and the real MQTT client end to end through

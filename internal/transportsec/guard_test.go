@@ -55,10 +55,14 @@ const (
 const outOfReach = `out of reach of this guard: files not built for this platform are checked
 syntactically only; a child process's environment; assembly; a modified
 toolchain, GOEXPERIMENT at build time, or a patched binary, which are release
-questions; a struct that holds a policy pointer in an unexported field
-flows freely, since no decoder reaches that field and zeroing or copying it
-leaves a nil or shared pointer, never a new configuration; reflect and unsafe,
-allowlisted per file, can reach anything`
+questions; a policy pointer held in an unexported field, directly or in a
+slice, map or channel there, flows freely, since no decoder reaches that field
+and zeroing or copying it leaves a nil or shared pointer, never a new
+configuration; a function or interface value is never judged by what it
+returns, so a reflection-based reader such as text/template can read a
+configuration through a method or closure, though never write it; the
+internal/transportsec tree, subpackages included, is held only to the
+directive rule; reflect and unsafe, allowlisted per file, can reach anything`
 
 // reviewedImports are the network-capable standard-library packages (net,
 // net/..., crypto/tls) and the modules outside the standard library that
@@ -339,20 +343,27 @@ func (rules typeRules) carries(t types.Type) bool {
 	if v, ok := rules.carried[t]; ok {
 		return v
 	}
-	v := rules.walk(t, true, map[types.Type]bool{})
+	v := rules.walk(t, true, map[visit]bool{})
 	rules.carried[t] = v
 	return v
 }
 
-func (rules typeRules) walk(t types.Type, reachable bool, seen map[types.Type]bool) bool {
+// visit is one type walked under one reachability: a type first met where no
+// decoder reaches it is walked again where one does.
+type visit struct {
+	t         types.Type
+	reachable bool
+}
+
+func (rules typeRules) walk(t types.Type, reachable bool, seen map[visit]bool) bool {
 	t = types.Unalias(t)
 	if rules.isPolicy(t) {
 		return true
 	}
-	if seen[t] {
+	if seen[visit{t, reachable}] {
 		return false
 	}
-	seen[t] = true
+	seen[visit{t, reachable}] = true
 	switch u := t.Underlying().(type) {
 	case *types.Pointer:
 		return reachable && rules.walk(u.Elem(), true, seen)
@@ -1057,6 +1068,10 @@ func TestTheGuardCatchesEveryPhrasing(t *testing.T) {
 		{"a generic method", `import "crypto/tls"; type box[T any] struct{}; func (box[T]) put(p *T) {}; func f(c *tls.Config) { box[tls.Config]{}.put(c) }`, "", rulePolicyInstance},
 		{"json.Unmarshal into a client", `import ("encoding/json"; "net/http"); func f(c *http.Client) { json.Unmarshal([]byte("{\"Transport\":null}"), c) }`, "internal/provider", rulePolicyFlow},
 		{"the address of a configuration", `import ("crypto/tls"; "encoding/json"); func f(c *tls.Config, d []byte) { json.Unmarshal(d, &c) }`, "", rulePolicyFlow},
+		{"a struct reached unexported by value, then through an exported pointer", `import ("crypto/tls"; "encoding/json"); type in struct{ C *tls.Config }; type out struct{ a in; B *in }; func f(o *out, d []byte) { json.Unmarshal(d, o) }`, "", rulePolicyFlow},
+		{"a struct reached in an unexported array, then through an exported map", `import "crypto/tls"; type in struct{ C *tls.Config }; type out struct{ a [1]in; M map[string]*in }; func f(o out) any { return o }`, "", rulePolicyFlow},
+		{"the same, into generic code", `import "crypto/tls"; type in struct{ C *tls.Config }; type out struct{ a [1]in; M map[string]*in }; func zero[T any](p *T) { var z T; *p = z }; func f(o *out) { zero(o) }`, "", rulePolicyInstance},
+		{"an embedded field of an unexported type", `import "crypto/tls"; type in struct{ C *tls.Config }; type out struct{ in }; func f(o *out) any { return o }`, "", rulePolicyFlow},
 		{"a struct that exports a configuration", `import ("crypto/tls"; "encoding/json"); type o struct{ TLS *tls.Config }; func f(v *o, d []byte) { json.Unmarshal(d, v) }`, "", rulePolicyFlow},
 		{"a conversion to any", `import "crypto/tls"; func f(c *tls.Config) any { return any(c) }`, "", rulePolicyFlow},
 		{"a return as any", `import "crypto/tls"; func f(c *tls.Config) any { return c }`, "", rulePolicyFlow},

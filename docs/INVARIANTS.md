@@ -1320,8 +1320,10 @@ variable; a conversion; a method receiver or method value; `append`,
 instantiates a generic function, method or type, explicitly or by
 inference, with a type argument that reaches one (`copy` and `append` with
 `...` need identical element types and so change none). Reflect and unsafe,
-in reviewed files only, and a pointer held in an unexported field are
-outside that rule. A failed
+in reviewed files only, a pointer held in an unexported field (directly or in
+a slice, map or channel there), and a function or interface value, which a
+reflection-based reader can read through but never write, are outside that
+rule. A failed
 handshake is retried under the same configuration, never a reduced one. No
 configuration key selects a group, a mode or a protocol version, and this
 version takes no policy update. The policy and the trust come from the
