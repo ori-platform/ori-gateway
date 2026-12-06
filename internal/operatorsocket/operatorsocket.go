@@ -16,6 +16,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"regexp"
 	"strconv"
 	"strings"
@@ -413,4 +414,25 @@ func validDeviceID(id string) bool {
 		}
 	}
 	return true
+}
+
+// ReadRequest reads one request from a connection: the bytes before the
+// first LF, terminated, or, when the connection ends or r fails before any
+// LF, every byte received, not terminated. It reads no further than one byte
+// past MaxRequestBytes: a request longer than that is over the bound whether
+// or not an LF follows, and Answer refuses it before parsing anything.
+func ReadRequest(r io.Reader) ([]byte, bool) {
+	buf := make([]byte, 0, 512)
+	chunk := make([]byte, 4096)
+	for len(buf) <= MaxRequestBytes {
+		n, err := r.Read(chunk[:min(len(chunk), MaxRequestBytes+1-len(buf))])
+		if i := bytes.IndexByte(chunk[:n], '\n'); i >= 0 {
+			return append(buf, chunk[:i]...), true
+		}
+		buf = append(buf, chunk[:n]...)
+		if err != nil {
+			return buf, false
+		}
+	}
+	return buf, false
 }

@@ -92,7 +92,7 @@ func (s OperatorStore) Acknowledge(key operatorsocket.Key, uid uint32, atMS int6
 	if !ok {
 		return operatorsocket.Entry{}, operatorsocket.ErrUnknownIncident
 	}
-	if incident.Acknowledgement != nil {
+	if incident.acknowledged() {
 		return operatorEntry(incident), nil
 	}
 	next := incident
@@ -124,7 +124,7 @@ func operatorEntry(r IncidentRecord) operatorsocket.Entry {
 		Count: len(r.Members), FirstRefusedAtMS: r.FirstRefusedAtMS, LastRefusedAtMS: r.LastRefusedAtMS,
 		FirstDigest: r.Members[0], LatestDigest: r.Members[len(r.Members)-1],
 	}
-	if r.Acknowledgement != nil {
+	if r.acknowledged() {
 		ack := *r.Acknowledgement
 		entry.Acknowledgement = &ack
 	}
