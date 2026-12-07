@@ -1,6 +1,6 @@
 {
   "source_repository": "ori-platform/ori-specs",
-  "source_commit": "e8168f98c6ee958015120b95fbe9f10619ad24dd",
+  "source_commit": "c8d5e17ec2355a2986eb0760be80d26614765051",
   "note": "Vendored copies of the ori-specs vectors the gateway's tests read, in whole or in part, each at its path in the source repository. Digests detect a local edit; the source commit is the provenance trail. Re-vendor from the source commit rather than editing a copy.",
   "files": {
     "alert-delivery-transport/vectors/alert-delivery-transport-v1.json": "23da3c11dbbb82103873309b3e20a0398e78a5b2a0374b87034ce41c8e1623ce",
@@ -30,7 +30,7 @@
     "gateway-evidence-carriage/vectors/return-path.json": "0420574447996e6092613d8874fc8aaa0882ea9bf40cf65955661ea83ad042db",
     "gateway-evidence-carriage/vectors/site-health-evidence-delivery.json": "05cbe0d8a7e50f4a6a1be85e82b51eb34c43ef3d733f81913bab73834f28e326",
     "gateway-operator-socket/vectors/incidents-v1.json": "e1188e142432f2d604b69f5d6cce1291e4ec4c7d44e978b8fe4086a864c90dba",
-    "runtime-health/health-vectors-v4.json": "b071f754fc9307f61a0d2e2e7aaefffb513271c4596de97e962c470ad258991b",
+    "runtime-health/health-vectors-v4.json": "a77845f564af5bb970d4025c5582cb328db8c1feeef10c3e1526eba22e1344ff",
     "runtime-posture/vectors/posture-v1.json": "6c713932379b701ad0cdc4854b60bf10aace3d3e87af3ba3d4d73df989986d2f"
   }
 }
