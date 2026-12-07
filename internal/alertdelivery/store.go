@@ -158,6 +158,9 @@ func (s *Store) reloadLocked() error {
 	if err := s.probe(); err != nil {
 		return err
 	}
+	// A rejected store that could not be read is tried again first, so that
+	// a move cut short is decided now rather than at a later send.
+	s.rejectedReadyLocked()
 	entries, err := os.ReadDir(s.dir)
 	if err != nil {
 		return errStore
@@ -492,6 +495,11 @@ func (s *Store) removeLocked(digest string) error {
 	}
 	if err := os.Remove(filepath.Join(s.dir, file)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		s.available.Store(false)
+		if h.rejectingSeq != 0 {
+			// A move left mid-way is settled at the next read of the
+			// rejected store, before anything evicts from it.
+			s.rejAvailable.Store(false)
+		}
 		return errStore
 	}
 	delete(s.held, digest)

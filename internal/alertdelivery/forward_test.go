@@ -918,3 +918,43 @@ func TestAHoldEndsAtItsDeadlineWhileBackingOff(t *testing.T) {
 		t.Fatalf("not rejected at the deadline: %+v", h.store.Rejections(e.Device))
 	}
 }
+
+// TestAReloadWithinARunKeepsAHoldsProgress: a store read again within a run,
+// after a fault, keeps the real time a hold has run, though the wall clock
+// was set back.
+func TestAReloadWithinARunKeepsAHoldsProgress(t *testing.T) {
+	records := testRecords(t)
+	clock := &fakeClock{t: time.UnixMilli(1787000000000)}
+	mono := &fakeClock{t: time.Unix(0, 0)}
+	store, err := Open(filepath.Join(t.TempDir(), "q"), 8, clock.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	store.mono = mono.now
+	device, _ := form(records[0])
+	if v, _ := store.Commit(device, records[0]); v != VerdictQueued {
+		t.Fatal(v)
+	}
+	digest := strings.TrimPrefix(RecordDigest(records[0]), "sha256:")
+	start := clock.now()
+	if _, err := store.Hold(digest, "not_owned"); err != nil {
+		t.Fatal(err)
+	}
+	mono.set(mono.now().Add(3 * 24 * time.Hour))
+	clock.set(start.Add(3 * 24 * time.Hour))
+	if _, err := store.Hold(digest, "not_owned"); err != nil {
+		t.Fatal(err)
+	}
+	clock.set(start.Add(24 * time.Hour))
+	mono.set(mono.now().Add(2 * 24 * time.Hour))
+	// A fault, and the store read again at the next commit.
+	store.available.Store(false)
+	if v, _ := store.Commit(device, records[1]); v != VerdictQueued {
+		t.Fatalf("commit after the fault: %s", v)
+	}
+	mono.set(mono.now().Add(2 * 24 * time.Hour))
+	if ended, _ := store.HoldEnded(digest); !ended {
+		t.Fatal("the reload lost the time the hold had run")
+	}
+}
