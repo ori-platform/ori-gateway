@@ -329,11 +329,11 @@ func parseRequest(raw []byte) (request, error) {
 				return request{}, errArguments
 			}
 		case "start":
-			start, err := parseInteger(value)
+			start, err := parseInt(value)
 			if err != nil || start < 0 {
 				return request{}, errArguments
 			}
-			req.start = int(start)
+			req.start = start
 		}
 	}
 	return req, nil
@@ -384,9 +384,7 @@ func keyOf(members map[string]json.RawMessage) (Key, error) {
 				err = errArguments
 			}
 		case "refusal_status":
-			var status int64
-			status, err = parseInteger(value)
-			key.RefusalStatus = int(status)
+			key.RefusalStatus, err = parseInt(value)
 		case "reason":
 			err = decodeString(value, &key.Reason)
 		default:
@@ -420,6 +418,21 @@ func parseInteger(raw json.RawMessage) (int64, error) {
 	}
 	n, err := strconv.ParseInt(text, 10, 64)
 	if err != nil || n > maxInteger || n < -maxInteger {
+		return 0, errArguments
+	}
+	return n, nil
+}
+
+// parseInt is parseInteger for a value held as an int, read as one: on a
+// platform whose int is narrower than the contract's range, a value it cannot
+// hold is refused, never wrapped.
+func parseInt(raw json.RawMessage) (int, error) {
+	text := string(bytes.TrimSpace(raw))
+	if !integerForm.MatchString(text) {
+		return 0, errArguments
+	}
+	n, err := strconv.Atoi(text)
+	if err != nil || int64(n) > maxInteger || int64(n) < -maxInteger {
 		return 0, errArguments
 	}
 	return n, nil

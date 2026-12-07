@@ -160,7 +160,7 @@ func entryOf(raw json.RawMessage) (Entry, error) {
 		return Entry{}, ErrNotAnAnswer
 	}
 	entry := Entry{Key: key}
-	count, err1 := natural(members["count"])
+	count, err1 := naturalInt(members["count"])
 	first, err2 := natural(members["first_refused_at_ms"])
 	last, err3 := natural(members["last_refused_at_ms"])
 	// count is at least 1 (gateway-evidence-carriage/v1 site-health
@@ -170,7 +170,7 @@ func entryOf(raw json.RawMessage) (Entry, error) {
 		decodeString(members["latest_digest"], &entry.LatestDigest) != nil || !digestForm.MatchString(entry.LatestDigest) {
 		return Entry{}, ErrNotAnAnswer
 	}
-	entry.Count, entry.FirstRefusedAtMS, entry.LastRefusedAtMS = int(count), first, last
+	entry.Count, entry.FirstRefusedAtMS, entry.LastRefusedAtMS = count, first, last
 	if isNull(members["acknowledgement"]) {
 		return entry, nil
 	}
@@ -180,13 +180,13 @@ func entryOf(raw json.RawMessage) (Entry, error) {
 	}
 	at, err1 := natural(ack["at_ms"])
 	uid, err2 := natural(ack["uid"])
-	covered, err3 := natural(ack["count"])
+	covered, err3 := naturalInt(ack["count"])
 	// In this version uid is always 0 (gateway-operator-socket/v1 An
 	// incident entry): a value the contract fixes, not one read from a store.
 	if errors.Join(err1, err2, err3) != nil || uid != RootUID || covered < 1 {
 		return Entry{}, ErrNotAnAnswer
 	}
-	entry.Acknowledgement = &Acknowledgement{AtMS: at, UID: uint32(uid), Count: int(covered)}
+	entry.Acknowledgement = &Acknowledgement{AtMS: at, UID: RootUID, Count: covered}
 	return entry, nil
 }
 
@@ -219,6 +219,15 @@ func array(raw json.RawMessage, out *[]json.RawMessage) error {
 // form, not below zero.
 func natural(raw json.RawMessage) (int64, error) {
 	n, err := parseInteger(raw)
+	if err != nil || n < 0 {
+		return 0, ErrNotAnAnswer
+	}
+	return n, nil
+}
+
+// naturalInt is natural for a value held as an int.
+func naturalInt(raw json.RawMessage) (int, error) {
+	n, err := parseInt(raw)
 	if err != nil || n < 0 {
 		return 0, ErrNotAnAnswer
 	}
