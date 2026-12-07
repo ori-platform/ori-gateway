@@ -25,6 +25,7 @@ def main():
     event = os.environ["GITHUB_EVENT_NAME"]
     require(event in {"push", "workflow_dispatch"}, "unsupported release event")
     if event == "workflow_dispatch":
+        require(tag == "v1.0.0", "only reviewed v1.0.0 backfill is admitted")
         require(
             os.environ["GITHUB_REF"] == "refs/heads/main",
             "manual release tooling must run from main",
@@ -44,6 +45,11 @@ def main():
     require(signed["verification"]["verified"], "GitHub could not verify tag signature")
     require(signed["object"]["type"] == "commit", "tag must directly name commit")
     commit = signed["object"]["sha"]
+    if event == "workflow_dispatch":
+        require(
+            commit == "e75a9646425d67757a67b45086cf119fa1a857cd",
+            "backfill source differs from reviewed v1.0.0 commit",
+        )
     if event == "push":
         checkout = subprocess.check_output(
             ["git", "rev-parse", "HEAD"], text=True

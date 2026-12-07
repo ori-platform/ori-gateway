@@ -62,6 +62,11 @@ equivalent read-only access is preferable for a durable automation setup.
 
 `workflow_dispatch` takes a required `release_tag` and a `publish` boolean
 (default false). It runs only from `main`; other workflow branches are refused.
+The only admitted manual backfill is `v1.0.0`, whose source checkout is pinned
+directly to `e75a9646425d67757a67b45086cf119fa1a857cd` in the workflow.
+Other historical releases need an explicit reviewed addition. Tag-push builds
+use the triggering commit directly. Neither source checkout consumes an
+unconstrained dispatch input or a computed job-output revision.
 The signed tag is resolved once, checked as an ancestor of main, and its exact
 commit is passed to separate source checkouts for tests and builds. Signing and
 publication re-resolve the tag and refuse a changed identity. `publish=false`

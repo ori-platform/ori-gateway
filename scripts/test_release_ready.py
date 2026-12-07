@@ -84,6 +84,16 @@ class ReleaseReadyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "main"):
             self.run_ready()
 
+    def test_another_historical_release_needs_reviewed_backfill(self):
+        self.env["RELEASE_TAG"] = "v1.1.0"
+        with self.assertRaisesRegex(ValueError, "only reviewed"):
+            self.run_ready()
+
+    def test_signed_backfill_cannot_select_another_commit(self):
+        self.responses["/git/tags/tag-object"]["object"]["sha"] = "0" * 40
+        with self.assertRaisesRegex(ValueError, "reviewed v1.0.0 commit"):
+            self.run_ready()
+
     def test_tag_cannot_move_between_jobs(self):
         self.env["EXPECTED_SOURCE_COMMIT"] = "0" * 40
         with self.assertRaisesRegex(ValueError, "moved"):

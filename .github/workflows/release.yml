@@ -7,7 +7,9 @@ on:
       release_tag:
         description: Existing signed version tag to build
         required: true
-        type: string
+        type: choice
+        options: [v1.0.0]
+        default: v1.0.0
       publish:
         description: Request protected signing and publication (false builds only)
         default: false
@@ -66,7 +68,7 @@ jobs:
       - name: Checkout authenticated source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.preflight.outputs.source_commit }}
+          ref: ${{ github.event_name == 'workflow_dispatch' && 'e75a9646425d67757a67b45086cf119fa1a857cd' || github.sha }}
           path: release-source
           fetch-depth: 0
           persist-credentials: false
@@ -94,7 +96,7 @@ jobs:
       - name: Checkout authenticated source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.preflight.outputs.source_commit }}
+          ref: ${{ github.event_name == 'workflow_dispatch' && 'e75a9646425d67757a67b45086cf119fa1a857cd' || github.sha }}
           path: release-source
           fetch-depth: 0
           persist-credentials: false
