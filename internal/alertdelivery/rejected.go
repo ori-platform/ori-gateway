@@ -273,7 +273,28 @@ func (s *Store) rejectedReadyLocked() bool {
 	}
 	ok := s.openRejectedLocked() == nil
 	s.rejAvailable.Store(ok)
+	if ok {
+		// Every move cut short is settled against this listing before
+		// anything else reads or evicts from it, so no listed file can
+		// belong to a move still undecided.
+		s.settleMovesLocked()
+	}
 	return ok
+}
+
+// settleMovesLocked finishes each move cut short whose rejected file the
+// store, just read, lists, and undoes the others.
+func (s *Store) settleMovesLocked() {
+	for digest, h := range s.held {
+		if h.rejectingSeq == 0 {
+			continue
+		}
+		if s.rejectedHasLocked(digest, h.rejectingSeq) {
+			_ = s.removeLocked(digest)
+		} else {
+			_ = s.undoMoveLocked(digest)
+		}
+	}
 }
 
 // Reject moves digest's record from custody to the rejected store under
@@ -406,14 +427,16 @@ func (s *Store) resolveMoveLocked(digest string) error {
 	if !ok || h.rejectingSeq == 0 {
 		return nil
 	}
+	// Read the store again, so that what it lists is durable; reading it
+	// settles every move cut short.
 	s.rejAvailable.Store(false)
 	if !s.rejectedReadyLocked() {
 		return errStore
 	}
-	if s.rejectedHasLocked(digest, h.rejectingSeq) {
-		return s.removeLocked(digest)
+	if h, ok := s.held[digest]; ok && h.rejectingSeq != 0 {
+		return errStore
 	}
-	return s.undoMoveLocked(digest)
+	return nil
 }
 
 // undoMoveLocked returns a moving record to custody under its own name.

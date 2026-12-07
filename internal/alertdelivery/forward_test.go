@@ -664,7 +664,116 @@ func TestARejectionThatCannotCommitLeavesTheRecordInCustody(t *testing.T) {
 		if got := store.Rejections(device).Rejected["malformed"]; got != 1 || len(store.Entries()) != 0 {
 			t.Fatalf("after the store was read again: count %d, %d in custody", got, len(store.Entries()))
 		}
+		if moving, _ := filepath.Glob(filepath.Join(store.dir, "*"+rejectingInfix+"*")); len(moving) != 0 {
+			t.Fatalf("a finished move left its file: %v", moving)
+		}
 	})
+
+	t.Run("custody sync fails", func(t *testing.T) {
+		store := openStore(t, filepath.Join(t.TempDir(), "q"), 8)
+		if v, _ := store.Commit(device, records[0]); v != VerdictQueued {
+			t.Fatal(v)
+		}
+		sync := store.syncDir
+		store.syncDir = func(dir string) error {
+			if dir == store.dir {
+				return os.ErrPermission
+			}
+			return sync(dir)
+		}
+		if err := store.Reject(digest, "malformed", 400); err == nil {
+			t.Fatal("a rejection whose move is not durable succeeded")
+		}
+		if files, _ := filepath.Glob(filepath.Join(store.rejDir, "*"+rejectedSuffix)); len(files) != 0 {
+			t.Fatal("the rejected copy was written before the move was durable")
+		}
+		store.syncDir = sync
+		if _, err := store.Payload(digest); err != nil || store.Rejections(device).Rejected["malformed"] != 0 {
+			t.Fatalf("the move was not undone: %v", err)
+		}
+	})
+}
+
+// TestAMoveCutShortIsSettledBeforeAnyEviction: once the rejected store is
+// read again, a move cut short is finished before eviction can remove its
+// file, so its record never returns to custody to be rejected and counted a
+// second time.
+func TestAMoveCutShortIsSettledBeforeAnyEviction(t *testing.T) {
+	records := testRecords(t)
+	device, _ := form(records[0])
+	var same [][]byte
+	for _, r := range records {
+		if d, _ := form(r); d == device {
+			same = append(same, r)
+		}
+	}
+	if len(same) < 3 {
+		t.Skip("the corpus has fewer than three records for the device")
+	}
+	store := openStore(t, filepath.Join(t.TempDir(), "q"), 2)
+	digestOf := func(r []byte) string { return strings.TrimPrefix(RecordDigest(r), "sha256:") }
+	commit := func(r []byte) {
+		if v, _ := store.Commit(device, r); v != VerdictQueued {
+			t.Fatal(v)
+		}
+	}
+	commit(same[0])
+	sync := store.syncDir
+	store.syncDir = func(dir string) error {
+		if dir == store.rejDir {
+			return os.ErrPermission
+		}
+		return sync(dir)
+	}
+	if err := store.Reject(digestOf(same[0]), "signature_invalid", 422); err == nil {
+		t.Fatal("a rejection whose copy is not durable succeeded")
+	}
+	store.syncDir = sync
+	for _, r := range same[1:3] {
+		commit(r)
+		if err := store.Reject(digestOf(r), "malformed", 400); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := store.Payload(digestOf(same[0])); err == nil {
+		t.Fatal("the first record returned to custody")
+	}
+	got := store.Rejections(device)
+	if got.Rejected["signature_invalid"] != 1 || got.Rejected["malformed"] != 2 || got.Evicted["signature_invalid"] != 1 || len(store.Entries()) != 0 {
+		t.Fatalf("rejections %+v, %d in custody", got, len(store.Entries()))
+	}
+}
+
+// TestAnUndecidableMoveLeavesCustodyUnavailable: a move cut short is never
+// undone while the rejected store cannot be read, since its file may be
+// durable and counted.
+func TestAnUndecidableMoveLeavesCustodyUnavailable(t *testing.T) {
+	records := testRecords(t)
+	dir := filepath.Join(t.TempDir(), "q")
+	store := openStore(t, dir, 8)
+	device, _ := form(records[0])
+	if v, _ := store.Commit(device, records[0]); v != VerdictQueued {
+		t.Fatal(v)
+	}
+	_ = store.Close()
+	digest := strings.TrimPrefix(RecordDigest(records[0]), "sha256:")
+	if err := os.Rename(filepath.Join(dir, digest+recordSuffix), filepath.Join(dir, rejectingName(digest, 1))); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, rejectedDirName, countersName), []byte("not counters"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	again, err := Open(dir, 8, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer again.Close()
+	if again.Available() {
+		t.Fatal("custody read as available with a move it cannot decide")
+	}
+	if _, err := os.Stat(filepath.Join(dir, rejectingName(digest, 1))); err != nil {
+		t.Fatalf("the undecidable move was changed: %v", err)
+	}
 }
 
 // TestAnExchangeEndsAtItsDeadline: a receiver that never answers keeps the

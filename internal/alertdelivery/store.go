@@ -247,6 +247,11 @@ func (s *Store) reloadLocked() error {
 			return err
 		}
 		h.hold.seen = s.mono()
+		if old, ok := s.held[digest]; ok && old.hold != nil && old.hold.firstMS == h.hold.firstMS && !old.hold.seen.IsZero() {
+			// Read again within a run: the hold in memory is at least as far
+			// on as the file, and keeps its monotonic progress.
+			h.hold = old.hold
+		}
 		heldNow[digest] = h
 	}
 	// A record renamed into place whose directory was never synced, by a
