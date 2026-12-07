@@ -1259,10 +1259,24 @@ func stringValue(m map[string]any, key string, fallback string) string {
 	}
 }
 
+// exactIntegerBound is one past the largest magnitude an export integer
+// member may carry: every integer an IEEE-754 double holds exactly, as
+// receiptValue bounds its own.
+const exactIntegerBound = int64(1) << 53
+
+// intValue is int64Value for a member held as an int: a value the platform's
+// int cannot hold reads as 0, never wrapped.
 func intValue(m map[string]any, key string) int {
-	return int(int64Value(m, key))
+	n := int64Value(m, key)
+	if n > math.MaxInt || n < math.MinInt {
+		return 0
+	}
+	return int(n)
 }
 
+// int64Value reads an integer member: only an exact integer whose magnitude
+// is below 2^53 is read; an exponent, a fraction or a larger value reads as
+// the default, never truncated or wrapped.
 func int64Value(m map[string]any, key string, fallback ...int64) int64 {
 	var def int64
 	if len(fallback) > 0 {
@@ -1272,24 +1286,30 @@ func int64Value(m map[string]any, key string, fallback ...int64) int64 {
 	if !ok || value == nil {
 		return def
 	}
+	var n int64
 	switch v := value.(type) {
 	case int:
-		return int64(v)
+		n = int64(v)
 	case int64:
-		return v
+		n = v
 	case float64:
-		return int64(v)
+		if v != math.Trunc(v) || v <= -float64(exactIntegerBound) || v >= float64(exactIntegerBound) {
+			return def
+		}
+		n = int64(v)
 	case json.Number:
 		parsed, err := v.Int64()
-		if err == nil {
-			return parsed
+		if err != nil {
+			return def
 		}
-		f, err := v.Float64()
-		if err == nil {
-			return int64(f)
-		}
+		n = parsed
+	default:
+		return def
 	}
-	return def
+	if n <= -exactIntegerBound || n >= exactIntegerBound {
+		return def
+	}
+	return n
 }
 
 func optionalInt64Value(m map[string]any, key string) *int64 {
