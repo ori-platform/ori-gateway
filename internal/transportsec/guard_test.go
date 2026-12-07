@@ -86,7 +86,11 @@ var reviewedImports = map[string]map[string]string{
 		"net/netip":        "parses addresses and prefixes",
 		"net/url":          "parses configured URLs",
 	},
-	"internal/alertdelivery":    {"github.com/ori-platform/ori-canonicaljson": "canonical JSON; no I/O"},
+	"internal/alertdelivery": {
+		"github.com/ori-platform/ori-canonicaljson": "canonical JSON; no I/O",
+		"net/http": "the alert-delivery forwarder, over transportsec.NewHTTPClient or an injected client",
+		"net/url":  "the receiver's origin",
+	},
 	"internal/contracts":        {"github.com/ori-platform/ori-canonicaljson": "canonical JSON; no I/O"},
 	"internal/evidence/custody": {"github.com/ori-platform/ori-canonicaljson": "canonical JSON; no I/O"},
 	"internal/evidence/courier": {

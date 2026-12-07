@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -492,9 +493,7 @@ func cloneCounts(m map[string]map[string]int64) map[string]map[string]int64 {
 	out := make(map[string]map[string]int64, len(m))
 	for device, reasons := range m {
 		inner := make(map[string]int64, len(reasons))
-		for reason, n := range reasons {
-			inner[reason] = n
-		}
+		maps.Copy(inner, reasons)
 		out[device] = inner
 	}
 	return out
