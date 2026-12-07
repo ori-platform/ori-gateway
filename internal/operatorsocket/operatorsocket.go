@@ -330,14 +330,10 @@ func parseRequest(raw []byte) (request, error) {
 				return request{}, errArguments
 			}
 		case "start":
-			start, err := parseInteger(value)
-			if err != nil || start < 0 {
+			if start, err := parseInteger(value); err != nil || start < 0 {
 				return request{}, errArguments
 			}
-			// Every start at or past the incident's count reads an empty
-			// page, so one past what an int holds reads as the largest it
-			// does, never refused and never wrapped.
-			req.start = int(min(start, math.MaxInt))
+			req.start = StartIndex(string(bytes.TrimSpace(value)))
 		}
 	}
 	return req, nil
@@ -440,6 +436,19 @@ func parseInt(raw json.RawMessage) (int, error) {
 		return 0, errArguments
 	}
 	return n, nil
+}
+
+// StartIndex is a decimal start index already read as a non-negative
+// integer, as an int. Every start at or past an incident's count reads an
+// empty page, so one past what an int holds reads as the largest it does,
+// never refused and never wrapped; it is read straight into an int, with no
+// conversion.
+func StartIndex(decimal string) int {
+	n, err := strconv.Atoi(decimal)
+	if err != nil {
+		return math.MaxInt
+	}
+	return n
 }
 
 // validDeviceID holds the contract's device_id form: 1 to 128 Unicode scalar
