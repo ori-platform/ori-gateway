@@ -411,3 +411,33 @@ func TestACorruptUnconfiguredRecordRefusesToOpen(t *testing.T) {
 		}
 	}
 }
+
+// TestAReofferOfHeldBytesNeverClearsDeviceUnconfigured: only a newly
+// admitted artifact is a handoff. The device's bytes already held, offered
+// again once it is configured, leave device_unconfigured raised; a new
+// artifact clears it.
+func TestAReofferOfHeldBytesNeverClearsDeviceUnconfigured(t *testing.T) {
+	dir := t.TempDir()
+	f := newFaultIngressFor(t, dir, []string{"dev-a", "dev-b"})
+	held := deviceCheckpoint("dev-b", 1)
+	if err := f.handoff(t, "checkpoint", held); err != nil {
+		t.Fatal(err)
+	}
+	f = newFaultIngressFor(t, dir, []string{"dev-a"})
+	if err := f.handoff(t, "checkpoint", deviceCheckpoint("dev-b", 2)); !errors.Is(err, faults.ErrUnconfiguredDevice) {
+		t.Fatalf("carriage for the removed device = %v", err)
+	}
+	f = newFaultIngressFor(t, dir, []string{"dev-a", "dev-b"})
+	if err := f.handoff(t, "checkpoint", held); err != nil {
+		t.Fatal(err)
+	}
+	if !activeFault(f.faults, faults.DeviceUnconfigured) {
+		t.Fatal("a re-offer of bytes already held cleared device_unconfigured")
+	}
+	if err := f.handoff(t, "checkpoint", deviceCheckpoint("dev-b", 3)); err != nil {
+		t.Fatal(err)
+	}
+	if activeFault(f.faults, faults.DeviceUnconfigured) {
+		t.Fatal("a newly admitted artifact left device_unconfigured")
+	}
+}

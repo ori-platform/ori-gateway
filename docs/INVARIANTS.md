@@ -858,7 +858,8 @@ completed admission of the same form and never by a probe, and never raised by
 a failure to publish the acknowledgement after durable admission;
 `device_unconfigured` when a carriage names an unconfigured device, persisted
 without the device ID ever being projected, and cleared only when that device
-is configured and a later handoff for it is admitted;
+is configured and a later handoff for it is admitted, a newly admitted
+artifact and never a re-offer of bytes already held;
 `reprovisioning_required` exactly while stopped custody is held; and
 `stopped_custody_full` while stopped custody is at or beyond any of its
 bounds. `delivery_impaired` is
@@ -888,6 +889,10 @@ Verified by the tests in `internal/evidence/courier`, including
 `TestReceiverStateRefusalRetriesOnNextHandoffAndNeverBlocks`,
 `TestHoldOnOneDeviceNeverDelaysAnother`,
 `TestBackoffOnOneDeviceNeverDelaysAnother`,
+`TestAReofferOfHeldBytesNeverClearsDeviceUnconfigured`,
+`TestAQueueFullHandoffIsSignalledOnlyOnceItsRefusalIsPublished`,
+`TestTheGoldenInboundFixtureIsReproducedByteForByte`,
+`TestTheGoldenQueuedAcknowledgementIsReproduced`,
 `TestNoLaneIsReportedWithoutItsFailure`,
 `TestHandoffForOneDeviceNeverRetriesAnother`,
 `TestALateSignalForAnAlreadySentAdmissionIsNotTheNextHandoff`,
