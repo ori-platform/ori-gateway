@@ -104,3 +104,26 @@ func TestAFloatExportIntegerIsReadOnlyWhenExact(t *testing.T) {
 		}
 	}
 }
+
+// TestAnInvalidOptionalIntegerReadsAsAbsent: an optional member that is not an
+// exact integer below 2^53 reads as absent, never as a sequence of 0.
+func TestAnInvalidOptionalIntegerReadsAsAbsent(t *testing.T) {
+	for raw, want := range map[string]*int64{
+		`{}`:                      nil,
+		`{"n":null}`:              nil,
+		`{"n":2.9}`:               nil,
+		`{"n":1e30}`:              nil,
+		`{"n":9007199254740992}`:  nil,
+		`{"n":"4"}`:               nil,
+		`{"n":4}`:                 ptr(int64(4)),
+		`{"n":0}`:                 ptr(int64(0)),
+		`{"n":-9007199254740991}`: ptr(int64(-9007199254740991)),
+	} {
+		got := optionalInt64Value(decodeExport(t, raw), "n")
+		if (got == nil) != (want == nil) || (got != nil && *got != *want) {
+			t.Errorf("%s read as %v, want %v", raw, got, want)
+		}
+	}
+}
+
+func ptr[T any](v T) *T { return &v }

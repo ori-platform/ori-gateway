@@ -1038,7 +1038,7 @@ func mapSensorAggregate(item map[string]any, fallbackDeviceID string, fallbackSe
 // non-finite and out-of-range values all read as 0, which means the row
 // carries no receipt; none of them is ever a copy of the producer's time.
 func receiptValue(m map[string]any, key string) int64 {
-	const bound = int64(1) << 53
+	const bound = exactIntegerBound
 	value, ok := m[key]
 	if !ok || value == nil {
 		return 0
@@ -1260,8 +1260,8 @@ func stringValue(m map[string]any, key string, fallback string) string {
 }
 
 // exactIntegerBound is one past the largest magnitude an export integer
-// member may carry: every integer an IEEE-754 double holds exactly, as
-// receiptValue bounds its own.
+// member may carry: every integer an IEEE-754 double holds exactly. Receipts
+// are held to it too.
 const exactIntegerBound = int64(1) << 53
 
 // intValue is int64Value for a member held as an int: a value the platform's
@@ -1312,12 +1312,18 @@ func int64Value(m map[string]any, key string, fallback ...int64) int64 {
 	return n
 }
 
+// optionalInt64Value is an optional integer member: absent, null or not an
+// exact integer below 2^53 reads as absent, never as 0.
 func optionalInt64Value(m map[string]any, key string) *int64 {
 	value, ok := m[key]
 	if !ok || value == nil {
 		return nil
 	}
-	parsed := int64Value(m, key)
+	const invalid = math.MinInt64
+	parsed := int64Value(m, key, invalid)
+	if parsed == invalid {
+		return nil
+	}
 	return &parsed
 }
 
