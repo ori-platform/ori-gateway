@@ -662,10 +662,12 @@ func TestABackwardsClockNeverShortensARetryAfter(t *testing.T) {
 		{"without one", 0, 200 * time.Millisecond},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			// A clamp is kept in whole milliseconds, rounded up.
-			near := func(got time.Time) bool {
-				want := time.Now().Add(tc.bound)
-				return !got.After(want.Add(time.Millisecond)) && got.After(want.Add(-100*time.Millisecond))
+			// A clamp is the clock's reading when it was taken, plus the
+			// bound, rounded up to the millisecond; that reading lies in
+			// [from, to], so the clamp is measured against the readings that
+			// bracket it, never a later one the machine's load moved.
+			within := func(got, from, to time.Time) bool {
+				return !got.Before(from.Add(tc.bound)) && !got.After(to.Add(tc.bound+time.Millisecond))
 			}
 			// A deadline an hour away is one a clock that moved backwards
 			// produced: restored, it is clamped to the longest wait the
@@ -683,20 +685,27 @@ func TestABackwardsClockNeverShortensARetryAfter(t *testing.T) {
 			if err := q.SetBackoff(record); err != nil {
 				t.Fatal(err)
 			}
+			from := time.Now().Round(0)
 			worker := boundedWorker(t, q, &rateLimiter{})
-			if got := worker.nextAttempt("dev-a"); !near(got) {
-				t.Fatalf("restored deadline in %s, want %s", time.Until(got), tc.bound)
+			to := time.Now().Round(0)
+			if got := worker.nextAttempt("dev-a"); !within(got, from, to) {
+				t.Fatalf("restored deadline %s after a reading in [%s, %s], want %s", got.Sub(from), from, to, tc.bound)
 			}
 			// And in this process, where every timer and handoff asks.
 			lane := worker.lane(LaneKey{Device: "dev-a", Lane: LaneEvidence})
 			lane.mu.Lock()
 			lane.notBefore, lane.retryAfter = time.Now().Round(0).Add(far), tc.retryAfter
 			lane.mu.Unlock()
-			if wait := lane.untilDue(); wait > tc.bound+time.Millisecond || wait < tc.bound-100*time.Millisecond {
+			// The wait is taken from the clamp's own reading: the bound,
+			// and at most the millisecond the clamp rounds up.
+			from = time.Now().Round(0)
+			wait := lane.untilDue()
+			to = time.Now().Round(0)
+			if wait > tc.bound+time.Millisecond || wait < tc.bound {
 				t.Fatalf("waits %s, want %s", wait, tc.bound)
 			}
-			if got := worker.nextAttempt("dev-a"); !near(got) {
-				t.Fatalf("deadline in %s, want %s", time.Until(got), tc.bound)
+			if got := worker.nextAttempt("dev-a"); !within(got, from, to) {
+				t.Fatalf("deadline %s after a reading in [%s, %s], want %s", got.Sub(from), from, to, tc.bound)
 			}
 		})
 	}
@@ -825,13 +834,18 @@ func TestAClampThatCannotBePersistedStaysInForce(t *testing.T) {
 				}
 				original := clampRecord(t, q, wall, far, tc.retryAfter)
 				unwritable(t, dir)
+				// The clamp is measured between the readings of the clock
+				// under test that bracket it, as clampByPath measures it.
+				from := wall.clock().wall()
 				worker := clampWorker(t, q, wall)
 				if path == "in process" {
 					wall.step(-time.Hour)
+					from = wall.clock().wall()
 					worker.lane(LaneKey{Device: "dev-a", Lane: LaneEvidence}).untilDue()
 				}
-				if wait := worker.nextAttempt("dev-a").Sub(wall.clock().wall()); wait > tc.bound+time.Millisecond || wait < tc.bound-100*time.Millisecond {
-					t.Fatalf("waits %s in this process, want the %s clamp", wait, tc.bound)
+				to := wall.clock().wall()
+				if clamp := worker.nextAttempt("dev-a"); clamp.Before(from.Add(tc.bound)) || clamp.After(to.Add(tc.bound+time.Millisecond)) {
+					t.Fatalf("clamped %s after a reading in [%s, %s], want the %s clamp in this process", clamp.Sub(from), from, to, tc.bound)
 				}
 				if persisted, _ := q.BackoffFor(original.QueueRecord); persisted.NotBeforeMS != original.NotBeforeMS {
 					t.Fatalf("persisted %#v although the write was made to fail", persisted)
