@@ -10,6 +10,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"math"
 	"path/filepath"
 	"strconv"
 	"time"
@@ -173,9 +174,12 @@ func runEvidence(args []string, stdout, stderr io.Writer) int {
 		}
 		index := 0
 		if start.set {
-			if index, err = strconv.Atoi(start.value); err != nil {
+			n, err := strconv.ParseInt(start.value, 10, 64)
+			if err != nil {
 				return fail("--start is not a number")
 			}
+			// Past what an int holds, every start reads the same empty page.
+			index = int(min(n, math.MaxInt))
 		}
 		request = struct {
 			Operation string             `json:"operation"`

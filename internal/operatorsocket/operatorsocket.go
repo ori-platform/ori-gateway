@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"regexp"
 	"strconv"
@@ -329,11 +330,14 @@ func parseRequest(raw []byte) (request, error) {
 				return request{}, errArguments
 			}
 		case "start":
-			start, err := parseInt(value)
+			start, err := parseInteger(value)
 			if err != nil || start < 0 {
 				return request{}, errArguments
 			}
-			req.start = start
+			// Every start at or past the incident's count reads an empty
+			// page, so one past what an int holds reads as the largest it
+			// does, never refused and never wrapped.
+			req.start = int(min(start, math.MaxInt))
 		}
 	}
 	return req, nil
