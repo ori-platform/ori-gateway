@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ori-platform/ori-gateway/internal/operatorsocket"
 	"github.com/ori-platform/ori-gateway/internal/specvectors"
 )
 
@@ -130,20 +131,8 @@ func TestLastErrorVectors(t *testing.T) {
 }
 
 // incidentSequencePins are the incident sequences this courier does not yet
-// satisfy. gateway-evidence-carriage/v1 defines no operator acknowledgement
-// surface, so a sequence that acknowledges an incident cannot run here.
-var incidentSequencePins = map[string]vectorPin{
-	"a new refusal after acknowledgement reopens the incident with its first fields unchanged": {
-		Requirement: "missing_requirement:incident-acknowledgement",
-		Issue:       "https://github.com/ori-platform/ori-gateway/issues/101",
-		Observed:    "step 1 acknowledge: no acknowledgement surface; 1 incidents projected, want 0",
-	},
-	"acknowledgement changes alert visibility only": {
-		Requirement: "missing_requirement:incident-acknowledgement",
-		Issue:       "https://github.com/ori-platform/ori-gateway/issues/101",
-		Observed:    "step 2 acknowledge: no acknowledgement surface; 1 incidents projected, want 0",
-	},
-}
+// satisfy: none.
+var incidentSequencePins = map[string]vectorPin{}
 
 // vectorIncident is an incident as the corpus states it.
 type vectorIncident struct {
@@ -242,14 +231,21 @@ func TestIncidentSequences(t *testing.T) {
 			for i, step := range seq.Steps {
 				switch step.Event {
 				case "acknowledge":
-					var expect struct {
-						Incidents []json.RawMessage `json:"incidents"`
+					// Through the operator socket's store, as root
+					// (gateway-operator-socket/v1).
+					var key operatorsocket.Key
+					if len(step.Key) != 5 {
+						t.Fatalf("step %d: a key of %d members", i, len(step.Key))
 					}
-					if err := json.Unmarshal(step.Expect, &expect); err != nil {
-						t.Fatal(err)
+					for j, target := range []any{&key.DeviceID, &key.AnchorEpochID, &key.ArtifactType, &key.RefusalStatus, &key.Reason} {
+						if err := json.Unmarshal(step.Key[j], target); err != nil {
+							t.Fatalf("step %d: key member %d: %v", i, j, err)
+						}
 					}
-					observed = fmt.Sprintf("step %d acknowledge: no acknowledgement surface; %d incidents projected, want %d",
-						i, len(worker.Status().Incidents), len(expect.Incidents))
+					// The step carries no time: the gateway's clock.
+					if _, err := q.OperatorStore().Acknowledge(key, operatorsocket.RootUID, nowMS.Load()); err != nil {
+						observed = fmt.Sprintf("step %d acknowledge: %v", i, err)
+					}
 				case "restart":
 					running.stop()
 					start()

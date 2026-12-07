@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"github.com/ori-platform/ori-gateway/internal/evidence/durable"
 	"github.com/ori-platform/ori-gateway/internal/evidence/faults"
+	"github.com/ori-platform/ori-gateway/internal/gatewaystate"
 	"io"
 	"os"
 	"path/filepath"
@@ -41,31 +42,62 @@ const (
 
 // Probe checks the store without touching a queue record: it reads the
 // directory, then atomically replaces the fixed probe file — a private temp
-// file with fresh bytes, synced, renamed over the probe file, and the
-// directory synced. A failure raises this store's store_unavailable and a
+// file with fresh bytes, synced, renamed over the probe file, the directory
+// synced, and then the directory that holds it synced. A failure raises this store's store_unavailable and a
 // success clears it: a successful probe is the only thing that clears it
-// (gateway-evidence-carriage/v1). Neither affects admission_failed.
+// (gateway-evidence-carriage/v1). Neither affects admission_failed. The
+// result is noted under the queue lock the probe's write holds, as is the
+// failure of every write that lock orders, so a probe never clears a fault a
+// later such write raised: a clear always follows a directory sync that came
+// after every earlier one.
 func (q *DurableQueue) Probe() error {
 	if q == nil {
 		return fmt.Errorf("evidence: nil durable queue")
 	}
-	err := q.probe()
+	body, err := q.probeBody()
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if err == nil {
+		err = q.writeFileAtomicRaw(probeFileName, body)
+	}
+	if err == nil {
+		err = q.syncParent()
+	}
 	q.faults.Note(faults.StoreUnavailable, q.faultSource, err)
 	return err
 }
 
-func (q *DurableQueue) probe() error {
+// syncParent syncs the directory holding the queue directory, so the queue
+// directory's own entry, created at some open, is durable before a probe
+// clears store_unavailable. A queue directory that is a mount root has no
+// entry there, so, as in the open's climb, its parent is not synced.
+func (q *DurableQueue) syncParent() error {
+	sync := durable.SyncDirectory
+	if q.syncDirectory != nil {
+		sync = q.syncDirectory
+	}
+	parent := filepath.Dir(q.dir)
+	if mounted, err := queueMountRoot(q.dir, parent); err != nil {
+		return fmt.Errorf("evidence: probe inspect parent: %w", err)
+	} else if mounted {
+		return nil
+	}
+	if err := sync(parent); err != nil {
+		return fmt.Errorf("evidence: probe sync parent: %w", err)
+	}
+	return nil
+}
+
+// probeBody reads the directory and returns the probe file's fresh bytes.
+func (q *DurableQueue) probeBody() ([]byte, error) {
 	if _, err := os.ReadDir(q.dir); err != nil {
-		return fmt.Errorf("evidence: probe read: %w", err)
+		return nil, fmt.Errorf("evidence: probe read: %w", err)
 	}
 	fresh := make([]byte, 16)
 	if _, err := rand.Read(fresh); err != nil {
-		return fmt.Errorf("evidence: probe bytes: %w", err)
+		return nil, fmt.Errorf("evidence: probe bytes: %w", err)
 	}
-	body := fmt.Appendf(nil, "%s %d\n", hex.EncodeToString(fresh), time.Now().UnixNano())
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	return q.writeFileAtomicRaw(probeFileName, body)
+	return fmt.Appendf(nil, "%s %d\n", hex.EncodeToString(fresh), time.Now().UnixNano()), nil
 }
 
 // ProbeLoop probes the store every interval until ctx ends. It runs
@@ -206,3 +238,6 @@ func (q *DurableQueue) loadUnconfigured(present bool) error {
 	}
 	return nil
 }
+
+// queueMountRoot is gatewaystate.MountRoot; a test replaces it.
+var queueMountRoot = gatewaystate.MountRoot

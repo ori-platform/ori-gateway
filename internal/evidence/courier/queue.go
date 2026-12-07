@@ -12,6 +12,7 @@ import (
 	"github.com/ori-platform/ori-gateway/internal/evidence/durable"
 	"github.com/ori-platform/ori-gateway/internal/evidence/faults"
 	"github.com/ori-platform/ori-gateway/internal/evidence/signingclock"
+	"github.com/ori-platform/ori-gateway/internal/gatewaystate"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -103,8 +104,11 @@ type QueueOptions struct {
 	ReserveDeviceShares bool
 	// VersionedDevices are the devices that declare
 	// gateway-evidence-carriage/v1, whose device_id is held to the
-	// evidence-exchange/v2 routing domain. Every other device is carried under
-	// gateway-api/v1, whose device_id need only be present. On the authority
+	// evidence-exchange/v2 routing domain. For every other device this queue
+	// checks only that device_id is present. Configuration holds every
+	// configured device to the domain while evidence is enabled, so that
+	// check passes only a removed device's ID, or an ID refused next for
+	// naming a device other than the queued one. On the authority
 	// return store they are the configured devices whose lane carries an
 	// evidence disposition.
 	VersionedDevices []string
@@ -180,6 +184,10 @@ type DurableQueue struct {
 
 	faults      *faults.Recorder
 	faultSource string
+	// renameFile and syncDirectory, when set, replace os.Rename and
+	// durable.SyncDirectory in the atomic write; tests set them to fail.
+	renameFile    func(oldpath, newpath string) error
+	syncDirectory func(dir string) error
 
 	unconfigured         map[string]bool
 	unconfiguredOverflow bool
@@ -237,6 +245,11 @@ func openDurableQueue(opts QueueOptions, returnStore bool) (*DurableQueue, error
 	dir := filepath.Clean(strings.TrimSpace(opts.Directory))
 	if dir == "." || dir == "" {
 		return nil, fmt.Errorf("evidence: queue directory must not be empty")
+	}
+	// One absolute path serves the open's climb and every later probe alike.
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, fmt.Errorf("evidence: resolve queue directory: %w", err)
 	}
 	if opts.MaxItems <= 0 {
 		return nil, fmt.Errorf("evidence: queue max items must be positive")
@@ -324,6 +337,9 @@ func openDurableQueue(opts QueueOptions, returnStore bool) (*DurableQueue, error
 // RoutingDeviceID reports whether device is a routable device_id for this
 // queue: within the evidence-exchange/v2 routing domain for a device that
 // declares gateway-evidence-carriage/v1, and present for any other.
+// Configuration holds every configured device to the domain while evidence
+// is enabled, so the second check passes only a removed device's ID, or an
+// ID refused next for naming a device other than the queued one.
 func (q *DurableQueue) RoutingDeviceID(device string) bool {
 	if q != nil && q.versioned[device] {
 		return validRoutingDeviceID(device)
@@ -441,13 +457,13 @@ func (q *DurableQueue) Enqueue(kind ArtifactType, payload []byte) (QueuedArtifac
 }
 
 // enqueueOutbound is Enqueue, also reporting whether the artifact is newly
-// queued rather than an entry already held for the same bytes.
+// held rather than an entry already held for the same bytes, even when the
+// write that holds it returns an error.
 func (q *DurableQueue) enqueueOutbound(kind ArtifactType, payload []byte) (QueuedArtifact, bool, error) {
 	if !validOutboundArtifactType(kind) {
 		return QueuedArtifact{}, false, fmt.Errorf("evidence: unsupported outbound artifact type %q", kind)
 	}
-	queued, existing, err := q.enqueueOrFind(kind, payload)
-	return queued, err == nil && !existing, err
+	return q.enqueueOrFind(kind, payload)
 }
 
 func (q *DurableQueue) enqueue(kind ArtifactType, payload []byte) (QueuedArtifact, error) {
@@ -456,7 +472,8 @@ func (q *DurableQueue) enqueue(kind ArtifactType, payload []byte) (QueuedArtifac
 }
 
 // enqueueOrFind queues payload, or returns the entry already held for the
-// same bytes and reports that it was already held. It advances the device's
+// same bytes, and reports whether the entry is newly held: committed, or
+// written and landed unsynced, which a reopen also reads. It advances the device's
 // handoff generation, under the same lock as the admission commits, when the
 // entry is new or the share refuses it queue_full. Only the outbound queue's
 // generation is read; a return queue's is never a handoff.
@@ -472,13 +489,24 @@ func (q *DurableQueue) enqueueOrFind(kind ArtifactType, payload []byte) (QueuedA
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if existing, ok := q.entries[id]; ok {
-		return recordArtifact(existing), true, nil
+		// An entry whose write landed but whose directory sync failed is held
+		// before its directory entry is durable. Custody is acknowledged only
+		// of bytes queued durably (GW-19), so no entry is answered while this
+		// store holds store_unavailable, which only a probe that syncs the
+		// directory clears.
+		if q.faults.Holds(faults.StoreUnavailable, q.faultSource) {
+			return QueuedArtifact{}, false, errStoreUnavailable
+		}
+		return recordArtifact(existing), false, nil
 	}
 	queued, err := q.insertLocked(kind, payload, id)
-	if err == nil || errors.Is(err, ErrQueueFull) {
+	// Newly held is a handoff, a write that landed unsynced included: a
+	// retry finds the entry already held and is not one.
+	_, held := q.entries[id]
+	if held || errors.Is(err, ErrQueueFull) {
 		q.handoffLocked(recordDevice(payload))
 	}
-	return queued, false, err
+	return queued, held, err
 }
 
 // handoffLocked advances device's handoff generation.
@@ -538,10 +566,14 @@ func (q *DurableQueue) insertLocked(kind ArtifactType, payload []byte, id string
 			return QueuedArtifact{}, err
 		}
 	}
-	if err := q.writeRecord(record, encoded); err != nil {
+	err = q.writeRecord(record, encoded)
+	if !landed(err) {
 		return QueuedArtifact{}, err
 	}
 	q.commitLocked(record, int64(len(encoded)))
+	if err != nil {
+		return QueuedArtifact{}, err
+	}
 	return recordArtifact(record), nil
 }
 
@@ -588,10 +620,14 @@ func (q *DurableQueue) insertStoppedLocked(kind ArtifactType, payload []byte, id
 	if err := q.stoppedRefusalLocked(device, int64(len(encoded))); err != nil {
 		return QueuedArtifact{}, err
 	}
-	if err := q.writeRecord(record, encoded); err != nil {
+	err = q.writeRecord(record, encoded)
+	if !landed(err) {
 		return QueuedArtifact{}, err
 	}
 	q.commitLocked(record, int64(len(encoded)))
+	if err != nil {
+		return QueuedArtifact{}, err
+	}
 	return recordArtifact(record), nil
 }
 
@@ -953,6 +989,16 @@ func (q *DurableQueue) writeRecord(record queueRecord, encoded []byte) error {
 	return q.writeFileAtomic(record.ID+queueFileSuffix, encoded)
 }
 
+// errStoreUnavailable refuses an entry already held while the store holds
+// store_unavailable.
+var errStoreUnavailable = errors.New("evidence: the queue holds store_unavailable")
+
+// landed reports whether an atomic write's file is in place: it succeeded,
+// or its rename landed and only the directory sync failed. A record kept in
+// memory follows a landed write, since a reopen reads the file in place; the
+// write's error is still returned.
+func landed(err error) bool { return err == nil || errors.Is(err, errRenamedUnsynced) }
+
 // writeFileAtomic commits one private file into the queue directory: temp
 // file, fsync, rename, directory fsync.
 func (q *DurableQueue) writeFileAtomic(name string, encoded []byte) error {
@@ -986,13 +1032,22 @@ func (q *DurableQueue) writeFileAtomicRaw(name string, encoded []byte) error {
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("evidence: close queue record: %w", err)
 	}
-	if err := os.Rename(tmpName, filepath.Join(q.dir, name)); err != nil {
+	rename, syncDirectory := os.Rename, durable.SyncDirectory
+	if q.renameFile != nil {
+		rename = q.renameFile
+	}
+	if q.syncDirectory != nil {
+		syncDirectory = q.syncDirectory
+	}
+	if err := rename(tmpName, filepath.Join(q.dir, name)); err != nil {
 		return fmt.Errorf("evidence: commit queue record: %w", err)
 	}
-	if err := durable.SyncDirectory(q.dir); err != nil {
-		return fmt.Errorf("evidence: persist queue commit: %w", err)
-	}
 	committed = true
+	if err := syncDirectory(q.dir); err != nil {
+		// The file is in place, and its directory entry may not survive a
+		// crash.
+		return fmt.Errorf("evidence: persist queue commit: %w", errors.Join(errRenamedUnsynced, err))
+	}
 	return nil
 }
 
@@ -1039,8 +1094,23 @@ func ensurePrivateQueueDirectory(dir string) error {
 	if info.Mode().Perm()&0o077 != 0 {
 		return fmt.Errorf("evidence: queue directory must not be accessible by group or other users")
 	}
-	return ensureQueueMarker(dir, created)
+	if err := ensureQueueMarker(dir, created); err != nil {
+		return err
+	}
+	// The path to the queue directory, the levels MkdirAll made included, is
+	// synced on every open by the climb the gateway state directory takes, so
+	// an entry answered with custody never sits in a directory whose own
+	// entry a power loss could drop. A failed sync fails the open. It runs
+	// after the marker, so a directory created by an open that then fails is
+	// still the queue's, and the next open climbs again.
+	if err := syncQueueAncestors(dir, "evidence queue directory"); err != nil {
+		return fmt.Errorf("evidence: %w", err)
+	}
+	return nil
 }
+
+// syncQueueAncestors is gatewaystate.SyncAncestors; a test replaces it.
+var syncQueueAncestors = gatewaystate.SyncAncestors
 
 func ensureQueueMarker(dir string, mayCreate bool) error {
 	path := filepath.Join(dir, queueMarkerName)

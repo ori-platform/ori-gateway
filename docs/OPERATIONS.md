@@ -38,8 +38,9 @@ incident keeps the digest of every distinct member and its first and last
 refusal time on the gateway clock, survives restarts, and is never trimmed:
 it grows by about 74 bytes for each distinct retained refusal, which the
 evidence authority's per-identity retention allowance bounds. Every incident
-is reported in site health under `incidents` and degrades the gateway; no
-incident can be acknowledged yet. If the incident cannot be written, the
+is reported in site health under `incidents` and degrades the gateway until
+it is acknowledged (see [Acknowledging an evidence
+incident](#acknowledging-an-evidence-incident)). If the incident cannot be written, the
 artifact stays queued and its lane is held in memory only, the store is
 reported `store_unavailable`, and each restart sends it once more until an
 archive commits. If the incident is written but the queue record cannot be
@@ -90,6 +91,21 @@ an artifact version it does not know is admitted and delivered, and the
 evidence authority alone decides whether it supports it. An artifact is refused
 `malformed` at admission only when those routing fields are missing or cannot
 be parsed.
+
+At every start each evidence store (`evidence.queue_directory` and
+`evidence.return_queue_directory`) makes the path to its directory durable
+with the same climb the gateway state directory takes (below, under the state
+directory's provisioning): its parent, and each parent above while the one
+below is a real directory owned by the gateway's user, a mount root ending the
+climb before its parent. As there, a sync opens each directory read-only, so
+the gateway's user must be able to read, not only search, each directory the
+climb syncs. A sync that fails refuses the start (`evidence: sync evidence
+queue directory ancestor directory`, or `inspect …` when a directory on the
+path cannot be inspected), so custody is never answered from a directory whose own entry a
+power loss could drop. A directory created by a start refused there keeps its
+ownership marker, and the next start climbs again. Every store probe also
+syncs the directory holding the store's directory, unless the store's
+directory is a mount root.
 
 ### Which refusals block
 
@@ -418,6 +434,15 @@ an artifact refused because it alone would pass a byte bound, while what is
 retained is below every bound, raises no fault: it shows only in the runtime's
 kept bytes and the gateway's log.
 
+While `evidence.enabled` is true, every `gateway.device_ids` entry must be
+1 to 128 Unicode characters with no control character, no whitespace, and no
+`/`, `+` or `#`, whatever carriage it declares. A configuration that loaded
+under an earlier release with such an ID and evidence enabled is refused at
+startup after upgrade, under `gateway.device_ids`; rename the device, on the
+runtime and in the gateway together, before upgrading. The old ID is then a
+removed device: its kept artifacts stay, and its return lane stays paused, as
+the removed-device text above says.
+
 Declare `gateway-evidence-carriage/v1` for a device in
 `evidence.device_carriage` only once that device's runtime implements it,
 evidence dispositions included. The declaration states the runtime's inbound
@@ -491,11 +516,16 @@ device and lane, as `gateway-evidence-carriage/v1` defines it:
     900 seconds on a site that declares nothing, even when nothing is being
     delivered, so an idle store that has become unwritable is reported within
     that interval. The probe reads the
-    directory and atomically replaces `.ori-evidence-probe` in it; it never
-    touches a queue record. A failed probe or a failed store operation raises
+    directory, atomically replaces `.ori-evidence-probe` in it, and syncs the
+    directory that holds the store, so the store's own directory is durable
+    before the probe clears the fault; it never touches a queue record. A failed probe or a failed store operation raises
     it; only that store's next successful probe clears it, so after the store
     recovers it can stay raised for up to one probe interval, and a
-    successful admission or other write never clears it;
+    successful admission or other write never clears it. While it is
+    raised, a carriage of bytes already held is answered nothing and raises
+    `admission_failed`, so the runtime keeps them and retries. The gateway's
+    user must be able to read the directory that holds each store, as the
+    probe opens it to sync;
   - `admission_failed` while evidence for a configured device could not be
     durably queued, or a delivery envelope's custody acknowledgement could not
     be durably staged. It clears only when a later admission of the same kind
@@ -663,7 +693,8 @@ A hold belongs to one device. The steps below release that device only; other
 devices are not stopped by the hold and are not touched by the procedure, though
 the gateway process as a whole is stopped while the files are moved.
 
-There is no command for this. The gateway has no operator CLI for its queues.
+There is no command for this: `ori-gateway evidence` reads and acknowledges
+incidents only, and touches no queue or hold.
 The procedure moves the held record, and its refused-head record, into a
 quarantine directory with the gateway stopped. The record is the only copy the
 site holds of that artifact — for a checkpoint or anchor registration the
@@ -768,8 +799,128 @@ arrive through this gateway.
 
 Continuing past a refused artifact automatically, acknowledging a hold, or
 releasing it with an explicit operator command, is an open decision and not
-current behaviour. No acknowledgement command exists yet, so `acknowledged` is
-always `false`.
+current behaviour. No command acknowledges a hold, so a hold's `acknowledged`
+is always `false`; acknowledging an incident, below, does not touch holds.
+
+## Acknowledging an evidence incident
+
+An acknowledgement records that an operator has taken an incident in hand. It
+removes the incident from site health `incidents`, so it stops degrading the
+gateway, and changes nothing else: no artifact is released, deleted or sent
+again, and no lane, hold or custody changes. The incident and every member
+digest stay in the outbound queue directory. When a refusal with a digest the
+incident does not already hold is archived into it, the incident reopens and
+is reported again; the same artifact archived again does not reopen it.
+
+On Linux the gateway serves gateway-operator-socket/v1 at `operator.sock` in
+`gateway.state_directory`, with mode `0600`, once the outbound store is open.
+It admits only root: the caller's effective user ID, as the kernel reports it,
+must be `0`; any other caller is answered `unauthenticated`. Each connection
+carries one JSON request on one line and gets one JSON answer.
+
+`ori-gateway evidence` has one command for each request. Each builds its
+request from its flags, sends nothing the gateway's grammar would refuse, and
+prints the answer as the gateway sent it, on one line. Run it as root, and
+name the account the gateway runs as with `--gateway-user`, by number or by
+local account name. The command checks the server's account before it sends
+anything, and sends nothing if it differs. `--state-directory` names the
+gateway's `gateway.state_directory`; `--socket` names the socket's path
+instead.
+
+```bash
+# List incidents, four a page.
+sudo ori-gateway evidence incidents \
+  --state-directory /var/lib/ori-gateway --gateway-user ori-gateway
+
+# The next page: the previous answer's `next`, field by field.
+sudo ori-gateway evidence incidents \
+  --state-directory /var/lib/ori-gateway --gateway-user ori-gateway \
+  --after-device-id site-a-edge-01 --after-anchor-epoch-id '' --after-artifact-type checkpoint \
+  --after-refusal-status 409 --after-reason conflict
+
+# An incident's member digests, 128 a page from --start (default 0).
+sudo ori-gateway evidence incident-members \
+  --state-directory /var/lib/ori-gateway --gateway-user ori-gateway \
+  --device-id site-a-edge-01 --anchor-epoch-id '' --artifact-type checkpoint \
+  --refusal-status 409 --reason conflict --start 0
+
+# Acknowledge it, named exactly as the listing reports it.
+sudo ori-gateway evidence acknowledge \
+  --state-directory /var/lib/ori-gateway --gateway-user ori-gateway \
+  --device-id site-a-edge-01 --anchor-epoch-id '' --artifact-type checkpoint \
+  --refusal-status 409 --reason conflict
+```
+
+The command exits 0 when the gateway answered `ok`, 1 when it answered a
+refusal (the `error.code` says which), and 2 when it sent nothing or received
+no answer it can read: a flag missing, empty, unknown or given twice, a
+request the gateway's grammar refuses, an account it cannot resolve from
+`/etc/passwd`, a server under another account, no socket, a connection
+that ended, or an answer not of the contract's form for its request. The
+command reads an answer as strictly as the gateway reads a request: no member
+twice, names exact, every member set closed, a success naming the incident
+it was asked about (an `acknowledge` success with its acknowledgement), and
+a refusal with a code from the table below. It checks form and correspondence
+with the request only (a listing's incidents after `after`, a members `next`
+after `start`), never one member against another or against what the store
+holds: how counts, pages and digest positions agree is the gateway's word, as
+the contract binds the gateway to them. An `acknowledge` that exits 2, or is
+refused `store_unavailable` or `internal_error`, may or may not have been
+recorded. Do not send `acknowledge` for that incident again until you have
+read it again with `incidents` or `incident-members`. If the entry has an
+`acknowledgement`, that is the outcome. If not, the incident may have reopened
+since: a new `acknowledge` covers every member it now holds, so check those
+members before you send it. Any other refusal, `stopping` included, recorded
+nothing.
+
+| Answer | Meaning |
+| --- | --- |
+| `unauthenticated` | the caller is not root |
+| `stopping` | the gateway is shutting down; retry once it runs |
+| `store_unavailable` | the outbound store cannot be read or written; see `faults` in site health |
+| `unknown_incident` | no incident has that key |
+| `invalid_arguments`, `payload_too_large` | the request is malformed or over 16,384 bytes |
+| `internal_error` | the gateway failed to answer; for `acknowledge`, read the incident again before you retry |
+
+If the socket cannot be bound, the gateway runs without it, logs `the operator
+socket is not served; evidence incidents cannot be acknowledged` at WARN, and
+no new acknowledgement can be made; acknowledgements already recorded stay in
+effect. It binds nothing when the path holds
+anything but a socket, a symbolic link included, which it leaves in place, or
+when the path is over 107 bytes; a socket left there by an earlier run is
+replaced.
+
+Limits:
+
+- **Linux only.** On any other platform no socket is served and incidents
+  cannot be acknowledged.
+- **Root only, an account and not a person.** Every acknowledgement records
+  user ID `0`; under `sudo` it does not say which operator made it. The
+  command's check of the server tells the gateway's account from another, not
+  the gateway from another process under the same account.
+- **No snapshot.** A listing is read page by page from the live store: an
+  incident created during it is listed only if its key sorts after the pages
+  already read.
+- **A socket that stops accepting stays down.** If accepting a connection
+  fails for any reason but the stop, the gateway logs `the operator socket
+  stopped accepting; evidence incidents cannot be acknowledged` at WARN and
+  keeps running without the socket until it restarts.
+- **Stopping can wait on a client.** The gateway answers every connection it
+  has accepted before it releases the state directory, so a client that
+  connects and sends slowly can delay the stop by up to 10 seconds, the
+  socket's read and write deadlines. Only root and the gateway's own account
+  can connect.
+- **Root paths are not exercised in CI.** CI's only root step runs one
+  evidence test, so an admitted request through the real socket and
+  `stopping` through it are tested only by running the tests as root; the
+  contract corpus covers the same answers without the socket.
+- **The socket's mode is set after it is bound.** For the moment between
+  them, the socket has the mode the process's umask gives it; the private
+  state directory still keeps other users out.
+- **No rollback past an acknowledgement.** A gateway built before the operator
+  socket refuses to open an outbound queue directory holding an acknowledged
+  incident. Rolling back is not supported once an incident has been
+  acknowledged.
 
 ## No production claim for evidence registration
 
@@ -1375,8 +1526,8 @@ link: put the state directory one level below it (for example
 /var/lib/ori-gateway/state`), so the directory is real, its parent is the
 service's own directory, and the link above it is followed. The gateway
 refuses to start when a directory on that path cannot be opened and synced
-(`sync gateway state directory ancestor directory`, or `inspect …` when one
-changes during the start), when the directory is a symlink, is readable or writable by
+(`sync gateway state directory ancestor directory`, or `inspect …` when a
+directory on the path cannot be inspected), when the directory is a symlink, is readable or writable by
 group or other users, is owned by another user, is not empty and not marked as
 the gateway's (`.ori-gateway-state-v1`), holds a corrupt mark, or cannot be
 written. A directory holding only the lock file and staged

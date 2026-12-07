@@ -813,6 +813,15 @@ func validateEvidence(cfg *EvidenceConfig, deviceIDs []string) error {
 			return err
 		}
 	}
+	// Every device's evidence carries its device_id as the routing
+	// device_id, which the evidence hop holds to the routing domain whatever
+	// the carriage; so while evidence is on, every configured device is held
+	// to it, before any lane opens (gateway-config/v2, rule device_id).
+	for _, deviceID := range deviceIDs {
+		if err := validateEvidenceDeviceID(deviceID); err != nil {
+			return err
+		}
+	}
 	carriage, err := resolveDeviceCarriage(cfg.DeviceCarriage, deviceIDs)
 	if err != nil {
 		return err
@@ -822,14 +831,6 @@ func validateEvidence(cfg *EvidenceConfig, deviceIDs []string) error {
 		return nil
 	}
 	// The versioned carriage's rules, refused at load before any lane opens.
-	for _, deviceID := range deviceIDs {
-		if carriage[deviceID] != CarriageEvidenceCarriageV1 {
-			continue
-		}
-		if err := validateEvidenceDeviceID(deviceID); err != nil {
-			return err
-		}
-	}
 	if cfg.BackoffMaxS < cfg.BackoffBaseS || cfg.BackoffBaseS < cfg.RetryIntervalS {
 		return fmt.Errorf("evidence back-off must satisfy backoff_max_s >= backoff_base_s >= retry_interval_s (got %d, %d, %d)",
 			cfg.BackoffMaxS, cfg.BackoffBaseS, cfg.RetryIntervalS)
@@ -968,11 +969,11 @@ func validateGatewayDeviceID(deviceID string) error {
 	return nil
 }
 
-// validateEvidenceDeviceID holds a device that declares
-// gateway-evidence-carriage/v1 to the evidence routing domain.
+// validateEvidenceDeviceID holds a configured device, while evidence is
+// enabled, to the evidence routing domain.
 func validateEvidenceDeviceID(deviceID string) error {
 	if !contracts.ValidEvidenceRoutingDeviceID(deviceID) {
-		return fmt.Errorf("gateway.device_ids: device_id %q declares gateway-evidence-carriage/v1, so it must be 1 to 128 Unicode characters with no control character, whitespace, \"/\", \"+\" or \"#\"", deviceID)
+		return fmt.Errorf("gateway.device_ids: device_id %q must be 1 to 128 Unicode characters with no control character, whitespace, \"/\", \"+\" or \"#\" while evidence is enabled", deviceID)
 	}
 	return nil
 }

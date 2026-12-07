@@ -221,7 +221,8 @@ stops the signing clock, which from then on refuses to sign and starts no
 write of its mark, so a callback still running sends no reply, stops the
 posture receiver, which from then on admits no record and starts no read or
 write of the posture store, stops the retained-critical store, which from
-then on starts no read or write, and cancels the run. It is taken where the stop happens: when the supervised runners' context ends, on the
+then on starts no read or write, refuses every later operator-socket request
+`stopping`, and cancels the run. It is taken where the stop happens: when the supervised runners' context ends, on the
 parent's cancellation or a runner's failure, and in the callback that reaches
 the request failure limit, as well as on every other stop path; it always
 comes before any callback is joined or the state directory released. Every
@@ -539,8 +540,9 @@ type and never stored, so queue directories need no migration. Order, retry
 state, back-off and holds are kept, persisted and restored per `device_id` and
 lane, and a hold or back-off in one lane never delays the device's other lane
 or another device. A handoff is a newly admitted artifact for the same device
-(a handoff for both its lanes), signalled once its bytes are durably queued
-whatever later step fails, an authenticated admission for the same device
+(a handoff for both its lanes), signalled once it is held as a new entry,
+committed or landed with its directory sync failed, whatever later step
+fails, an authenticated admission for the same device
 refused `queue_full` (a handoff for both its lanes that admits no bytes and
 releases no authority-artifact hold), a `200` retiring an anchor registration for
 the same device, confirmed or accepted pending (a handoff for its evidence
@@ -578,19 +580,31 @@ cannot commit, the head is held in memory only and each restart sends it once
 more. A re-offer of an archived artifact's bytes is queued, counted and held
 like any admission, and archiving it again changes no field of its incident;
 so does the resend of a head whose incident committed but whose record could
-not be removed. Every incident is projected in site health, and none can be
-acknowledged: this revision defines no acknowledgement surface. The
-acknowledgement contract cases run as pinned expected failures. Lane capacity, lane head
+not be removed. An incident is acknowledged only through the operator socket
+(gateway-operator-socket/v1), served on Linux at `operator.sock` in
+`gateway.state_directory` and admitting only a peer whose effective user ID,
+read with `SO_PEERCRED`, is `0`. An acknowledgement records the time, that
+user ID and the incident's member count in the incident's own file, and
+changes nothing else: no queued artifact, lane, hold, back-off, handoff or
+custody. An incident is acknowledged exactly while that count equals its
+member count, so a distinct member archived after it reopens the incident and
+a member archived again does not; the acknowledgement that no longer covers
+it stays recorded. Every unacknowledged incident is projected in site health.
+Verified by `TestAcknowledgementIsAlertOnly`,
+`TestIncidentReopensOnNewRefusal`, `TestTheOperatorSocketCorpus` and
+`TestIncidentSequences`. Lane capacity, lane head
 selection and the retirement handoff's signal are each decided in one place
 (`laneShareRefusalLocked`, `deliveryLane.head`, `deliveryLane.retired`); the
 handoffs the queue records are decided where an admission commits
 (`DurableQueue.enqueueOrFind`) and where a registration retires
 (`DurableQueue.removeLocked`), each advancing the generation through
 `DurableQueue.handoffLocked`. A
-`gateway.device_ids` entry that declares `gateway-evidence-carriage/v1` must
-be in the evidence routing domain, which refuses a control character (Cc, NUL
-among them); any other entry is held only to the `gateway.device_ids` rule
-(gateway-config/v2). A carriage whose topic names an unconfigured
+While `evidence.enabled` is true, every `gateway.device_ids` entry must be
+in the evidence routing domain, which refuses a control character (Cc, NUL
+among them), whatever carriage any device declares; with evidence disabled an
+entry is held only to the `gateway.device_ids` rule (gateway-config/v2).
+Verified by `TestDeviceIDsMustBeInTheEvidenceRoutingDomain` and the
+evidence-config corpus. A carriage whose topic names an unconfigured
 device is rejected before admission: nothing is admitted, no custody is issued
 and no acknowledgement is published, so the runtime keeps its bytes and
 retries; `queue_full` is only ever a configured device's full share. A
@@ -818,7 +832,7 @@ states: one entry per device and lane that is not clean (`held`,
 `blocked` true exactly when pending is positive, every pending artifact is in a
 listed lane and every listed lane is held, and `degraded` true exactly when
 `faults`, `devices`, `incidents` or `stopped_custody` is not empty. `incidents` is always
-carried, one entry per incident, each its coalescing key (`device_id`,
+carried, one entry per unacknowledged incident, each its coalescing key (`device_id`,
 `anchor_epoch_id`, `artifact_type`, `refusal_status`, `reason`), `count` of
 distinct member digests, `first_refused_at_ms`, `last_refused_at_ms`,
 `first_digest` and `latest_digest`, all read from the durable incident archive
@@ -854,7 +868,15 @@ refused outside the range at load) once a device declares
 `gateway-evidence-carriage/v1`, and every 900 seconds on a site that declares
 nothing, which does not consume the key: the probe reads the directory
 and atomically replaces the fixed private file `.ori-evidence-probe`, which the
-loader ignores; it never touches a queue record. `last_error` stays a one-event
+loader ignores; it never touches a queue record, and it then syncs the
+directory holding the store's directory unless the store's directory is a
+mount root, as in the climb below
+(`TestAProbeMakesTheQueueDirectoryItselfDurable`,
+`TestAProbeOfAMountedQueueDirectoryDoesNotSyncItsParent`). Each store opens only once
+the path to its directory is synced by the gateway state directory's climb
+(`gatewaystate.SyncAncestors`), a failed sync failing the open
+(`TestEveryQueueOpenSyncsThePathToItsDirectory`,
+`TestAQueueWhosePathCannotBeSyncedDoesNotOpen`). `last_error` stays a one-event
 summary.
 Every stall that is not a hold is logged once on entry and again on the
 reminder interval.

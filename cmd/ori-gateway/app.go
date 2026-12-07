@@ -16,6 +16,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"runtime/debug"
 	"strings"
 	"sync"
@@ -35,6 +36,7 @@ import (
 	"github.com/ori-platform/ori-gateway/internal/gatewaystate"
 	"github.com/ori-platform/ori-gateway/internal/heartbeat"
 	"github.com/ori-platform/ori-gateway/internal/mqttauth"
+	"github.com/ori-platform/ori-gateway/internal/operatorsocket"
 	"github.com/ori-platform/ori-gateway/internal/posture"
 	"github.com/ori-platform/ori-gateway/internal/provider"
 	"github.com/ori-platform/ori-gateway/internal/reporting"
@@ -240,6 +242,9 @@ func runCLI(args []string, stdout io.Writer, stderr io.Writer) int {
 // runCLIWith is runCLI with the dependencies the run is given, so a test can
 // drive the whole process path, its exit status included.
 func runCLIWith(args []string, stdout io.Writer, stderr io.Writer, dependencies func() appDependencies) int {
+	if len(args) > 0 && args[0] == "evidence" {
+		return runEvidence(args[1:], stdout, stderr)
+	}
 	flags := flag.NewFlagSet("ori-gateway", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	configPath := flags.String("config", defaultConfigPath, "path to gateway.yaml")
@@ -712,7 +717,10 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 	// once shutdown begins none starts, and runGateway never returns while
 	// one is still running (GW-15).
 	postureDebounce := newPostureDebouncer()
-	decision := &stopDecision{callbacks: callbacks, webhook: webhookIngress, posture: postureDebounce, stopSigning: stopSigning, cancel: cancel}
+	// The operator socket's requests are refused stopping from the decision
+	// on (gateway-operator-socket/v1).
+	operatorRequests := newCallbackGate()
+	decision := &stopDecision{callbacks: callbacks, webhook: webhookIngress, operator: operatorRequests, posture: postureDebounce, stopSigning: stopSigning, cancel: cancel}
 	decideStop := decision.decide
 	defer func() {
 		decideStop()
@@ -720,6 +728,7 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 		callbacks.close()
 		webhookIngress.close()
 		postureDebounce.close()
+		operatorRequests.close()
 	}()
 	runners := newSupervisedRunners(runCtx)
 	// The stop is decided where it happens: when the runner group's context
@@ -791,6 +800,28 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 			return authoritySink.ProbeLoop(ctx, probeInterval)
 		})
 		runners.start("evidence return publisher", returnPublisher.Run)
+		// The operator socket (gateway-operator-socket/v1), bound once the
+		// state directory's lock is held and the outbound store is open.
+		// Cancelling the run closes it, and its runner returns only once
+		// every accepted connection is answered, so an acknowledgement that
+		// began completes or fails before the store and the state directory
+		// are released. Where it cannot be bound the gateway runs without it:
+		// no new acknowledgement can be made, and those already recorded stay
+		// in effect.
+		operatorServer := &operatorsocket.Server{Store: evidenceQueue.OperatorStore(), Now: deps.now, Admit: operatorRequests.admit}
+		if listener, err := operatorsocket.Listen(filepath.Join(cfg.Gateway.StateDirectory, operatorsocket.SocketName), operatorServer); err != nil {
+			deps.logger.Warn("the operator socket is not served; evidence incidents cannot be acknowledged", "error", err)
+		} else {
+			// A socket that stops accepting is a socket not served: the
+			// gateway keeps running, as it does when the bind fails.
+			runners.start("operator socket", func(ctx context.Context) error {
+				if err := listener.Serve(ctx); err != nil {
+					deps.logger.Warn("the operator socket stopped accepting; evidence incidents cannot be acknowledged", "error", err)
+					<-ctx.Done()
+				}
+				return nil
+			})
+		}
 	}
 	if webhookBridge != nil {
 		webhookBridgeReady.Store(true)
@@ -1768,6 +1799,7 @@ func mqttIngressView(ingress *broker.IngressStats) map[string]site.MQTTIngressCo
 type stopDecision struct {
 	callbacks   *callbackGate
 	webhook     *callbackGate
+	operator    *callbackGate
 	posture     *postureDebouncer
 	stopSigning func()
 	// cancel ends the run's context, so every supervised runner stops at
@@ -1778,6 +1810,7 @@ type stopDecision struct {
 func (d *stopDecision) decide() {
 	d.callbacks.refuse()
 	d.webhook.refuse()
+	d.operator.refuse()
 	d.posture.refuse()
 	d.stopSigning()
 	d.cancel()

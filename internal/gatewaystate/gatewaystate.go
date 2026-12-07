@@ -66,7 +66,7 @@ func Open(dir string) (string, error) {
 // names in a refusal: it is created private (0700) when it does not exist,
 // under parents granting no more than 0700; otherwise it must be a directory,
 // not a symlink, owned by this process's user, with no group or other access.
-// The path to it is then synced (syncAncestors), so its own entry is
+// The path to it is then synced (SyncAncestors), so its own entry is
 // durable. It returns the clean path.
 func PrivateDirectory(dir, label string) (string, error) {
 	dir = filepath.Clean(strings.TrimSpace(dir))
@@ -101,21 +101,23 @@ func PrivateDirectory(dir, label string) (string, error) {
 	if owner, ok := fileOwner(info); ok && owner != geteuid() {
 		return "", fmt.Errorf("%s must be owned by the user the gateway runs as", label)
 	}
-	if err := syncAncestors(dir, label); err != nil {
+	if err := SyncAncestors(dir, label); err != nil {
 		return "", err
 	}
 	return dir, nil
 }
 
-// syncAncestors makes the path to dir durable, on every open: each level's
+// SyncAncestors makes the path to dir durable, on every open: each level's
 // entry is in its parent, so the parent is synced, and the climb goes on
 // while that parent, judged on the path as written (never resolved), is a
 // real directory owned by the gateway's user, the only kind of directory the
 // gateway could have created. A link or a directory of another owner ends it
 // after its own sync; a mount root, judged against the parent resolved, ends
 // it before its parent, which holds no entry of it; so does the root. Nothing is recorded: a start refused or
-// interrupted after creating levels has them synced by the next one.
-func syncAncestors(dir, label string) error {
+// interrupted after creating levels has them synced by the next one. dir must
+// be absolute and clean; label names it in an error. Every private directory
+// the gateway opens takes this climb, the evidence queues included.
+func SyncAncestors(dir, label string) error {
 	for level := dir; ; {
 		parent := filepath.Dir(level)
 		if parent == level {
@@ -123,7 +125,7 @@ func syncAncestors(dir, label string) error {
 		}
 		// A mount root is never a level mkdir made, and its entry is not in
 		// the filesystem below it: the climb ends there, before its parent.
-		if mounted, err := mountRoot(level, parent); err != nil {
+		if mounted, err := MountRoot(level, parent); err != nil {
 			return fmt.Errorf("inspect %s ancestor directory: %w", label, err)
 		} else if mounted {
 			return nil
@@ -142,11 +144,11 @@ func syncAncestors(dir, label string) error {
 	}
 }
 
-// mountRoot reports whether level is on another filesystem than the directory
+// MountRoot reports whether level is on another filesystem than the directory
 // that holds it, parent resolved. Where
 // the filesystem cannot be read (no Stat_t), nothing is a mount root, so the
 // parent is still synced.
-func mountRoot(level, parent string) (bool, error) {
+func MountRoot(level, parent string) (bool, error) {
 	below, err := os.Lstat(level)
 	if err != nil {
 		return false, err

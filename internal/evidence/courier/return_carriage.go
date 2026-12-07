@@ -136,10 +136,13 @@ func (q *DurableQueue) applyCarriage() error {
 				return err
 			}
 		}
-		if err := q.writeFileAtomic(name, []byte(want)); err != nil {
+		err := q.writeFileAtomic(name, []byte(want))
+		if landed(err) {
+			q.carriage[name] = want
+		}
+		if err != nil {
 			return err
 		}
-		q.carriage[name] = want
 	}
 	return nil
 }
@@ -229,11 +232,12 @@ func (q *DurableQueue) recordRemovedCarriageLocked(device string) error {
 	if _, ok := q.carriage[name]; ok {
 		return nil
 	}
-	if err := q.writeFileAtomic(name, []byte(carriageGatewayAPI)); err != nil {
+	err := q.writeFileAtomic(name, []byte(carriageGatewayAPI))
+	if !landed(err) {
 		return err
 	}
 	q.carriage[name] = carriageGatewayAPI
-	return nil
+	return err
 }
 
 // keepsIncompatible reports whether the store keeps an artifact outside every

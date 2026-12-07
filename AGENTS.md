@@ -95,7 +95,7 @@ alert delivery), provider, broker connect, optional
 modules, heartbeat, dispatcher, then MQTT subscribe; a failed required stage starts
 nothing later. Long-running tasks run under the shared `errgroup` supervisor.
 The decision to stop is one step: it refuses every later broker callback,
-webhook request and posture fetch, stops the signing clock and the posture
+webhook request, posture fetch and operator-socket request, stops the signing clock and the posture
 receiver and cancels the run; admitted work is then joined. The state
 directory is released only once no write of the mark, the posture store or the
 retained-critical store is outstanding; at the 5-second quiescence bound the process

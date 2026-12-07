@@ -198,7 +198,8 @@ func (q *DurableQueue) ApplyStop(stop Stop) error {
 	if err != nil {
 		return fmt.Errorf("evidence: encode stop record: %w", err)
 	}
-	if err := q.writeFileAtomic(name, encoded); err != nil {
+	err = q.writeFileAtomic(name, encoded)
+	if !landed(err) {
 		return err
 	}
 	q.stops[name] = record
@@ -214,7 +215,7 @@ func (q *DurableQueue) ApplyStop(stop Stop) error {
 		q.unindexActiveLocked(id, size)
 		q.indexStoppedLocked(id, key, size)
 	}
-	return nil
+	return err
 }
 
 // IsStopped reports whether the queued entry id is in stopped custody.

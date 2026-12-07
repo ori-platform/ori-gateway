@@ -82,6 +82,16 @@ func (r *Recorder) Note(fault, source string, err error) {
 	}
 }
 
+// Holds reports whether source holds fault.
+func (r *Recorder) Holds(fault, source string) bool {
+	if r == nil {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.active[fault][source]
+}
+
 // Active lists the active faults, sorted and without repeats; it is empty,
 // never nil, when none is active.
 func (r *Recorder) Active() []string {

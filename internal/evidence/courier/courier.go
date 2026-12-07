@@ -87,8 +87,9 @@ var (
 type Admission struct {
 	Queued  QueuedArtifact
 	Custody *custody.Acknowledgement
-	// New is false when the bytes were already queued: the runtime carried
-	// again an artifact it had already handed off.
+	// New reports a newly held entry: committed, or landed with its
+	// directory sync failed. It is false when the bytes were already queued
+	// and on every refusal.
 	New bool
 }
 
@@ -119,7 +120,8 @@ func (c *Courier) Admit(kind ArtifactType, payload []byte) (Admission, error) {
 	}
 	queued, isNew, err := c.queue.enqueueOutbound(kind, payload)
 	if err != nil {
-		return Admission{}, err
+		// A new entry whose write landed unsynced is still a handoff.
+		return Admission{New: isNew}, err
 	}
 	admission := Admission{Queued: queued, New: isNew}
 	if kind != ArtifactDeliveryEnvelope || c.signer == nil {

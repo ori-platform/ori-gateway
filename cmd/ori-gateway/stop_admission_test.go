@@ -194,12 +194,18 @@ func TestARefusedGateStillJoinsWhatItAdmitted(t *testing.T) {
 // refuses, the posture debouncer refuses, signing has stopped, and the run is
 // cancelled, before anything is joined.
 func TestTheDecisionToStopRefusesEveryAdmissionInOneStep(t *testing.T) {
-	gate, webhook, posture := newCallbackGate(), newCallbackGate(), newPostureDebouncer()
+	gate, webhook, operator, posture := newCallbackGate(), newCallbackGate(), newCallbackGate(), newPostureDebouncer()
 	stopped := false
 	run, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	decision := &stopDecision{callbacks: gate, webhook: webhook, posture: posture, stopSigning: func() { stopped = true }, cancel: cancel}
+	decision := &stopDecision{callbacks: gate, webhook: webhook, operator: operator, posture: posture, stopSigning: func() { stopped = true }, cancel: cancel}
+	if operator.refused() {
+		t.Fatal("the operator socket refused stopping before the decision")
+	}
 	decision.decide()
+	if !operator.refused() {
+		t.Fatal("the operator socket answers after the decision to stop")
+	}
 	if gate.enter() {
 		t.Fatal("the callback gate admitted a callback after the decision to stop")
 	}
