@@ -210,7 +210,10 @@ each link's own and unchanged.
 to 7 in `internal/alertdelivery` alone, committed durably before `queued` is
 acknowledged, and answered with an acknowledgement signed from the shared
 signing clock; an unavailable custody store degrades the gateway and its
-heartbeat. Nothing retires a record but the forwarding hop's contract.
+heartbeat. Nothing retires a record but the forwarding hop's contract:
+only a bound authenticated 200 retires one, and only a bound 400 or 422 or
+the end of its 7-day hold rejects one, into the durable rejected store
+before it leaves custody.
 
 ## Verification
 

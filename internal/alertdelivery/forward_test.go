@@ -1,0 +1,490 @@
+// Copyright 2026 Ori Nexus Systems LTD
+// SPDX-License-Identifier: Apache-2.0
+
+package alertdelivery
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+// fakeClock is a settable wall clock.
+type fakeClock struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+func (c *fakeClock) now() time.Time { c.mu.Lock(); defer c.mu.Unlock(); return c.t }
+func (c *fakeClock) set(t time.Time) {
+	c.mu.Lock()
+	c.t = t
+	c.mu.Unlock()
+}
+
+// testRecords returns distinct records the store admits, from the transport
+// corpus's accepted requests.
+func testRecords(t *testing.T) [][]byte {
+	t.Helper()
+	seen := map[string]bool{}
+	var out [][]byte
+	for _, tc := range loadTransportCorpus(t).Requests {
+		if tc.Verdict.Check != nil || seen[tc.Request.Body] {
+			continue
+		}
+		if _, reason := form([]byte(tc.Request.Body)); reason != "" {
+			continue
+		}
+		seen[tc.Request.Body] = true
+		out = append(out, []byte(tc.Request.Body))
+	}
+	if len(out) < 3 {
+		t.Fatalf("only %d distinct records", len(out))
+	}
+	return out
+}
+
+type forwardHarness struct {
+	store  *Store
+	dir    string
+	clock  *fakeClock
+	fwd    *Forwarder
+	server *httptest.Server
+	hits   atomic.Int64
+}
+
+const testForwardSecret = "0734739d7b9882418aae058436b4d8579d6a9d3726236541d338fa6293eb35b4"
+
+// newForwardHarness serves answer on a TLS test server; answer gets the
+// request and its verified body digest.
+func newForwardHarness(t *testing.T, max int, answer func(w http.ResponseWriter, r *http.Request, digest string)) *forwardHarness {
+	t.Helper()
+	h := &forwardHarness{dir: filepath.Join(t.TempDir(), "q"), clock: &fakeClock{t: time.UnixMilli(1787000000000)}}
+	store, err := Open(h.dir, max, h.clock.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	h.store = store
+	h.server = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h.hits.Add(1)
+		body, _ := io.ReadAll(r.Body)
+		answer(w, r, RecordDigest(body))
+	}))
+	t.Cleanup(h.server.Close)
+	fwd, err := NewForwarder(ForwarderOptions{
+		Endpoint: h.server.URL, ClientID: "gateway-site-a", Secret: testForwardSecret,
+		Store: store, HTTPClient: h.server.Client(), Now: h.clock.now,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.fwd = fwd
+	return h
+}
+
+func answerJSON(w http.ResponseWriter, status int, outcome, reason, digest string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_, _ = io.WriteString(w, `{"outcome":"`+outcome+`","reason":"`+reason+`","record_digest":"`+digest+`","v":1}`)
+}
+
+func (h *forwardHarness) commit(t *testing.T, device string, record []byte) Entry {
+	t.Helper()
+	dev, _ := form(record)
+	if verdict, _ := h.store.Commit(dev, record); verdict != VerdictQueued {
+		t.Fatalf("commit: %s", verdict)
+	}
+	for _, e := range h.store.Entries() {
+		if e.Digest == strings.TrimPrefix(RecordDigest(record), "sha256:") {
+			return e
+		}
+	}
+	t.Fatal("committed record not listed")
+	return Entry{}
+}
+
+// TestAStoredAnswerRetiresTheExactBytesSent: the request carries the
+// record's exact bytes to the contract's path under a verifiable signature,
+// and only the bound stored answer retires it.
+func TestAStoredAnswerRetiresTheExactBytesSent(t *testing.T) {
+	records := testRecords(t)
+	var got struct {
+		path, auth, digest, body string
+		header                   http.Header
+	}
+	h := newForwardHarness(t, 8, func(w http.ResponseWriter, r *http.Request, digest string) {
+		got.path, got.header, got.digest = r.URL.Path, r.Header.Clone(), digest
+		answerJSON(w, 200, "stored", "", digest)
+	})
+	e := h.commit(t, "", records[0])
+	h.fwd.forward(context.Background(), e)
+	if len(h.store.Entries()) != 0 {
+		t.Fatal("a stored answer did not retire the record")
+	}
+	if got.path != ForwardPath || got.digest != RecordDigest(records[0]) || got.header.Get(HeaderForwardDigest) != got.digest {
+		t.Fatalf("request path %q digest %q header %q", got.path, got.digest, got.header.Get(HeaderForwardDigest))
+	}
+	sent, _ := strconv.ParseInt(got.header.Get(HeaderForwardSentAt), 10, 64)
+	input, err := ForwardHMACInput(got.header.Get(HeaderForwardClient), got.header.Get(HeaderForwardKeyID), sent,
+		got.header.Get(HeaderForwardNonce), got.digest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mac := hmac.New(sha256.New, []byte(testForwardSecret))
+	mac.Write(input)
+	if got.header.Get("Authorization") != forwardAuthPrefix+hex.EncodeToString(mac.Sum(nil)) {
+		t.Fatal("the request's Authorization does not verify")
+	}
+	if got.header.Get("Content-Type") != ForwardContentType || sent != h.clock.now().UnixMilli() {
+		t.Fatalf("content type %q sent-at %d", got.header.Get("Content-Type"), sent)
+	}
+}
+
+// TestNothingButABoundRetireAnswerRetires: an answer for another digest,
+// a redirect, an oversized body, an unpaired status and a transport failure
+// each keep the record.
+func TestNothingButABoundRetireAnswerRetires(t *testing.T) {
+	records := testRecords(t)
+	other := RecordDigest([]byte("another record"))
+	cases := map[string]func(w http.ResponseWriter, r *http.Request, digest string){
+		"another digest": func(w http.ResponseWriter, _ *http.Request, _ string) { answerJSON(w, 200, "stored", "", other) },
+		"redirect": func(w http.ResponseWriter, r *http.Request, _ string) {
+			http.Redirect(w, r, "/elsewhere", http.StatusTemporaryRedirect)
+		},
+		"oversized": func(w http.ResponseWriter, _ *http.Request, digest string) {
+			w.WriteHeader(200)
+			_, _ = io.WriteString(w, `{"outcome":"stored","reason":"","record_digest":"`+digest+`","v":1}`+strings.Repeat(" ", MaxForwardResponseBytes))
+		},
+		"unpaired":  func(w http.ResponseWriter, _ *http.Request, digest string) { answerJSON(w, 201, "stored", "", digest) },
+		"transport": func(w http.ResponseWriter, _ *http.Request, _ string) { panic(http.ErrAbortHandler) },
+	}
+	for name, answer := range cases {
+		t.Run(name, func(t *testing.T) {
+			h := newForwardHarness(t, 8, answer)
+			h.server.Config.ErrorLog = nil
+			e := h.commit(t, "", records[0])
+			h.fwd.forward(context.Background(), e)
+			if len(h.store.Entries()) != 1 {
+				t.Fatal("the record left custody")
+			}
+			if name == "redirect" && h.hits.Load() != 1 {
+				t.Fatalf("redirect followed: %d requests", h.hits.Load())
+			}
+			if a := h.fwd.pending[e.Digest]; a == nil || !a.next.After(h.clock.now()) {
+				t.Fatal("no back-off scheduled")
+			}
+		})
+	}
+}
+
+// TestARefusalRejectsDurablyAndCounts: a bound 422 moves the record into the
+// rejected store with its reason, and the count survives a reopen.
+func TestARefusalRejectsDurablyAndCounts(t *testing.T) {
+	records := testRecords(t)
+	h := newForwardHarness(t, 8, func(w http.ResponseWriter, _ *http.Request, digest string) {
+		answerJSON(w, 422, "refused", "signature_invalid", digest)
+	})
+	e := h.commit(t, "", records[0])
+	h.fwd.forward(context.Background(), e)
+	if len(h.store.Entries()) != 0 {
+		t.Fatal("a rejected record stayed in custody")
+	}
+	if got := h.store.Rejections(e.Device); got.Rejected["signature_invalid"] != 1 || got.StoreState != StateAvailable {
+		t.Fatalf("rejections %+v", got)
+	}
+	if err := h.store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	again, err := Open(h.dir, 8, h.clock.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer again.Close()
+	if got := again.Rejections(e.Device); got.Rejected["signature_invalid"] != 1 || len(again.Entries()) != 0 {
+		t.Fatalf("after reopen: %+v, %d in custody", got, len(again.Entries()))
+	}
+	// The rejected file holds the exact bytes after its header line.
+	files, _ := filepath.Glob(filepath.Join(h.dir, rejectedDirName, "*"+rejectedSuffix))
+	if len(files) != 1 {
+		t.Fatalf("%d rejected files", len(files))
+	}
+	body, _ := os.ReadFile(files[0])
+	if _, rest, _ := strings.Cut(string(body), "\n"); rest != string(records[0]) {
+		t.Fatal("the rejected payload is not the record's exact bytes")
+	}
+}
+
+// TestAHoldEndsSevenDaysAfterItsFirstAnswer: answers alternating between the
+// two held-back reasons, a restart and a clock set back never extend the
+// hold; at its deadline the record is rejected under the last reason, even
+// without another answer.
+func TestAHoldEndsSevenDaysAfterItsFirstAnswer(t *testing.T) {
+	records := testRecords(t)
+	reason := "key_not_enrolled"
+	var mu sync.Mutex
+	h := newForwardHarness(t, 8, func(w http.ResponseWriter, _ *http.Request, digest string) {
+		mu.Lock()
+		defer mu.Unlock()
+		if reason == "not_owned" {
+			answerJSON(w, 403, "refused", reason, digest)
+			return
+		}
+		answerJSON(w, 202, "retry_later", reason, digest)
+	})
+	start := h.clock.now()
+	e := h.commit(t, "", records[0])
+	h.fwd.forward(context.Background(), e)
+	h.clock.set(start.Add(3 * 24 * time.Hour))
+	mu.Lock()
+	reason = "not_owned"
+	mu.Unlock()
+	h.fwd.forward(context.Background(), e)
+	// A clock set back before the latest answer.
+	h.clock.set(start.Add(24 * time.Hour))
+	if ended, _ := h.store.HoldEnded(e.Digest); ended {
+		t.Fatal("ended early")
+	}
+	// Restart: the hold is durable.
+	if err := h.store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store, err := Open(h.dir, 8, h.clock.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	h.fwd.store = store
+	// From the latest recorded instant (day 3), 4 days on is the deadline,
+	// though the wall clock reads day 5 then.
+	h.clock.set(start.Add(5*24*time.Hour - time.Millisecond))
+	if ended, _ := store.HoldEnded(e.Digest); ended {
+		t.Fatal("ended before the deadline")
+	}
+	h.clock.set(start.Add(HoldBound))
+	hits := h.hits.Load()
+	h.fwd.forward(context.Background(), e)
+	if h.hits.Load() != hits {
+		t.Fatal("a record past its hold was sent again")
+	}
+	if len(store.Entries()) != 0 || store.Rejections(e.Device).Rejected["not_owned"] != 1 {
+		t.Fatalf("not rejected under the last reason: %+v", store.Rejections(e.Device))
+	}
+}
+
+// TestCapacityEvictsOnlyRejectedPayloadsAndCountsBoth: a device's rejected
+// share evicts its oldest payload, counted apart from the rejection; neither
+// count ever decreases, retention expiry counts nothing.
+func TestCapacityEvictsOnlyRejectedPayloadsAndCountsBoth(t *testing.T) {
+	records := testRecords(t)
+	h := newForwardHarness(t, 1, func(w http.ResponseWriter, _ *http.Request, digest string) {
+		answerJSON(w, 400, "refused", "malformed", digest)
+	})
+	device, _ := form(records[0])
+	var same [][]byte
+	for _, r := range records {
+		if d, _ := form(r); d == device {
+			same = append(same, r)
+		}
+	}
+	if len(same) < 2 {
+		t.Skip("the corpus has one record for the device")
+	}
+	for _, r := range same[:2] {
+		e := h.commit(t, "", r)
+		h.fwd.forward(context.Background(), e)
+	}
+	got := h.store.Rejections(device)
+	if got.Rejected["malformed"] != 2 || got.Evicted["malformed"] != 1 {
+		t.Fatalf("rejections %+v", got)
+	}
+	h.clock.set(h.clock.now().Add(RejectedRetention))
+	h.store.ExpireRejected()
+	files, _ := filepath.Glob(filepath.Join(h.dir, rejectedDirName, "*"+rejectedSuffix))
+	if got := h.store.Rejections(device); len(files) != 0 || got.Rejected["malformed"] != 2 || got.Evicted["malformed"] != 1 {
+		t.Fatalf("after expiry: %d files, %+v", len(files), got)
+	}
+}
+
+// TestACommittedRejectionIsCountedOnceAcrossACrash: a rejected file committed
+// before its count, or an eviction counted before its removal, is counted
+// exactly once when the store is next read.
+func TestACommittedRejectionIsCountedOnceAcrossACrash(t *testing.T) {
+	records := testRecords(t)
+	dir := filepath.Join(t.TempDir(), "q")
+	clock := &fakeClock{t: time.UnixMilli(1787000000000)}
+	store, err := Open(dir, 8, clock.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	device, _ := form(records[0])
+	if v, _ := store.Commit(device, records[0]); v != VerdictQueued {
+		t.Fatal(v)
+	}
+	digest := strings.TrimPrefix(RecordDigest(records[0]), "sha256:")
+	// Crash after the rejected file's commit: no count, record in custody.
+	name := "1-" + digest + rejectedSuffix
+	body := append(rejectedHeader(device, "key_revoked", 422, clock.now().UnixMilli()), records[0]...)
+	if err := os.WriteFile(filepath.Join(dir, rejectedDirName, name), body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_ = store.Close()
+	for range 2 {
+		store, err = Open(dir, 8, clock.now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := store.Rejections(device); got.Rejected["key_revoked"] != 1 {
+			t.Fatalf("count %+v", got)
+		}
+		// The rejection completes by leaving custody, uncounted again.
+		if err := store.Reject(digest, "key_revoked", 422); err != nil {
+			t.Fatal(err)
+		}
+		if len(store.Entries()) != 0 || store.Rejections(device).Rejected["key_revoked"] != 1 {
+			t.Fatalf("after completing: %+v", store.Rejections(device))
+		}
+		_ = store.Close()
+	}
+	// Crash after an eviction's count, before its removal.
+	store, _ = Open(dir, 8, clock.now)
+	store.mu.Lock()
+	e := store.rejIndex[device][0]
+	next := store.counters
+	next.Evicting = e.name
+	next.Evicted = cloneCounts(store.counters.Evicted)
+	bump(next.Evicted, device, e.reason)
+	if err := store.writeCounters(next); err != nil {
+		t.Fatal(err)
+	}
+	store.mu.Unlock()
+	_ = store.Close()
+	store, _ = Open(dir, 8, clock.now)
+	defer store.Close()
+	files, _ := filepath.Glob(filepath.Join(dir, rejectedDirName, "*"+rejectedSuffix))
+	if got := store.Rejections(device); len(files) != 0 || got.Evicted["key_revoked"] != 1 || got.Rejected["key_revoked"] != 1 {
+		t.Fatalf("after eviction crash: %d files, %+v", len(files), got)
+	}
+}
+
+// TestAtMostFourRequestsAreInFlight: the forwarder never has more than
+// MaxForwardRequests exchanges open.
+func TestAtMostFourRequestsAreInFlight(t *testing.T) {
+	records := testRecords(t)
+	var open, peak atomic.Int64
+	release := make(chan struct{})
+	h := newForwardHarness(t, 64, func(w http.ResponseWriter, _ *http.Request, digest string) {
+		n := open.Add(1)
+		for {
+			p := peak.Load()
+			if n <= p || peak.CompareAndSwap(p, n) {
+				break
+			}
+		}
+		<-release
+		open.Add(-1)
+		answerJSON(w, 200, "stored", "", digest)
+	})
+	for _, r := range records {
+		h.commit(t, "", r)
+	}
+	if len(records) <= MaxForwardRequests {
+		t.Skip("too few records to exceed the bound")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	var wg sync.WaitGroup
+	h.fwd.dispatch(ctx, &wg)
+	h.fwd.dispatch(ctx, &wg)
+	deadline := time.Now().Add(5 * time.Second)
+	for open.Load() < MaxForwardRequests && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if got := len(h.fwd.inFlight); got != MaxForwardRequests {
+		t.Fatalf("%d in flight", got)
+	}
+	close(release)
+	wg.Wait()
+	cancel()
+	if peak.Load() > MaxForwardRequests {
+		t.Fatalf("peak %d", peak.Load())
+	}
+}
+
+func TestTheEndpointIsAnHTTPSOrigin(t *testing.T) {
+	for endpoint, ok := range map[string]bool{
+		"https://receiver.example":      true,
+		"https://receiver.example:8443": true,
+		"http://receiver.example":       false,
+		"https://receiver.example/":     false,
+		"https://receiver.example/v1":   false,
+		"https://u@receiver.example":    false,
+		"https://receiver.example?x=1":  false,
+		"https://receiver.example?":     false,
+		"https://receiver.example#f":    false,
+		"https://receiver.example#":     false,
+		"https://":                      false,
+		"https://:443":                  false,
+		"receiver.example":              false,
+		"":                              false,
+	} {
+		_, err := forwardOrigin(endpoint)
+		if (err == nil) != ok {
+			t.Errorf("%q: err %v", endpoint, err)
+		}
+	}
+}
+
+func TestRetryAfterReadsDeltaSecondsOnly(t *testing.T) {
+	for value, want := range map[string]time.Duration{
+		"":                              0,
+		"5":                             5 * time.Second,
+		"0":                             0,
+		"-1":                            0,
+		"1.5":                           0,
+		"Wed, 21 Oct 2026 07:28:00 GMT": 0,
+		"9999999":                       0,
+	} {
+		if got := retryAfter(value); got != want {
+			t.Errorf("%q: %v, want %v", value, got, want)
+		}
+	}
+}
+
+// TestTheBackOffDoublesToItsCeiling: one second, doubling, to 300 s, or
+// 3600 s for retry_later with a reason; a Retry-After within the long
+// ceiling replaces it.
+func TestTheBackOffDoublesToItsCeiling(t *testing.T) {
+	h := newForwardHarness(t, 1, func(http.ResponseWriter, *http.Request, string) {})
+	for i, want := range []time.Duration{1, 2, 4, 8, 16, 32, 64, 128, 256, 300, 300} {
+		h.fwd.backoff("d", backoffCeiling, 0)
+		if got := h.fwd.pending["d"].next.Sub(h.clock.now()); got != want*time.Second {
+			t.Fatalf("step %d: %v, want %v", i, got, want*time.Second)
+		}
+	}
+	for range 20 {
+		h.fwd.backoff("l", longBackoffCeiling, 0)
+	}
+	if got := h.fwd.pending["l"].next.Sub(h.clock.now()); got != longBackoffCeiling {
+		t.Fatalf("long ceiling %v", got)
+	}
+	h.fwd.backoff("r", backoffCeiling, 90*time.Second)
+	if got := h.fwd.pending["r"].next.Sub(h.clock.now()); got != 90*time.Second {
+		t.Fatalf("retry-after %v", got)
+	}
+	h.fwd.backoff("r", backoffCeiling, 10*time.Hour)
+	if got := h.fwd.pending["r"].next.Sub(h.clock.now()); got != longBackoffCeiling {
+		t.Fatalf("retry-after bound %v", got)
+	}
+}

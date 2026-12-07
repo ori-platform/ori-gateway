@@ -390,3 +390,35 @@ func TestTheCustodyStoreIsReleasedAtStop(t *testing.T) {
 	}
 	_ = store.Close()
 }
+
+// TestForwardingSettingsTheContractRefusesRefuseTheStart: an endpoint that
+// is not an HTTPS origin, or a client identifier outside the header's form,
+// refuses the start, naming neither value nor variable.
+func TestForwardingSettingsTheContractRefusesRefuseTheStart(t *testing.T) {
+	for name, tc := range map[string]struct{ endpoint, client string }{
+		"plain http":     {"http://receiver.invalid", "site-a-gateway"},
+		"a path":         {"https://receiver.invalid/v1", "site-a-gateway"},
+		"a query":        {"https://receiver.invalid?k=v", "site-a-gateway"},
+		"no client":      {"https://receiver.invalid", ""},
+		"control in id":  {"https://receiver.invalid", "site\x7fa"},
+		"client too big": {"https://receiver.invalid", strings.Repeat("c", 129)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("AD_SECRET", "forwarding-secret")
+			t.Setenv("AD_ENDPOINT", tc.endpoint)
+			t.Setenv("AD_CLIENT", tc.client)
+			cfg := alertConfig(t, true)
+			cfg.AlertDelivery.EndpointEnv, cfg.AlertDelivery.ClientIDEnv, cfg.AlertDelivery.SecretEnv = "AD_ENDPOINT", "AD_CLIENT", "AD_SECRET"
+			ctx, cancel := context.WithTimeout(context.Background(), eventBound)
+			defer cancel()
+			err := runGateway(ctx, "gateway.yaml", baseDeps(t, cfg, newFakeBroker(), &fakeProvider{healthy: true}, newFakeHeartbeat()))
+			if err == nil || !strings.Contains(err.Error(), "alert-delivery forwarding") {
+				t.Fatalf("start = %v, want it refused", err)
+			}
+			if strings.Contains(err.Error(), "receiver.invalid") || strings.Contains(err.Error(), "AD_") ||
+				(tc.client != "" && strings.Contains(err.Error(), tc.client)) {
+				t.Fatalf("the refusal names a value or a variable: %v", err)
+			}
+		})
+	}
+}

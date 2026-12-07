@@ -1476,10 +1476,36 @@ store's lock, and wait on a commit in progress). Each
 commit, replay or refusal at checks 3 to 7 for a configured device is answered
 on `.../alert-delivery/ack`, QoS 1, not retained, signed from the shared
 signing clock with auth on; an unconfigured device is neither admitted nor
-answered. Nothing retires a record but the forwarding hop's contract; this
-release forwards nothing. A forwarding secret whose value is empty or another
+answered. A forwarding secret whose value is empty or another
 credential's or forwarding key's refuses the start. Disabled, nothing
 subscribes and no store is opened.
+
+With forwarding configured, `alertdelivery.Forwarder` sends each record's
+exact bytes to the receiver under alert-delivery-transport/v1, over the
+`gateway.alert_delivery` link of `internal/transportsec`, sharing no client,
+credential, queue or state with the evidence courier, fleet or reporting.
+An endpoint that is not an HTTPS origin, or a client identifier outside 1 to
+128 printable ASCII characters, refuses the start. At most 4 requests are in
+flight; each exchange is bounded by 60 s, reads at most 4096 bytes of answer
+and follows no redirect, and it is cancelled when the gateway stops and joined
+before the store is released. Responses are classed in the contract's order
+in `ClassifyForwardResponse` alone. Only an authenticated 200 bound to the
+record's digest retires it; only an authenticated 400 or 422 bound to it, or
+the end of its hold, rejects it; everything else keeps it, with a back-off
+doubling from 1 s to 300 s (3600 s after `retry_later` with a reason, and a
+`Retry-After` of delta seconds within 3600 s replacing it). A 202
+`key_not_enrolled` or 403 `not_owned` holds a record for 7 days from the first
+such answer, recorded durably beside it; elapsed time is measured to the later
+of the wall clock and the latest instant recorded, so neither a restart, a
+clock set back, nor alternating answers extend it, and the deadline is checked
+before each send. A rejection commits the record's exact bytes, with the
+reason, the status and the time, in the rejected store inside the queue
+directory before the record leaves custody. Each device keeps up to
+`max_records_per_device` rejected payloads, evicting its oldest for capacity;
+payloads are kept 30 days. Durable counters by device and reason count
+rejections and capacity evictions and never decrease: a rejected file
+committed before its count is counted when the store is next read, and an
+eviction's count names its file so it is never counted twice.
 Verified by `TestAlertDeliveryConfigVectors`, `TestJudgeRecordVectors`,
 `TestCarriageSequenceVectors`, `TestCustodySurvivesARestart`,
 `TestAnUnreadableStoreChangesNothing`, `TestAWriteFailureIsStoreUnavailable`,
@@ -1496,6 +1522,17 @@ Verified by `TestAlertDeliveryConfigVectors`, `TestJudgeRecordVectors`,
 `TestEachUnaccountedFileLeavesTheStoreUnavailable`,
 `TestCustodyAgesTheOldestRecord`, `TestEveryRuleEightVariableIsCompared`,
 `TestTheAcknowledgementIsSignedWithAuthOn`,
+`TestForwardKeyIDMatchesCorpus`, `TestForwardHMACInputMatchesCorpus`,
+`TestSignForwardReproducesEveryAcceptedRequest`,
+`TestClassifyForwardResponseMatchesCorpus`,
+`TestAStoredAnswerRetiresTheExactBytesSent`,
+`TestNothingButABoundRetireAnswerRetires`,
+`TestARefusalRejectsDurablyAndCounts`,
+`TestAHoldEndsSevenDaysAfterItsFirstAnswer`,
+`TestCapacityEvictsOnlyRejectedPayloadsAndCountsBoth`,
+`TestACommittedRejectionIsCountedOnceAcrossACrash`,
+`TestAtMostFourRequestsAreInFlight`, `TestTheEndpointIsAnHTTPSOrigin`,
+`TestTheBackOffDoublesToItsCeiling`,
 `TestTheCustodyStoreIsReleasedAtStop`,
 `TestRuntimeRecordBoundsAdmitAtLeastTheContracts`,
 `TestAPrivateDirectoryIsDurableInItsParent`,
