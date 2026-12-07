@@ -59,12 +59,20 @@ type SiteNode struct {
 // AlertDelivery is one node's alert-delivery custody: the records held, the
 // oldest one's age on the gateway's clock (null when none is held), the store
 // state, and the refusals at checks 3, 4, 6 and 7 since the gateway started,
-// by reason.
+// by reason. Its forwarding members are the durable rejection and capacity
+// eviction counts by reason, the rejected store's state, the records now
+// under a hold by reason, and the sends answered with an unauthenticated 400
+// since the gateway started.
 type AlertDelivery struct {
-	QueuedCount       int              `json:"queued_count"`
-	OldestQueuedAgeMS *int64           `json:"oldest_queued_age_ms"`
-	StoreState        string           `json:"store_state"`
-	Refused           map[string]int64 `json:"refused"`
+	QueuedCount             int              `json:"queued_count"`
+	OldestQueuedAgeMS       *int64           `json:"oldest_queued_age_ms"`
+	StoreState              string           `json:"store_state"`
+	Refused                 map[string]int64 `json:"refused"`
+	Rejected                map[string]int64 `json:"rejected"`
+	RejectedEvicted         map[string]int64 `json:"rejected_evicted"`
+	RejectedStoreState      string           `json:"rejected_store_state"`
+	Held                    map[string]int64 `json:"held"`
+	UnauthenticatedRefusals int64            `json:"unauthenticated_refusals"`
 }
 
 // AlertDeliveryDisabled is a node's custody while alert_delivery.enabled is
@@ -344,7 +352,11 @@ func (p *Projector) Project(now time.Time, gateway GatewayView) SiteHealth {
 		if view, ok := custody[deviceID]; ok {
 			return view
 		}
-		return AlertDelivery{StoreState: AlertDeliveryDisabled, Refused: map[string]int64{}}
+		return AlertDelivery{
+			StoreState: AlertDeliveryDisabled, Refused: map[string]int64{},
+			Rejected: map[string]int64{}, RejectedEvicted: map[string]int64{},
+			RejectedStoreState: AlertDeliveryDisabled, Held: map[string]int64{},
+		}
 	}
 
 	nodes := make([]SiteNode, 0, len(p.opts.ExpectedDeviceIDs))

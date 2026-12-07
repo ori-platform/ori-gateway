@@ -6,7 +6,9 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -60,8 +62,26 @@ type alertHealth struct {
 			OldestQueuedAgeMS *int64           `json:"oldest_queued_age_ms"`
 			StoreState        string           `json:"store_state"`
 			Refused           map[string]int64 `json:"refused"`
+			Rejected          map[string]int64 `json:"rejected"`
+			RejectedEvicted   map[string]int64 `json:"rejected_evicted"`
+			RejectedState     string           `json:"rejected_store_state"`
+			Held              map[string]int64 `json:"held"`
+			Unauthenticated   *int64           `json:"unauthenticated_refusals"`
 		} `json:"alert_delivery"`
 	} `json:"nodes"`
+}
+
+// allZero reports whether m holds exactly keys, each at zero.
+func allZero(m map[string]int64, keys []string) bool {
+	if len(m) != len(keys) {
+		return false
+	}
+	for _, k := range keys {
+		if v, ok := m[k]; !ok || v != 0 {
+			return false
+		}
+	}
+	return true
 }
 
 func readAlertHealth(addr string) (alertHealth, bool) {
@@ -193,7 +213,10 @@ func TestAnAlertDeliveryRecordIsHeldAndAcknowledged(t *testing.T) {
 		return h.Nodes[0].AlertDelivery.QueuedCount == 1
 	})
 	custody := health.Nodes[0].AlertDelivery
-	if custody.StoreState != "available" || custody.OldestQueuedAgeMS == nil || len(custody.Refused) != 6 {
+	if custody.StoreState != "available" || custody.OldestQueuedAgeMS == nil || len(custody.Refused) != 6 ||
+		custody.RejectedState != "available" || !allZero(custody.Rejected, alertdelivery.RejectReasons) ||
+		!allZero(custody.RejectedEvicted, alertdelivery.RejectReasons) || !allZero(custody.Held, alertdelivery.HeldReasons) ||
+		custody.Unauthenticated == nil || *custody.Unauthenticated != 0 {
 		t.Fatalf("custody %+v", custody)
 	}
 	// A record not of the contract's form is refused malformed and counted.
@@ -250,7 +273,10 @@ func TestDisabledAlertDeliveryTouchesNothing(t *testing.T) {
 	fb := runAlertGateway(t, cfg)
 	health := awaitAlertHealth(t, cfg.SiteHealth.ListenAddr, "site health", func(alertHealth) bool { return true })
 	custody := health.Nodes[0].AlertDelivery
-	if custody.StoreState != "disabled" || custody.QueuedCount != 0 || custody.OldestQueuedAgeMS != nil || len(custody.Refused) != 6 {
+	if custody.StoreState != "disabled" || custody.QueuedCount != 0 || custody.OldestQueuedAgeMS != nil || len(custody.Refused) != 6 ||
+		custody.RejectedState != "disabled" || !allZero(custody.Rejected, alertdelivery.RejectReasons) ||
+		!allZero(custody.RejectedEvicted, alertdelivery.RejectReasons) || !allZero(custody.Held, alertdelivery.HeldReasons) ||
+		custody.Unauthenticated == nil || *custody.Unauthenticated != 0 {
 		t.Fatalf("disabled custody %+v", custody)
 	}
 	fb.mu.Lock()
@@ -420,5 +446,91 @@ func TestForwardingSettingsTheContractRefusesRefuseTheStart(t *testing.T) {
 				t.Fatalf("the refusal names a value or a variable: %v", err)
 			}
 		})
+	}
+}
+
+// TestSiteHealthCarriesTheForwardingCounts: each node's forwarding members
+// are the store's held and rejected counts and the forwarder's
+// unauthenticated refusals, every key present, and the rejected store's
+// state.
+func TestSiteHealthCarriesTheForwardingCounts(t *testing.T) {
+	queue := filepath.Join(t.TempDir(), "q")
+	store, err := alertdelivery.Open(queue, 1, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if v, _ := store.Commit(alertDevice, alertRecord(t)); v != alertdelivery.VerdictQueued {
+		t.Fatal(v)
+	}
+	digest := store.Entries()[0].Digest
+	if _, err := store.Hold(digest, "not_owned"); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = io.WriteString(w, `{"outcome":"refused","reason":"","v":1}`)
+	}))
+	defer server.Close()
+	fwd, err := alertdelivery.NewForwarder(alertdelivery.ForwarderOptions{
+		Endpoint: server.URL, ClientID: "gateway-site-a", Secret: strings.Repeat("ab", 32),
+		Store: store, HTTPClient: server.Client(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- fwd.Run(ctx) }()
+	deadline := time.Now().Add(10 * time.Second)
+	for fwd.UnauthenticatedRefusals(alertDevice) == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	cancel()
+	<-done
+
+	view := siteAlertDelivery([]string{alertDevice}, store, nil, fwd)[alertDevice]
+	if view.UnauthenticatedRefusals != 1 || view.Held["not_owned"] != 1 || len(view.Held) != len(alertdelivery.HeldReasons) ||
+		view.RejectedStoreState != "available" || !allZero(view.Rejected, alertdelivery.RejectReasons) {
+		t.Fatalf("held view %+v", view)
+	}
+	if err := store.Reject(digest, "malformed", http.StatusBadRequest); err != nil {
+		t.Fatal(err)
+	}
+	view = siteAlertDelivery([]string{alertDevice}, store, nil, fwd)[alertDevice]
+	if view.Rejected["malformed"] != 1 || len(view.Rejected) != len(alertdelivery.RejectReasons) ||
+		!allZero(view.Held, alertdelivery.HeldReasons) || !allZero(view.RejectedEvicted, alertdelivery.RejectReasons) {
+		t.Fatalf("rejected view %+v", view)
+	}
+	// The same bytes again are a new record; rejected again, with one
+	// rejected payload per device, the first is evicted for capacity.
+	recommit := func() string {
+		t.Helper()
+		if v, _ := store.Commit(alertDevice, alertRecord(t)); v != alertdelivery.VerdictQueued {
+			t.Fatal(v)
+		}
+		return store.Entries()[0].Digest
+	}
+	if err := store.Reject(recommit(), "malformed", http.StatusBadRequest); err != nil {
+		t.Fatal(err)
+	}
+	view = siteAlertDelivery([]string{alertDevice}, store, nil, fwd)[alertDevice]
+	if view.Rejected["malformed"] != 2 || view.RejectedEvicted["malformed"] != 1 || len(view.RejectedEvicted) != len(alertdelivery.RejectReasons) {
+		t.Fatalf("evicted view %+v", view)
+	}
+	// A rejected store that cannot be written reads unavailable; its counts
+	// stay as last read.
+	rejectedDir := filepath.Join(queue, "rejected")
+	if err := os.Chmod(rejectedDir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(rejectedDir, 0o700) })
+	if err := store.Reject(recommit(), "malformed", http.StatusBadRequest); err == nil {
+		t.Fatal("a rejection into a read-only store succeeded")
+	}
+	view = siteAlertDelivery([]string{alertDevice}, store, nil, fwd)[alertDevice]
+	if view.RejectedStoreState != "unavailable" || view.Rejected["malformed"] != 2 || view.RejectedEvicted["malformed"] != 1 {
+		t.Fatalf("unavailable view %+v", view)
 	}
 }

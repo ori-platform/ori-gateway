@@ -1154,7 +1154,7 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 			NodeTTL:           site.NodeTTL,
 			PostureRecords:    func() map[string]site.PostureRecord { return sitePostureRecords(postureService.States()) },
 			AlertDelivery: func() map[string]site.AlertDelivery {
-				return siteAlertDelivery(cfg.Gateway.DeviceIDs, alertStore, alertReceiver)
+				return siteAlertDelivery(cfg.Gateway.DeviceIDs, alertStore, alertReceiver, alertForwarder)
 			},
 		})
 		gatewayViewFn := func() site.GatewayView {
@@ -1954,21 +1954,33 @@ func alertDeliveryUnavailable(store *alertdelivery.Store) func() bool {
 }
 
 // siteAlertDelivery is each configured device's alert-delivery custody, every
-// counted reason present: disabled, holding nothing, while store is nil.
-func siteAlertDelivery(devices []string, store *alertdelivery.Store, receiver *alertdelivery.Receiver) map[string]site.AlertDelivery {
+// reason of every map present: disabled, holding nothing, while store is nil.
+func siteAlertDelivery(devices []string, store *alertdelivery.Store, receiver *alertdelivery.Receiver, forwarder *alertdelivery.Forwarder) map[string]site.AlertDelivery {
+	zeros := func(keys []string) map[string]int64 {
+		m := make(map[string]int64, len(keys))
+		for _, k := range keys {
+			m[k] = 0
+		}
+		return m
+	}
 	out := make(map[string]site.AlertDelivery, len(devices))
 	for _, deviceID := range devices {
-		view := site.AlertDelivery{StoreState: site.AlertDeliveryDisabled, Refused: make(map[string]int64, len(alertdelivery.CountedReasons))}
-		for _, reason := range alertdelivery.CountedReasons {
-			view.Refused[reason] = 0
+		view := site.AlertDelivery{
+			StoreState: site.AlertDeliveryDisabled, Refused: zeros(alertdelivery.CountedReasons),
+			Rejected: zeros(alertdelivery.RejectReasons), RejectedEvicted: zeros(alertdelivery.RejectReasons),
+			RejectedStoreState: site.AlertDeliveryDisabled, Held: zeros(alertdelivery.HeldReasons),
 		}
 		if store != nil {
 			custody := store.Custody(deviceID)
 			view.QueuedCount, view.OldestQueuedAgeMS, view.StoreState = custody.QueuedCount, custody.OldestQueuedAgeMS, custody.StoreState
+			view.Held = custody.Held
+			rejections := store.Rejections(deviceID)
+			view.Rejected, view.RejectedEvicted, view.RejectedStoreState = rejections.Rejected, rejections.Evicted, rejections.StoreState
 		}
 		if receiver != nil {
 			view.Refused = receiver.Refused(deviceID)
 		}
+		view.UnauthenticatedRefusals = forwarder.UnauthenticatedRefusals(deviceID)
 		out[deviceID] = view
 	}
 	return out

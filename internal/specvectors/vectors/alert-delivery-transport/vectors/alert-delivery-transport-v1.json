@@ -7890,6 +7890,76 @@
       "retires_nothing": "unparsable"
     },
     {
+      "name": "unparsable_v_string",
+      "note": "200 stored with v the string \"1\".",
+      "request_digest": "sha256:3f24499e8ca3636cf027073fd010e4328802a892a7901656d6c09cdad2a5c369",
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": "{\"outcome\":\"stored\",\"reason\":\"\",\"record_digest\":\"sha256:3f24499e8ca3636cf027073fd010e4328802a892a7901656d6c09cdad2a5c369\",\"v\":\"1\"}"
+      },
+      "action": "keep",
+      "retires_nothing": "unparsable"
+    },
+    {
+      "name": "unparsable_v_fraction",
+      "note": "200 stored with v written 1.0: not the integer token 1.",
+      "request_digest": "sha256:3f24499e8ca3636cf027073fd010e4328802a892a7901656d6c09cdad2a5c369",
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": "{\"outcome\":\"stored\",\"reason\":\"\",\"record_digest\":\"sha256:3f24499e8ca3636cf027073fd010e4328802a892a7901656d6c09cdad2a5c369\",\"v\":1.0}"
+      },
+      "action": "keep",
+      "retires_nothing": "unparsable"
+    },
+    {
+      "name": "unparsable_reason_null",
+      "note": "200 stored with reason null, not a string.",
+      "request_digest": "sha256:3f24499e8ca3636cf027073fd010e4328802a892a7901656d6c09cdad2a5c369",
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": "{\"outcome\":\"stored\",\"reason\":null,\"record_digest\":\"sha256:3f24499e8ca3636cf027073fd010e4328802a892a7901656d6c09cdad2a5c369\",\"v\":1}"
+      },
+      "action": "keep",
+      "retires_nothing": "unparsable"
+    },
+    {
+      "name": "unparsable_outcome_null",
+      "note": "200 with outcome null, not a string.",
+      "request_digest": "sha256:3f24499e8ca3636cf027073fd010e4328802a892a7901656d6c09cdad2a5c369",
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": "{\"outcome\":null,\"reason\":\"\",\"record_digest\":\"sha256:3f24499e8ca3636cf027073fd010e4328802a892a7901656d6c09cdad2a5c369\",\"v\":1}"
+      },
+      "action": "keep",
+      "retires_nothing": "unparsable"
+    },
+    {
+      "name": "unparsable_unauthenticated_reason_null",
+      "note": "A 401 of three members whose reason is null, not a string.",
+      "request_digest": "sha256:3f24499e8ca3636cf027073fd010e4328802a892a7901656d6c09cdad2a5c369",
+      "response": {
+        "status": 401,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": "{\"outcome\":\"refused\",\"reason\":null,\"v\":1}"
+      },
+      "action": "keep",
+      "retires_nothing": "unparsable"
+    },
+    {
       "name": "unpaired_200_refused",
       "note": "200 with outcome refused: in form, but the table pairs neither.",
       "request_digest": "sha256:3f24499e8ca3636cf027073fd010e4328802a892a7901656d6c09cdad2a5c369",
