@@ -93,7 +93,19 @@ evidence authority alone decides whether it supports it. An artifact is refused
 be parsed.
 
 At every start each evidence store (`evidence.queue_directory` and
-`evidence.return_queue_directory`) makes the path to its directory durable
+`evidence.return_queue_directory`) refuses a directory that is a symlink,
+grants any access to group or other users, or is owned by another user
+(`evidence: queue directory must be owned by the user the gateway runs as`),
+as the gateway state directory does. A gateway run as root, or with
+`CAP_DAC_OVERRIDE` or `CAP_DAC_READ_SEARCH`, now refuses a queue directory
+another account owns (its service user, say), which earlier releases opened:
+with the gateway stopped, hand each directory to the user the gateway runs as
+(`chown -R <user>:<group> <directory>`). A gateway with no permission
+override, on a file system that checks mode bits locally, could not use such
+a directory before either; only its error changes. On a file system that forces an owner (vfat, or fuse or NFS mounted
+with a fixed `uid`), a directory the gateway creates there is refused before
+its marker is written; remove the empty directory and put the queue on a file
+system that keeps the gateway's ownership. It then makes the path to its directory durable
 with the same climb the gateway state directory takes (below, under the state
 directory's provisioning): its parent, and each parent above while the one
 below is a real directory owned by the gateway's user, a mount root ending the

@@ -98,13 +98,22 @@ func PrivateDirectory(dir, label string) (string, error) {
 	if info.Mode().Perm()&0o077 != 0 {
 		return "", fmt.Errorf("%s must not be accessible by group or other users", label)
 	}
-	if owner, ok := fileOwner(info); ok && owner != geteuid() {
+	if !OwnedByGateway(info) {
 		return "", fmt.Errorf("%s must be owned by the user the gateway runs as", label)
 	}
 	if err := SyncAncestors(dir, label); err != nil {
 		return "", err
 	}
 	return dir, nil
+}
+
+// OwnedByGateway reports whether info, read without following a link, is
+// owned by the user the gateway runs as. Where the platform reports no owner,
+// it is taken as the gateway's. Every private directory the gateway opens is
+// held to it, the evidence queues included.
+func OwnedByGateway(info os.FileInfo) bool {
+	owner, ok := fileOwner(info)
+	return !ok || owner == geteuid()
 }
 
 // SyncAncestors makes the path to dir durable, on every open: each level's
