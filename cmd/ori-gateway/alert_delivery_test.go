@@ -451,9 +451,11 @@ func TestForwardingSettingsTheContractRefusesRefuseTheStart(t *testing.T) {
 
 // TestSiteHealthCarriesTheForwardingCounts: each node's forwarding members
 // are the store's held and rejected counts and the forwarder's
-// unauthenticated refusals, every key present.
+// unauthenticated refusals, every key present, and the rejected store's
+// state.
 func TestSiteHealthCarriesTheForwardingCounts(t *testing.T) {
-	store, err := alertdelivery.Open(filepath.Join(t.TempDir(), "q"), 4, nil)
+	queue := filepath.Join(t.TempDir(), "q")
+	store, err := alertdelivery.Open(queue, 1, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -500,5 +502,35 @@ func TestSiteHealthCarriesTheForwardingCounts(t *testing.T) {
 	if view.Rejected["malformed"] != 1 || len(view.Rejected) != len(alertdelivery.RejectReasons) ||
 		!allZero(view.Held, alertdelivery.HeldReasons) || !allZero(view.RejectedEvicted, alertdelivery.RejectReasons) {
 		t.Fatalf("rejected view %+v", view)
+	}
+	// The same bytes again are a new record; rejected again, with one
+	// rejected payload per device, the first is evicted for capacity.
+	recommit := func() string {
+		t.Helper()
+		if v, _ := store.Commit(alertDevice, alertRecord(t)); v != alertdelivery.VerdictQueued {
+			t.Fatal(v)
+		}
+		return store.Entries()[0].Digest
+	}
+	if err := store.Reject(recommit(), "malformed", http.StatusBadRequest); err != nil {
+		t.Fatal(err)
+	}
+	view = siteAlertDelivery([]string{alertDevice}, store, nil, fwd)[alertDevice]
+	if view.Rejected["malformed"] != 2 || view.RejectedEvicted["malformed"] != 1 || len(view.RejectedEvicted) != len(alertdelivery.RejectReasons) {
+		t.Fatalf("evicted view %+v", view)
+	}
+	// A rejected store that cannot be written reads unavailable; its counts
+	// stay as last read.
+	rejectedDir := filepath.Join(queue, "rejected")
+	if err := os.Chmod(rejectedDir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(rejectedDir, 0o700) })
+	if err := store.Reject(recommit(), "malformed", http.StatusBadRequest); err == nil {
+		t.Fatal("a rejection into a read-only store succeeded")
+	}
+	view = siteAlertDelivery([]string{alertDevice}, store, nil, fwd)[alertDevice]
+	if view.RejectedStoreState != "unavailable" || view.Rejected["malformed"] != 2 || view.RejectedEvicted["malformed"] != 1 {
+		t.Fatalf("unavailable view %+v", view)
 	}
 }

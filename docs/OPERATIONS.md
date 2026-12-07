@@ -1771,8 +1771,8 @@ directory's files: they are the audit of what the receiver refused.
 `queued_count`, `oldest_queued_age_ms` (`null` when none is held),
 `store_state` (`available`, `unavailable`, or `disabled`), and `refused`, the
 count since start for each of `not_canonical`, `unsupported_version`,
-`malformed`, `device_mismatch`, `queue_full` and `store_unavailable`. With
-forwarding, five more members describe the receiver's answers:
+`malformed`, `device_mismatch`, `queue_full` and `store_unavailable`. Five
+more members describe the receiver's answers, all zero without forwarding:
 `rejected` and `rejected_evicted`, the durable counts by rejection reason of
 the device's records rejected and of rejected payloads evicted for capacity
 (neither ever decreases, and removal after 30 days counts in neither);
