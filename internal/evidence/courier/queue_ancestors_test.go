@@ -123,3 +123,35 @@ func TestAProbeOfAMountedQueueDirectoryDoesNotSyncItsParent(t *testing.T) {
 		t.Fatalf("a failed mount check: %v", err)
 	}
 }
+
+// TestARelativeQueueDirectoryIsClimbedAndProbedFromItsAbsolutePath: the open
+// resolves the directory once, so the climb and the probe's parent are the
+// real ones, never "." below a relative path.
+func TestARelativeQueueDirectoryIsClimbedAndProbedFromItsAbsolutePath(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(base)
+	var climbed []string
+	stubQueueAncestors(t, func(from, _ string) error {
+		climbed = append(climbed, from)
+		return nil
+	})
+	q, err := OpenDurableQueue(QueueOptions{Directory: "queue", MaxItems: 10, MaxBytes: 1 << 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(base, "queue")
+	var synced []string
+	q.syncDirectory = func(dir string) error {
+		synced = append(synced, dir)
+		return nil
+	}
+	if err := q.Probe(); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(climbed, []string{want}) || !slices.Contains(synced, base) {
+		t.Fatalf("climbed %v, probe synced %v; want the climb from %s and the parent %s", climbed, synced, want, base)
+	}
+}

@@ -246,6 +246,11 @@ func openDurableQueue(opts QueueOptions, returnStore bool) (*DurableQueue, error
 	if dir == "." || dir == "" {
 		return nil, fmt.Errorf("evidence: queue directory must not be empty")
 	}
+	// One absolute path serves the open's climb and every later probe alike.
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, fmt.Errorf("evidence: resolve queue directory: %w", err)
+	}
 	if opts.MaxItems <= 0 {
 		return nil, fmt.Errorf("evidence: queue max items must be positive")
 	}
@@ -1098,11 +1103,7 @@ func ensurePrivateQueueDirectory(dir string) error {
 	// entry a power loss could drop. A failed sync fails the open. It runs
 	// after the marker, so a directory created by an open that then fails is
 	// still the queue's, and the next open climbs again.
-	abs, err := filepath.Abs(dir)
-	if err != nil {
-		return fmt.Errorf("evidence: resolve queue directory: %w", err)
-	}
-	if err := syncQueueAncestors(abs, "evidence queue directory"); err != nil {
+	if err := syncQueueAncestors(dir, "evidence queue directory"); err != nil {
 		return fmt.Errorf("evidence: %w", err)
 	}
 	return nil

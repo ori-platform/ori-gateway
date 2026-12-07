@@ -100,8 +100,8 @@ below is a real directory owned by the gateway's user, a mount root ending the
 climb before its parent. As there, a sync opens each directory read-only, so
 the gateway's user must be able to read, not only search, each directory the
 climb syncs. A sync that fails refuses the start (`evidence: sync evidence
-queue directory ancestor directory`, or `inspect …` when one changes during
-the start), so custody is never answered from a directory whose own entry a
+queue directory ancestor directory`, or `inspect …` when a directory on the
+path cannot be inspected), so custody is never answered from a directory whose own entry a
 power loss could drop. A directory created by a start refused there keeps its
 ownership marker, and the next start climbs again. Every store probe also
 syncs the directory holding the store's directory, unless the store's
@@ -1526,8 +1526,8 @@ link: put the state directory one level below it (for example
 /var/lib/ori-gateway/state`), so the directory is real, its parent is the
 service's own directory, and the link above it is followed. The gateway
 refuses to start when a directory on that path cannot be opened and synced
-(`sync gateway state directory ancestor directory`, or `inspect …` when one
-changes during the start), when the directory is a symlink, is readable or writable by
+(`sync gateway state directory ancestor directory`, or `inspect …` when a
+directory on the path cannot be inspected), when the directory is a symlink, is readable or writable by
 group or other users, is owned by another user, is not empty and not marked as
 the gateway's (`.ori-gateway-state-v1`), holds a corrupt mark, or cannot be
 written. A directory holding only the lock file and staged
