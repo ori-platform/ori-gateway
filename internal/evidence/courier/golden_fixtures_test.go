@@ -7,7 +7,9 @@ import (
 	"bytes"
 	"encoding/hex"
 	"encoding/json"
+	"reflect"
 	"testing"
+	"time"
 
 	canonicaljson "github.com/ori-platform/ori-canonicaljson"
 
@@ -59,6 +61,18 @@ func decodeGolden(t *testing.T, payload json.RawMessage) map[string]any {
 		t.Fatal(err)
 	}
 	delete(out, "auth")
+	return out
+}
+
+// decodeWhole decodes a message, auth included, with its numbers exact.
+func decodeWhole(t *testing.T, payload []byte) map[string]any {
+	t.Helper()
+	decoder := json.NewDecoder(bytes.NewReader(payload))
+	decoder.UseNumber()
+	var out map[string]any
+	if err := decoder.Decode(&out); err != nil {
+		t.Fatal(err)
+	}
 	return out
 }
 
@@ -133,12 +147,21 @@ func TestTheGoldenInboundFixtureIsReproducedByteForByte(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkGoldenSignature(t, ack, ackFields["device_id"].(string), secret, withoutAuth)
+	ackDevice := ackFields["device_id"].(string)
+	checkGoldenSignature(t, ack, ackDevice, secret, withoutAuth)
+	// The gateway's own verifier, as HandleAck runs it, accepts it.
+	verifier, err := mqttauth.NewVerifier(mqttauth.Config{SharedSecret: secret, Now: func() time.Time { return time.UnixMilli(ack.SignedAtMS) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := verifier.VerifyJSON(ack.Payload, ack.MessageType, ackDevice, ""); err != nil {
+		t.Fatalf("the golden acknowledgement does not verify: %v", err)
+	}
 }
 
 // TestTheGoldenQueuedAcknowledgementIsReproduced: the outbound queued
-// acknowledgement the gateway signs for the fixture's values carries the
-// fixture's signature over its canonical payload.
+// acknowledgement the gateway signs for the fixture's values is the
+// fixture's message, its signature over its canonical payload included.
 func TestTheGoldenQueuedAcknowledgementIsReproduced(t *testing.T) {
 	secret, cases := loadGolden(t, "gateway-api/vectors/outbound-evidence.json")
 	c, ok := cases["queued_acknowledgement"]
@@ -160,6 +183,11 @@ func TestTheGoldenQueuedAcknowledgementIsReproduced(t *testing.T) {
 	}
 	if published.Auth == nil || published.Auth.Signature != c.ExpectedSignature || published.Auth.SignedAtMS != c.SignedAtMS {
 		t.Fatalf("queued acknowledgement auth %+v, want signature %s", published.Auth, c.ExpectedSignature)
+	}
+	// The fixture fixes the message's value and signature, not its member
+	// order: the published acknowledgement is the fixture's JSON value.
+	if got, want := decodeWhole(t, encoded), decodeWhole(t, c.Payload); !reflect.DeepEqual(got, want) {
+		t.Fatalf("queued acknowledgement\n got %v\nwant %v", got, want)
 	}
 	withoutAuth, err := mqttauth.CanonicalJSONWithoutAuth(decodeGolden(t, encoded))
 	if err != nil {
