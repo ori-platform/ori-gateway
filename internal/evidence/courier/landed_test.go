@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -304,9 +305,7 @@ func (a *holdThenStopAuthority) RoundTrip(req *http.Request) (*http.Response, er
 			}
 		}
 		out := map[string]any{}
-		for k, v := range a.stopResponse {
-			out[k] = v
-		}
+		maps.Copy(out, a.stopResponse)
 		out["artifact_digest"] = digest
 		return reply(http.StatusConflict, out)
 	}

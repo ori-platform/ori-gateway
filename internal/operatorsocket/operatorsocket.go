@@ -476,9 +476,6 @@ var (
 	ErrUnverified = errors.New("operatorsocket: the gateway is unverified")
 )
 
-// readAnswer reads an answer as a request is read: the bytes before its LF.
-func readAnswer(r io.Reader) ([]byte, bool) { return ReadRequest(r) }
-
 // ResolveUID returns the user ID a client is told the gateway runs as: a
 // decimal number, or the name of a local account, resolved from the host's
 // own account file passwd alone, never a network directory. A name passwd

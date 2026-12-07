@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net"
 	"os"
@@ -90,11 +91,7 @@ func (l *Listener) accept() error {
 			}
 			return fmt.Errorf("operator socket: accept: %w", err)
 		}
-		l.conns.Add(1)
-		go func() {
-			defer l.conns.Done()
-			l.serve(conn)
-		}()
+		l.conns.Go(func() { l.serve(conn) })
 	}
 }
 
@@ -175,3 +172,6 @@ func Request(ctx context.Context, path string, serverUID uint32, request []byte)
 	}
 	return answer, nil
 }
+
+// readAnswer reads an answer as a request is read: the bytes before its LF.
+func readAnswer(r io.Reader) ([]byte, bool) { return ReadRequest(r) }

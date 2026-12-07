@@ -15,9 +15,16 @@ import (
 // operator socket.
 type Listener struct{}
 
+// The refusals on this platform. They are variables, as the Linux results
+// are, so a caller's check reads the same on every platform.
+var (
+	errListenNotLinux  = fmt.Errorf("%w: the operator socket is served on Linux only", ErrUnavailable)
+	errRequestNotLinux = fmt.Errorf("%w: the operator socket is served on Linux only", ErrUnverified)
+)
+
 // Listen binds nothing on this platform: ErrUnavailable.
 func Listen(string, *Server) (*Listener, error) {
-	return nil, fmt.Errorf("%w: the operator socket is served on Linux only", ErrUnavailable)
+	return nil, errListenNotLinux
 }
 
 // Serve returns at once.
@@ -28,5 +35,5 @@ func (*Listener) Close() error { return nil }
 
 // Request sends nothing on this platform: ErrUnverified.
 func Request(context.Context, string, uint32, []byte) ([]byte, error) {
-	return nil, fmt.Errorf("%w: the operator socket is served on Linux only", ErrUnverified)
+	return nil, errRequestNotLinux
 }
