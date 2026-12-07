@@ -57,6 +57,9 @@ type held struct {
 	// hold is the record's bounded hold, nil until the receiver first holds
 	// it back (alert-delivery-transport/v1 *Response*).
 	hold *holdState
+	// rejectingSeq, when not zero, is the rejected file a move cut short was
+	// writing: the record's file is then named rejectingName(digest, seq).
+	rejectingSeq int64
 }
 
 // holdState is a record's hold as its hold file records it: the wall-clock
@@ -65,6 +68,10 @@ type held struct {
 type holdState struct {
 	firstMS, lastMS int64
 	reason          string
+	// seen is the monotonic reading taken when lastMS was recorded or read,
+	// so that within a run real elapsed time counts even while the wall
+	// clock reads earlier than lastMS.
+	seen time.Time
 }
 
 // Store is the gateway's durable custody queue: each record's exact bytes in
@@ -82,6 +89,9 @@ type Store struct {
 
 	// syncDir syncs the queue directory; tests replace it.
 	syncDir func(string) error
+	// mono is the monotonic clock a hold's elapsed time also counts;
+	// tests replace it.
+	mono func() time.Time
 
 	mu        sync.Mutex
 	held      map[string]held
@@ -92,7 +102,6 @@ type Store struct {
 	rejAvailable atomic.Bool
 	counters     counters
 	rejIndex     map[string][]rejectedEntry
-	rejByDigest  map[string]string
 }
 
 // Open opens the queue directory under rule 2 of the state directory's start
@@ -120,10 +129,12 @@ func Open(dir string, maxRecordsPerDevice int, now func() time.Time) (*Store, er
 		_ = lock.Close()
 		return nil, err
 	}
-	s := &Store{dir: dir, maxRecord: maxRecordsPerDevice, now: now, lock: lock, syncDir: durable.SyncDirectory, rejDir: rejDir}
+	s := &Store{dir: dir, maxRecord: maxRecordsPerDevice, now: now, lock: lock, syncDir: durable.SyncDirectory, mono: time.Now, rejDir: rejDir}
 	s.mu.Lock()
-	s.available.Store(s.reloadLocked() == nil)
+	// The rejected store is read first: custody needs it to finish or undo
+	// a move cut short.
 	s.rejAvailable.Store(s.openRejectedLocked() == nil)
+	s.available.Store(s.reloadLocked() == nil)
 	s.mu.Unlock()
 	return s, nil
 }
@@ -154,6 +165,7 @@ func (s *Store) reloadLocked() error {
 	heldNow := map[string]held{}
 	perDevice := map[string]int{}
 	holds := []string{}
+	var returned []string
 	for _, entry := range entries {
 		name := entry.Name()
 		switch {
@@ -163,6 +175,29 @@ func (s *Store) reloadLocked() error {
 			if err := os.Remove(filepath.Join(s.dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
 				return errStore
 			}
+			continue
+		case strings.Contains(name, rejectingInfix):
+			digest, seq, ok := parseRejectingName(name)
+			if !ok {
+				return errStore
+			}
+			if !s.rejAvailable.Load() {
+				// Undecidable until the rejected store can be read.
+				return errStore
+			}
+			if s.rejectedHasLocked(digest, seq) {
+				// The move committed: the record has left custody.
+				if err := os.Remove(filepath.Join(s.dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+					return errStore
+				}
+				continue
+			}
+			// The move did not commit: the record returns to custody, and is
+			// read below under its own name.
+			if err := os.Rename(filepath.Join(s.dir, name), filepath.Join(s.dir, digest+recordSuffix)); err != nil {
+				return errStore
+			}
+			returned = append(returned, digest)
 			continue
 		case strings.HasSuffix(name, holdSuffix):
 			holds = append(holds, strings.TrimSuffix(name, holdSuffix))
@@ -187,6 +222,13 @@ func (s *Store) reloadLocked() error {
 		heldNow[digest] = held{device: device, committed: info.ModTime()}
 		perDevice[device]++
 	}
+	if len(returned) > 0 {
+		// Records returned to custody are read under their own names.
+		if err := s.syncDir(s.dir); err != nil {
+			return errStore
+		}
+		return s.reloadLocked()
+	}
 	for _, digest := range holds {
 		path := filepath.Join(s.dir, digest+holdSuffix)
 		h, ok := heldNow[digest]
@@ -204,6 +246,7 @@ func (s *Store) reloadLocked() error {
 		if h.hold, err = parseHold(body); err != nil {
 			return err
 		}
+		h.hold.seen = s.mono()
 		heldNow[digest] = h
 	}
 	// A record renamed into place whose directory was never synced, by a
@@ -396,8 +439,21 @@ func (s *Store) Entries() []Entry {
 }
 
 // Payload reads digest's record: its exact bytes, refused unless they are
-// still the bytes the digest names.
+// still the bytes the digest names. A move into the rejected store cut short
+// is finished or undone first.
 func (s *Store) Payload(digest string) ([]byte, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.resolveMoveLocked(digest); err != nil {
+		return nil, err
+	}
+	if _, ok := s.held[digest]; !ok {
+		return nil, errStore
+	}
+	return s.payloadLocked(digest)
+}
+
+func (s *Store) payloadLocked(digest string) ([]byte, error) {
 	payload, err := readAtMost(filepath.Join(s.dir, digest+recordSuffix), maxRecordBytes)
 	if err != nil {
 		return nil, errStore
@@ -425,7 +481,11 @@ func (s *Store) removeLocked(digest string) error {
 	if !ok {
 		return nil
 	}
-	if err := os.Remove(filepath.Join(s.dir, digest+recordSuffix)); err != nil && !errors.Is(err, os.ErrNotExist) {
+	file := digest + recordSuffix
+	if h.rejectingSeq != 0 {
+		file = rejectingName(digest, h.rejectingSeq)
+	}
+	if err := os.Remove(filepath.Join(s.dir, file)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		s.available.Store(false)
 		return errStore
 	}
@@ -466,9 +526,11 @@ func (s *Store) Hold(digest, reason string) (ended bool, err error) {
 		return false, nil
 	}
 	now := s.now().UnixMilli()
-	next := holdState{firstMS: now, lastMS: now, reason: reason}
+	next := holdState{firstMS: now, lastMS: now, reason: reason, seen: s.mono()}
 	if h.hold != nil {
-		next = holdState{firstMS: h.hold.firstMS, lastMS: max(h.hold.lastMS, now), reason: reason}
+		// The latest instant carries forward the time the hold has run, so
+		// a restart keeps it.
+		next = holdState{firstMS: h.hold.firstMS, lastMS: s.holdNowLocked(*h.hold), reason: reason, seen: s.mono()}
 	}
 	body := fmt.Appendf(nil, "%d %d %s\n", next.firstMS, next.lastMS, next.reason)
 	staged := filepath.Join(s.dir, stagedPrefix+digest+holdSuffix)
@@ -482,19 +544,23 @@ func (s *Store) Hold(digest, reason string) (ended bool, err error) {
 		s.available.Store(false)
 		return false, errStore
 	}
+	// Visible once renamed: the hold in memory is the hold on disk from
+	// here, whether or not the sync that makes it durable succeeds, so a
+	// failed sync never lets a later answer start it again.
+	h.hold = &next
+	s.held[digest] = h
 	if err := s.syncDir(s.dir); err != nil {
 		s.available.Store(false)
 		return false, errStore
 	}
-	h.hold = &next
-	s.held[digest] = h
-	return holdEnded(next, now), nil
+	return holdEnded(next, s.holdNowLocked(next)), nil
 }
 
 // HoldEnded reports whether digest's record is on a hold whose deadline has
 // passed, and its last held-back reason. Time is measured to the later of the
-// wall clock and the latest instant recorded, so a clock set back never
-// extends a hold, and time the gateway was down counts.
+// wall clock and the latest instant recorded plus the monotonic time since it
+// was recorded or read: within a run a clock set back never extends a hold,
+// and time the gateway was down counts by the wall clock.
 func (s *Store) HoldEnded(digest string) (ended bool, reason string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -502,9 +568,20 @@ func (s *Store) HoldEnded(digest string) (ended bool, reason string) {
 	if !ok || h.hold == nil {
 		return false, ""
 	}
-	return holdEnded(*h.hold, s.now().UnixMilli()), h.hold.reason
+	return holdEnded(*h.hold, s.holdNowLocked(*h.hold)), h.hold.reason
+}
+
+// holdNowLocked is the instant a hold's elapsed time is measured to: the
+// wall clock, or the latest instant recorded plus the monotonic time since,
+// whichever is later.
+func (s *Store) holdNowLocked(h holdState) int64 {
+	now := s.now().UnixMilli()
+	if !h.seen.IsZero() {
+		now = max(now, h.lastMS+max(s.mono().Sub(h.seen).Milliseconds(), 0))
+	}
+	return max(now, h.lastMS)
 }
 
 func holdEnded(h holdState, nowMS int64) bool {
-	return max(nowMS, h.lastMS)-h.firstMS >= holdBoundMS
+	return nowMS-h.firstMS >= holdBoundMS
 }

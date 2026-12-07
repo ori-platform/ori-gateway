@@ -318,10 +318,61 @@ func TestCapacityEvictsOnlyRejectedPayloadsAndCountsBoth(t *testing.T) {
 	}
 }
 
-// TestACommittedRejectionIsCountedOnceAcrossACrash: a rejected file committed
-// before its count, or an eviction counted before its removal, is counted
-// exactly once when the store is next read.
-func TestACommittedRejectionIsCountedOnceAcrossACrash(t *testing.T) {
+// TestAMoveCutShortIsFinishedOrUndoneOnce: a record crashed mid-move into
+// the rejected store leaves custody, counted once, when its rejected file
+// committed, and returns to custody, uncounted, when it did not.
+func TestAMoveCutShortIsFinishedOrUndoneOnce(t *testing.T) {
+	records := testRecords(t)
+	for _, committed := range []bool{true, false} {
+		dir := filepath.Join(t.TempDir(), "q")
+		clock := &fakeClock{t: time.UnixMilli(1787000000000)}
+		store, err := Open(dir, 8, clock.now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		device, _ := form(records[0])
+		if v, _ := store.Commit(device, records[0]); v != VerdictQueued {
+			t.Fatal(v)
+		}
+		_ = store.Close()
+		digest := strings.TrimPrefix(RecordDigest(records[0]), "sha256:")
+		// The crash: the record renamed for the move to file 1, and that file
+		// committed or not, with no count and no removal.
+		if err := os.Rename(filepath.Join(dir, digest+recordSuffix), filepath.Join(dir, rejectingName(digest, 1))); err != nil {
+			t.Fatal(err)
+		}
+		if committed {
+			body := append(rejectedHeader(device, "key_revoked", 422, clock.now().UnixMilli()), records[0]...)
+			if err := os.WriteFile(filepath.Join(dir, rejectedDirName, "1-"+digest+rejectedSuffix), body, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for range 2 {
+			store, err = Open(dir, 8, clock.now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := int64(0)
+			if committed {
+				want = 1
+			}
+			inCustody := len(store.Entries())
+			if got := store.Rejections(device).Rejected["key_revoked"]; got != want || inCustody != 1-int(want) || !store.Available() {
+				t.Fatalf("committed=%v: count %d, %d in custody, available %v", committed, got, inCustody, store.Available())
+			}
+			_ = store.Close()
+		}
+		leftovers, _ := filepath.Glob(filepath.Join(dir, "*"+rejectingInfix+"*"))
+		if len(leftovers) != 0 {
+			t.Fatalf("a moving file remains: %v", leftovers)
+		}
+	}
+}
+
+// TestBytesRejectedAgainAreANewRejection: bytes committed again after their
+// record was rejected are a new record, and their rejection is counted and
+// recorded under its own reason, the first copy kept.
+func TestBytesRejectedAgainAreANewRejection(t *testing.T) {
 	records := testRecords(t)
 	dir := filepath.Join(t.TempDir(), "q")
 	clock := &fakeClock{t: time.UnixMilli(1787000000000)}
@@ -329,53 +380,75 @@ func TestACommittedRejectionIsCountedOnceAcrossACrash(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer store.Close()
 	device, _ := form(records[0])
-	if v, _ := store.Commit(device, records[0]); v != VerdictQueued {
-		t.Fatal(v)
-	}
 	digest := strings.TrimPrefix(RecordDigest(records[0]), "sha256:")
-	// Crash after the rejected file's commit: no count, record in custody.
-	name := "1-" + digest + rejectedSuffix
-	body := append(rejectedHeader(device, "key_revoked", 422, clock.now().UnixMilli()), records[0]...)
-	if err := os.WriteFile(filepath.Join(dir, rejectedDirName, name), body, 0o600); err != nil {
+	for _, reason := range []string{"signature_invalid", "key_revoked"} {
+		if v, _ := store.Commit(device, records[0]); v != VerdictQueued {
+			t.Fatalf("commit before %s: %s", reason, v)
+		}
+		if err := store.Reject(digest, reason, 422); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := store.Rejections(device)
+	files, _ := filepath.Glob(filepath.Join(dir, rejectedDirName, "*"+rejectedSuffix))
+	if got.Rejected["signature_invalid"] != 1 || got.Rejected["key_revoked"] != 1 || len(files) != 2 || len(store.Entries()) != 0 {
+		t.Fatalf("rejections %+v, %d files, %d in custody", got, len(files), len(store.Entries()))
+	}
+}
+
+// TestACountedEvictionIsNeverCountedTwice: an eviction counted, whose file
+// was not removed before a crash, is removed uncounted when the store is next
+// read.
+func TestACountedEvictionIsNeverCountedTwice(t *testing.T) {
+	records := testRecords(t)
+	dir := filepath.Join(t.TempDir(), "q")
+	clock := &fakeClock{t: time.UnixMilli(1787000000000)}
+	store, err := Open(dir, 1, clock.now)
+	if err != nil {
 		t.Fatal(err)
 	}
+	device, _ := form(records[0])
+	var same [][]byte
+	for _, r := range records {
+		if d, _ := form(r); d == device {
+			same = append(same, r)
+		}
+	}
+	if len(same) < 2 {
+		t.Skip("the corpus has one record for the device")
+	}
+	reject := func(r []byte) error {
+		if v, _ := store.Commit(device, r); v != VerdictQueued {
+			t.Fatal(v)
+		}
+		return store.Reject(strings.TrimPrefix(RecordDigest(r), "sha256:"), "malformed", 400)
+	}
+	if err := reject(same[0]); err != nil {
+		t.Fatal(err)
+	}
+	// The crash: the eviction's count is written, its removal never is.
+	removeRejected = func(string) error { return os.ErrPermission }
+	t.Cleanup(func() { removeRejected = os.Remove })
+	if err := reject(same[1]); err == nil {
+		t.Fatal("a failed eviction did not fail the rejection")
+	}
+	if len(store.Entries()) != 1 {
+		t.Fatal("a record left custody though its share could not be made")
+	}
+	removeRejected = os.Remove
 	_ = store.Close()
 	for range 2 {
-		store, err = Open(dir, 8, clock.now)
+		store, err = Open(dir, 1, clock.now)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := store.Rejections(device); got.Rejected["key_revoked"] != 1 {
-			t.Fatalf("count %+v", got)
-		}
-		// The rejection completes by leaving custody, uncounted again.
-		if err := store.Reject(digest, "key_revoked", 422); err != nil {
-			t.Fatal(err)
-		}
-		if len(store.Entries()) != 0 || store.Rejections(device).Rejected["key_revoked"] != 1 {
-			t.Fatalf("after completing: %+v", store.Rejections(device))
+		files, _ := filepath.Glob(filepath.Join(dir, rejectedDirName, "*"+rejectedSuffix))
+		if got := store.Rejections(device); len(files) != 0 || got.Evicted["malformed"] != 1 || got.Rejected["malformed"] != 1 {
+			t.Fatalf("after the crash: %d files, %+v", len(files), got)
 		}
 		_ = store.Close()
-	}
-	// Crash after an eviction's count, before its removal.
-	store, _ = Open(dir, 8, clock.now)
-	store.mu.Lock()
-	e := store.rejIndex[device][0]
-	next := store.counters
-	next.Evicting = e.name
-	next.Evicted = cloneCounts(store.counters.Evicted)
-	bump(next.Evicted, device, e.reason)
-	if err := store.writeCounters(next); err != nil {
-		t.Fatal(err)
-	}
-	store.mu.Unlock()
-	_ = store.Close()
-	store, _ = Open(dir, 8, clock.now)
-	defer store.Close()
-	files, _ := filepath.Glob(filepath.Join(dir, rejectedDirName, "*"+rejectedSuffix))
-	if got := store.Rejections(device); len(files) != 0 || got.Evicted["key_revoked"] != 1 || got.Rejected["key_revoked"] != 1 {
-		t.Fatalf("after eviction crash: %d files, %+v", len(files), got)
 	}
 }
 
@@ -486,5 +559,206 @@ func TestTheBackOffDoublesToItsCeiling(t *testing.T) {
 	h.fwd.backoff("r", backoffCeiling, 10*time.Hour)
 	if got := h.fwd.pending["r"].next.Sub(h.clock.now()); got != longBackoffCeiling {
 		t.Fatalf("retry-after bound %v", got)
+	}
+}
+
+// TestAClockSetBackNeverStallsAHold: within a run, a wall clock set back
+// before the latest recorded instant does not stop the hold's time, which
+// counts on the monotonic clock; that time is carried across a restart in the
+// latest instant written at each answer.
+func TestAClockSetBackNeverStallsAHold(t *testing.T) {
+	records := testRecords(t)
+	h := newForwardHarness(t, 8, func(w http.ResponseWriter, _ *http.Request, digest string) {
+		answerJSON(w, 202, "retry_later", "key_not_enrolled", digest)
+	})
+	mono := &fakeClock{t: time.Unix(0, 0)}
+	h.store.mono = mono.now
+	start := h.clock.now()
+	e := h.commit(t, "", records[0])
+	h.fwd.forward(context.Background(), e)
+	// Three real days pass, the wall clock with them; an answer records it.
+	mono.set(mono.now().Add(3 * 24 * time.Hour))
+	h.clock.set(start.Add(3 * 24 * time.Hour))
+	h.fwd.forward(context.Background(), e)
+	// The wall clock is set back two days; four more real days pass.
+	h.clock.set(start.Add(24 * time.Hour))
+	mono.set(mono.now().Add(4*24*time.Hour - time.Millisecond))
+	if ended, _ := h.store.HoldEnded(e.Digest); ended {
+		t.Fatal("ended before seven real days")
+	}
+	mono.set(mono.now().Add(time.Millisecond))
+	if ended, _ := h.store.HoldEnded(e.Digest); !ended {
+		t.Fatal("a clock set back stalled the hold")
+	}
+	// An answer now records the instant the hold has reached, so a restart
+	// does not lose it, though the wall clock still reads day 1.
+	ended, err := h.store.Hold(e.Digest, "not_owned")
+	if err != nil || !ended {
+		t.Fatalf("hold %v %v", ended, err)
+	}
+	if err := h.store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	again, err := Open(h.dir, 8, h.clock.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer again.Close()
+	if ended, _ := again.HoldEnded(e.Digest); !ended {
+		t.Fatal("a restart lost the time the hold had run")
+	}
+}
+
+// TestARejectionThatCannotCommitLeavesTheRecordInCustody: when the
+// rejected copy cannot be written, the record stays in custody, readable and
+// uncounted; when it is written but its directory cannot be synced, the
+// record stays until the rejected store is read again, which then finishes
+// the move, counted once.
+func TestARejectionThatCannotCommitLeavesTheRecordInCustody(t *testing.T) {
+	records := testRecords(t)
+	device, _ := form(records[0])
+	digest := strings.TrimPrefix(RecordDigest(records[0]), "sha256:")
+
+	t.Run("write fails", func(t *testing.T) {
+		store := openStore(t, filepath.Join(t.TempDir(), "q"), 8)
+		if v, _ := store.Commit(device, records[0]); v != VerdictQueued {
+			t.Fatal(v)
+		}
+		if err := os.Chmod(store.rejDir, 0o500); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(store.rejDir, 0o700) })
+		if err := store.Reject(digest, "malformed", 400); err == nil {
+			t.Fatal("a rejection that could not be written succeeded")
+		}
+		if _, err := store.Payload(digest); err != nil || len(store.Entries()) != 1 {
+			t.Fatalf("the record left custody: %v", err)
+		}
+		if got := store.Rejections(device).Rejected["malformed"]; got != 0 {
+			t.Fatalf("counted %d", got)
+		}
+	})
+
+	t.Run("sync fails", func(t *testing.T) {
+		store := openStore(t, filepath.Join(t.TempDir(), "q"), 8)
+		if v, _ := store.Commit(device, records[0]); v != VerdictQueued {
+			t.Fatal(v)
+		}
+		sync := store.syncDir
+		store.syncDir = func(dir string) error {
+			if dir == store.rejDir {
+				return os.ErrPermission
+			}
+			return sync(dir)
+		}
+		if err := store.Reject(digest, "malformed", 400); err == nil {
+			t.Fatal("a rejection whose copy is not durable succeeded")
+		}
+		if len(store.Entries()) != 1 {
+			t.Fatal("the record left custody before its copy was durable")
+		}
+		store.syncDir = sync
+		if _, err := store.Payload(digest); err == nil {
+			t.Fatal("the record was read though its move had committed")
+		}
+		if got := store.Rejections(device).Rejected["malformed"]; got != 1 || len(store.Entries()) != 0 {
+			t.Fatalf("after the store was read again: count %d, %d in custody", got, len(store.Entries()))
+		}
+	})
+}
+
+// TestAnExchangeEndsAtItsDeadline: a receiver that never answers keeps the
+// record, and the exchange ends at the deadline.
+func TestAnExchangeEndsAtItsDeadline(t *testing.T) {
+	records := testRecords(t)
+	h := newForwardHarness(t, 8, func(_ http.ResponseWriter, r *http.Request, _ string) {
+		<-r.Context().Done()
+	})
+	h.fwd.deadline = 100 * time.Millisecond
+	e := h.commit(t, "", records[0])
+	begun := time.Now()
+	h.fwd.forward(context.Background(), e)
+	if took := time.Since(begun); took > 5*time.Second {
+		t.Fatalf("the exchange took %v", took)
+	}
+	if len(h.store.Entries()) != 1 || h.fwd.pending[e.Digest] == nil {
+		t.Fatal("a timed-out exchange did not keep the record and back off")
+	}
+}
+
+// TestARetireThatFailsIsSentAgainLater: a stored answer whose retirement
+// cannot be made durable backs off, and the record is sent again.
+func TestARetireThatFailsIsSentAgainLater(t *testing.T) {
+	records := testRecords(t)
+	h := newForwardHarness(t, 8, func(w http.ResponseWriter, _ *http.Request, digest string) {
+		answerJSON(w, 200, "stored", "", digest)
+	})
+	e := h.commit(t, "", records[0])
+	h.store.syncDir = func(string) error { return os.ErrPermission }
+	h.fwd.forward(context.Background(), e)
+	if a := h.fwd.pending[e.Digest]; a == nil || !a.next.After(h.clock.now()) {
+		t.Fatal("a failed retirement scheduled no back-off")
+	}
+}
+
+// TestAnUnreadableHoldLeavesTheStoreUnavailable: a hold file that does not
+// read as a hold is never guessed at.
+func TestAnUnreadableHoldLeavesTheStoreUnavailable(t *testing.T) {
+	records := testRecords(t)
+	dir := filepath.Join(t.TempDir(), "q")
+	store := openStore(t, dir, 8)
+	device, _ := form(records[0])
+	if v, _ := store.Commit(device, records[0]); v != VerdictQueued {
+		t.Fatal(v)
+	}
+	_ = store.Close()
+	digest := strings.TrimPrefix(RecordDigest(records[0]), "sha256:")
+	for _, body := range []string{"", "1 2\n", "2 1 not_owned\n", "1 2 malformed\n", "1 2 not_owned", "x 2 not_owned\n"} {
+		if err := os.WriteFile(filepath.Join(dir, digest+holdSuffix), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		again, err := Open(dir, 8, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if again.Available() {
+			t.Errorf("hold %q read as a hold", body)
+		}
+		_ = again.Close()
+	}
+}
+
+// TestACountersFileNamingAnotherFileIsRefused: the counters file never
+// names a path outside the rejected store, and is refused when it does.
+func TestACountersFileNamingAnotherFileIsRefused(t *testing.T) {
+	records := testRecords(t)
+	dir := filepath.Join(t.TempDir(), "q")
+	store := openStore(t, dir, 8)
+	device, _ := form(records[0])
+	if v, _ := store.Commit(device, records[0]); v != VerdictQueued {
+		t.Fatal(v)
+	}
+	_ = store.Close()
+	digest := strings.TrimPrefix(RecordDigest(records[0]), "sha256:")
+	for _, body := range []string{
+		`{"seq":0,"rejected":{},"evicted":{},"evicting":"../` + digest + `.record"}`,
+		`{"seq":0,"rejected":{"d":{"malformed":-1}},"evicted":{},"evicting":""}`,
+		`{"seq":0,"rejected":{"d":{"other":1}},"evicted":{},"evicting":""}`,
+		`{"seq":0,"rejected":{},"evicted":{},"evicting":"","extra":1}`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, rejectedDirName, countersName), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		again, err := Open(dir, 8, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if again.Rejections(device).StoreState != StateUnavailable {
+			t.Errorf("counters %s accepted", body)
+		}
+		_ = again.Close()
+		if _, err := os.Stat(filepath.Join(dir, digest+recordSuffix)); err != nil {
+			t.Fatalf("a custody record was removed: %v", err)
+		}
 	}
 }

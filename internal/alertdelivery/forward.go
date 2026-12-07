@@ -64,6 +64,8 @@ type Forwarder struct {
 	store    *Store
 	client   *http.Client
 	now      func() time.Time
+	// deadline bounds one exchange; tests shorten it.
+	deadline time.Duration
 
 	mu       sync.Mutex
 	pending  map[string]*attempt
@@ -113,7 +115,7 @@ func NewForwarder(opts ForwarderOptions) (*Forwarder, error) {
 	}
 	return &Forwarder{
 		url: origin + ForwardPath, clientID: opts.ClientID, keyID: keyID, secret: opts.Secret,
-		store: opts.Store, client: &clientCopy, now: now,
+		store: opts.Store, client: &clientCopy, now: now, deadline: ForwardDeadline,
 		pending: map[string]*attempt{}, inFlight: map[string]bool{}, unauth: map[string]int64{},
 	}, nil
 }
@@ -183,7 +185,11 @@ func (f *Forwarder) dispatch(ctx context.Context, wg *sync.WaitGroup) {
 			continue
 		}
 		if a := f.pending[e.Digest]; a != nil && now.Before(a.next) {
-			continue
+			// A hold ends at its deadline, not at the next send its
+			// back-off allows.
+			if ended, _ := f.store.HoldEnded(e.Digest); !ended {
+				continue
+			}
 		}
 		f.inFlight[e.Digest] = true
 		wg.Add(1)
@@ -260,7 +266,7 @@ func (f *Forwarder) forward(ctx context.Context, e Entry) {
 // MaxForwardResponseBytes of the answer, all inside ForwardDeadline. An
 // answer longer than that is no answer.
 func (f *Forwarder) exchange(ctx context.Context, payload []byte) (int, http.Header, []byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, ForwardDeadline)
+	ctx, cancel := context.WithTimeout(ctx, f.deadline)
 	defer cancel()
 	nonce, err := ForwardNonce()
 	if err != nil {

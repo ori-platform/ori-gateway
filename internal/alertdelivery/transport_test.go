@@ -277,3 +277,43 @@ func TestSignForwardRefusesOutOfRangeInputs(t *testing.T) {
 		t.Fatalf("nonce %q %v", got, err)
 	}
 }
+
+// TestAResponseMemberOfTheWrongTypeRetiresNothing: a member is judged by its
+// JSON type before its value. A v that is not the integer 1, or a null or
+// non-string outcome, reason or digest, does not parse, and neither form
+// is satisfied without each of its members.
+func TestAResponseMemberOfTheWrongTypeRetiresNothing(t *testing.T) {
+	d := RecordDigest([]byte("r"))
+	authenticated := func(v, outcome, reason, digest string) []byte {
+		return []byte(`{"outcome":` + outcome + `,"reason":` + reason + `,"record_digest":` + digest + `,"v":` + v + `}`)
+	}
+	q := func(s string) string { return `"` + s + `"` }
+	for name, tc := range map[string]struct {
+		status int
+		body   []byte
+		class  ForwardClass
+	}{
+		"v string":               {200, authenticated(`"1"`, q("stored"), q(""), q(d)), ClassUnparsable},
+		"v fraction":             {200, authenticated(`1.0`, q("stored"), q(""), q(d)), ClassUnparsable},
+		"v exponent":             {200, authenticated(`1e0`, q("stored"), q(""), q(d)), ClassUnparsable},
+		"v scaled exponent":      {200, authenticated(`10e-1`, q("stored"), q(""), q(d)), ClassUnparsable},
+		"v null":                 {200, authenticated(`null`, q("stored"), q(""), q(d)), ClassUnparsable},
+		"reason null":            {200, authenticated(`1`, q("stored"), `null`, q(d)), ClassUnparsable},
+		"outcome null":           {200, authenticated(`1`, `null`, q(""), q(d)), ClassUnparsable},
+		"digest null":            {200, authenticated(`1`, q("stored"), q(""), `null`), ClassUnparsable},
+		"reason number":          {200, authenticated(`1`, q("stored"), `0`, q(d)), ClassUnparsable},
+		"reject with v string":   {422, authenticated(`"1"`, q("refused"), q("key_revoked"), q(d)), ClassUnparsable},
+		"unauthenticated, null":  {401, []byte(`{"outcome":"refused","reason":null,"v":1}`), ClassUnparsable},
+		"unauthenticated digest": {400, []byte(`{"outcome":"refused","record_digest":"` + d + `","v":1}`), ClassUnparsable},
+		"the stored row":         {200, authenticated(`1`, q("stored"), q(""), q(d)), ClassHeld},
+		"the unauthenticated":    {401, []byte(`{"outcome":"refused","reason":"","v":1}`), ClassUnauthenticated},
+	} {
+		got := ClassifyForwardResponse(tc.status, tc.body, d)
+		if got.Class != tc.class {
+			t.Errorf("%s: %+v, want %s", name, got, tc.class)
+		}
+		if tc.class != ClassHeld && got.Action != ForwardKeep {
+			t.Errorf("%s: action %s", name, got.Action)
+		}
+	}
+}

@@ -196,6 +196,12 @@ var (
 	digestForm = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 )
 
+// jsonString decodes raw into out only when raw is a JSON string: a null,
+// which json.Unmarshal would leave out unchanged, is no string.
+func jsonString(raw json.RawMessage, out *string) bool {
+	return len(raw) > 0 && raw[0] == '"' && json.Unmarshal(raw, out) == nil
+}
+
 // forwardRows pairs each authenticated status with its outcome and the
 // reasons that row names, under alert-delivery-transport/v1 *Response*.
 var forwardRows = map[int]map[string]map[string]ForwardClass{
@@ -232,8 +238,9 @@ func ClassifyForwardResponse(status int, body []byte, requestDigest string) Forw
 		return keep(ClassUnparsable, "", "")
 	}
 	// 1. Does not parse: one of the two forms, by its members, v, outcome
-	// and record_digest's form.
-	var v, outcome, reason, digest string
+	// and record_digest's form. Each member is judged by its JSON type
+	// first: v is the integer 1, and the others are strings, never null.
+	var outcome, reason, digest string
 	authenticated := len(members) == 4
 	if len(members) != 3 && len(members) != 4 {
 		return keep(ClassUnparsable, "", "")
@@ -241,31 +248,32 @@ func ClassifyForwardResponse(status int, body []byte, requestDigest string) Forw
 	for name, raw := range members {
 		switch name {
 		case "v":
-			var n json.Number
-			if json.Unmarshal(raw, &n) != nil {
+			if string(raw) != "1" {
 				return keep(ClassUnparsable, "", "")
 			}
-			if f, err := n.Float64(); err != nil || f != 1 {
-				return keep(ClassUnparsable, "", "")
-			}
-			v = "1"
 		case "outcome":
-			if json.Unmarshal(raw, &outcome) != nil || !forwardOutcomes[outcome] {
+			if !jsonString(raw, &outcome) || !forwardOutcomes[outcome] {
 				return keep(ClassUnparsable, "", "")
 			}
 		case "reason":
-			if json.Unmarshal(raw, &reason) != nil {
+			if !jsonString(raw, &reason) {
 				return keep(ClassUnparsable, "", "")
 			}
 		case "record_digest":
-			if json.Unmarshal(raw, &digest) != nil || !digestForm.MatchString(digest) {
+			if !jsonString(raw, &digest) || !digestForm.MatchString(digest) {
 				return keep(ClassUnparsable, "", "")
 			}
 		default:
 			return keep(ClassUnparsable, "", "")
 		}
 	}
-	if v == "" || outcome == "" || (authenticated && digest == "") {
+	// Every member of its form is present: the authenticated form's four,
+	// or the unauthenticated form's v, outcome and reason.
+	_, hasV := members["v"]
+	_, hasOutcome := members["outcome"]
+	_, hasReason := members["reason"]
+	_, hasDigest := members["record_digest"]
+	if !hasV || !hasOutcome || !hasReason || authenticated != hasDigest {
 		return keep(ClassUnparsable, "", "")
 	}
 	// The unauthenticated form is a refusal at checks 1 to 5: refused, with

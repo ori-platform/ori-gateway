@@ -58,6 +58,9 @@ var rejectReasons = func() map[string]bool {
 	return out
 }()
 
+// removeRejected removes a rejected payload's file; tests replace it.
+var removeRejected = os.Remove
+
 // counters is the counters file. Seq is the sequence of the last rejection
 // counted: a rejected file numbered past it was committed but not yet
 // counted, and is counted when the store is next read. Evicting names a
@@ -136,7 +139,9 @@ func (s *Store) openRejectedLocked() error {
 	case err != nil:
 		return errStore
 	default:
-		if json.Unmarshal(raw, &c) != nil || c.Seq < 0 || c.Rejected == nil || c.Evicted == nil {
+		decoder := json.NewDecoder(bytes.NewReader(raw))
+		decoder.DisallowUnknownFields()
+		if decoder.Decode(&c) != nil || decoder.More() || !validCounters(c) {
 			return errStore
 		}
 	}
@@ -152,7 +157,6 @@ func (s *Store) openRejectedLocked() error {
 		return errStore
 	}
 	index := map[string][]rejectedEntry{}
-	byDigest := map[string]string{}
 	var uncounted []rejectedEntry
 	for _, entry := range entries {
 		name := entry.Name()
@@ -176,7 +180,6 @@ func (s *Store) openRejectedLocked() error {
 		}
 		e := rejectedEntry{name: name, seq: seq, digest: digest, device: device, reason: reason, rejectedMS: at}
 		index[device] = append(index[device], e)
-		byDigest[digest] = name
 		if seq > c.Seq {
 			uncounted = append(uncounted, e)
 		}
@@ -197,8 +200,36 @@ func (s *Store) openRejectedLocked() error {
 			return err
 		}
 	}
-	s.counters, s.rejIndex, s.rejByDigest = c, index, byDigest
+	s.counters, s.rejIndex = c, index
 	return nil
+}
+
+// validCounters accepts counters as this store writes them: a sequence and
+// counts that are not negative, reasons of the closed set, and an eviction in
+// progress naming only a rejected payload's file, so nothing read from the
+// file reaches a path outside the rejected store.
+func validCounters(c counters) bool {
+	if c.Seq < 0 || c.Rejected == nil || c.Evicted == nil {
+		return false
+	}
+	if c.Evicting != "" {
+		if _, _, ok := parseRejectedName(c.Evicting); !ok {
+			return false
+		}
+	}
+	for _, m := range []map[string]map[string]int64{c.Rejected, c.Evicted} {
+		for device, reasons := range m {
+			if device == "" {
+				return false
+			}
+			for reason, n := range reasons {
+				if !rejectReasons[reason] || n < 0 {
+					return false
+				}
+			}
+		}
+	}
+	return true
 }
 
 func bump(m map[string]map[string]int64, device, reason string) {
@@ -247,15 +278,21 @@ func (s *Store) rejectedReadyLocked() bool {
 
 // Reject moves digest's record from custody to the rejected store under
 // reason, with the answer's status (0 when its hold ended) and the time. The
-// rejected file is committed first; the record then leaves custody. A record
-// whose rejected file is already committed only leaves custody, uncounted
-// again. While either store fails the record stays in custody.
+// custody record is first renamed to name the rejected file it will become;
+// that file is then committed; only then does the record leave custody. A
+// move cut short is finished when its rejected file is durable, and undone,
+// the record back in custody, when it is not. Bytes committed again after
+// their record was rejected are a new record, and their rejection a new one.
+// While either store fails the record stays in custody.
 func (s *Store) Reject(digest, reason string, status int) error {
 	if !rejectReasons[reason] {
 		return fmt.Errorf("alertdelivery: %q is no rejection reason", reason)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := s.resolveMoveLocked(digest); err != nil {
+		return err
+	}
 	h, ok := s.held[digest]
 	if !ok {
 		return nil
@@ -263,10 +300,7 @@ func (s *Store) Reject(digest, reason string, status int) error {
 	if !s.rejectedReadyLocked() {
 		return errStore
 	}
-	if _, done := s.rejByDigest[digest]; done {
-		return s.removeLocked(digest)
-	}
-	payload, err := s.Payload(digest)
+	payload, err := s.payloadLocked(digest)
 	if err != nil {
 		s.available.Store(false)
 		return err
@@ -279,21 +313,34 @@ func (s *Store) Reject(digest, reason string, status int) error {
 	now := s.now().UnixMilli()
 	seq := s.counters.Seq + 1
 	name := strconv.FormatInt(seq, 10) + "-" + digest + rejectedSuffix
+	moving := rejectingName(digest, seq)
+	if err := os.Rename(filepath.Join(s.dir, digest+recordSuffix), filepath.Join(s.dir, moving)); err != nil {
+		s.available.Store(false)
+		return errStore
+	}
+	h.rejectingSeq = seq
+	s.held[digest] = h
+	if err := s.syncDir(s.dir); err != nil {
+		s.available.Store(false)
+		return errStore
+	}
 	body := append(rejectedHeader(h.device, reason, status, now), payload...)
 	staged := filepath.Join(s.rejDir, stagedPrefix+name)
 	if err := writeSynced(staged, body); err != nil {
 		_ = os.Remove(staged)
 		s.rejAvailable.Store(false)
+		_ = s.undoMoveLocked(digest)
 		return errStore
 	}
 	if err := os.Rename(staged, filepath.Join(s.rejDir, name)); err != nil {
 		_ = os.Remove(staged)
 		s.rejAvailable.Store(false)
+		_ = s.undoMoveLocked(digest)
 		return errStore
 	}
 	if err := s.syncDir(s.rejDir); err != nil {
-		// The file may be durable: read the store again before the next
-		// rejection, which counts it if so.
+		// Visible but perhaps not durable: the record stays, mid-move, until
+		// the rejected store is read again and finishes or undoes it.
 		s.rejAvailable.Store(false)
 		return errStore
 	}
@@ -302,7 +349,6 @@ func (s *Store) Reject(digest, reason string, status int) error {
 	s.rejIndex[h.device] = append(s.rejIndex[h.device], rejectedEntry{
 		name: name, seq: seq, digest: digest, device: h.device, reason: reason, rejectedMS: now,
 	})
-	s.rejByDigest[digest] = name
 	next := s.counters
 	next.Seq, next.Evicting = seq, ""
 	next.Rejected = cloneCounts(s.counters.Rejected)
@@ -313,6 +359,77 @@ func (s *Store) Reject(digest, reason string, status int) error {
 		s.counters = next
 	}
 	return s.removeLocked(digest)
+}
+
+// rejectingName is the name a custody record takes while it moves into the
+// rejected store as the file numbered seq.
+func rejectingName(digest string, seq int64) string {
+	return digest + rejectingInfix + strconv.FormatInt(seq, 10)
+}
+
+// rejectingInfix joins a record's digest and the rejected file's sequence
+// in the name of a record moving to the rejected store.
+const rejectingInfix = ".rejecting-"
+
+func parseRejectingName(name string) (digest string, seq int64, ok bool) {
+	digest, seqText, found := strings.Cut(name, rejectingInfix)
+	if !found || len(digest) != 64 || strings.Trim(digest, "0123456789abcdef") != "" {
+		return "", 0, false
+	}
+	seq, err := strconv.ParseInt(seqText, 10, 64)
+	if err != nil || seq < 1 || strconv.FormatInt(seq, 10) != seqText {
+		return "", 0, false
+	}
+	return digest, seq, true
+}
+
+// rejectedHasLocked reports whether the rejected store holds the file
+// numbered seq for digest.
+func (s *Store) rejectedHasLocked(digest string, seq int64) bool {
+	name := strconv.FormatInt(seq, 10) + "-" + digest + rejectedSuffix
+	for _, list := range s.rejIndex {
+		for _, e := range list {
+			if e.name == name {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// resolveMoveLocked finishes or undoes digest's move into the rejected
+// store, if one was cut short: finished when the rejected store, read again
+// so that what it lists is durable, holds the move's file; undone otherwise.
+// It needs the rejected store readable to decide.
+func (s *Store) resolveMoveLocked(digest string) error {
+	h, ok := s.held[digest]
+	if !ok || h.rejectingSeq == 0 {
+		return nil
+	}
+	s.rejAvailable.Store(false)
+	if !s.rejectedReadyLocked() {
+		return errStore
+	}
+	if s.rejectedHasLocked(digest, h.rejectingSeq) {
+		return s.removeLocked(digest)
+	}
+	return s.undoMoveLocked(digest)
+}
+
+// undoMoveLocked returns a moving record to custody under its own name.
+func (s *Store) undoMoveLocked(digest string) error {
+	h := s.held[digest]
+	if err := os.Rename(filepath.Join(s.dir, rejectingName(digest, h.rejectingSeq)), filepath.Join(s.dir, digest+recordSuffix)); err != nil {
+		s.available.Store(false)
+		return errStore
+	}
+	h.rejectingSeq = 0
+	s.held[digest] = h
+	if err := s.syncDir(s.dir); err != nil {
+		s.available.Store(false)
+		return errStore
+	}
+	return nil
 }
 
 // evictLocked removes a rejected payload: for capacity, counted first in
@@ -330,7 +447,7 @@ func (s *Store) evictLocked(e rejectedEntry, capacity bool) error {
 		}
 		s.counters = next
 	}
-	if err := os.Remove(filepath.Join(s.rejDir, e.name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := removeRejected(filepath.Join(s.rejDir, e.name)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		s.rejAvailable.Store(false)
 		return errStore
 	}
@@ -344,9 +461,6 @@ func (s *Store) evictLocked(e rejectedEntry, capacity bool) error {
 			s.rejIndex[e.device] = append(list[:i:i], list[i+1:]...)
 			break
 		}
-	}
-	if s.rejByDigest[e.digest] == e.name {
-		delete(s.rejByDigest, e.digest)
 	}
 	return nil
 }
