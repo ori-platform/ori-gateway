@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/ori-platform/ori-gateway/internal/evidence/faults"
 )
 
 // stubQueueAncestors replaces the climb for one test; it is never parallel.
@@ -90,5 +92,34 @@ func TestAQueueOpensUnderTheRealClimb(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+// TestAProbeOfAMountedQueueDirectoryDoesNotSyncItsParent: a queue directory
+// that is a mount root has no entry in its parent, so, as in the open's
+// climb, the probe leaves the parent alone and still clears store_unavailable;
+// a mount check that fails is a failed probe.
+func TestAProbeOfAMountedQueueDirectoryDoesNotSyncItsParent(t *testing.T) {
+	q, opts := landedQueue(t, QueueOptions{})
+	parent := filepath.Dir(opts.Directory)
+	saved := queueMountRoot
+	t.Cleanup(func() { queueMountRoot = saved })
+	q.syncDirectory = func(dir string) error {
+		if dir == parent {
+			return errSyncFails
+		}
+		return nil
+	}
+	queueMountRoot = func(level, above string) (bool, error) {
+		return level == opts.Directory && above == parent, nil
+	}
+	opts.Faults.Note(faults.StoreUnavailable, opts.FaultSource, errSyncFails)
+	if err := q.Probe(); err != nil || opts.Faults.Holds(faults.StoreUnavailable, opts.FaultSource) {
+		t.Fatalf("a mounted queue directory's probe: %v", err)
+	}
+	errMountCheck := errors.New("the mount check fails")
+	queueMountRoot = func(string, string) (bool, error) { return false, errMountCheck }
+	if err := q.Probe(); !errors.Is(err, errMountCheck) || !opts.Faults.Holds(faults.StoreUnavailable, opts.FaultSource) {
+		t.Fatalf("a failed mount check: %v", err)
 	}
 }

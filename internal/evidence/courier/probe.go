@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"github.com/ori-platform/ori-gateway/internal/evidence/durable"
 	"github.com/ori-platform/ori-gateway/internal/evidence/faults"
+	"github.com/ori-platform/ori-gateway/internal/gatewaystate"
 	"io"
 	"os"
 	"path/filepath"
@@ -68,13 +69,20 @@ func (q *DurableQueue) Probe() error {
 
 // syncParent syncs the directory holding the queue directory, so the queue
 // directory's own entry, created at some open, is durable before a probe
-// clears store_unavailable.
+// clears store_unavailable. A queue directory that is a mount root has no
+// entry there, so, as in the open's climb, its parent is not synced.
 func (q *DurableQueue) syncParent() error {
 	sync := durable.SyncDirectory
 	if q.syncDirectory != nil {
 		sync = q.syncDirectory
 	}
-	if err := sync(filepath.Dir(q.dir)); err != nil {
+	parent := filepath.Dir(q.dir)
+	if mounted, err := queueMountRoot(q.dir, parent); err != nil {
+		return fmt.Errorf("evidence: probe inspect parent: %w", err)
+	} else if mounted {
+		return nil
+	}
+	if err := sync(parent); err != nil {
 		return fmt.Errorf("evidence: probe sync parent: %w", err)
 	}
 	return nil
@@ -230,3 +238,6 @@ func (q *DurableQueue) loadUnconfigured(present bool) error {
 	}
 	return nil
 }
+
+// queueMountRoot is gatewaystate.MountRoot; a test replaces it.
+var queueMountRoot = gatewaystate.MountRoot

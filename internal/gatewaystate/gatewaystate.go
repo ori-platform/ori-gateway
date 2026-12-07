@@ -125,7 +125,7 @@ func SyncAncestors(dir, label string) error {
 		}
 		// A mount root is never a level mkdir made, and its entry is not in
 		// the filesystem below it: the climb ends there, before its parent.
-		if mounted, err := mountRoot(level, parent); err != nil {
+		if mounted, err := MountRoot(level, parent); err != nil {
 			return fmt.Errorf("inspect %s ancestor directory: %w", label, err)
 		} else if mounted {
 			return nil
@@ -144,11 +144,11 @@ func SyncAncestors(dir, label string) error {
 	}
 }
 
-// mountRoot reports whether level is on another filesystem than the directory
+// MountRoot reports whether level is on another filesystem than the directory
 // that holds it, parent resolved. Where
 // the filesystem cannot be read (no Stat_t), nothing is a mount root, so the
 // parent is still synced.
-func mountRoot(level, parent string) (bool, error) {
+func MountRoot(level, parent string) (bool, error) {
 	below, err := os.Lstat(level)
 	if err != nil {
 		return false, err

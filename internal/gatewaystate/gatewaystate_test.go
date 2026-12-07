@@ -765,7 +765,7 @@ func TestARootGatewayClimbsToTheRootAndStops(t *testing.T) {
 		t.Skip("/usr is not root's")
 	}
 	for _, pair := range [][2]string{{"/usr/bin", "/usr"}, {"/usr", "/"}} {
-		if mounted, err := mountRoot(pair[0], pair[1]); err != nil || mounted {
+		if mounted, err := MountRoot(pair[0], pair[1]); err != nil || mounted {
 			t.Skip("/usr/bin, /usr and / are not on one filesystem here")
 		}
 	}
