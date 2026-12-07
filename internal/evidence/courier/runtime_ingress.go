@@ -181,9 +181,14 @@ func (h *RuntimeIngress) Handle(ctx context.Context, topic string, payload []byt
 		}
 		if errors.Is(err, ErrQueueFull) {
 			// A defined, retriable refusal of a full share, not a failure,
-			// and a handoff for the device's lanes.
+			// and a handoff for the device's lanes, signalled once the
+			// refusal acknowledgement is published
+			// (gateway-evidence-carriage/v1, Outbound Evidence Carriage).
+			if err := h.publishOutboundAck(ctx, deviceID, carriage.ArtifactType, artifactBytes, "refused", "queue_full", h.now().UnixMilli()); err != nil {
+				return err
+			}
 			h.handedOff(deviceID, HandoffQueueFull)
-			return h.publishOutboundAck(ctx, deviceID, carriage.ArtifactType, artifactBytes, "refused", "queue_full", h.now().UnixMilli())
+			return nil
 		}
 		if errors.Is(err, errCustodyConstruction) {
 			// Queued durably, but the envelope's custody return could not be
@@ -197,6 +202,12 @@ func (h *RuntimeIngress) Handle(ctx context.Context, topic string, payload []byt
 	}
 	// Durable outbound queueing completed, into active or stopped custody.
 	h.faults.Note(faults.AdmissionFailed, admissionQueueSource, nil)
+	if admission.New {
+		// A newly admitted artifact is a handoff, and only a handoff clears
+		// device_unconfigured; bytes already held, offered again, are not
+		// one (gateway-evidence-carriage/v1, Site Health).
+		h.courier.queue.NoteAdmittedDevice(deviceID)
+	}
 	if admission.Custody != nil {
 		// A delivery envelope's custody acknowledgement is staged durably
 		// before queued is published, so queued never leads the runtime to
@@ -224,11 +235,7 @@ func (h *RuntimeIngress) Handle(ctx context.Context, topic string, payload []byt
 	// What follows, publishing the acknowledgement, is not admission, and its
 	// failure is not admission_failed: the runtime republishes and the
 	// idempotent queue recovers the same entry.
-	if err := h.publishOutboundAck(ctx, deviceID, carriage.ArtifactType, artifactBytes, "queued", "", admission.Queued.EnqueuedAtMS); err != nil {
-		return err
-	}
-	h.courier.queue.NoteAdmittedDevice(deviceID)
-	return nil
+	return h.publishOutboundAck(ctx, deviceID, carriage.ArtifactType, artifactBytes, "queued", "", admission.Queued.EnqueuedAtMS)
 }
 
 func (h *RuntimeIngress) handedOff(deviceID string, kind HandoffKind) {

@@ -10,10 +10,13 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"github.com/ori-platform/ori-gateway/internal/evidence/custody"
 	"github.com/ori-platform/ori-gateway/internal/evidence/signingclock"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -637,5 +640,51 @@ func TestAdmitRefusesAMalformedAnchorEpochIDOnItsOwn(t *testing.T) {
 				t.Fatalf("%d entries queued after a refusal", q.Len())
 			}
 		})
+	}
+}
+
+// TestAQueueFullHandoffIsSignalledOnlyOnceItsRefusalIsPublished: the
+// worker is signalled after the queue_full acknowledgement is published, and
+// not when it could not be (gateway-evidence-carriage/v1).
+func TestAQueueFullHandoffIsSignalledOnlyOnceItsRefusalIsPublished(t *testing.T) {
+	for _, fail := range []bool{false, true} {
+		courier, _ := testCourier(t, 1)
+		if _, err := courier.Admit(ArtifactDeliveryEnvelope, validEnvelopeBytes(1)); err != nil {
+			t.Fatal(err)
+		}
+		now := time.UnixMilli(1787000000950)
+		var events []string
+		handler, err := NewRuntimeIngress(courier, testReturnSink(t, time.Now()), testAckClock(t, func() time.Time { return now }), func(context.Context, string, byte, bool, []byte) error {
+			if fail {
+				events = append(events, "publish failed")
+				return errors.New("broker down")
+			}
+			events = append(events, "published")
+			return nil
+		}, "runtime-gateway-envelope-secret", func() time.Time { return now })
+		if err != nil {
+			t.Fatal(err)
+		}
+		handler.SetHandoff(func(_ string, kind HandoffKind) {
+			events = append(events, "handoff "+fmt.Sprint(kind))
+		})
+		carriage, err := json.Marshal(map[string]any{
+			"device_id": "site-a-edge-01", "artifact_type": "delivery_envelope",
+			"artifact_b64": base64.StdEncoding.EncodeToString(validEnvelopeBytes(2)),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = handler.Handle(context.Background(), "ori/site-a-edge-01/evidence/outbound", carriage)
+		want := []string{"published", "handoff " + fmt.Sprint(HandoffQueueFull)}
+		if fail {
+			want = []string{"publish failed"}
+			if err == nil {
+				t.Fatal("a failed refusal publication was not reported")
+			}
+		}
+		if !reflect.DeepEqual(events, want) {
+			t.Fatalf("fail=%v: events %v, want %v", fail, events, want)
+		}
 	}
 }

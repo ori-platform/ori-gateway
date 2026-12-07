@@ -19,6 +19,7 @@
     "gateway-api/vectors/health-transition-baselines-v2.json": "180d83c7074616d11b4dea4fa5908829b8c9e99b07b9acda26787f5d7d1685f9",
     "gateway-api/vectors/health-transition-v2.json": "9dd7da008ace72e434bbd43093980957a7d476d6686e8d5280b12b0b8de2882f",
     "gateway-api/vectors/heartbeat-evidence-v2.json": "1651206b0244ccc0db7e271443fdaf33c4bed41068d92c9926e7aef0114e2f69",
+    "gateway-api/vectors/inbound-evidence.json": "cb18d5f6fad051f6ca1924b20ef1040d2d67185c41a9a9eccee6159db0eb0473",
     "gateway-api/vectors/outbound-evidence.json": "91475546a540ed81637af193b2e78f22c9092e287ebfcf3e6e68b156152a42b8",
     "gateway-api/vectors/payload-members-v2.json": "481043e7e82e64c0d38f44de4c6dcd54a6071302172d4652372306f12b191732",
     "gateway-api/vectors/payload-size-v2.json": "55a39b0e99e4c5c98604b1d1401853817c6f1c0478de90f06e834ec21f1a1fe5",

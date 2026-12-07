@@ -208,13 +208,14 @@ type GatewayEvidenceDeliveryView struct {
 	Devices []GatewayEvidenceDeliveryDevice `json:"devices"`
 	// Faults is the active courier-level fault set from a closed vocabulary
 	// (store_unavailable, admission_failed, device_unconfigured,
-	// reprovisioning_required, stopped_custody_full). It is always present, empty when
+	// return_path_incompatible, reprovisioning_required,
+	// stopped_custody_full). It is always present, empty when
 	// none is active. LastError is a one-event summary, not the fault state.
 	Faults []string `json:"faults"`
 	// Incidents has one entry for each incident of archived refusals
 	// (gateway-evidence-carriage/v1). It is always present, empty when there
-	// is none. This revision defines no acknowledgement, so every incident is
-	// unacknowledged and listed; an archived refusal is never in Devices.
+	// is none. An incident is acknowledged only through the operator socket
+	// (gateway-operator-socket/v1); an archived refusal is never in Devices.
 	Incidents []GatewayEvidenceDeliveryIncident `json:"incidents"`
 	// StoppedCustody has one entry for each device and lane holding stopped
 	// custody (gateway-evidence-carriage/v1). It is always present, empty when
