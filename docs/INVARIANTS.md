@@ -1514,7 +1514,16 @@ their rejection a new one. Each device keeps up to
 payloads are kept 30 days. Durable counters by device and reason count
 rejections and capacity evictions and never decrease: a rejected file
 committed before its count is counted when the store is next read, and an
-eviction's count names its file so it is never counted twice.
+eviction's count names its file so it is never counted twice. Each
+expected node's site health `alert_delivery` carries, advisory and never
+changing a status, the five members gateway-api/v2 *Alert-delivery custody*
+adds, every key present, zero included: `rejected` and `rejected_evicted`,
+the device's durable counts by each rejection reason; `rejected_store_state`;
+`held`, the device's records in custody under a hold by the reason of the
+latest held-back answer, a record whose hold has ended counting until it is
+moved out; and `unauthenticated_refusals`, the device's sends answered with
+the unauthenticated form under 400 this run, a retry included. Disabled,
+every count is zero and both states read `disabled`.
 Verified by `TestAlertDeliveryConfigVectors`, `TestJudgeRecordVectors`,
 `TestCarriageSequenceVectors`, `TestCustodySurvivesARestart`,
 `TestAnUnreadableStoreChangesNothing`, `TestAWriteFailureIsStoreUnavailable`,
@@ -1553,6 +1562,9 @@ Verified by `TestAlertDeliveryConfigVectors`, `TestJudgeRecordVectors`,
 `TestAtMostFourRequestsAreInFlight`, `TestTheEndpointIsAnHTTPSOrigin`,
 `TestTheBackOffDoublesToItsCeiling`,
 `TestTheCustodyStoreIsReleasedAtStop`,
+`TestHeldCountsCustodyUnderAHoldByItsLatestReason`,
+`TestUnauthenticatedRefusalsCountEvery400Only`,
+`TestSiteHealthCarriesTheForwardingCounts`,
 `TestRuntimeRecordBoundsAdmitAtLeastTheContracts`,
 `TestAPrivateDirectoryIsDurableInItsParent`,
 `TestTheClimbCoversEveryLevelTheGatewayOwns`,

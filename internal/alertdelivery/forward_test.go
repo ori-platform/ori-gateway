@@ -958,3 +958,85 @@ func TestAReloadWithinARunKeepsAHoldsProgress(t *testing.T) {
 		t.Fatal("the reload lost the time the hold had run")
 	}
 }
+
+// TestHeldCountsCustodyUnderAHoldByItsLatestReason: custody reports every
+// held reason, zero included; a record counts under the reason of its latest
+// held-back answer, and still counts once its hold has ended, until it is
+// moved out.
+func TestHeldCountsCustodyUnderAHoldByItsLatestReason(t *testing.T) {
+	records := testRecords(t)
+	clock := &fakeClock{t: time.UnixMilli(1787000000000)}
+	store, err := Open(filepath.Join(t.TempDir(), "q"), 8, clock.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	device, _ := form(records[0])
+	for _, r := range records[:2] {
+		if v, _ := store.Commit(device, r); v != VerdictQueued {
+			t.Fatal(v)
+		}
+	}
+	want := func(enrolled, owned int64) {
+		t.Helper()
+		got := store.Custody(device).Held
+		if len(got) != len(HeldReasons) || got["key_not_enrolled"] != enrolled || got["not_owned"] != owned {
+			t.Fatalf("held = %v, want key_not_enrolled %d, not_owned %d", got, enrolled, owned)
+		}
+	}
+	want(0, 0)
+	digest := strings.TrimPrefix(RecordDigest(records[0]), "sha256:")
+	if _, err := store.Hold(digest, "key_not_enrolled"); err != nil {
+		t.Fatal(err)
+	}
+	want(1, 0)
+	if _, err := store.Hold(digest, "not_owned"); err != nil {
+		t.Fatal(err)
+	}
+	want(0, 1)
+	clock.set(clock.now().Add(HoldBound))
+	if ended, _ := store.HoldEnded(digest); !ended {
+		t.Fatal("the hold did not end")
+	}
+	want(0, 1)
+	if got := store.Custody("another-device").Held; len(got) != len(HeldReasons) || got["not_owned"] != 0 {
+		t.Fatalf("another device's held = %v", got)
+	}
+	if err := store.Reject(digest, "not_owned", 0); err != nil {
+		t.Fatal(err)
+	}
+	want(0, 0)
+}
+
+// TestUnauthenticatedRefusalsCountEvery400Only: every send answered with the
+// unauthenticated form under 400 counts, a retry included; a 401 and an
+// authenticated 400, which is a rejection, do not.
+func TestUnauthenticatedRefusalsCountEvery400Only(t *testing.T) {
+	records := testRecords(t)
+	status := 400
+	h := newForwardHarness(t, 8, func(w http.ResponseWriter, _ *http.Request, digest string) {
+		if status == 0 {
+			answerJSON(w, 400, "refused", "malformed", digest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, `{"outcome":"refused","reason":"","v":1}`)
+	})
+	e := h.commit(t, "", records[0])
+	h.fwd.forward(context.Background(), e)
+	h.fwd.forward(context.Background(), e)
+	status = 401
+	h.fwd.forward(context.Background(), e)
+	if got := h.fwd.UnauthenticatedRefusals(e.Device); got != 2 {
+		t.Fatalf("unauthenticated refusals = %d, want 2", got)
+	}
+	status = 0
+	h.fwd.forward(context.Background(), e)
+	if got := h.fwd.UnauthenticatedRefusals(e.Device); got != 2 || h.store.Rejections(e.Device).Rejected["malformed"] != 1 {
+		t.Fatalf("an authenticated 400: unauthenticated %d, rejections %+v", got, h.store.Rejections(e.Device))
+	}
+	if got := h.fwd.UnauthenticatedRefusals("another-device"); got != 0 {
+		t.Fatalf("another device reads %d", got)
+	}
+}

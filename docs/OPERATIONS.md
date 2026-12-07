@@ -1771,8 +1771,17 @@ directory's files: they are the audit of what the receiver refused.
 `queued_count`, `oldest_queued_age_ms` (`null` when none is held),
 `store_state` (`available`, `unavailable`, or `disabled`), and `refused`, the
 count since start for each of `not_canonical`, `unsupported_version`,
-`malformed`, `device_mismatch`, `queue_full` and `store_unavailable`. None of
-it changes the node's status. A record replayed is answered `queued` again and
+`malformed`, `device_mismatch`, `queue_full` and `store_unavailable`. With
+forwarding, five more members describe the receiver's answers:
+`rejected` and `rejected_evicted`, the durable counts by rejection reason of
+the device's records rejected and of rejected payloads evicted for capacity
+(neither ever decreases, and removal after 30 days counts in neither);
+`rejected_store_state` (`available`, `unavailable`, or `disabled`); `held`,
+the records now held back by the receiver, by `key_not_enrolled` and
+`not_owned`; and `unauthenticated_refusals`, the sends since start that the
+receiver could not authenticate (a 400 without a record digest; check the
+forwarding client identifier and secret). Every reason is listed, at zero
+when none. None of it changes the node's status. A record replayed is answered `queued` again and
 is not a refusal. Size, volume and member-rule refusals are counted under
 `mqtt_ingress`, with every other topic's.
 

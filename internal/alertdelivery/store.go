@@ -335,14 +335,24 @@ type Custody struct {
 	// nil when none is held.
 	OldestQueuedAgeMS *int64
 	StoreState        string
+	// Held is the number of the device's records in custody under a hold,
+	// by the reason of the latest held-back answer, every HeldReasons key
+	// present. A record whose hold has ended counts until it is moved out.
+	Held map[string]int64
 }
+
+// HeldReasons are the reasons a receiver holds a record back.
+var HeldReasons = []string{"key_not_enrolled", "not_owned"}
 
 // Custody reports device's backlog and the store's state. While the store is
 // unavailable the backlog is what it last read.
 func (s *Store) Custody(device string) Custody {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	c := Custody{StoreState: StateUnavailable}
+	c := Custody{StoreState: StateUnavailable, Held: make(map[string]int64, len(HeldReasons))}
+	for _, reason := range HeldReasons {
+		c.Held[reason] = 0
+	}
 	if s.available.Load() {
 		c.StoreState = StateAvailable
 	}
@@ -352,6 +362,11 @@ func (s *Store) Custody(device string) Custody {
 			continue
 		}
 		c.QueuedCount++
+		if h.hold != nil {
+			if _, ok := c.Held[h.hold.reason]; ok {
+				c.Held[h.hold.reason]++
+			}
+		}
 		if oldest.IsZero() || h.committed.Before(oldest) {
 			oldest = h.committed
 		}
