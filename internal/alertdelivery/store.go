@@ -11,6 +11,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -27,6 +29,8 @@ const (
 	// recordSuffix ends a committed record's file, named by the lowercase
 	// hexadecimal SHA-256 of its exact bytes.
 	recordSuffix = ".record"
+	// holdSuffix ends a held record's hold file, beside its record.
+	holdSuffix = ".hold"
 	// stagedPrefix begins a record not yet committed; one found at open is
 	// removed, since nothing acknowledged it.
 	stagedPrefix = ".staged-"
@@ -50,6 +54,24 @@ var errStore = errors.New("alertdelivery: custody store unavailable")
 type held struct {
 	device    string
 	committed time.Time
+	// hold is the record's bounded hold, nil until the receiver first holds
+	// it back (alert-delivery-transport/v1 *Response*).
+	hold *holdState
+	// rejectingSeq, when not zero, is the rejected file a move cut short was
+	// writing: the record's file is then named rejectingName(digest, seq).
+	rejectingSeq int64
+}
+
+// holdState is a record's hold as its hold file records it: the wall-clock
+// instant of the first held-back answer, the latest instant recorded at one,
+// and that latest answer's reason.
+type holdState struct {
+	firstMS, lastMS int64
+	reason          string
+	// seen is the monotonic reading taken when lastMS was recorded or read,
+	// so that within a run real elapsed time counts even while the wall
+	// clock reads earlier than lastMS.
+	seen time.Time
 }
 
 // Store is the gateway's durable custody queue: each record's exact bytes in
@@ -67,10 +89,19 @@ type Store struct {
 
 	// syncDir syncs the queue directory; tests replace it.
 	syncDir func(string) error
+	// mono is the monotonic clock a hold's elapsed time also counts;
+	// tests replace it.
+	mono func() time.Time
 
 	mu        sync.Mutex
 	held      map[string]held
 	perDevice map[string]int
+
+	// The rejected store, under mu; rejAvailable is read without it.
+	rejDir       string
+	rejAvailable atomic.Bool
+	counters     counters
+	rejIndex     map[string][]rejectedEntry
 }
 
 // Open opens the queue directory under rule 2 of the state directory's start
@@ -93,8 +124,16 @@ func Open(dir string, maxRecordsPerDevice int, now func() time.Time) (*Store, er
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{dir: dir, maxRecord: maxRecordsPerDevice, now: now, lock: lock, syncDir: durable.SyncDirectory}
+	rejDir, err := gatewaystate.PrivateDirectory(filepath.Join(dir, rejectedDirName), "alert-delivery rejected store")
+	if err != nil {
+		_ = lock.Close()
+		return nil, err
+	}
+	s := &Store{dir: dir, maxRecord: maxRecordsPerDevice, now: now, lock: lock, syncDir: durable.SyncDirectory, mono: time.Now, rejDir: rejDir}
 	s.mu.Lock()
+	// The rejected store is read first: custody needs it to finish or undo
+	// a move cut short.
+	s.rejAvailable.Store(s.openRejectedLocked() == nil)
 	s.available.Store(s.reloadLocked() == nil)
 	s.mu.Unlock()
 	return s, nil
@@ -119,12 +158,17 @@ func (s *Store) reloadLocked() error {
 	if err := s.probe(); err != nil {
 		return err
 	}
+	// A rejected store that could not be read is tried again first, so that
+	// a move cut short is decided now rather than at a later send.
+	s.rejectedReadyLocked()
 	entries, err := os.ReadDir(s.dir)
 	if err != nil {
 		return errStore
 	}
 	heldNow := map[string]held{}
 	perDevice := map[string]int{}
+	holds := []string{}
+	var returned []string
 	for _, entry := range entries {
 		name := entry.Name()
 		switch {
@@ -134,6 +178,32 @@ func (s *Store) reloadLocked() error {
 			if err := os.Remove(filepath.Join(s.dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
 				return errStore
 			}
+			continue
+		case strings.Contains(name, rejectingInfix):
+			digest, seq, ok := parseRejectingName(name)
+			if !ok {
+				return errStore
+			}
+			if !s.rejAvailable.Load() {
+				// Undecidable until the rejected store can be read.
+				return errStore
+			}
+			if s.rejectedHasLocked(digest, seq) {
+				// The move committed: the record has left custody.
+				if err := os.Remove(filepath.Join(s.dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+					return errStore
+				}
+				continue
+			}
+			// The move did not commit: the record returns to custody, and is
+			// read below under its own name.
+			if err := os.Rename(filepath.Join(s.dir, name), filepath.Join(s.dir, digest+recordSuffix)); err != nil {
+				return errStore
+			}
+			returned = append(returned, digest)
+			continue
+		case strings.HasSuffix(name, holdSuffix):
+			holds = append(holds, strings.TrimSuffix(name, holdSuffix))
 			continue
 		case !strings.HasSuffix(name, recordSuffix):
 			continue
@@ -154,6 +224,38 @@ func (s *Store) reloadLocked() error {
 		}
 		heldNow[digest] = held{device: device, committed: info.ModTime()}
 		perDevice[device]++
+	}
+	if len(returned) > 0 {
+		// Records returned to custody are read under their own names.
+		if err := s.syncDir(s.dir); err != nil {
+			return errStore
+		}
+		return s.reloadLocked()
+	}
+	for _, digest := range holds {
+		path := filepath.Join(s.dir, digest+holdSuffix)
+		h, ok := heldNow[digest]
+		if !ok {
+			// The hold of a record that has left custody.
+			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return errStore
+			}
+			continue
+		}
+		body, err := readAtMost(path, maxHoldBytes)
+		if err != nil {
+			return errStore
+		}
+		if h.hold, err = parseHold(body); err != nil {
+			return err
+		}
+		h.hold.seen = s.mono()
+		if old, ok := s.held[digest]; ok && old.hold != nil && old.hold.firstMS == h.hold.firstMS && !old.hold.seen.IsZero() {
+			// Read again within a run: the hold in memory is at least as far
+			// on as the file, and keeps its monotonic progress.
+			h.hold = old.hold
+		}
+		heldNow[digest] = h
 	}
 	// A record renamed into place whose directory was never synced, by a
 	// failed sync or a crash, is visible before it is durable: it is held,
@@ -297,4 +399,202 @@ func readAtMost(path string, limit int) ([]byte, error) {
 		return nil, errStore
 	}
 	return body, nil
+}
+
+// maxHoldBytes bounds what is read of a hold file.
+const maxHoldBytes = 128
+
+// parseHold reads a hold file, written whole by a rename. One that does not
+// read as a hold leaves the store unavailable, as a record that does not
+// match its name does: the gateway never guesses when a hold began.
+func parseHold(body []byte) (*holdState, error) {
+	fields := strings.Fields(string(body))
+	if len(fields) != 3 || string(body) != strings.Join(fields, " ")+"\n" {
+		return nil, errStore
+	}
+	first, err1 := strconv.ParseInt(fields[0], 10, 64)
+	last, err2 := strconv.ParseInt(fields[1], 10, 64)
+	if err1 != nil || err2 != nil || first < 0 || last < first || !holdReasons[fields[2]] {
+		return nil, errStore
+	}
+	return &holdState{firstMS: first, lastMS: last, reason: fields[2]}, nil
+}
+
+// Entry is one record in custody, as the forwarder reads it.
+type Entry struct {
+	// Digest is the lowercase hexadecimal SHA-256 of the record's bytes.
+	Digest    string
+	Device    string
+	Committed time.Time
+}
+
+// Entries lists the records in custody, oldest first. While the store is
+// unavailable it lists what it last read.
+func (s *Store) Entries() []Entry {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]Entry, 0, len(s.held))
+	for digest, h := range s.held {
+		out = append(out, Entry{Digest: digest, Device: h.device, Committed: h.committed})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].Committed.Equal(out[j].Committed) {
+			return out[i].Committed.Before(out[j].Committed)
+		}
+		return out[i].Digest < out[j].Digest
+	})
+	return out
+}
+
+// Payload reads digest's record: its exact bytes, refused unless they are
+// still the bytes the digest names. A move into the rejected store cut short
+// is finished or undone first.
+func (s *Store) Payload(digest string) ([]byte, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.resolveMoveLocked(digest); err != nil {
+		return nil, err
+	}
+	if _, ok := s.held[digest]; !ok {
+		return nil, errStore
+	}
+	return s.payloadLocked(digest)
+}
+
+func (s *Store) payloadLocked(digest string) ([]byte, error) {
+	payload, err := readAtMost(filepath.Join(s.dir, digest+recordSuffix), maxRecordBytes)
+	if err != nil {
+		return nil, errStore
+	}
+	sum := sha256.Sum256(payload)
+	if hex.EncodeToString(sum[:]) != digest {
+		return nil, errStore
+	}
+	return payload, nil
+}
+
+// Retire removes digest's record, and its hold, from custody: the receiver
+// holds it. A record no longer held is already retired.
+func (s *Store) Retire(digest string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.removeLocked(digest)
+}
+
+// removeLocked takes digest's record out of custody: its file removed and the
+// directory synced. A removal that fails leaves the record held; one whose
+// sync fails is out of custody here, and is answered again if it reappears.
+func (s *Store) removeLocked(digest string) error {
+	h, ok := s.held[digest]
+	if !ok {
+		return nil
+	}
+	file := digest + recordSuffix
+	if h.rejectingSeq != 0 {
+		file = rejectingName(digest, h.rejectingSeq)
+	}
+	if err := os.Remove(filepath.Join(s.dir, file)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		s.available.Store(false)
+		if h.rejectingSeq != 0 {
+			// A move left mid-way is settled at the next read of the
+			// rejected store, before anything evicts from it.
+			s.rejAvailable.Store(false)
+		}
+		return errStore
+	}
+	delete(s.held, digest)
+	s.perDevice[h.device]--
+	if err := os.Remove(filepath.Join(s.dir, digest+holdSuffix)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		s.available.Store(false)
+		return errStore
+	}
+	if err := s.syncDir(s.dir); err != nil {
+		s.available.Store(false)
+		return errStore
+	}
+	return nil
+}
+
+// HoldBound is the longest the receiver's state may hold a record back:
+// 7 days from the first held-back answer.
+const HoldBound = 7 * 24 * time.Hour
+
+const holdBoundMS = int64(HoldBound / time.Millisecond)
+
+// holdReasons are the answers that hold a record back.
+var holdReasons = map[string]bool{"key_not_enrolled": true, "not_owned": true}
+
+// Hold records a held-back answer, 202 key_not_enrolled or 403 not_owned,
+// for digest's record, durably beside it, and reports whether its hold has
+// ended. The first such answer starts the hold; a later one only records its
+// instant and reason, so no answer extends it.
+func (s *Store) Hold(digest, reason string) (ended bool, err error) {
+	if !holdReasons[reason] {
+		return false, fmt.Errorf("alertdelivery: %q holds no record back", reason)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	h, ok := s.held[digest]
+	if !ok {
+		return false, nil
+	}
+	now := s.now().UnixMilli()
+	next := holdState{firstMS: now, lastMS: now, reason: reason, seen: s.mono()}
+	if h.hold != nil {
+		// The latest instant carries forward the time the hold has run, so
+		// a restart keeps it.
+		next = holdState{firstMS: h.hold.firstMS, lastMS: s.holdNowLocked(*h.hold), reason: reason, seen: s.mono()}
+	}
+	body := fmt.Appendf(nil, "%d %d %s\n", next.firstMS, next.lastMS, next.reason)
+	staged := filepath.Join(s.dir, stagedPrefix+digest+holdSuffix)
+	if err := writeSynced(staged, body); err != nil {
+		_ = os.Remove(staged)
+		s.available.Store(false)
+		return false, errStore
+	}
+	if err := os.Rename(staged, filepath.Join(s.dir, digest+holdSuffix)); err != nil {
+		_ = os.Remove(staged)
+		s.available.Store(false)
+		return false, errStore
+	}
+	// Visible once renamed: the hold in memory is the hold on disk from
+	// here, whether or not the sync that makes it durable succeeds, so a
+	// failed sync never lets a later answer start it again.
+	h.hold = &next
+	s.held[digest] = h
+	if err := s.syncDir(s.dir); err != nil {
+		s.available.Store(false)
+		return false, errStore
+	}
+	return holdEnded(next, s.holdNowLocked(next)), nil
+}
+
+// HoldEnded reports whether digest's record is on a hold whose deadline has
+// passed, and its last held-back reason. Time is measured to the later of the
+// wall clock and the latest instant recorded plus the monotonic time since it
+// was recorded or read: within a run a clock set back never extends a hold,
+// and time the gateway was down counts by the wall clock.
+func (s *Store) HoldEnded(digest string) (ended bool, reason string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	h, ok := s.held[digest]
+	if !ok || h.hold == nil {
+		return false, ""
+	}
+	return holdEnded(*h.hold, s.holdNowLocked(*h.hold)), h.hold.reason
+}
+
+// holdNowLocked is the instant a hold's elapsed time is measured to: the
+// wall clock, or the latest instant recorded plus the monotonic time since,
+// whichever is later.
+func (s *Store) holdNowLocked(h holdState) int64 {
+	now := s.now().UnixMilli()
+	if !h.seen.IsZero() {
+		now = max(now, h.lastMS+max(s.mono().Sub(h.seen).Milliseconds(), 0))
+	}
+	return max(now, h.lastMS)
+}
+
+func holdEnded(h holdState, nowMS int64) bool {
+	return nowMS-h.firstMS >= holdBoundMS
 }

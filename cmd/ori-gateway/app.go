@@ -558,6 +558,7 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 	// release runs only after every broker callback has been joined, so no
 	// commit is outstanding (GW-15).
 	var alertStore *alertdelivery.Store
+	var alertForwarder *alertdelivery.Forwarder
 	if cfg.AlertDelivery.Enabled {
 		if err := checkForwardingSecret(cfg); err != nil {
 			return err
@@ -567,6 +568,20 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 			return fmt.Errorf("open alert-delivery custody store: %w", err)
 		}
 		defer func() { _ = alertStore.Close() }()
+		if cfg.AlertDelivery.Forwarding() {
+			// alert-delivery-transport/v1: settings it does not admit refuse
+			// the start, naming no value.
+			alertForwarder, err = alertdelivery.NewForwarder(alertdelivery.ForwarderOptions{
+				Endpoint: strings.TrimSpace(os.Getenv(cfg.AlertDelivery.EndpointEnv)),
+				ClientID: strings.TrimSpace(os.Getenv(cfg.AlertDelivery.ClientIDEnv)),
+				Secret:   os.Getenv(cfg.AlertDelivery.SecretEnv),
+				Store:    alertStore,
+				Now:      deps.now,
+			})
+			if err != nil {
+				return fmt.Errorf("alert-delivery forwarding: %w", err)
+			}
+		}
 	}
 
 	reasoningProvider, err := deps.newProvider(cfg.Provider)
@@ -822,6 +837,11 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 				return nil
 			})
 		}
+	}
+	if alertForwarder != nil {
+		// The forwarding hop: its requests are cancelled with the run and
+		// joined before the custody store is released.
+		runners.start("alert-delivery forwarder", alertForwarder.Run)
 	}
 	if webhookBridge != nil {
 		webhookBridgeReady.Store(true)

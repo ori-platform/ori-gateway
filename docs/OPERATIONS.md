@@ -1716,14 +1716,56 @@ before `queued` is sent. At each start the directory's own entry is synced in
 its parent, and the path above it, as the state directory's is; one the
 gateway's user cannot read and sync refuses the start.
 
-**This release forwards nothing.** The forwarding keys (`endpoint_env`,
-`client_id_env`, `secret_env`) are checked at load and at start, where an
-empty or blank secret, or one equal to another credential's or forwarding
-key's value, as written or with surrounding whitespace removed, refuses the
-start. No record leaves the queue yet: once a device's share
-holds `max_records_per_device` records, each further record is refused
-`queue_full`, which the runtime retries while its own queue keeps the record.
-Size the share for the time until forwarding is configured.
+**Forwarding.** With `endpoint_env`, `client_id_env` and `secret_env` set,
+the gateway forwards each record to the report receiver under
+alert-delivery-transport/v1:
+
+```yaml
+alert_delivery:
+  enabled: true
+  queue_directory: /var/lib/ori-gateway/alert-delivery
+  endpoint_env: ORI_ALERT_RECEIVER_ORIGIN    # e.g. https://reports.example:8443, no path
+  client_id_env: ORI_ALERT_FORWARD_CLIENT    # 1 to 128 printable ASCII characters
+  secret_env: ORI_ALERT_FORWARD_SECRET       # its own secret, at least 256 bits
+```
+
+The endpoint is an HTTPS origin: `https`, a host and an optional port, with no
+path, user, query or fragment. The gateway posts to
+`/v1/runtime/alert-delivery-records` under it. An empty or blank secret, one
+equal to another credential's or forwarding key's value (as written or with
+surrounding whitespace removed), an endpoint that is not an HTTPS origin, or a
+client identifier outside 1 to 128 printable ASCII characters refuses the
+start. Without the three keys, nothing is forwarded and no record leaves the
+queue: once a device's share holds `max_records_per_device` records, each
+further record is refused `queue_full`, which the runtime retries.
+
+A record leaves custody only when the receiver answers `stored`, `duplicate`
+or `superseded` for that record's digest. Every other answer, a network
+failure, a redirect or a timeout keeps it, sent again after a back-off that
+doubles from 1 s to 5 minutes (to an hour after `retry_later` with a reason,
+or after the receiver's `Retry-After`). A record the receiver answers
+`key_not_enrolled` or `not_owned` is held for at most 7 days from the first
+such answer, across restarts; enrol the runtime's key, or grant the forwarding
+permission, within that time. At most 4 requests are in flight.
+
+Keep the clock steady. While the gateway runs, a clock set back does not
+lengthen a hold. Set back while the gateway is stopped, it lengthens every
+hold by that much; set forward, it ends holds early and removes rejected
+records before their 30 days, uncounted as evictions. The rejection counts
+are kept either way.
+
+**Rejected records.** A record the receiver refuses (400 `not_canonical` or
+`malformed`, 422 `key_revoked`, `signature_invalid`, `transition_refused`,
+`class_refused` or `detail_refused`), or whose hold ends, moves to the
+`rejected/` directory inside the queue directory, with its reason, the answer's
+status and the time on the file's first line and the record's exact bytes
+after it. Each device keeps up to `max_records_per_device` rejected records,
+its oldest removed first when full, for 30 days. `rejected/counters` holds the
+durable counts of rejections and of capacity evictions, by device and reason;
+neither count ever decreases. Nothing re-sends a rejected record; if the
+runtime publishes the same bytes again, they are a new record, forwarded and,
+if refused again, counted again. Keep the
+directory's files: they are the audit of what the receiver refused.
 
 **What site health shows.** Each node carries `alert_delivery`:
 `queued_count`, `oldest_queued_age_ms` (`null` when none is held),
