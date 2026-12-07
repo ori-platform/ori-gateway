@@ -762,3 +762,50 @@ func TestACountersFileNamingAnotherFileIsRefused(t *testing.T) {
 		}
 	}
 }
+
+// TestAHoldWhoseSyncFailedNeverStartsAgain: a hold file renamed into place
+// whose directory sync failed is the hold in memory too, so the next
+// held-back answer does not start it again.
+func TestAHoldWhoseSyncFailedNeverStartsAgain(t *testing.T) {
+	records := testRecords(t)
+	clock := &fakeClock{t: time.UnixMilli(1787000000000)}
+	store, err := Open(filepath.Join(t.TempDir(), "q"), 8, clock.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	device, _ := form(records[0])
+	if v, _ := store.Commit(device, records[0]); v != VerdictQueued {
+		t.Fatal(v)
+	}
+	digest := strings.TrimPrefix(RecordDigest(records[0]), "sha256:")
+	sync := store.syncDir
+	store.syncDir = func(string) error { return os.ErrPermission }
+	if _, err := store.Hold(digest, "not_owned"); err == nil {
+		t.Fatal("a hold whose sync failed succeeded")
+	}
+	store.syncDir = sync
+	clock.set(clock.now().Add(HoldBound))
+	if ended, err := store.Hold(digest, "not_owned"); err != nil || !ended {
+		t.Fatalf("the hold started again: ended %v, %v", ended, err)
+	}
+}
+
+// TestAHoldEndsAtItsDeadlineWhileBackingOff: a record whose hold has ended
+// is rejected at the next scan, though its back-off has not run out.
+func TestAHoldEndsAtItsDeadlineWhileBackingOff(t *testing.T) {
+	records := testRecords(t)
+	h := newForwardHarness(t, 8, func(w http.ResponseWriter, _ *http.Request, digest string) {
+		answerJSON(w, 403, "refused", "not_owned", digest)
+	})
+	e := h.commit(t, "", records[0])
+	h.fwd.forward(context.Background(), e)
+	h.clock.set(h.clock.now().Add(HoldBound))
+	h.fwd.pending[e.Digest].next = h.clock.now().Add(time.Hour)
+	var wg sync.WaitGroup
+	h.fwd.dispatch(context.Background(), &wg)
+	wg.Wait()
+	if len(h.store.Entries()) != 0 || h.store.Rejections(e.Device).Rejected["not_owned"] != 1 {
+		t.Fatalf("not rejected at the deadline: %+v", h.store.Rejections(e.Device))
+	}
+}

@@ -1748,6 +1748,12 @@ or after the receiver's `Retry-After`). A record the receiver answers
 such answer, across restarts; enrol the runtime's key, or grant the forwarding
 permission, within that time. At most 4 requests are in flight.
 
+Keep the clock steady. While the gateway runs, a clock set back does not
+lengthen a hold. Set back while the gateway is stopped, it lengthens every
+hold by that much; set forward, it ends holds early and removes rejected
+records before their 30 days, uncounted as evictions. The rejection counts
+are kept either way.
+
 **Rejected records.** A record the receiver refuses (400 `not_canonical` or
 `malformed`, 422 `key_revoked`, `signature_invalid`, `transition_refused`,
 `class_refused` or `detail_refused`), or whose hold ends, moves to the
@@ -1756,7 +1762,9 @@ status and the time on the file's first line and the record's exact bytes
 after it. Each device keeps up to `max_records_per_device` rejected records,
 its oldest removed first when full, for 30 days. `rejected/counters` holds the
 durable counts of rejections and of capacity evictions, by device and reason;
-neither count ever decreases. Nothing re-sends a rejected record. Keep the
+neither count ever decreases. Nothing re-sends a rejected record; if the
+runtime publishes the same bytes again, they are a new record, forwarded and,
+if refused again, counted again. Keep the
 directory's files: they are the audit of what the receiver refused.
 
 **What site health shows.** Each node carries `alert_delivery`:

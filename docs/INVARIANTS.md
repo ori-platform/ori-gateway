@@ -1489,18 +1489,27 @@ An endpoint that is not an HTTPS origin, or a client identifier outside 1 to
 flight; each exchange is bounded by 60 s, reads at most 4096 bytes of answer
 and follows no redirect, and it is cancelled when the gateway stops and joined
 before the store is released. Responses are classed in the contract's order
-in `ClassifyForwardResponse` alone. Only an authenticated 200 bound to the
+in `ClassifyForwardResponse` alone, each member judged by its JSON type
+first: `v` is the integer token `1`, and `outcome`, `reason` and
+`record_digest` are strings, never null. Only an authenticated 200 bound to the
 record's digest retires it; only an authenticated 400 or 422 bound to it, or
 the end of its hold, rejects it; everything else keeps it, with a back-off
 doubling from 1 s to 300 s (3600 s after `retry_later` with a reason, and a
 `Retry-After` of delta seconds within 3600 s replacing it). A 202
 `key_not_enrolled` or 403 `not_owned` holds a record for 7 days from the first
 such answer, recorded durably beside it; elapsed time is measured to the later
-of the wall clock and the latest instant recorded, so neither a restart, a
-clock set back, nor alternating answers extend it, and the deadline is checked
-before each send. A rejection commits the record's exact bytes, with the
-reason, the status and the time, in the rejected store inside the queue
-directory before the record leaves custody. Each device keeps up to
+of the wall clock and the latest instant recorded plus the monotonic time since,
+and each answer records the instant reached, so neither a restart, alternating
+answers nor, within a run, a clock set back extend it, and the deadline is
+checked at every scan. A clock set back while the gateway is down extends a
+hold by that much, and one set forward ends holds and retention early: both
+are stated limits. A rejection first renames the custody record to name the
+rejected file it will become, commits that file with the record's exact
+bytes, the reason, the status and the time, in the rejected store inside the
+queue directory, and only then takes the record out of custody; a move cut
+short is finished when its file is durable and undone otherwise. Bytes
+committed again after a rejection are a new record, with their own hold, and
+their rejection a new one. Each device keeps up to
 `max_records_per_device` rejected payloads, evicting its oldest for capacity;
 payloads are kept 30 days. Durable counters by device and reason count
 rejections and capacity evictions and never decrease: a rejected file
@@ -1530,7 +1539,17 @@ Verified by `TestAlertDeliveryConfigVectors`, `TestJudgeRecordVectors`,
 `TestARefusalRejectsDurablyAndCounts`,
 `TestAHoldEndsSevenDaysAfterItsFirstAnswer`,
 `TestCapacityEvictsOnlyRejectedPayloadsAndCountsBoth`,
-`TestACommittedRejectionIsCountedOnceAcrossACrash`,
+`TestAMoveCutShortIsFinishedOrUndoneOnce`,
+`TestBytesRejectedAgainAreANewRejection`,
+`TestACountedEvictionIsNeverCountedTwice`,
+`TestAResponseMemberOfTheWrongTypeRetiresNothing`,
+`TestAClockSetBackNeverStallsAHold`,
+`TestARejectionThatCannotCommitLeavesTheRecordInCustody`,
+`TestAnExchangeEndsAtItsDeadline`, `TestARetireThatFailsIsSentAgainLater`,
+`TestAnUnreadableHoldLeavesTheStoreUnavailable`,
+`TestACountersFileNamingAnotherFileIsRefused`,
+`TestAHoldWhoseSyncFailedNeverStartsAgain`,
+`TestAHoldEndsAtItsDeadlineWhileBackingOff`,
 `TestAtMostFourRequestsAreInFlight`, `TestTheEndpointIsAnHTTPSOrigin`,
 `TestTheBackOffDoublesToItsCeiling`,
 `TestTheCustodyStoreIsReleasedAtStop`,
