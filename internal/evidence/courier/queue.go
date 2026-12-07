@@ -12,6 +12,7 @@ import (
 	"github.com/ori-platform/ori-gateway/internal/evidence/durable"
 	"github.com/ori-platform/ori-gateway/internal/evidence/faults"
 	"github.com/ori-platform/ori-gateway/internal/evidence/signingclock"
+	"github.com/ori-platform/ori-gateway/internal/gatewaystate"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -1088,8 +1089,27 @@ func ensurePrivateQueueDirectory(dir string) error {
 	if info.Mode().Perm()&0o077 != 0 {
 		return fmt.Errorf("evidence: queue directory must not be accessible by group or other users")
 	}
-	return ensureQueueMarker(dir, created)
+	if err := ensureQueueMarker(dir, created); err != nil {
+		return err
+	}
+	// The path to the queue directory, the levels MkdirAll made included, is
+	// synced on every open by the climb the gateway state directory takes, so
+	// an entry answered with custody never sits in a directory whose own
+	// entry a power loss could drop. A failed sync fails the open. It runs
+	// after the marker, so a directory created by an open that then fails is
+	// still the queue's, and the next open climbs again.
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return fmt.Errorf("evidence: resolve queue directory: %w", err)
+	}
+	if err := syncQueueAncestors(abs, "evidence queue directory"); err != nil {
+		return fmt.Errorf("evidence: %w", err)
+	}
+	return nil
 }
+
+// syncQueueAncestors is gatewaystate.SyncAncestors; a test replaces it.
+var syncQueueAncestors = gatewaystate.SyncAncestors
 
 func ensureQueueMarker(dir string, mayCreate bool) error {
 	path := filepath.Join(dir, queueMarkerName)

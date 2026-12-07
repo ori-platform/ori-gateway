@@ -92,6 +92,18 @@ evidence authority alone decides whether it supports it. An artifact is refused
 `malformed` at admission only when those routing fields are missing or cannot
 be parsed.
 
+At every start each evidence store (`evidence.queue_directory` and
+`evidence.return_queue_directory`) makes the path to its directory durable
+with the same climb the gateway state directory takes (below, under the state
+directory's provisioning): its parent, and each parent above while the one
+below is a real directory owned by the gateway's user, a mount root ending the
+climb before its parent. A sync that fails refuses the start (`evidence: sync
+evidence queue directory ancestor directory`), so custody is never answered
+from a directory whose own entry a power loss could drop. A directory created
+by a start refused there keeps its ownership marker, and the next start climbs
+again. Every store probe
+also syncs the directory holding the store's directory.
+
 ### Which refusals block
 
 A refusal is classified in one place in the code, from the refusal policy

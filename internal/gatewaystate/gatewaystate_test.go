@@ -769,7 +769,7 @@ func TestARootGatewayClimbsToTheRootAndStops(t *testing.T) {
 			t.Skip("/usr/bin, /usr and / are not on one filesystem here")
 		}
 	}
-	if err := syncAncestors("/usr/bin", "queue"); err != nil {
+	if err := SyncAncestors("/usr/bin", "queue"); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(*synced, []string{"/usr", "/"}) {

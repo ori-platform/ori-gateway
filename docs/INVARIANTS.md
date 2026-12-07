@@ -868,7 +868,13 @@ refused outside the range at load) once a device declares
 `gateway-evidence-carriage/v1`, and every 900 seconds on a site that declares
 nothing, which does not consume the key: the probe reads the directory
 and atomically replaces the fixed private file `.ori-evidence-probe`, which the
-loader ignores; it never touches a queue record. `last_error` stays a one-event
+loader ignores; it never touches a queue record, and it then syncs the
+directory holding the store's directory
+(`TestAProbeMakesTheQueueDirectoryItselfDurable`). Each store opens only once
+the path to its directory is synced by the gateway state directory's climb
+(`gatewaystate.SyncAncestors`), a failed sync failing the open
+(`TestEveryQueueOpenSyncsThePathToItsDirectory`,
+`TestAQueueWhosePathCannotBeSyncedDoesNotOpen`). `last_error` stays a one-event
 summary.
 Every stall that is not a hold is logged once on entry and again on the
 reminder interval.
