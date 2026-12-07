@@ -872,7 +872,9 @@ loader ignores; it never touches a queue record, and it then syncs the
 directory holding the store's directory unless the store's directory is a
 mount root, as in the climb below
 (`TestAProbeMakesTheQueueDirectoryItselfDurable`,
-`TestAProbeOfAMountedQueueDirectoryDoesNotSyncItsParent`). Each store opens only once
+`TestAProbeOfAMountedQueueDirectoryDoesNotSyncItsParent`). Each store opens only on a
+directory the gateway's user owns, as the state directory is
+(`TestAQueueDirectoryOwnedByAnotherUserDoesNotOpen`), and only once
 the path to its directory is synced by the gateway state directory's climb
 (`gatewaystate.SyncAncestors`), a failed sync failing the open
 (`TestEveryQueueOpenSyncsThePathToItsDirectory`,

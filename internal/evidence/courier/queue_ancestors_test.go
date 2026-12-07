@@ -5,11 +5,15 @@ package courier
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/ori-platform/ori-gateway/internal/evidence/faults"
+	"github.com/ori-platform/ori-gateway/internal/gatewaystate"
 )
 
 // stubQueueAncestors replaces the climb for one test; it is never parallel.
@@ -153,5 +157,60 @@ func TestARelativeQueueDirectoryIsClimbedAndProbedFromItsAbsolutePath(t *testing
 	}
 	if !slices.Equal(climbed, []string{want}) || !slices.Contains(synced, base) {
 		t.Fatalf("climbed %v, probe synced %v; want the climb from %s and the parent %s", climbed, synced, want, base)
+	}
+}
+
+// TestAQueueDirectoryOwnedByAnotherUserDoesNotOpen: a store directory
+// another user owns is refused at open, as the gateway state directory is:
+// an existing one, one without its marker (refused as another user's, never
+// as unmarked) and one this open created, before its marker is read or
+// written and before the climb, with the directory left as it was.
+func TestAQueueDirectoryOwnedByAnotherUserDoesNotOpen(t *testing.T) {
+	if reflect.ValueOf(queueOwnedByGateway).Pointer() != reflect.ValueOf(gatewaystate.OwnedByGateway).Pointer() {
+		t.Fatal("the stores are not held to gatewaystate.OwnedByGateway")
+	}
+	const refusal = "must be owned by the user the gateway runs as"
+	for name, open := range ancestorOpeners {
+		for _, state := range []string{"existing", "unmarked", "created"} {
+			t.Run(name+", "+state, func(t *testing.T) {
+				dir := filepath.Join(t.TempDir(), "queue")
+				opts := QueueOptions{Directory: dir, MaxItems: 10, MaxBytes: 1 << 20}
+				switch state {
+				case "existing":
+					if err := open(opts); err != nil {
+						t.Fatal(err)
+					}
+				case "unmarked":
+					if err := os.Mkdir(dir, 0o700); err != nil {
+						t.Fatal(err)
+					}
+				}
+				var before []os.DirEntry
+				if state != "created" {
+					var err error
+					if before, err = os.ReadDir(dir); err != nil {
+						t.Fatal(err)
+					}
+				}
+				saved := queueOwnedByGateway
+				t.Cleanup(func() { queueOwnedByGateway = saved })
+				queueOwnedByGateway = func(os.FileInfo) bool { return false }
+				climbed := false
+				stubQueueAncestors(t, func(string, string) error {
+					climbed = true
+					return nil
+				})
+				if err := open(opts); err == nil || !strings.Contains(err.Error(), refusal) {
+					t.Fatalf("a directory another user owns opened with %v", err)
+				}
+				after, err := os.ReadDir(dir)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if climbed || len(after) != len(before) {
+					t.Fatalf("the refused open climbed (%v) or changed the directory: %d entries, then %d", climbed, len(before), len(after))
+				}
+			})
+		}
 	}
 }

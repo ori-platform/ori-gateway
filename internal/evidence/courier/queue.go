@@ -1094,6 +1094,14 @@ func ensurePrivateQueueDirectory(dir string) error {
 	if info.Mode().Perm()&0o077 != 0 {
 		return fmt.Errorf("evidence: queue directory must not be accessible by group or other users")
 	}
+	// Held as the gateway state directory is, before the marker is read or
+	// written. A directory this open created but a file system reports
+	// under another owner is refused here too, before its marker, and on
+	// every later start; once its ownership is corrected it is refused as
+	// unmarked until it is removed.
+	if !queueOwnedByGateway(info) {
+		return fmt.Errorf("evidence: queue directory must be owned by the user the gateway runs as")
+	}
 	if err := ensureQueueMarker(dir, created); err != nil {
 		return err
 	}
@@ -1108,6 +1116,9 @@ func ensurePrivateQueueDirectory(dir string) error {
 	}
 	return nil
 }
+
+// queueOwnedByGateway is gatewaystate.OwnedByGateway; a test replaces it.
+var queueOwnedByGateway = gatewaystate.OwnedByGateway
 
 // syncQueueAncestors is gatewaystate.SyncAncestors; a test replaces it.
 var syncQueueAncestors = gatewaystate.SyncAncestors
