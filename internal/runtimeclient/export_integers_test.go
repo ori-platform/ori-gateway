@@ -115,9 +115,9 @@ func TestAnInvalidOptionalIntegerReadsAsAbsent(t *testing.T) {
 		`{"n":1e30}`:              nil,
 		`{"n":9007199254740992}`:  nil,
 		`{"n":"4"}`:               nil,
-		`{"n":4}`:                 ptr(int64(4)),
-		`{"n":0}`:                 ptr(int64(0)),
-		`{"n":-9007199254740991}`: ptr(int64(-9007199254740991)),
+		`{"n":4}`:                 new(int64(4)),
+		`{"n":0}`:                 new(int64(0)),
+		`{"n":-9007199254740991}`: new(int64(-9007199254740991)),
 	} {
 		got := optionalInt64Value(decodeExport(t, raw), "n")
 		if (got == nil) != (want == nil) || (got != nil && *got != *want) {
@@ -125,5 +125,3 @@ func TestAnInvalidOptionalIntegerReadsAsAbsent(t *testing.T) {
 		}
 	}
 }
-
-func ptr[T any](v T) *T { return &v }
