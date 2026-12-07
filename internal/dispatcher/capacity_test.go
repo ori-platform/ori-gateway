@@ -187,10 +187,18 @@ func TestTheBudgetIncludesTheWaitForASlot(t *testing.T) {
 	go func() { holder <- handleFor(d, context.Background(), "holder", 20000) }()
 	waitStarted(t, prov, 1)
 
-	begin := time.Now()
 	done := make(chan error, 1)
 	go func() { done <- handleFor(d, context.Background(), "waiter", 1000) }()
+	// Released only once the waiter waits, with a reading taken then: its
+	// budget began before that reading, and a budget restarted at the slot
+	// would begin after it, whatever the machine's load made of the time.
+	for deadline := time.Now().Add(5 * time.Second); d.limiter.Waiting() != 1; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the waiter never waited for a slot")
+		}
+	}
 	time.Sleep(400 * time.Millisecond)
+	released := time.Now().Round(0)
 	close(prov.release)
 	if err := <-holder; err != nil {
 		t.Fatal(err)
@@ -202,8 +210,8 @@ func TestTheBudgetIncludesTheWaitForASlot(t *testing.T) {
 	// The waiter's provider call carries the deadline set when its request
 	// began to wait, not one restarted at the slot.
 	deadline := prov.providerDeadline()
-	if limit := begin.Add(1000 * time.Millisecond); deadline.After(limit.Add(50 * time.Millisecond)) {
-		t.Fatalf("provider deadline %v is later than the request's budget %v: the budget restarted at the slot", deadline, limit)
+	if limit := released.Add(1000 * time.Millisecond); !deadline.Before(limit) {
+		t.Fatalf("provider deadline %v is not before %v, a second after the slot was released: the budget restarted at the slot", deadline, limit)
 	}
 	if remaining := time.Until(deadline); remaining > 700*time.Millisecond {
 		t.Fatalf("remaining budget after the wait = %v, want the remainder of 1s", remaining)
