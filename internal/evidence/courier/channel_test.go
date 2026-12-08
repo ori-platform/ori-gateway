@@ -232,7 +232,7 @@ func ingestAuthenticationVector(t *testing.T) struct {
 	} `json:"request"`
 } {
 	t.Helper()
-	raw, err := specvectors.Read("evidence-transport/vectors/ingest-auth.json")
+	raw, err := specvectors.Read("evidence-transport/vectors/ingest-auth-v2.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,6 +251,73 @@ func ingestAuthenticationVector(t *testing.T) struct {
 		t.Fatal(err)
 	}
 	return vector
+}
+
+// TestAdmitRefusesTheArtifactTypesIngestAuthRefusesBeforeItsVerifier holds the
+// gateway's side of evidence-transport/v2's two type refusals in
+// ingest-auth-v2.json: the authority refuses a device-side
+// commissioning_authorization and a type outside the carried vocabulary as
+// 400 malformed before any verifier, and the courier never takes custody of
+// either, so it can never send one. The case names are read from the corpus,
+// so a corpus that drops or renames them fails here rather than passing
+// unexamined.
+func TestAdmitRefusesTheArtifactTypesIngestAuthRefusesBeforeItsVerifier(t *testing.T) {
+	raw, err := specvectors.Read("evidence-transport/vectors/ingest-auth-v2.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var corpus struct {
+		NegativeCases []struct {
+			Name     string `json:"name"`
+			Expected string `json:"expected"`
+			Status   int    `json:"status"`
+			Reason   string `json:"reason"`
+		} `json:"negative_cases"`
+	}
+	if err := json.Unmarshal(raw, &corpus); err != nil {
+		t.Fatal(err)
+	}
+	// Outside the vocabulary is every type but the three the courier
+	// carries outbound: the types it holds only on the return path, the
+	// empty type, and spellings that differ from a carried one.
+	types := map[string][]ArtifactType{
+		"device_side_commissioning_authorization": {ArtifactType("commissioning_authorization")},
+		"unknown_artifact_type": {
+			ArtifactType("not_a_carried_artifact_type"), ArtifactType(""),
+			artifactDeliveryReceipt, artifactEpochConfirmation, artifactCustodyAcknowledgement, artifactEvidenceDisposition,
+			ArtifactType("Checkpoint"), ArtifactType("checkpoint "),
+		},
+	}
+	found := 0
+	for _, c := range corpus.NegativeCases {
+		kinds, ok := types[c.Name]
+		if !ok {
+			continue
+		}
+		found++
+		if c.Expected != "refused_malformed_before_verifier" || c.Status != http.StatusBadRequest || c.Reason != "malformed" {
+			t.Fatalf("%s: the corpus expects %s %d %s, not a 400 malformed refusal before the verifier", c.Name, c.Expected, c.Status, c.Reason)
+		}
+		for _, kind := range kinds {
+			t.Run(c.Name+"/"+string(kind), func(t *testing.T) {
+				q := openTestQueue(t, 10, 1<<20)
+				courier, err := NewCourier(q, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, err = courier.Admit(kind, checkpointBytes(0))
+				if err == nil || !strings.Contains(err.Error(), "unsupported outbound artifact type") {
+					t.Fatalf("Admit(%q) = %v, want a refusal of an unsupported artifact type", kind, err)
+				}
+				if q.Len() != 0 {
+					t.Fatalf("%d entries queued after refusing %q", q.Len(), kind)
+				}
+			})
+		}
+	}
+	if found != len(types) {
+		t.Fatalf("ingest-auth-v2.json holds %d of the %d type refusals this test reads", found, len(types))
+	}
 }
 
 // TestHTTPChannelRefusesAnAmbiguousResponseMember holds the authority's
