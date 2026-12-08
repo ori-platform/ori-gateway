@@ -11,7 +11,7 @@
     "evidence-exchange/vectors/custody-acknowledgement.json": "cd12f04d04d01e01c1bf0cd62d535fee736820e5c7fd92285e589d1f7f7f99a8",
     "evidence-exchange/vectors/routing-projection-v2.json": "e46fe8b8c7a6e6686eaf1ef095f831f86e4b36d8667203c464cf1e9b77e6f34b",
     "evidence-transport/vectors/handoff-order-v2.json": "9b1451db54346d44919677dcb14940b2e1e63a83b1b7ee18f8fb543051bc679f",
-    "evidence-transport/vectors/ingest-auth.json": "88cd580040cecac1e6e23bbad29cd24054d42e1a70360cc22487259db3d65c70",
+    "evidence-transport/vectors/ingest-auth-v2.json": "ac73b2446697d2e1c478a22bfb09a0a441ee222488c9d9025837a17dcb4ad4c6",
     "evidence-transport/vectors/refusal-policy-v2.json": "5830cdefced9d9793f9057b9a89c9f730da2901b40a01636a6b01554fd4c2f32",
     "evidence-transport/vectors/retention-v2.json": "08e8a6806964f77887036772ccb936d740fef71426f3aaecf0b68cbd7ad6eda3",
     "gateway-api/vectors/export-encryption-v2.json": "1225b2ed2760e49b865c3ca57f734e2633267fc6a31c2383822dd93f0b4daf84",

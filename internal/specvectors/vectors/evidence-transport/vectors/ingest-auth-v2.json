@@ -1,5 +1,5 @@
 {
-  "contract": "evidence-transport/v1 ingest authentication",
+  "contract": "evidence-transport/v2 ingest authentication",
   "warning": "The secret below is a published test value and must never authenticate anything real.",
   "secret": "published-test-evidence-ingest-secret-with-256-bit-entropy-do-not-use",
   "key_purpose": "evidence_ingest",
@@ -37,6 +37,20 @@
       "name": "fresh_retry",
       "mutation": "same body and digest, new sent_at_ms, nonce, and signature",
       "expected": "same_semantic_response"
+    },
+    {
+      "name": "device_side_commissioning_authorization",
+      "mutation": "set X-Ori-Evidence-Artifact-Type to commissioning_authorization, with a valid commissioning authorisation as the body, a correct digest and a correct HMAC",
+      "expected": "refused_malformed_before_verifier",
+      "status": 400,
+      "reason": "malformed"
+    },
+    {
+      "name": "unknown_artifact_type",
+      "mutation": "set X-Ori-Evidence-Artifact-Type to a type outside the carried vocabulary, with a correct digest and a correct HMAC over the otherwise valid checkpoint body",
+      "expected": "refused_malformed_before_verifier",
+      "status": 400,
+      "reason": "malformed"
     }
   ]
 }
