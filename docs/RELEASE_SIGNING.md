@@ -1,7 +1,8 @@
 # Gateway release signing
 
-Gateway issue #186 defines the signed-release path. This document records the
-new authority and the implementation's current proof boundary.
+Gateway issue #186 follows the runtime's release path, scaled to two static Go
+binaries. Per the maintainer's 2026-12-08 ruling, **v1.1.0 is the first signed
+binary release**. v1.0.0 remains a signed tag only; it is not moved or backfilled.
 
 ## Public authority
 
@@ -13,8 +14,8 @@ new authority and the implementation's current proof boundary.
 - Raw public key (padded Base64): `tqbIdiSNdovHgQ/TFTxkmHczfZxZibzCGblwTxfv8Ww=`.
 - Raw public-key SHA-256: `3df4aca5cddca045ce6d78443e6ade3d3e4852b77561622f4c000c8e80e97522`.
 
-Retrieved from the exact key on 2026-12-07. This key is separate from runtime
-release signing and from gateway operational identities.
+Retrieved from the exact key on 2026-12-07. This authority is separate from
+runtime release signing and gateway operational identities.
 
 ## Access and approval
 
@@ -23,99 +24,89 @@ release signing and from gateway operational identities.
 `repo:ori-platform/ori-gateway:environment:release-signing`.
 `ori-gateway-release-signer` trusts IAM user Martins with MFA. Both roles have
 public-key read and constrained signing access to the exact key; the manual
-role also has DescribeKey. The key policy explicitly denies signing outside
-these two roles. Account administrators retain key administration authority.
+role also has DescribeKey. The key policy denies signing outside these roles.
+Account administrators retain key administration authority.
 
 The signing environment requires AdeGneus or Donkross360, prevents self-review,
-disables administrator bypass, and admits `v*` tags plus reviewed `main` tooling for existing-tag releases. Version tags have an
-active no-update/no-deletion ruleset with no bypass actors. Immutable releases
-are enabled. These settings and the three `ORI_RELEASE_*` environment variables
-were read back on 2026-12-07. CloudTrail `ori-security-audit` was logging
-management events with no management-source exclusions; storage retention and
-access controls have not yet been audited for this ceremony.
+disables administrator bypass, and admits only `v*` tags. The temporary `main`
+deployment policy was removed on 2026-12-08. Version tags have an active
+no-update/no-deletion ruleset with no bypass actors. Immutable releases are
+enabled. These settings and the three `ORI_RELEASE_*` environment variables
+were read back during setup. AWS credentials come from short-lived OIDC;
+there is no additional GitHub protection-read token or secret.
+
+Before approving signing, the reviewer must independently confirm that the tag
+names the intended commit on `main`, that the tagged workflow is the reviewed
+release workflow, and that the release notes describe that revision. The
+preflight's ancestry check runs from the tagged revision itself. Any verified
+tag signature is admitted; the tag-creation permission and signer allowlist
+remain an estate-wide follow-up. Environment approval is the operative human
+boundary, not the signature check alone.
 
 ## Release path
 
-The tag-triggered workflow checks the annotated tag's verified signature,
-tag syntax, checked-out commit, ancestry on main, reviewed notes, approval
-environment and tag rules before proceeding. Tests precede builds. Two static
-Linux targets (`amd64`, `arm64`) are built twice and compared byte for byte.
-The build date is the commit date. The workflow signs the exact ASCII
-`SHA256SUMS` bytes, with two ordered rows naming the binaries, using KMS.
-`SHA256SUMS.sig` is the raw 64-byte detached Ed25519 signature.
+Only a version-tag push starts the workflow. There is no manual release trigger.
+Preflight verifies the annotated tag's signature and embedded name, tag syntax,
+checkout identity, ancestry on main, release notes, approval environment and
+tag protections. Each job verifies module integrity. Preflight runs the supply-chain
+guard before allowing dependent jobs. The guard permits OIDC write access only in the protected
+`sign` job and refuses dependency caching in release jobs. Actions are SHA-pinned
+and runner hardening matches the gateway's existing CI.
 
-Artifacts are published draft-first. The draft's complete asset set is checked
-and downloaded for verification before publication. The published release must
-report immutability or the release is removed while retaining the burned tag.
-The final public downloads are verified again. A failed draft remains for
-inspection; reruns do not overwrite it or its assets.
+Tests precede builds. Two static Linux targets (`amd64`, `arm64`) are built
+twice and compared byte for byte in the same environment. The build date is the
+commit date. KMS signs the exact ASCII `SHA256SUMS` bytes with two ordered rows
+naming the binaries. `SHA256SUMS.sig` is the raw 64-byte Ed25519 signature.
 
-Signing and publication require a successful administrative read confirming
-repository immutability. Disabled, unknown or unreadable settings stop before
-publication. Because the ordinary workflow token cannot perform that read,
-configure repository secret `ORI_RELEASE_PROTECTION_READ_TOKEN` with a
-short-lived, fine-grained credential limited to this repository and the read
-permissions needed for administration, environments and rulesets. It must have
-no write permissions. The secret has not yet been configured. Never put an
-administrator's broad personal token in this secret. A GitHub App providing
-equivalent read-only access is preferable for a durable automation setup.
+Publication is draft-first. The draft is read with `gh release view --json
+assets`, which can find drafts; the published-release-by-tag API is used only
+after publication. The exact asset set and downloaded draft bytes are verified
+before publication. The published object must then report `immutable: true`.
+If it does not, the release is deleted, the signed tag is retained, and the run
+fails. This follows the maintainer's chosen runtime model: there can be a short
+public exposure before the mutable release is deleted. Deletion cannot undo
+prior downloads; the operator must investigate that failure before another
+release. Final public downloads are verified again.
 
-`workflow_dispatch` takes a required `release_tag` and a `publish` boolean
-(default false). It runs only from `main`; other workflow branches are refused.
-The only admitted manual backfill is `v1.0.0`, whose source checkout is pinned
-directly to `e75a9646425d67757a67b45086cf119fa1a857cd` in the workflow.
-Other historical releases need an explicit reviewed addition. Tag-push builds
-use the triggering commit directly. Neither source checkout consumes an
-unconstrained dispatch input or a computed job-output revision.
-The signed tag is resolved once, checked as an ancestor of main, and its exact
-commit is passed to separate source checkouts for tests and builds. Signing and
-publication re-resolve the tag and refuse a changed identity. `publish=false`
-stops before signing. `publish=true` requests the protected approval environment;
-it never removes the required reviewer. A dry run does not prove production
-OIDC assumption, approval, KMS signing or public artifact delivery.
+Failed drafts remain for inspection. **Delete a failed draft before rerunning**
+the workflow to avoid duplicate drafts for the same tag. Inspect it first with
+`gh release view TAG --repo ori-platform/ori-gateway --json isDraft,assets`.
+Only after confirming it is the failed draft, delete that release with
+`gh release delete TAG --repo ori-platform/ori-gateway --yes`. Never use
+`--cleanup-tag`, move the tag, or delete a successful immutable release.
 
 ## Verify a downloaded release
 
-Obtain this script and its public anchor from a reviewed source revision.
-Download all four release assets into one directory, then run:
+Obtain the verifier and public anchor from a reviewed source revision. Download
+all four assets into one directory, then run:
 
 ```sh
 python3 scripts/release_checksums.py verify /path/to/downloads
+/path/to/downloads/ori-gateway-linux-amd64 --version
 ```
 
-Requires Python 3 and OpenSSL with Ed25519 support. Verification checks the
-signature and each binary digest; checksums alone do not authenticate a release.
-Do not execute downloaded binaries before verification succeeds. There is no
-installer, auto-update or bootstrap script in this release path.
+Use the matching arm64 binary on an arm64 host. Requires Python 3 and OpenSSL
+with Ed25519 support. Verify the signature and binary digests before execution,
+then confirm `--version` reports the intended release and source commit. The
+signed checksum filenames do not bind the release version; a signed older set
+can otherwise be presented under a newer release name. Version binding is a
+maintainer-owned format follow-up, not a guarantee of this signature format.
+There is no installer, automatic update or bootstrap script.
 
-## Proof and outstanding gates
+## Proof boundary and remaining work
 
-- Manual MFA challenge completed by the operator on 2026-12-07: signature verified and one-byte mutation rejected (operator-reported terminal result).
-- GitHub OIDC signing through the protected environment.
-- Reviewed release workflow execution and immutable public delivery.
-- Assignment and verification of emergency-disable/backup procedures.
-- Deployment or hardware qualification; a signed binary is not deployment proof.
+The operator completed the manual MFA challenge on 2026-12-07: the signature
+verified and a one-byte mutation was rejected (operator-reported terminal
+result). CloudTrail `ori-security-audit` was logging management events with no
+source exclusions; storage retention and access controls have not been audited.
 
-## Existing v1.0.0 tag
+Hosted OIDC, protected approval, production signing, immutable publication and
+arm64 execution have not been exercised. Emergency-disable/backup procedures
+remain to be assigned and verified. A signed binary proves neither deployment
+behaviour nor physical authority.
 
-At implementation time `v1.0.0` already names
-`e75a9646425d67757a67b45086cf119fa1a857cd`, before this workflow exists, and
-that revision has no `docs/releases/v1.0.0.md`. Adding a workflow to main does
-not retroactively run it for this tag. Never move or recreate that signed tag.
-The manual workflow builds this existing tag using reviewed tooling from main.
-After this change merges, run a build-only check first:
-
-```sh
-gh workflow run release.yml --ref main -f release_tag=v1.0.0 -f publish=false
-```
-
-Inspect the run and binary provenance. Once the maintainer approves publication:
-
-```sh
-gh workflow run release.yml --ref main -f release_tag=v1.0.0 -f publish=true
-```
-
-The protected signing job still needs an independent reviewer. The environment
-also permits `main` so that this reviewed backfill workflow can reach that job;
-no other branch policy is admitted by preflight. This tooling is not itself
-included in the tagged gateway binary. The tag remains unchanged.
+The release currently runs Go tests and the workflow guard. Full tagged-commit
+vet/format/lint/race gates, incident/reverify/promote jobs and a scheduled audit
+remain the nonblocking follow-ups identified in the maintainer's review. A
+post-publication failure leaves the run failed and requires operator attention;
+this workflow does not yet create an incident automatically.

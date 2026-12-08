@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright 2026 Ori Nexus Systems LTD
 # SPDX-License-Identifier: Apache-2.0
-"""Reject manual release requests that cross the reviewed source boundary."""
+"""Reject release requests outside the signed, tag-only approval boundary."""
 
 import copy
 import os
@@ -10,20 +10,20 @@ from unittest.mock import patch
 
 import check_release_ready as ready
 
-COMMIT = "e75a9646425d67757a67b45086cf119fa1a857cd"
+COMMIT = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
 
 class ReleaseReadyTests(unittest.TestCase):
     def setUp(self):
         self.env = {
-            "RELEASE_TAG": "v1.0.0",
-            "GITHUB_EVENT_NAME": "workflow_dispatch",
-            "GITHUB_REF": "refs/heads/main",
+            "RELEASE_TAG": "v1.1.0",
+            "GITHUB_EVENT_NAME": "push",
+            "GITHUB_REF": "refs/tags/v1.1.0",
         }
         self.responses = {
-            "/git/ref/tags/v1.0.0": {"object": {"type": "tag", "sha": "tag-object"}},
+            "/git/ref/tags/v1.1.0": {"object": {"type": "tag", "sha": "tag-object"}},
             "/git/tags/tag-object": {
-                "tag": "v1.0.0",
+                "tag": "v1.1.0",
                 "object": {"type": "commit", "sha": COMMIT},
                 "verification": {"verified": True},
             },
@@ -44,7 +44,6 @@ class ReleaseReadyTests(unittest.TestCase):
             "/environments/release-signing/deployment-branch-policies": {
                 "branch_policies": [
                     {"type": "tag", "name": "v*"},
-                    {"type": "branch", "name": "main"},
                 ]
             },
             "/rulesets": [{"id": 1}],
@@ -67,6 +66,7 @@ class ReleaseReadyTests(unittest.TestCase):
                 "api",
                 side_effect=lambda path: copy.deepcopy(self.responses[path]),
             ),
+            patch.object(ready.subprocess, "check_output", return_value=COMMIT + "\n"),
             patch.object(ready.subprocess, "run") as run,
             patch.object(ready.os.path, "isfile", return_value=True),
         ):
@@ -76,27 +76,22 @@ class ReleaseReadyTests(unittest.TestCase):
                 check=True,
             )
 
-    def test_existing_tag_is_accepted_without_building_main(self):
+    def test_signed_tag_push_is_accepted(self):
         self.run_ready()
 
-    def test_untrusted_workflow_branch_is_refused(self):
-        self.env["GITHUB_REF"] = "refs/heads/unreviewed"
-        with self.assertRaisesRegex(ValueError, "main"):
+    def test_branch_deployment_is_refused(self):
+        self.env["GITHUB_REF"] = "refs/heads/main"
+        with self.assertRaisesRegex(ValueError, "version-tag"):
             self.run_ready()
 
-    def test_another_historical_release_needs_reviewed_backfill(self):
-        self.env["RELEASE_TAG"] = "v1.1.0"
-        with self.assertRaisesRegex(ValueError, "only reviewed"):
+    def test_manual_trigger_is_refused(self):
+        self.env["GITHUB_EVENT_NAME"] = "workflow_dispatch"
+        with self.assertRaisesRegex(ValueError, "tag push"):
             self.run_ready()
 
-    def test_signed_backfill_cannot_select_another_commit(self):
+    def test_checkout_must_match_signed_tag(self):
         self.responses["/git/tags/tag-object"]["object"]["sha"] = "0" * 40
-        with self.assertRaisesRegex(ValueError, "reviewed v1.0.0 commit"):
-            self.run_ready()
-
-    def test_tag_cannot_move_between_jobs(self):
-        self.env["EXPECTED_SOURCE_COMMIT"] = "0" * 40
-        with self.assertRaisesRegex(ValueError, "moved"):
+        with self.assertRaisesRegex(ValueError, "checkout differs"):
             self.run_ready()
 
     def test_unsigned_tag_is_refused(self):
@@ -118,7 +113,7 @@ class ReleaseReadyTests(unittest.TestCase):
         self.responses["/environments/release-signing/deployment-branch-policies"][
             "branch_policies"
         ].append({"type": "branch", "name": "*"})
-        with self.assertRaisesRegex(ValueError, "reviewed main"):
+        with self.assertRaisesRegex(ValueError, "only version tags"):
             self.run_ready()
 
 

@@ -22,18 +22,11 @@ def require(condition, message):
 
 def main():
     tag = os.environ["RELEASE_TAG"]
-    event = os.environ["GITHUB_EVENT_NAME"]
-    require(event in {"push", "workflow_dispatch"}, "unsupported release event")
-    if event == "workflow_dispatch":
-        require(tag == "v1.0.0", "only reviewed v1.0.0 backfill is admitted")
-        require(
-            os.environ["GITHUB_REF"] == "refs/heads/main",
-            "manual release tooling must run from main",
-        )
-    else:
-        require(
-            os.environ["GITHUB_REF"] == "refs/tags/" + tag, "push must name release tag"
-        )
+    require(os.environ["GITHUB_EVENT_NAME"] == "push", "release requires a tag push")
+    require(
+        os.environ["GITHUB_REF"] == "refs/tags/" + tag,
+        "release requires a version-tag deployment",
+    )
     require(
         re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[0-9]+)?", tag),
         "invalid release tag",
@@ -45,18 +38,8 @@ def main():
     require(signed["verification"]["verified"], "GitHub could not verify tag signature")
     require(signed["object"]["type"] == "commit", "tag must directly name commit")
     commit = signed["object"]["sha"]
-    if event == "workflow_dispatch":
-        require(
-            commit == "e75a9646425d67757a67b45086cf119fa1a857cd",
-            "backfill source differs from reviewed v1.0.0 commit",
-        )
-    if event == "push":
-        checkout = subprocess.check_output(
-            ["git", "rev-parse", "HEAD"], text=True
-        ).strip()
-        require(commit == checkout, "checkout differs from tag")
-    expected = os.environ.get("EXPECTED_SOURCE_COMMIT")
-    require(not expected or expected == commit, "release tag moved since preflight")
+    checkout = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+    require(commit == checkout, "checkout differs from tag")
     subprocess.run(
         ["git", "merge-base", "--is-ancestor", commit, "origin/main"], check=True
     )
@@ -82,8 +65,8 @@ def main():
     ]
     admitted = {(p["type"], p["name"]) for p in policies}
     require(
-        admitted == {("tag", "v*"), ("branch", "main")},
-        "only version tags and reviewed main tooling may deploy",
+        admitted == {("tag", "v*")},
+        "only version tags may deploy",
     )
     require(
         environment.get("deployment_branch_policy")
@@ -105,17 +88,9 @@ def main():
         ):
             protected = True
     require(protected, "immutable version-tag ruleset missing")
-    if os.environ.get("CHECK_IMMUTABILITY") == "true":
-        require(
-            api("/immutable-releases").get("enabled") is True,
-            "repository immutable releases must be enabled",
-        )
     require(
         os.path.isfile("docs/releases/" + tag + ".md"), "reviewed release notes missing"
     )
-    if os.environ.get("GITHUB_OUTPUT"):
-        with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-            output.write("source_commit=" + commit + "\n")
     print("Release identity and protections: OK")
 
 

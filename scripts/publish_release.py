@@ -22,20 +22,6 @@ def gh(*args):
 def main():
     tag = os.environ["RELEASE_TAG"]
     verify(Path("dist"))
-    # This must fail before creating or exposing a release on disabled/unknown settings.
-    protection_env = dict(os.environ)
-    protection_env["GH_TOKEN"] = os.environ["ORI_RELEASE_PROTECTION_READ_TOKEN"]
-    if not protection_env["GH_TOKEN"]:
-        raise ValueError("release protection read credential missing")
-    immutable = json.loads(
-        subprocess.check_output(
-            ["gh", "api", "repos/" + REPO + "/immutable-releases"],
-            env=protection_env,
-            text=True,
-        )
-    )
-    if immutable.get("enabled") is not True:
-        raise ValueError("immutable releases disabled; nothing published")
     args = [
         "release",
         "create",
@@ -61,7 +47,7 @@ def main():
         "--repo",
         REPO,
     )
-    release = json.loads(gh("api", "repos/" + REPO + "/releases/tags/" + tag))
+    release = json.loads(gh("release", "view", tag, "--repo", REPO, "--json", "assets"))
     if {asset["name"] for asset in release["assets"]} != ASSETS or len(
         release["assets"]
     ) != len(ASSETS):
@@ -70,9 +56,17 @@ def main():
         gh("release", "download", tag, "--repo", REPO, "--dir", directory)
         verify(Path(directory))
     gh("release", "edit", tag, "--repo", REPO, "--draft=false")
-    release = json.loads(gh("api", "repos/" + REPO + "/releases/tags/" + tag))
-    if not release.get("immutable"):
-        gh("release", "delete", tag, "--repo", REPO, "--yes")
+    try:
+        release = json.loads(gh("api", "repos/" + REPO + "/releases/tags/" + tag))
+    except (subprocess.CalledProcessError, json.JSONDecodeError):
+        release = None
+    if not isinstance(release, dict) or release.get("immutable") is not True:
+        try:
+            gh("release", "delete", tag, "--repo", REPO, "--yes")
+        except subprocess.CalledProcessError as error:
+            raise RuntimeError(
+                "release immutability unconfirmed and cleanup failed; public release may remain"
+            ) from error
         raise ValueError(
             "release did not become immutable; release removed, tag retained"
         )
