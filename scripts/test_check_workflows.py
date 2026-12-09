@@ -385,10 +385,36 @@ class CheckWorkflowsTest(unittest.TestCase):
 
     def test_a_release_workflow_declares_both_for_the_workflow_and_may_differ_per_job(self) -> None:
         signing = job().replace("    env:", "    permissions:\n      contents: read\n      id-token: write\n    env:", 1)
-        self.assertPasses(workflow(signing), name="release.yml")
+        self.assertRefused(workflow(signing), "sign-only", name="release.yml")
+        dedicated = signing.replace("  test:", "  sign:").replace("    runs-on:", "    environment: release-signing\n    runs-on:")
+        dedicated = dedicated.replace("      - uses: actions/setup-go@" + SHA + " # v7", "      - uses: actions/setup-go@" + SHA + " # v7\n        with:\n          cache: false")
+        self.assertPasses(workflow(dedicated), name="release.yml")
         self.assertRefused(workflow(signing), "job test permissions must declare", name="pr-title.yml")
         widened = workflow(job()).replace("  id-token: none\n", "  id-token: write\n")
         self.assertRefused(widened, "permissions must declare contents: read and id-token: none", name="release.yml")
+
+    def test_release_signing_cache_is_refused(self) -> None:
+        text = (WORKFLOWS / "release.yml").read_text()
+        head, signing = text.split("  sign:", 1)
+        for cache in ("true", "'false'", "${{ inputs.cache }}"):
+            with self.subTest(cache=cache):
+                self.assertRefused(head + "  sign:" + signing.replace("cache: false", "cache: " + cache, 1), "cache: false", name="release.yml")
+
+    def test_release_setup_go_cannot_omit_cache_policy_or_change_case(self) -> None:
+        text = (WORKFLOWS / "release.yml").read_text()
+        for altered in (text.replace("          cache: false\n", "", 1), text.replace("actions/setup-go@", "Actions/Setup-Go@").replace("cache: false", "cache: true", 1)):
+            with self.subTest(altered=altered[:40]):
+                self.assertRefused(altered, "cache: false", name="release.yml")
+
+    def test_release_build_cannot_obtain_oidc(self) -> None:
+        text = (WORKFLOWS / "release.yml").read_text()
+        text = text.replace("  build:\n", "  build:\n    permissions: {contents: read, id-token: write}\n", 1)
+        self.assertRefused(text, "sign-only", name="release.yml")
+
+    def test_release_cannot_restore_dependency_cache(self) -> None:
+        text = (WORKFLOWS / "release.yml").read_text()
+        text = text.replace("    steps:\n", "    steps:\n      - uses: actions/cache@" + SHA + " # test\n", 1)
+        self.assertRefused(text, "dependency caches", name="release.yml")
 
     def test_verifying_every_module_in_one_command_passes(self) -> None:
         text = job().replace("      - run: go mod verify\n", "      - run: go mod verify && (cd tools && go mod verify)\n")

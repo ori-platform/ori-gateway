@@ -249,10 +249,13 @@ supply chain integrity here has direct impact on device actuation decisions.
 
 3. `id-token: write` is allowed only in a dedicated release job in `release.yml`.
    It must never appear in `ci.yml`.
+   The workflow guard limits it to the `sign` job using `release-signing`.
 
 4. Release jobs must never restore dependency caches. Cache poisoning was a key
    vector in the TanStack May 2026 supply-chain attack. `setup-go` must have
    `cache: false` in any job that has publish permissions.
+   The guard requires `cache: false` on every release `setup-go` step and
+   refuses `actions/cache` in release jobs.
 
 5. GitHub Actions must be pinned to full commit SHAs. Mutable tags such as
    `@v4`, `@v5`, `@main` are forbidden. Add a human-readable version comment.

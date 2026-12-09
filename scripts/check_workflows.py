@@ -248,6 +248,30 @@ def _check_cgo(path: Path, text: str, failures: list[str]) -> None:
             _check_cgo_off(path, name, job, failures)
         _check_go_modules(path, name, job, failures)
         _check_literal_env(path, name, job, failures)
+        if path.name == RELEASE_WORKFLOW:
+            _check_release_job(path, name, job, failures)
+
+
+def _check_release_job(path: Path, name: str, job: dict, failures: list[str]) -> None:
+    """Release OIDC is sign-only; release jobs never restore dependency caches."""
+    permissions = job.get("permissions", {"contents": "read", "id-token": "none"})
+    expected = {"contents": "read", "id-token": "none"}
+    if name == "sign":
+        expected["id-token"] = "write"
+        if job.get("environment") != "release-signing":
+            failures.append(f"{path}: signing job must use release-signing environment")
+    elif name == "publish":
+        expected["contents"] = "write"
+    if permissions != expected:
+        failures.append(f"{path}: job {name} release permissions must be {expected}; id-token: write is sign-only")
+    for step in job.get("steps") or []:
+        if not isinstance(step, dict):
+            continue
+        action = str(step.get("uses", "")).split("@", 1)[0].lower()
+        if action == "actions/setup-go" and (step.get("with") or {}).get("cache") is not False:
+            failures.append(f"{path}: job {name} setup-go must set cache: false")
+        if action == "actions/cache" or action.startswith("actions/cache/"):
+            failures.append(f"{path}: job {name} release jobs must not use dependency caches")
 
 
 def _check_permissions(path: Path, permissions: object, jobs: object, failures: list[str]) -> None:
