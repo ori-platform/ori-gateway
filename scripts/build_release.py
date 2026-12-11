@@ -22,7 +22,9 @@ def build(source, destination, tag):
         )
     source = source.resolve()
     destination = destination.resolve()
-    if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[0-9]+)?", tag):
+    if not re.fullmatch(
+        r"v(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}(?:-rc\.[1-9][0-9]*)?", tag
+    ):
         raise ValueError("invalid release version")
     if destination.exists():
         raise ValueError("output directory already exists")
@@ -43,7 +45,7 @@ def build(source, destination, tag):
     with tempfile.TemporaryDirectory() as directory:
         stage = Path(directory)
         for arch in ("amd64", "arm64"):
-            name = "ori-gateway-linux-" + arch
+            name = f"ori-gateway-{tag[1:]}-linux-" + arch
             for attempt in ("first", "second"):
                 output = stage / attempt / name
                 output.parent.mkdir(exist_ok=True)

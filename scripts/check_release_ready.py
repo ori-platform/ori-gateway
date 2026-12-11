@@ -28,7 +28,9 @@ def main():
         "release requires a version-tag deployment",
     )
     require(
-        re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[0-9]+)?", tag),
+        re.fullmatch(
+            r"v(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}(?:-rc\.[1-9][0-9]*)?", tag
+        ),
         "invalid release tag",
     )
     ref = api("/git/ref/tags/" + tag)["object"]
@@ -74,6 +76,7 @@ def main():
         "custom deployment policy required",
     )
     protected = False
+    creation_restricted = False
     for summary in api("/rulesets"):
         rule = api("/rulesets/" + str(summary["id"]))
         if rule["target"] != "tag" or rule["enforcement"] != "active":
@@ -83,11 +86,25 @@ def main():
         if (
             "refs/tags/v*" in refs.get("include", [])
             and not refs.get("exclude")
+            and "creation" in kinds
+            and rule.get("bypass_actors")
+            == [
+                {"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"}
+            ]
+        ):
+            creation_restricted = True
+        if (
+            "refs/tags/v*" in refs.get("include", [])
+            and not refs.get("exclude")
             and not rule.get("bypass_actors")
             and {"update", "deletion"} <= kinds
         ):
             protected = True
     require(protected, "immutable version-tag ruleset missing")
+    require(
+        creation_restricted,
+        "version-tag creation must be restricted to repository admins",
+    )
     require(
         os.path.isfile("docs/releases/" + tag + ".md"), "reviewed release notes missing"
     )

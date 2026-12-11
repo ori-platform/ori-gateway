@@ -40,32 +40,100 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/check_release_ready.py
   test:
-    needs: preflight
+    name: Test
     runs-on: ubuntu-latest
+
     env:
-      GOFLAGS: "-mod=readonly"
       CGO_ENABLED: "0"
+      GOFLAGS: "-mod=readonly"
       GONOSUMCHECK: ""
-      RELEASE_TAG: ${{ github.ref_name }}
+
     steps:
       - name: Harden runner
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2
         with:
           egress-policy: audit
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: false
+
+      - name: Verify module integrity
+        run: go mod verify && (cd tools && go mod verify)
+
+      - name: Install pre-commit (hash-locked)
+        run: pip install --require-hashes -r .ci/requirements-precommit.txt
+
+      # The guard reads workflows with PyYAML, installed hash-locked above.
+      - name: Guard supply-chain invariants
+        run: python3 scripts/check_workflows.py && python3 scripts/test_check_workflows.py
+
+      - name: Test release signature verification
+        run: python3 scripts/test_release_checksums.py && python3 scripts/test_release_ready.py && python3 scripts/test_publish_release.py && python3 scripts/test_verify_published_release.py && python3 scripts/test_release_lifecycle.py
+
+      - name: Pre-commit (format + hygiene)
+        env:
+          SKIP: no-commit-to-branch
+        run: pre-commit run --show-diff-on-failure --all-files
+
+      - name: Check formatting
+        run: test -z "$(gofmt -l .)"
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Lint (staticcheck, modernize, gopls)
+        run: scripts/lint.sh
+
+      - name: Test
+        run: go test ./...
+      - name: Test the authority CA bundle's ownership checks as root
+        run: |
+          out="$(sudo env "PATH=$PATH" CGO_ENABLED=0 GOFLAGS=-mod=readonly \
+            "GOMODCACHE=$(go env GOMODCACHE)" "GOCACHE=$(mktemp -d)" \
+            go test ./internal/evidence/courier -run '^TestADirectoryOwnedByAnotherUserIsRefused$' -count=1 -v)"
+          echo "$out"
+          grep -q -- '--- PASS: TestADirectoryOwnedByAnotherUserIsRefused' <<<"$out"
+
+  race:
+    name: Race detector
+    runs-on: ubuntu-latest
+
+    # The race detector needs cgo. This job only runs tests and ships nothing;
+    # every other job keeps cgo off (scripts/check_workflows.py).
+    env:
+      CGO_ENABLED: "1"
+      GOFLAGS: "-mod=readonly"
+      GONOSUMCHECK: ""
+
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2
+        with:
+          egress-policy: audit
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
       - name: Verify module integrity
         run: go mod verify
-      - name: Test tagged source
-        run: go test ./...
+
+      - name: Test with the race detector
+        run: go test -race ./...
+
   build:
-    needs: [preflight, test]
+    needs: [preflight, test, race]
     runs-on: ubuntu-latest
     env:
       GOFLAGS: "-mod=readonly"
@@ -135,13 +203,17 @@ jobs:
           aws-region: ${{ vars.ORI_RELEASE_KMS_REGION }}
           allowed-account-ids: '825385241658'
       - name: Sign and verify checksum document
-        run: python3 scripts/release_checksums.py sign dist
+        run: python3 scripts/release_checksums.py sign dist --version "$RELEASE_TAG"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: gateway-signed
           path: dist/*
           if-no-files-found: error
   publish:
+    outputs:
+      published: ${{ steps.publish.outputs.published }}
+      immutability_outcome: ${{ steps.publish.outputs.immutability_outcome }}
+      cleanup: ${{ steps.publish.outputs.cleanup }}
     needs: [preflight, sign]
     permissions:
       contents: write
@@ -176,8 +248,107 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/check_release_ready.py
       - name: Verify before publication
-        run: python3 scripts/release_checksums.py verify dist
+        run: python3 scripts/release_checksums.py verify dist --version "$RELEASE_TAG"
       - name: Publish complete immutable release
+        id: publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/publish_release.py
+  reverify:
+    needs: publish
+    outputs:
+      verification_outcome: ${{ steps.verify.outputs.verification_outcome }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CGO_ENABLED: "0"
+      GOFLAGS: "-mod=readonly"
+      GONOSUMCHECK: ""
+      RELEASE_TAG: ${{ github.ref_name }}
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Verify module integrity
+        run: go mod verify && (cd tools && go mod verify)
+      - name: Verify public release delivery
+        id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/verify_published_release.py "$RELEASE_TAG"
+  promote:
+    needs: reverify
+    permissions:
+      contents: write
+      id-token: none
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CGO_ENABLED: "0"
+      GOFLAGS: "-mod=readonly"
+      GONOSUMCHECK: ""
+      RELEASE_TAG: ${{ github.ref_name }}
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Verify module integrity
+        run: go mod verify && (cd tools && go mod verify)
+      - name: Promote reverified final release
+        id: promote
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/promote_release.py
+  incident:
+    needs: [publish, reverify]
+    if: >-
+      always() && (
+        needs.publish.outputs.immutability_outcome == 'failure'
+        || needs.reverify.outputs.verification_outcome == 'failure'
+      )
+    permissions:
+      contents: read
+      id-token: none
+      issues: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CGO_ENABLED: "0"
+      GOFLAGS: "-mod=readonly"
+      GONOSUMCHECK: ""
+      RELEASE_TAG: ${{ github.ref_name }}
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Verify module integrity
+        run: go mod verify && (cd tools && go mod verify)
+      - name: Raise release incident
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_CLEANUP: ${{ needs.publish.outputs.cleanup }}
+        run: python3 scripts/release_incident.py

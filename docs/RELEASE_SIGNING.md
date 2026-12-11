@@ -39,8 +39,9 @@ Before approving signing, the reviewer must independently confirm that the tag
 names the intended commit on `main`, that the tagged workflow is the reviewed
 release workflow, and that the release notes describe that revision. The
 preflight's ancestry check runs from the tagged revision itself. Any verified
-tag signature is admitted; the tag-creation permission and signer allowlist
-remain an estate-wide follow-up. Environment approval is the operative human
+tag signature is admitted; the gateway tag creation is restricted to the repository Admin role by a separate
+active `v*` creation ruleset. Preflight checks that role restriction; it does
+not impose an SSH signer allowlist. This does not change runtime protections. Environment approval is the operative human
 boundary, not the signature check alone.
 
 ## Release path
@@ -53,10 +54,13 @@ guard before allowing dependent jobs. The guard permits OIDC write access only i
 `sign` job and refuses dependency caching in release jobs. Actions are SHA-pinned
 and runner hardening matches the gateway's existing CI.
 
-Tests precede builds. Two static Linux targets (`amd64`, `arm64`) are built
+The tagged revision runs the full CI test, formatting, vet, pre-commit, lint,
+workflow-policy and race gates before building. Two static Linux targets (`amd64`, `arm64`) are built
 twice and compared byte for byte in the same environment. The build date is the
 commit date. KMS signs the exact ASCII `SHA256SUMS` bytes with two ordered rows
-naming the binaries. `SHA256SUMS.sig` is the raw 64-byte Ed25519 signature.
+naming `ori-gateway-VERSION-linux-amd64` and
+`ori-gateway-VERSION-linux-arm64`, binding the expected version into the signed
+bytes. `SHA256SUMS.sig` is the raw 64-byte Ed25519 signature.
 
 Publication is draft-first. The draft is read with `gh release view --json
 assets`, which can find drafts; the published-release-by-tag API is used only
@@ -81,16 +85,16 @@ Obtain the verifier and public anchor from a reviewed source revision. Download
 all four assets into one directory, then run:
 
 ```sh
-python3 scripts/release_checksums.py verify /path/to/downloads
-/path/to/downloads/ori-gateway-linux-amd64 --version
+python3 scripts/release_checksums.py verify /path/to/downloads --version v1.1.0
+/path/to/downloads/ori-gateway-1.1.0-linux-amd64 --version
 ```
 
 Use the matching arm64 binary on an arm64 host. Requires Python 3 and OpenSSL
 with Ed25519 support. Verify the signature and binary digests before execution,
 then confirm `--version` reports the intended release and source commit. The
-signed checksum filenames do not bind the release version; a signed older set
-can otherwise be presented under a newer release name. Version binding is a
-maintainer-owned format follow-up, not a guarantee of this signature format.
+verifier requires the expected version and refuses a signed set naming another
+version. This authenticates artifact identity, not release freshness; choose
+the expected version from a trusted source.
 There is no installer, automatic update or bootstrap script.
 
 ## Proof boundary and remaining work
@@ -105,8 +109,17 @@ arm64 execution have not been exercised. Emergency-disable/backup procedures
 remain to be assigned and verified. A signed binary proves neither deployment
 behaviour nor physical authority.
 
-The release currently runs Go tests and the workflow guard. Full tagged-commit
-vet/format/lint/race gates, incident/reverify/promote jobs and a scheduled audit
-remain the nonblocking follow-ups identified in the maintainer's review. A
-post-publication failure leaves the run failed and requires operator attention;
-this workflow does not yet create an incident automatically.
+Post-publication verification downloads the immutable public assets in a separate
+read-only job and checks their exact set, sizes, signature and version-bound
+digests. Only after that succeeds does a separate metadata-only job promote a
+final release to Latest; prereleases are never promoted. Verification failure
+or failed immutability enforcement opens an incident issue. Setup failures do
+not claim an artifact failed verification.
+
+A daily and manually dispatchable audit verifies all published releases and
+runs the pinned Go vulnerability scanner against downloaded binaries without
+executing them. Drafts are excluded. This audit scope is not a new support
+policy. Repeated audit failures reuse an existing open incident; operators must
+inspect run logs and resolve incidents themselves. These new orchestration
+paths are locally tested with simulated GitHub responses; a tagged production
+release and a hosted scheduled audit remain unverified.

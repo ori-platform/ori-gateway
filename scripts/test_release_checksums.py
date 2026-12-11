@@ -40,14 +40,14 @@ class ReleaseTests(unittest.TestCase):
             anchor = release.PUBLIC_DER
             release.PUBLIC_DER = base64.b64encode(public.read_bytes()).decode()
             try:
-                for name in release.NAMES:
+                for name in release.asset_names("v1.1.0"):
                     (root / name).write_bytes(name.encode())
                 sums = "".join(
                     hashlib.sha256((root / name).read_bytes()).hexdigest()
                     + "  "
                     + name
                     + "\n"
-                    for name in release.NAMES
+                    for name in release.asset_names("v1.1.0")
                 )
                 (root / "SHA256SUMS").write_text(sums)
                 subprocess.run(
@@ -65,23 +65,25 @@ class ReleaseTests(unittest.TestCase):
                     ],
                     check=True,
                 )
-                release.verify(root)
+                release.verify(root, "v1.1.0")
+                with self.assertRaises(ValueError):
+                    release.verify(root, "v1.1.1")
                 signature = (root / "SHA256SUMS.sig").read_bytes()
                 (root / "SHA256SUMS.sig").write_bytes(
                     bytes([signature[0] ^ 1]) + signature[1:]
                 )
                 with self.assertRaises(subprocess.CalledProcessError):
-                    release.verify(root)
+                    release.verify(root, "v1.1.0")
                 (root / "SHA256SUMS.sig").write_bytes(signature)
                 release.PUBLIC_DER = anchor
                 with self.assertRaises(subprocess.CalledProcessError):
-                    release.verify(root)
-                (root / release.NAMES[0]).write_bytes(b"modified")
+                    release.verify(root, "v1.1.0")
+                (root / release.asset_names("v1.1.0")[0]).write_bytes(b"modified")
                 with self.assertRaises(ValueError):
-                    release.validate(root)
+                    release.validate(root, "v1.1.0")
                 (root / "SHA256SUMS").write_text(sums + "0" * 64 + "  unexpected\n")
                 with self.assertRaises(ValueError):
-                    release.validate(root)
+                    release.validate(root, "v1.1.0")
             finally:
                 release.PUBLIC_DER = anchor
 

@@ -1,0 +1,70 @@
+name: Published release audit
+on:
+  schedule:
+    - cron: '31 6 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+  id-token: none
+jobs:
+  audit:
+    outputs:
+      audit_outcome: ${{ steps.audit.outputs.audit_outcome }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CGO_ENABLED: "0"
+      GOFLAGS: "-mod=readonly"
+      GONOSUMCHECK: ""
+      RELEASE_TAG: ${{ github.ref_name }}
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Verify module integrity
+        run: go mod verify && (cd tools && go mod verify)
+      - name: Verify public assets and audit shipped Go dependencies
+        id: audit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/audit_releases.py
+  incident:
+    needs: audit
+    if: always() && needs.audit.outputs.audit_outcome == 'failure'
+    permissions:
+      contents: read
+      id-token: none
+      issues: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CGO_ENABLED: "0"
+      GOFLAGS: "-mod=readonly"
+      GONOSUMCHECK: ""
+      RELEASE_TAG: ${{ github.ref_name }}
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Verify module integrity
+        run: go mod verify && (cd tools && go mod verify)
+      - name: Raise audit incident
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/release_incident.py --audit

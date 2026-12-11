@@ -24,7 +24,7 @@ class PublishTests(unittest.TestCase):
             if args[:2] == ("release", "delete") and cleanup_failure:
                 raise subprocess.CalledProcessError(1, "gh")
             if args[:2] == ("release", "view"):
-                assets = sorted(publish.ASSETS)
+                assets = sorted(publish.release_assets("v1.1.0"))
                 if bad_assets:
                     assets.pop()
                 return json.dumps({"assets": [{"name": name} for name in assets]})
@@ -64,7 +64,7 @@ class PublishTests(unittest.TestCase):
                     publish.main()
             else:
                 publish.main()
-                self.assertEqual(verify.call_count, 3)
+                self.assertEqual(verify.call_count, 2)
             return calls
 
     def test_successful_publication_reads_draft_through_release_view(self):
