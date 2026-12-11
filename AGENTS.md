@@ -270,13 +270,13 @@ supply chain integrity here has direct impact on device actuation decisions.
    integrity of the module cache against `go.sum` checksums.
    `scripts/check_workflows.py` holds rules 2, 7 and 8 for every job:
    - each workflow declares `contents: read` and `id-token: none`, and so does
-     any job that sets its own permissions, except in `release.yml` (rule 3);
+     any job that sets its own permissions, except for the guarded release signing, publication, promotion and incident jobs in `release.yml`, and the incident job in `release-audit.yml`;
    - each job sets `GOFLAGS=-mod=readonly` in its env and sets no
      `defaults`. `GOFLAGS` and `CGO_ENABLED` are set only as keys of a job's
      env; any other mention of either, in any case and anywhere but a job's or
      step's display name, is refused, even a harmless one such as
      `go env GOFLAGS`. The one exception is the run text of the root-only step
-     in `ci.yml`'s `test` job, pinned exactly, which passes both as constants
+     in the `test` jobs of `ci.yml` and `release.yml`, pinned exactly, which passes both as constants
      through `sudo env`;
    - every env mapping (job, step, container, service), and every mapping that
      holds one, is literal: no key anywhere in a job is an expression, and no
@@ -297,7 +297,7 @@ supply chain integrity here has direct impact on device actuation decisions.
 9. Every job in every workflow must set `CGO_ENABLED=0` in its job `env`, and
    nothing in the job may set it to anything else. The gateway has no CGO
    dependency. No workflow sets `env` or `defaults` at workflow level, since
-   both reach every job. The one exception is the `race` job in `ci.yml`: the
+   both reach every job. The one exception is the `race` jobs in `ci.yml` and `release.yml`: the
    race detector needs cgo, so that job sets `CGO_ENABLED=1`. It runs on
    `ubuntu-latest`, and its `env` is exactly that, `GOFLAGS: -mod=readonly`
    and an empty `GONOSUMCHECK`. It sets no keys but `name`, `runs-on`, `env`

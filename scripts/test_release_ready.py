@@ -46,7 +46,13 @@ class ReleaseReadyTests(unittest.TestCase):
                     {"type": "tag", "name": "v*"},
                 ]
             },
-            "/rulesets": [{"id": 1}],
+            "/rulesets": [{"id": 1}, {"id": 2}],
+            "/rulesets/2": {
+                "target": "tag", "enforcement": "active",
+                "conditions": {"ref_name": {"include": ["refs/tags/v*"], "exclude": []}},
+                "bypass_actors": [{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"}],
+                "rules": [{"type": "creation"}],
+            },
             "/rulesets/1": {
                 "target": "tag",
                 "enforcement": "active",
@@ -107,6 +113,16 @@ class ReleaseReadyTests(unittest.TestCase):
     def test_missing_approval_is_refused(self):
         self.responses["/environments/release-signing"]["protection_rules"] = []
         with self.assertRaisesRegex(ValueError, "approval"):
+            self.run_ready()
+
+    def test_missing_admin_creation_rule_is_refused(self):
+        self.responses["/rulesets"] = [{"id": 1}]
+        with self.assertRaisesRegex(ValueError, "repository admins"):
+            self.run_ready()
+
+    def test_non_admin_creation_bypass_is_refused(self):
+        self.responses["/rulesets/2"]["bypass_actors"][0]["actor_id"] = 4
+        with self.assertRaisesRegex(ValueError, "repository admins"):
             self.run_ready()
 
     def test_widened_environment_is_refused(self):

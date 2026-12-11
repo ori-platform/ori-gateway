@@ -45,7 +45,7 @@ jobs:
         run: python3 scripts/check_workflows.py && python3 scripts/test_check_workflows.py
 
       - name: Test release signature verification
-        run: python3 scripts/test_release_checksums.py && python3 scripts/test_release_ready.py && python3 scripts/test_publish_release.py
+        run: python3 scripts/test_release_checksums.py && python3 scripts/test_release_ready.py && python3 scripts/test_publish_release.py && python3 scripts/test_verify_published_release.py && python3 scripts/test_release_lifecycle.py
 
       - name: Pre-commit (format + hygiene)
         env:
