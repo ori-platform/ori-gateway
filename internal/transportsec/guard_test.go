@@ -119,6 +119,12 @@ var reviewedImports = map[string]map[string]string{
 		"net/url":  "report endpoints",
 	},
 	"internal/runtimeclient": {"github.com/ori-platform/ori-canonicaljson": "canonical JSON; no I/O"},
+	"internal/lanapp": {
+		"github.com/ori-platform/ori-canonicaljson": "canonical JSON; no I/O",
+		"net":       "the LAN application listener, wrapped by transportsec.LanAppListener",
+		"net/http":  "the LAN application server, over that listener",
+		"net/netip": "source addresses for the surface's bounds",
+	},
 	"internal/site": {
 		"net":      "the loopback health listener",
 		"net/http": "the plain-HTTP health server",

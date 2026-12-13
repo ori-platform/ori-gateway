@@ -5,6 +5,12 @@
 // gateway-config/v2 *Transport security* gives it, and builds every TLS
 // client configuration the gateway uses from it.
 //
+// The gateway is the server on one class, gateway.lan_app, under
+// gateway-config/v3: the same groups in the same order, over TLS 1.3 only,
+// with an Ed25519 server certificate and a required Ed25519 client
+// certificate of any issuer (lan-app-api/v1 Gateway authentication and
+// transport). LanAppListener is the only way to serve it.
+//
 // Every link class the gateway is the client on (gateway.broker,
 // gateway.evidence_courier, gateway.alert_delivery, gateway.weekly_report,
 // gateway.cloud_llm, gateway.gemini, gateway.llama_cpp and
@@ -18,6 +24,8 @@
 package transportsec
 
 import (
+	"bytes"
+	"crypto/ed25519"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
@@ -151,4 +159,80 @@ func CheckGODEBUG(godebug string) error {
 		}
 	}
 	return nil
+}
+
+// LanAppMinVersion is the gateway.lan_app class's protocol version in every
+// mode: TLS 1.3 only, as lan-app-api/v1 requires.
+const LanAppMinVersion = tls.VersionTLS13
+
+// ed25519SPKIPrefix is the RFC 8410 SubjectPublicKeyInfo DER prefix of an
+// Ed25519 public key; the whole SPKI is it and the 32-byte key.
+var ed25519SPKIPrefix = []byte{0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00}
+
+// ErrLanAppCertificate refuses a server certificate and key that do not form
+// one Ed25519 identity.
+var ErrLanAppCertificate = errors.New("transportsec: the gateway.lan_app certificate must hold the Ed25519 public key of its private key")
+
+// errLanAppClient refuses a client certificate the class does not admit.
+var errLanAppClient = errors.New("transportsec: gateway.lan_app admits exactly one Ed25519 client certificate")
+
+// LanAppListener serves the gateway.lan_app class on inner: every accepted
+// connection is a TLS 1.3 server connection under the release's groups, with
+// certificateDER and key as the server's identity, that requires exactly one
+// client certificate whose public key is an Ed25519 key in its RFC 8410
+// form. The client's issuer is not judged: lan-app-api/v1 admits a
+// self-signed certificate, and TLS 1.3's CertificateVerify proves that the
+// client holds the certificate's key. The handshake completes on the
+// connection's first read or write, under that connection's deadlines.
+func LanAppListener(inner net.Listener, certificateDER []byte, key ed25519.PrivateKey) (net.Listener, error) {
+	leaf, err := x509.ParseCertificate(certificateDER)
+	if err != nil {
+		return nil, ErrLanAppCertificate
+	}
+	public, ok := leaf.PublicKey.(ed25519.PublicKey)
+	if !ok || len(key) != ed25519.PrivateKeySize || !bytes.Equal(public, key.Public().(ed25519.PublicKey)) {
+		return nil, ErrLanAppCertificate
+	}
+	config := &tls.Config{
+		MinVersion:       LanAppMinVersion,
+		CurvePreferences: Groups(),
+		Certificates:     []tls.Certificate{{Certificate: [][]byte{bytes.Clone(certificateDER)}, PrivateKey: key, Leaf: leaf}},
+		ClientAuth:       tls.RequireAnyClientCert,
+		VerifyPeerCertificate: func(raw [][]byte, _ [][]*x509.Certificate) error {
+			if len(raw) != 1 {
+				return errLanAppClient
+			}
+			if _, ok := lanAppSPKI(raw[0]); !ok {
+				return errLanAppClient
+			}
+			return nil
+		},
+	}
+	return tls.NewListener(inner, config), nil
+}
+
+// lanAppSPKI returns the DER SubjectPublicKeyInfo of a certificate when it
+// is exactly an RFC 8410 Ed25519 key.
+func lanAppSPKI(der []byte) ([]byte, bool) {
+	certificate, err := x509.ParseCertificate(der)
+	if err != nil {
+		return nil, false
+	}
+	spki := certificate.RawSubjectPublicKeyInfo
+	if len(spki) != len(ed25519SPKIPrefix)+ed25519.PublicKeySize || !bytes.HasPrefix(spki, ed25519SPKIPrefix) {
+		return nil, false
+	}
+	return bytes.Clone(spki), true
+}
+
+// LanAppPeerSPKI returns the exact DER SubjectPublicKeyInfo of the client
+// certificate a request on a LanAppListener connection was made under, once
+// its handshake completed under the class. A request made otherwise has
+// none.
+func LanAppPeerSPKI(r *http.Request) ([]byte, bool) {
+	state := r.TLS
+	if state == nil || !state.HandshakeComplete || state.Version != LanAppMinVersion || len(state.PeerCertificates) != 1 {
+		return nil, false
+	}
+	return lanAppSPKI(state.PeerCertificates[0].Raw)
 }

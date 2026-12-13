@@ -1,6 +1,6 @@
 {
   "source_repository": "ori-platform/ori-specs",
-  "source_commit": "d712ea68aedda7ae3ece3eb9a5112396c29bdb79",
+  "source_commit": "008b33a4d042929984344f09dfbe9bb29113fde3",
   "note": "Vendored copies of the ori-specs vectors the gateway's tests read, in whole or in part, each at its path in the source repository. Digests detect a local edit; the source commit is the provenance trail. Re-vendor from the source commit rather than editing a copy.",
   "files": {
     "alert-delivery-transport/vectors/alert-delivery-transport-v1.json": "126ad3f7ae37a13ecc16719721ece598120c81d7855bb8b5b4c79f03e6555781",
@@ -21,8 +21,8 @@
     "gateway-api/vectors/heartbeat-evidence-v2.json": "1651206b0244ccc0db7e271443fdaf33c4bed41068d92c9926e7aef0114e2f69",
     "gateway-api/vectors/inbound-evidence.json": "cb18d5f6fad051f6ca1924b20ef1040d2d67185c41a9a9eccee6159db0eb0473",
     "gateway-api/vectors/outbound-evidence.json": "91475546a540ed81637af193b2e78f22c9092e287ebfcf3e6e68b156152a42b8",
-    "gateway-api/vectors/payload-members-v2.json": "325be65fd67e1460c8157dc413eb63c2891b9d62b0d6e37b01bd3f6e09e82680",
-    "gateway-api/vectors/payload-size-v2.json": "55a39b0e99e4c5c98604b1d1401853817c6f1c0478de90f06e834ec21f1a1fe5",
+    "gateway-api/vectors/payload-members-v2.json": "6508f42b75320228fbb1d544ea83cf410727c3ea8ea17021591422e61ea7bc73",
+    "gateway-api/vectors/payload-size-v2.json": "7c14090f26a270830c833e62872382ae4d04e710d25dd25a40c7a428c9efe563",
     "gateway-api/vectors/replay-v2.json": "8038ba42c8569e6ce26c29ea2473a5478f2b8032df143a6c9241d999a8144daf",
     "gateway-config/vectors/broker-connection-v2.json": "9b83331889bfa3344cdd8782bc94ee96f6e4e16e0fce23ad8ce81679bd3be6cb",
     "gateway-config/vectors/evidence-config-v3.json": "b2c5a4c0a8f34509f4b40ba07470817c19dd51350facba2eb7220832c7bf7ba1",
@@ -31,7 +31,8 @@
     "gateway-evidence-carriage/vectors/return-path.json": "0420574447996e6092613d8874fc8aaa0882ea9bf40cf65955661ea83ad042db",
     "gateway-evidence-carriage/vectors/site-health-evidence-delivery.json": "05cbe0d8a7e50f4a6a1be85e82b51eb34c43ef3d733f81913bab73834f28e326",
     "gateway-operator-socket/vectors/incidents-v1.json": "e1188e142432f2d604b69f5d6cce1291e4ec4c7d44e978b8fe4086a864c90dba",
-    "runtime-health/health-vectors-v4.json": "7461eb2929d8bf8519fddac8e2123da5428df0b43f9582611c0f07cfb0cc898b",
+    "lan-app-api/vectors/admission.json": "d58fe7dbfc7b69895e06648fb28634d85440774ca2f79f3ca8c348504ff250fa",
+    "runtime-health/health-vectors-v4.json": "bfa2c1214553a87ac0692013165d7b5ded26f9a95e2b165fec9e9b611fc75623",
     "runtime-posture/vectors/posture-v1.json": "6c713932379b701ad0cdc4854b60bf10aace3d3e87af3ba3d4d73df989986d2f"
   }
 }
