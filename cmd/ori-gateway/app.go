@@ -1755,7 +1755,6 @@ func sitePostureFromHealth(h runtimeclient.HealthSnapshot) site.SiteNodePosture 
 			BatchSize:                     a.BatchSize,
 		}
 	}
-	// h.LockoutRiskLevels intentionally excluded — keys are phone numbers.
 	return posture
 }
 

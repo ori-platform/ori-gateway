@@ -175,9 +175,32 @@ func TestHealthReadsOnlyRemoteProjectionMembers(t *testing.T) {
 	if got.LastReadingMS != 5 || got.GatewaySeen || got.PolicyStatus != "trial" {
 		t.Fatalf("health read a member the projection does not define: %#v", got)
 	}
+	enabled := mapHealthSnapshot(decodeExport(t, `{"device_policy":{"enabled":true}}`), "edge-1", HealthStatusOK)
+	if enabled.PolicyStatus != "enabled" {
+		t.Fatalf("an enabled device_policy with no tier read as %q, want enabled", enabled.PolicyStatus)
+	}
 	bare := mapHealthSnapshot(decodeExport(t, `{"last_reading_ms":9999,"gateway_seen":true,"policy_status":"enterprise"}`), "edge-1", HealthStatusOK)
 	if bare.LastReadingMS != 0 || bare.GatewaySeen || bare.PolicyStatus != "" {
 		t.Fatalf("health read a member the projection does not define: %#v", bare)
+	}
+}
+
+// TestAlertOutboxIsAvailableOnlyWhenItsStateSaysSo: runtime-health/v4's
+// alert_outbox block carries state, never an available member, and its counts
+// only while state is available. A starting or unavailable block, or one with
+// no state, is never read as an available outbox with an empty backlog.
+func TestAlertOutboxIsAvailableOnlyWhenItsStateSaysSo(t *testing.T) {
+	for raw, want := range map[string]bool{
+		`{"alert_outbox":{"state":"available","backlog_count":0}}`: true,
+		`{"alert_outbox":{"state":"starting"}}`:                    false,
+		`{"alert_outbox":{"state":"unavailable"}}`:                 false,
+		`{"alert_outbox":{"backlog_count":0}}`:                     false,
+		`{"alert_outbox":{"state":"AVAILABLE"}}`:                   false,
+	} {
+		got := mapAlertOutboxPosture(decodeExport(t, raw))
+		if got == nil || got.Available != want {
+			t.Errorf("%s read as %#v, want available=%v", raw, got, want)
+		}
 	}
 }
 
@@ -216,6 +239,7 @@ func TestMQTTRuntimeClientHealth(t *testing.T) {
 					"path_prefix_configured": true,
 				},
 				"alert_outbox": map[string]any{
+					"state":                             "available",
 					"backlog_count":                     float64(2),
 					"oldest_queued_original_ts":         float64(123456),
 					"oldest_queued_age_ms":              float64(60000),

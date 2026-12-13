@@ -972,8 +972,10 @@ func mapAlertOutboxPosture(item map[string]any) *AlertOutboxPosture {
 	if !ok {
 		return nil
 	}
+	// runtime-health/v4: the block carries no available member, and its
+	// counts are present only while state is available.
 	return &AlertOutboxPosture{
-		Available:                     true,
+		Available:                     stringValue(posture, "state", "") == "available",
 		BacklogCount:                  intValue(posture, "backlog_count"),
 		OldestQueuedOriginalMS:        int64Value(posture, "oldest_queued_original_ts"),
 		OldestQueuedAgeMS:             int64Value(posture, "oldest_queued_age_ms"),
