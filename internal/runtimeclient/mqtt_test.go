@@ -172,7 +172,7 @@ func TestHealthReadsOnlyRemoteProjectionMembers(t *testing.T) {
 	item := decodeExport(t, `{"last_reading_ms":9999,"gateway_seen":true,"policy_status":"enterprise",`+
 		`"sensors":[{"last_seen_ms":5}],"capability_posture":{"gateway_reachable":false},"device_policy":{"tier":"trial"}}`)
 	got := mapHealthSnapshot(item, "edge-1", HealthStatusOK)
-	if got.LastReadingMS != 5 || got.GatewaySeen || got.PolicyStatus != "trial" {
+	if got.LastReadingMS == nil || *got.LastReadingMS != 5 || got.GatewaySeen != nil || got.PolicyStatus != "trial" {
 		t.Fatalf("health read a member the projection does not define: %#v", got)
 	}
 	enabled := mapHealthSnapshot(decodeExport(t, `{"device_policy":{"enabled":true}}`), "edge-1", HealthStatusOK)
@@ -180,7 +180,7 @@ func TestHealthReadsOnlyRemoteProjectionMembers(t *testing.T) {
 		t.Fatalf("an enabled device_policy with no tier read as %q, want enabled", enabled.PolicyStatus)
 	}
 	bare := mapHealthSnapshot(decodeExport(t, `{"last_reading_ms":9999,"gateway_seen":true,"policy_status":"enterprise"}`), "edge-1", HealthStatusOK)
-	if bare.LastReadingMS != 0 || bare.GatewaySeen || bare.PolicyStatus != "" {
+	if bare.LastReadingMS != nil || bare.GatewaySeen != nil || bare.PolicyStatus != "" {
 		t.Fatalf("health read a member the projection does not define: %#v", bare)
 	}
 }
@@ -204,6 +204,54 @@ func TestAlertOutboxIsAvailableOnlyWhenItsStateSaysSo(t *testing.T) {
 	}
 }
 
+// TestHealthFactsTheRuntimeDidNotReportReadAsUnknown: runtime-health/v4
+// Consumers never reads an absent member, or a block that is not available,
+// as false or zero. gateway_seen is known only from an available
+// capability_posture, whatever its other members hold, and last_reading_ms
+// only from a sensor that carries a positive last_seen_ms.
+func TestHealthFactsTheRuntimeDidNotReportReadAsUnknown(t *testing.T) {
+	unknownSeen := []string{
+		`{}`,
+		`{"capability_posture":null}`,
+		`{"capability_posture":{"gateway_reachable":false}}`,
+		`{"capability_posture":{"available":false,"gateway_reachable":false,"checked_at_ms":0}}`,
+		`{"capability_posture":{"state":"starting","available":false}}`,
+		`{"capability_posture":{"available":"true","gateway_reachable":true}}`,
+		`{"capability_posture":{"available":true}}`,
+		`{"capability_posture":{"available":true,"gateway_reachable":"false"}}`,
+	}
+	for _, raw := range unknownSeen {
+		if got := mapHealthSnapshot(decodeExport(t, raw), "edge-1", HealthStatusOK).GatewaySeen; got != nil {
+			t.Errorf("%s: gateway_seen read as %v, want unknown", raw, *got)
+		}
+	}
+	for raw, want := range map[string]bool{
+		`{"capability_posture":{"available":true,"gateway_reachable":false}}`: false,
+		`{"capability_posture":{"available":true,"gateway_reachable":true}}`:  true,
+	} {
+		got := mapHealthSnapshot(decodeExport(t, raw), "edge-1", HealthStatusOK).GatewaySeen
+		if got == nil || *got != want {
+			t.Errorf("%s: gateway_seen read as %v, want %v", raw, got, want)
+		}
+	}
+	for _, raw := range []string{
+		`{}`,
+		`{"sensors":[]}`,
+		`{"sensors":[{"last_seen_ms":null}]}`,
+		`{"sensors":[{"last_seen_ms":0},{"last_seen_ms":-4}]}`,
+		`{"sensors":[{"last_seen_ms":2.5}]}`,
+		`{"sensors":{"last_seen_ms":7}}`,
+	} {
+		if got := mapHealthSnapshot(decodeExport(t, raw), "edge-1", HealthStatusOK).LastReadingMS; got != nil {
+			t.Errorf("%s: last_reading_ms read as %d, want unknown", raw, *got)
+		}
+	}
+	got := mapHealthSnapshot(decodeExport(t, `{"sensors":[{"last_seen_ms":null},{"last_seen_ms":7},{"last_seen_ms":3}]}`), "edge-1", HealthStatusOK).LastReadingMS
+	if got == nil || *got != 7 {
+		t.Errorf("last_reading_ms read as %v, want 7", got)
+	}
+}
+
 func TestMQTTRuntimeClientHealth(t *testing.T) {
 	b := newFakeBroker()
 	client := newTestMQTTClient(t, b, "health-1")
@@ -218,7 +266,7 @@ func TestMQTTRuntimeClientHealth(t *testing.T) {
 			"items": []any{map[string]any{
 				"device_id":          "edge-1",
 				"uptime_s":           42.5,
-				"capability_posture": map[string]any{"gateway_reachable": true},
+				"capability_posture": map[string]any{"state": "available", "available": true, "gateway_reachable": true},
 				"sensors":            []any{map[string]any{"last_seen_ms": float64(1234)}},
 				"device_policy":      map[string]any{"tier": "trial"},
 				"gateway_broker_posture": map[string]any{
@@ -261,10 +309,10 @@ func TestMQTTRuntimeClientHealth(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if health.DeviceID != "edge-1" || health.UptimeS != 42.5 || !health.GatewaySeen {
+	if health.DeviceID != "edge-1" || health.UptimeS != 42.5 || health.GatewaySeen == nil || !*health.GatewaySeen {
 		t.Fatalf("unexpected health: %#v", health)
 	}
-	if health.LastReadingMS != 1234 || health.PolicyStatus != "trial" {
+	if health.LastReadingMS == nil || *health.LastReadingMS != 1234 || health.PolicyStatus != "trial" {
 		t.Fatalf("runtime health fields not mapped: %#v", health)
 	}
 	if health.GatewayBrokerPosture == nil || !health.GatewayBrokerPosture.Available || health.GatewayBrokerPosture.RequiresACLHardening {

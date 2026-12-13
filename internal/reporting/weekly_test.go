@@ -48,8 +48,8 @@ func TestWeeklyReportBuildsInputFromRuntimeExports(t *testing.T) {
 		HealthSnapshot: runtimeclient.HealthSnapshot{
 			DeviceID:      "edge-1",
 			Status:        "healthy",
-			GatewaySeen:   true,
-			LastReadingMS: 1_799_999_000_000,
+			GatewaySeen:   new(true),
+			LastReadingMS: new(int64(1_799_999_000_000)),
 			PolicyStatus:  "active",
 			GatewayBrokerPosture: &runtimeclient.GatewayBrokerPosture{
 				Available:             true,
@@ -186,7 +186,7 @@ func TestWeeklyReportBuildsInputFromRuntimeExports(t *testing.T) {
 	if action.InputAttestationGrade != "attested" || action.InputPosture != "hardware_key" {
 		t.Fatalf("action input evidence fields not preserved for reporting: %#v", action)
 	}
-	if input.Health.LastReadingMS != 1_799_999_000_000 || input.Health.PolicyStatus != "active" {
+	if input.Health.LastReadingMS == nil || *input.Health.LastReadingMS != 1_799_999_000_000 || input.Health.PolicyStatus != "active" {
 		t.Fatalf("safe health summary not attached: %#v", input.Health)
 	}
 	if input.Health.GatewayBrokerPosture == nil || !input.Health.GatewayBrokerPosture.RequiresACLHardening {

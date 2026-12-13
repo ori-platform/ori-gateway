@@ -119,8 +119,8 @@ type weeklyReportFilePayload struct {
 // DeviceID is intentionally excluded.
 type customerHealthPayload struct {
 	Status               string                               `json:"status,omitempty"`
-	LastReadingMS        int64                                `json:"last_reading_ms"`
-	GatewaySeen          bool                                 `json:"gateway_seen"`
+	LastReadingMS        *int64                               `json:"last_reading_ms"`
+	GatewaySeen          *bool                                `json:"gateway_seen"`
 	PolicyStatus         string                               `json:"policy_status,omitempty"`
 	GatewayBrokerPosture *CustomerGatewayBrokerPosture        `json:"gateway_broker_posture,omitempty"`
 	StateStoreEncryption *CustomerStateStoreEncryptionPosture `json:"state_store_encryption,omitempty"`

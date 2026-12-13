@@ -100,9 +100,11 @@ type WeeklyReportInput struct {
 // CustomerHealthSummary is the reporting-safe projection of runtime health.
 // It deliberately excludes DeviceID, operator identities, and lockout details.
 type CustomerHealthSummary struct {
-	Status               string
-	LastReadingMS        int64
-	GatewaySeen          bool
+	Status string
+	// LastReadingMS and GatewaySeen are nil when the runtime did not report
+	// the fact; a report never shows one as zero or false.
+	LastReadingMS        *int64
+	GatewaySeen          *bool
 	PolicyStatus         string
 	GatewayBrokerPosture *CustomerGatewayBrokerPosture
 	StateStoreEncryption *CustomerStateStoreEncryptionPosture
