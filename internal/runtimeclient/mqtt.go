@@ -1026,7 +1026,6 @@ func mapSensorAggregate(item map[string]any, fallbackDeviceID string, fallbackSe
 		MaxValue:     floatValue(item, "max_value"),
 		Samples:      intValue(item, "sample_count"),
 		Quality:      floatValue(item, "quality"),
-		Metadata:     mapValue(item, "metadata"),
 		ReceivedAtMS: receiptValue(item, "received_at_ms"),
 		ProducerTime: producerTime,
 	}, nil
@@ -1088,7 +1087,6 @@ func mapActionLogEntry(item map[string]any, fallbackDeviceID string) ActionLogEn
 		CreatedAtMS:           int64Value(item, "timestamp"),
 		ActionName:            stringValue(item, "action_name", ""),
 		Tier:                  tier,
-		SkillName:             stringValue(item, "skill_name", ""),
 		TriggerName:           stringValue(item, "trigger_name", ""),
 		SensorType:            stringValue(item, "sensor_type", ""),
 		SafeDefaultUsed:       boolValue(item, "safe_default_used"),
@@ -1098,7 +1096,6 @@ func mapActionLogEntry(item map[string]any, fallbackDeviceID string) ActionLogEn
 		AttestationSeq:        optionalInt64Value(item, "attestation_seq"),
 		InputAttestationGrade: stringValue(item, "input_attestation_grade", ""),
 		InputPosture:          stringValue(item, "input_posture", ""),
-		Result:                mapValue(item, "result"),
 	}
 }
 
@@ -1120,7 +1117,6 @@ func mapTierCDecisionEntry(item map[string]any, fallbackDeviceID string) (TierCD
 		ProposedAction:    stringValue(item, "proposed_action", ""),
 		Confidence:        floatValue(item, "confidence"),
 		OperatorDecision:  stringValue(item, "operator_decision", ""),
-		DecisionLatencyS:  floatValue(item, "decision_latency_s"),
 		SafeDefaultUsed:   boolValue(item, "safe_default_used"),
 		FinalActionResult: mapValue(item, "final_action_result"),
 		SiteType:          stringValue(item, "site_type", ""),
@@ -1131,28 +1127,18 @@ func mapTierCDecisionEntry(item map[string]any, fallbackDeviceID string) (TierCD
 }
 
 func mapReasoningLogEntry(item map[string]any, fallbackDeviceID string) ReasoningLogEntry {
-	createdAtMS := int64Value(item, "created_at_ms")
-	if createdAtMS == 0 {
-		createdAtMS = int64Value(item, "created_at", int64Value(item, "timestamp"))
-	}
 	return ReasoningLogEntry{
 		DeviceID:        stringValue(item, "device_id", fallbackDeviceID),
-		SkillName:       stringValue(item, "skill_name", ""),
 		TriggerName:     stringValue(item, "trigger_name", ""),
-		SensorID:        stringValue(item, "sensor_id", ""),
-		SensorType:      stringValue(item, "sensor_type", ""),
 		TierUsed:        stringValue(item, "tier_used", ""),
 		Model:           stringValue(item, "model", ""),
-		PromptText:      stringValue(item, "prompt_text", ""),
-		ReasoningText:   stringValue(item, "reasoning_text", ""),
 		Confidence:      floatValue(item, "confidence"),
 		ProposedAction:  stringValue(item, "proposed_action", ""),
 		ActionTier:      stringValue(item, "action_tier", ""),
-		TokenCount:      intValue(item, "token_count"),
 		LatencyMS:       int64Value(item, "latency_ms"),
 		ReasoningStatus: stringValue(item, "reasoning_status", ""),
 		CorrelationID:   stringValue(item, "correlation_id", ""),
-		CreatedAtMS:     createdAtMS,
+		CreatedAtMS:     int64Value(item, "timestamp"),
 	}
 }
 

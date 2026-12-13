@@ -148,11 +148,7 @@ func (f *FakeClient) LastReasoningLogRequest() ReasoningLogRequest {
 }
 
 func copySensorAggregates(rows []SensorAggregate) []SensorAggregate {
-	out := append([]SensorAggregate(nil), rows...)
-	for i := range out {
-		out[i].Metadata = copyMap(out[i].Metadata)
-	}
-	return out
+	return append([]SensorAggregate(nil), rows...)
 }
 
 func copyActionLogEntries(rows []ActionLogEntry) []ActionLogEntry {
@@ -162,7 +158,6 @@ func copyActionLogEntries(rows []ActionLogEntry) []ActionLogEntry {
 			seq := *out[i].AttestationSeq
 			out[i].AttestationSeq = &seq
 		}
-		out[i].Result = copyMap(out[i].Result)
 	}
 	return out
 }
