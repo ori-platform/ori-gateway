@@ -994,7 +994,11 @@ func subMap(item map[string]any, key string) (map[string]any, bool) {
 	return out, ok
 }
 
-func mapSensorAggregate(item map[string]any, fallbackDeviceID string, fallbackSensorID string) (SensorAggregate, error) {
+// Every export row names the device the export was requested from, under
+// whose topic its response was verified (gateway-api/v2 Runtime Export). No
+// decoder reads an item's own device_id: the runtime writes there the
+// triggering event's device, a firmware node or "unknown".
+func mapSensorAggregate(item map[string]any, requestedDeviceID string, fallbackSensorID string) (SensorAggregate, error) {
 	timestamp := int64Value(item, "timestamp")
 	startMS := int64Value(item, "start_ms")
 	if startMS == 0 {
@@ -1012,7 +1016,7 @@ func mapSensorAggregate(item map[string]any, fallbackDeviceID string, fallbackSe
 	// fails an export row check reads unknown, and nothing is refused.
 	producerTime, _ := readSensorTime(item)
 	return SensorAggregate{
-		DeviceID:     stringValue(item, "device_id", fallbackDeviceID),
+		DeviceID:     requestedDeviceID,
 		SensorID:     stringValue(item, "sensor_id", fallbackSensorID),
 		Type:         stringValue(item, "sensor_type", ""),
 		Unit:         stringValue(item, "unit", ""),
@@ -1066,7 +1070,7 @@ func receiptValue(m map[string]any, key string) int64 {
 	}
 }
 
-func mapActionLogEntry(item map[string]any, fallbackDeviceID string) ActionLogEntry {
+func mapActionLogEntry(item map[string]any, requestedDeviceID string) ActionLogEntry {
 	// The row is read once under the export row checks and the tier domain;
 	// its Tier is the tier a consumer reads it as.
 	read := classifyActionRow(item)
@@ -1080,7 +1084,7 @@ func mapActionLogEntry(item map[string]any, fallbackDeviceID string) ActionLogEn
 		ContributedTo:         read.ContributedTo,
 		Verdict:               read.Verdict,
 		Disregarded:           read.Disregarded,
-		DeviceID:              stringValue(item, "device_id", fallbackDeviceID),
+		DeviceID:              requestedDeviceID,
 		CreatedAtMS:           int64Value(item, "timestamp"),
 		ActionName:            stringValue(item, "action_name", ""),
 		Tier:                  tier,
@@ -1096,13 +1100,13 @@ func mapActionLogEntry(item map[string]any, fallbackDeviceID string) ActionLogEn
 	}
 }
 
-func mapTierCDecisionEntry(item map[string]any, fallbackDeviceID string) (TierCDecisionEntry, error) {
+func mapTierCDecisionEntry(item map[string]any, requestedDeviceID string) (TierCDecisionEntry, error) {
 	history, err := mapHistoryWindow(item["history_window"])
 	if err != nil {
 		return TierCDecisionEntry{}, err
 	}
 	return TierCDecisionEntry{
-		DeviceID:          stringValue(item, "device_id", fallbackDeviceID),
+		DeviceID:          requestedDeviceID,
 		ProposalID:        stringValue(item, "proposal_id", ""),
 		CreatedAtMS:       int64Value(item, "created_at"),
 		SkillName:         stringValue(item, "skill_name", ""),
@@ -1122,9 +1126,9 @@ func mapTierCDecisionEntry(item map[string]any, fallbackDeviceID string) (TierCD
 	}, nil
 }
 
-func mapReasoningLogEntry(item map[string]any, fallbackDeviceID string) ReasoningLogEntry {
+func mapReasoningLogEntry(item map[string]any, requestedDeviceID string) ReasoningLogEntry {
 	return ReasoningLogEntry{
-		DeviceID:        stringValue(item, "device_id", fallbackDeviceID),
+		DeviceID:        requestedDeviceID,
 		TriggerName:     stringValue(item, "trigger_name", ""),
 		TierUsed:        stringValue(item, "tier_used", ""),
 		Model:           stringValue(item, "model", ""),
