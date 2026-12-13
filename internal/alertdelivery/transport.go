@@ -169,8 +169,9 @@ const (
 	ClassBackpressure ForwardClass = "backpressure"
 	// ClassRefused: an authenticated 400 or 422 bound to the digest.
 	ClassRefused ForwardClass = "refused"
-	// ClassUnauthenticated: a 400 or 401 refused before the credential held;
-	// a 401 is a credential fault, a 400 a malformed request.
+	// ClassUnauthenticated: a 400 or 401 refused before the credential held,
+	// or a 503 from a receiver that cannot complete checks 1 to 5; a 401 is a
+	// credential fault, a 400 a malformed request.
 	ClassUnauthenticated ForwardClass = "unauthenticated"
 	// ClassUnparsable: not one JSON object of either form, or a reason its
 	// row does not name.
@@ -277,8 +278,9 @@ func ClassifyForwardResponse(status int, body []byte, requestDigest string) Forw
 		return keep(ClassUnparsable, "", "")
 	}
 	// The unauthenticated form is a refusal at checks 1 to 5: refused, with
-	// an empty reason, under 400 or 401.
-	if !authenticated && (outcome != "refused" || reason != "" || (status != 400 && status != 401)) {
+	// an empty reason, under 400 or 401, or under 503 from a receiver that
+	// cannot complete those checks.
+	if !authenticated && (outcome != "refused" || reason != "" || (status != 400 && status != 401 && status != 503)) {
 		return keep(ClassUnparsable, outcome, reason)
 	}
 	// 2. Unauthenticated.

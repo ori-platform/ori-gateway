@@ -779,7 +779,7 @@ func normalizeEvidence(raw fileEvidenceConfig, devices int) EvidenceConfig {
 }
 
 // validateEvidence checks the evidence courier. Two rule sets apply
-// (gateway-config/v2): the courier's own keys whenever it is enabled, and the
+// (gateway-config/v3's evidence rules): the courier's own keys whenever it is enabled, and the
 // versioned carriage's rules only when at least one configured device declares
 // gateway-evidence-carriage/v1. A site that declares nothing keeps exactly the
 // courier's own validation, so an upgrade refuses no configuration it accepted.
@@ -816,7 +816,7 @@ func validateEvidence(cfg *EvidenceConfig, deviceIDs []string) error {
 	// Every device's evidence carries its device_id as the routing
 	// device_id, which the evidence hop holds to the routing domain whatever
 	// the carriage; so while evidence is on, every configured device is held
-	// to it, before any lane opens (gateway-config/v2, rule device_id).
+	// to it, before any lane opens (gateway-config/v3, rule device_id).
 	for _, deviceID := range deviceIDs {
 		if err := validateEvidenceDeviceID(deviceID); err != nil {
 			return err

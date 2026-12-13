@@ -563,7 +563,7 @@ take that reserve. Each share must hold two items and one maximum encoded
 registration record plus one maximum encoded evidence record, refused at load
 when a device declares `gateway-evidence-carriage/v1` in
 `evidence.device_carriage`; a site that declares none keeps the courier's own
-validation (`gateway-config/v2`). A terminal refusal is held in either lane:
+validation (`gateway-config/v3`). A terminal refusal is held in either lane:
 without a verified retention nothing is archived (`evidence-transport/v2`).
 `refused_retained` is admitted only at an archiving row
 (`refusal.Archives`: `400 malformed`, `409 conflict`, `422 bad_authenticator`,

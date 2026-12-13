@@ -32,13 +32,13 @@ var evidenceRuleMessages = map[string]string{
 	"stopped":  "evidence.stopped",
 }
 
-// TestEvidenceConfigVectors loads every gateway-config/v2 evidence vector
+// TestEvidenceConfigVectors loads every gateway-config/v3 evidence vector
 // through Load: a valid case must produce exactly the corpus's effective
 // values after defaults, and a refused case must be refused for its rule.
 func TestEvidenceConfigVectors(t *testing.T) {
-	raw, err := specvectors.Read("gateway-config/vectors/evidence-config-v2.json")
+	raw, err := specvectors.Read("gateway-config/vectors/evidence-config-v3.json")
 	if err != nil {
-		t.Fatalf("the gateway-config evidence vectors are required at gateway-config/vectors/evidence-config-v2.json: %v", err)
+		t.Fatalf("the gateway-config evidence vectors are required at gateway-config/vectors/evidence-config-v3.json: %v", err)
 	}
 	var doc struct {
 		Contract string `json:"contract"`
@@ -58,7 +58,7 @@ func TestEvidenceConfigVectors(t *testing.T) {
 				StoreProbeIntervalS int   `json:"store_probe_interval_s"`
 				// Its default is empty: the system trust store.
 				AuthorityCAFile string `json:"authority_ca_file"`
-				// gateway-config/v2's evidence-carriage and stopped-custody
+				// gateway-config/v3's evidence-carriage and stopped-custody
 				// keys.
 				DeviceCarriage        map[string]string `json:"device_carriage"`
 				StoppedMaxItems       int               `json:"stopped_max_items"`

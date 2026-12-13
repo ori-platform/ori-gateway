@@ -7496,6 +7496,21 @@
       "retires_nothing": "unauthenticated"
     },
     {
+      "name": "row_503_unauthenticated",
+      "note": "A 503 from a receiver that cannot complete checks 1 to 5: unauthenticated, it omits record_digest; the gateway keeps the record and backs off.",
+      "request_digest": "sha256:3f24499e8ca3636cf027073fd010e4328802a892a7901656d6c09cdad2a5c369",
+      "response": {
+        "status": 503,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": "{\"outcome\":\"refused\",\"reason\":\"\",\"v\":1}"
+      },
+      "action": "keep",
+      "row": "503 refused",
+      "retires_nothing": "unauthenticated"
+    },
+    {
       "name": "row_403_not_owned",
       "note": "The authenticated client may not forward for this device: keep, under the bounded hold, and never retire.",
       "request_digest": "sha256:3f24499e8ca3636cf027073fd010e4328802a892a7901656d6c09cdad2a5c369",
@@ -8059,7 +8074,7 @@
     },
     {
       "name": "unparsable_three_members_200_stored",
-      "note": "200 stored of exactly v, outcome and an empty reason: the unauthenticated form is only refused, at 400 or 401.",
+      "note": "200 stored of exactly v, outcome and an empty reason: the unauthenticated form is only refused, at 400, 401 or 503.",
       "request_digest": "sha256:3f24499e8ca3636cf027073fd010e4328802a892a7901656d6c09cdad2a5c369",
       "response": {
         "status": 200,
@@ -8073,7 +8088,7 @@
     },
     {
       "name": "unparsable_three_members_422",
-      "note": "422 refused of three members: the unauthenticated form is only a 400 or 401, so the gateway keeps and never rejects.",
+      "note": "422 refused of three members: the unauthenticated form is only a 400, 401 or 503, so the gateway keeps and never rejects.",
       "request_digest": "sha256:3f24499e8ca3636cf027073fd010e4328802a892a7901656d6c09cdad2a5c369",
       "response": {
         "status": 422,
@@ -8264,20 +8279,6 @@
           "Retry-After": "30"
         },
         "body": "{\"outcome\":\"retry_later\",\"reason\":\"\",\"v\":1}"
-      },
-      "action": "keep",
-      "retires_nothing": "unparsable"
-    },
-    {
-      "name": "unparsable_503_unauthenticated_refused",
-      "note": "503 refused of three members with an empty reason: the unauthenticated form is a 400 or 401 only.",
-      "request_digest": "sha256:3f24499e8ca3636cf027073fd010e4328802a892a7901656d6c09cdad2a5c369",
-      "response": {
-        "status": 503,
-        "headers": {
-          "Content-Type": "application/json"
-        },
-        "body": "{\"outcome\":\"refused\",\"reason\":\"\",\"v\":1}"
       },
       "action": "keep",
       "retires_nothing": "unparsable"

@@ -23,12 +23,12 @@ import (
 )
 
 // TestEveryAcceptedEvidenceConfigRuns carries each configuration the
-// gateway-config/v2 evidence corpus accepts with the courier enabled through
+// gateway-config/v3 evidence corpus accepts with the courier enabled through
 // config.Load and into a running gateway: a configuration the loader accepts
 // must not then refuse to start, or refuse the evidence of any device it
 // configures, whether or not any device declares gateway-evidence-carriage/v1.
 func TestEveryAcceptedEvidenceConfigRuns(t *testing.T) {
-	raw, err := specvectors.Read("gateway-config/vectors/evidence-config-v2.json")
+	raw, err := specvectors.Read("gateway-config/vectors/evidence-config-v3.json")
 	if err != nil {
 		t.Fatal(err)
 	}
