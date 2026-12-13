@@ -164,6 +164,23 @@ func newTestMQTTClient(t *testing.T, b *fakeBroker, ids ...string) *MQTTClient {
 	return client
 }
 
+// TestHealthReadsOnlyRemoteProjectionMembers: a health item is read only
+// through members runtime-health/v4's Remote Health Projection carries.
+// last_reading_ms, gateway_seen and policy_status are members it does not
+// define, so a value under them never reaches the snapshot.
+func TestHealthReadsOnlyRemoteProjectionMembers(t *testing.T) {
+	item := decodeExport(t, `{"last_reading_ms":9999,"gateway_seen":true,"policy_status":"enterprise",`+
+		`"sensors":[{"last_seen_ms":5}],"capability_posture":{"gateway_reachable":false},"device_policy":{"tier":"trial"}}`)
+	got := mapHealthSnapshot(item, "edge-1", HealthStatusOK)
+	if got.LastReadingMS != 5 || got.GatewaySeen || got.PolicyStatus != "trial" {
+		t.Fatalf("health read a member the projection does not define: %#v", got)
+	}
+	bare := mapHealthSnapshot(decodeExport(t, `{"last_reading_ms":9999,"gateway_seen":true,"policy_status":"enterprise"}`), "edge-1", HealthStatusOK)
+	if bare.LastReadingMS != 0 || bare.GatewaySeen || bare.PolicyStatus != "" {
+		t.Fatalf("health read a member the projection does not define: %#v", bare)
+	}
+}
+
 func TestMQTTRuntimeClientHealth(t *testing.T) {
 	b := newFakeBroker()
 	client := newTestMQTTClient(t, b, "health-1")
@@ -207,14 +224,11 @@ func TestMQTTRuntimeClientHealth(t *testing.T) {
 					"tier_d_critical_warning_threshold": float64(3),
 					"batch_size":                        float64(50),
 				},
-				"remote_command_lockout": map[string]any{"senders": []any{map[string]any{
-					"channel":       "sms",
-					"from_number":   "+2348012345678",
-					"risk_level":    "elevated",
-					"locked_out":    false,
-					"stale":         false,
-					"checked_at_ms": float64(99),
-				}}},
+				"remote_command_lockout": map[string]any{
+					"state":                   "available",
+					"sender_count":            float64(1),
+					"locked_out_sender_count": float64(0),
+				},
 			}},
 		})
 	}
@@ -246,10 +260,6 @@ func TestMQTTRuntimeClientHealth(t *testing.T) {
 	}
 	if health.AlertOutbox.OldestQueuedOriginalMS != 123456 || health.AlertOutbox.OldestQueuedAgeMS != 60000 {
 		t.Fatalf("alert outbox timestamp fields not mapped: %#v", health.AlertOutbox)
-	}
-	state := health.LockoutRiskLevels["sms:+2348012345678"]
-	if state.RiskLevel != "elevated" || state.CheckedAtMS != 99 {
-		t.Fatalf("lockout state not mapped: %#v", health.LockoutRiskLevels)
 	}
 
 	requests := b.publishedRequests()

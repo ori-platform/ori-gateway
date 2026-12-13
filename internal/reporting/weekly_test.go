@@ -76,7 +76,6 @@ func TestWeeklyReportBuildsInputFromRuntimeExports(t *testing.T) {
 				TierDCriticalWarningThreshold: 2,
 				BatchSize:                     10,
 			},
-			LockoutRiskLevels: map[string]runtimeclient.LockoutRiskState{"sms:+2348012345678": {RiskLevel: "critical"}},
 		},
 		SensorHistoryRows: []runtimeclient.SensorAggregate{{
 			DeviceID: "edge-1",
