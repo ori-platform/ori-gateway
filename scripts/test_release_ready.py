@@ -53,7 +53,8 @@ class ReleaseReadyTests(unittest.TestCase):
                 "conditions": {
                     "ref_name": {"include": ["refs/tags/v*"], "exclude": []}
                 },
-                "bypass_actors": [],
+                # No bypass_actors: GitHub returns it only to a caller with
+                # write access to the ruleset, which the workflow's token lacks.
                 "rules": [{"type": "update"}, {"type": "deletion"}],
             },
         }
@@ -114,6 +115,58 @@ class ReleaseReadyTests(unittest.TestCase):
             "branch_policies"
         ].append({"type": "branch", "name": "*"})
         with self.assertRaisesRegex(ValueError, "only version tags"):
+            self.run_ready()
+
+    def test_ruleset_without_deletion_rule_is_refused(self):
+        self.responses["/rulesets/1"]["rules"] = [{"type": "update"}]
+        with self.assertRaisesRegex(ValueError, "immutable version-tag ruleset"):
+            self.run_ready()
+
+    def test_ruleset_without_update_rule_is_refused(self):
+        self.responses["/rulesets/1"]["rules"] = [{"type": "deletion"}]
+        with self.assertRaisesRegex(ValueError, "immutable version-tag ruleset"):
+            self.run_ready()
+
+    def test_ruleset_with_exclusion_is_refused(self):
+        self.responses["/rulesets/1"]["conditions"]["ref_name"]["exclude"] = [
+            "refs/tags/v1.1.0"
+        ]
+        with self.assertRaisesRegex(ValueError, "immutable version-tag ruleset"):
+            self.run_ready()
+
+    def test_ruleset_not_covering_version_tags_is_refused(self):
+        self.responses["/rulesets/1"]["conditions"]["ref_name"]["include"] = [
+            "refs/tags/release-*"
+        ]
+        with self.assertRaisesRegex(ValueError, "immutable version-tag ruleset"):
+            self.run_ready()
+
+    def test_inactive_ruleset_is_refused(self):
+        self.responses["/rulesets/1"]["enforcement"] = "evaluate"
+        with self.assertRaisesRegex(ValueError, "immutable version-tag ruleset"):
+            self.run_ready()
+
+    def test_matching_ruleset_after_others_is_accepted(self):
+        # As in the live repository: a creation-only tag ruleset and a branch
+        # ruleset listed before the immutable one, which alone must match.
+        self.responses["/rulesets"] = [{"id": 2}, {"id": 3}, {"id": 1}]
+        self.responses["/rulesets/2"] = {
+            "target": "tag",
+            "enforcement": "active",
+            "conditions": {"ref_name": {"include": ["refs/tags/v*"], "exclude": []}},
+            "rules": [{"type": "creation"}],
+        }
+        self.responses["/rulesets/3"] = {
+            "target": "branch",
+            "enforcement": "active",
+            "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
+            "rules": [{"type": "update"}, {"type": "deletion"}],
+        }
+        self.run_ready()
+
+    def test_branch_ruleset_is_refused(self):
+        self.responses["/rulesets/1"]["target"] = "branch"
+        with self.assertRaisesRegex(ValueError, "immutable version-tag ruleset"):
             self.run_ready()
 
 
