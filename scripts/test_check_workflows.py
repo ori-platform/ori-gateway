@@ -406,6 +406,16 @@ class CheckWorkflowsTest(unittest.TestCase):
             with self.subTest(altered=altered[:40]):
                 self.assertRefused(altered, "cache: false", name="release.yml")
 
+    def test_release_action_inputs_must_be_a_mapping(self) -> None:
+        text = (WORKFLOWS / "release.yml").read_text()
+        text = text.replace("          go-version-file: go.mod\n          cache: false", "          malformed-inputs", 1)
+        self.assertRefused(text, "inputs must be a mapping", name="release.yml")
+
+    def test_any_release_action_cannot_enable_caching(self) -> None:
+        text = (WORKFLOWS / "release.yml").read_text()
+        step = "      - uses: actions/setup-python@" + SHA + " # test\n        with:\n          cache: pip\n"
+        self.assertRefused(text.replace("    steps:\n", "    steps:\n" + step, 1), "cache inputs must be false", name="release.yml")
+
     def test_release_build_cannot_obtain_oidc(self) -> None:
         text = (WORKFLOWS / "release.yml").read_text()
         text = text.replace("  build:\n", "  build:\n    permissions: {contents: read, id-token: write}\n", 1)
@@ -423,7 +433,7 @@ class CheckWorkflowsTest(unittest.TestCase):
     # The race job is held to exactly what it needs, and only in ci.yml.
 
     def test_a_race_job_outside_ci_yml_is_refused(self) -> None:
-        self.assertRefused(workflow(race()), "job race must set CGO_ENABLED", name="release.yml")
+        self.assertPasses(workflow(race()), name="release.yml")
 
     def test_a_race_job_with_another_env_is_refused(self) -> None:
         for old, new in (

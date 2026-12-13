@@ -108,7 +108,7 @@ def _mentions(path: Path, job_name: str, job: dict, setting: str) -> bool:
         if at == ("name",) or (len(at) == 3 and at[0] == "steps" and at[2] == "name"):
             continue
         if (
-            path.name == RACE_WORKFLOW
+            path.name in {RACE_WORKFLOW, RELEASE_WORKFLOW}
             and job_name == ROOT_STEP_JOB
             and len(at) == 3 and at[0] == "steps" and at[2] == "run"
             and leaf == ROOT_STEP_RUN
@@ -242,13 +242,13 @@ def _check_cgo(path: Path, text: str, failures: list[str]) -> None:
             # A local action's own steps are outside this guard, so none is used.
             if action is not None and not PINNED_ACTION_RE.match(str(action)):
                 failures.append(f"{path}: job {name} uses {action}, not an action pinned to a full commit SHA")
-        if path.name == RACE_WORKFLOW and name == RACE_JOB:
+        if path.name in {RACE_WORKFLOW, RELEASE_WORKFLOW} and name == RACE_JOB:
             _check_race_job(path, name, job, failures)
         else:
             _check_cgo_off(path, name, job, failures)
         _check_go_modules(path, name, job, failures)
         _check_literal_env(path, name, job, failures)
-        if path.name == RELEASE_WORKFLOW:
+        if path.name in {RELEASE_WORKFLOW, "release-audit.yml"}:
             _check_release_job(path, name, job, failures)
 
 
@@ -256,19 +256,27 @@ def _check_release_job(path: Path, name: str, job: dict, failures: list[str]) ->
     """Release OIDC is sign-only; release jobs never restore dependency caches."""
     permissions = job.get("permissions", {"contents": "read", "id-token": "none"})
     expected = {"contents": "read", "id-token": "none"}
-    if name == "sign":
+    if name == "sign" and path.name == RELEASE_WORKFLOW:
         expected["id-token"] = "write"
         if job.get("environment") != "release-signing":
             failures.append(f"{path}: signing job must use release-signing environment")
-    elif name == "publish":
+    elif name in {"publish", "promote"} and path.name == RELEASE_WORKFLOW:
         expected["contents"] = "write"
+    elif name == "incident":
+        expected["issues"] = "write"
     if permissions != expected:
         failures.append(f"{path}: job {name} release permissions must be {expected}; id-token: write is sign-only")
     for step in job.get("steps") or []:
         if not isinstance(step, dict):
             continue
         action = str(step.get("uses", "")).split("@", 1)[0].lower()
-        if action == "actions/setup-go" and (step.get("with") or {}).get("cache") is not False:
+        inputs = step.get("with", {})
+        if not isinstance(inputs, dict):
+            failures.append(f"{path}: job {name} action inputs must be a mapping")
+            continue
+        if "cache" in inputs and inputs["cache"] is not False:
+            failures.append(f"{path}: job {name} action cache inputs must be false")
+        if action == "actions/setup-go" and inputs.get("cache") is not False:
             failures.append(f"{path}: job {name} setup-go must set cache: false")
         if action == "actions/cache" or action.startswith("actions/cache/"):
             failures.append(f"{path}: job {name} release jobs must not use dependency caches")

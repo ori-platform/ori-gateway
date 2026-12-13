@@ -5,11 +5,14 @@
 
 import hashlib
 import os
-import re
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+# Import shared policy without dirtying the clean checkout with bytecode.
+sys.dont_write_bytecode = True
+from release_checksums import VERSION_RE
 
 
 def build(source, destination, tag):
@@ -22,7 +25,7 @@ def build(source, destination, tag):
         )
     source = source.resolve()
     destination = destination.resolve()
-    if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[0-9]+)?", tag):
+    if not VERSION_RE.fullmatch(tag):
         raise ValueError("invalid release version")
     if destination.exists():
         raise ValueError("output directory already exists")
@@ -43,7 +46,7 @@ def build(source, destination, tag):
     with tempfile.TemporaryDirectory() as directory:
         stage = Path(directory)
         for arch in ("amd64", "arm64"):
-            name = "ori-gateway-linux-" + arch
+            name = f"ori-gateway-{tag[1:]}-linux-" + arch
             for attempt in ("first", "second"):
                 output = stage / attempt / name
                 output.parent.mkdir(exist_ok=True)

@@ -46,7 +46,22 @@ class ReleaseReadyTests(unittest.TestCase):
                     {"type": "tag", "name": "v*"},
                 ]
             },
-            "/rulesets": [{"id": 1}],
+            "/rulesets": [{"id": 1}, {"id": 2}],
+            "/rulesets/2": {
+                "target": "tag",
+                "enforcement": "active",
+                "conditions": {
+                    "ref_name": {"include": ["refs/tags/v*"], "exclude": []}
+                },
+                "bypass_actors": [
+                    {
+                        "actor_id": 5,
+                        "actor_type": "RepositoryRole",
+                        "bypass_mode": "always",
+                    }
+                ],
+                "rules": [{"type": "creation"}],
+            },
             "/rulesets/1": {
                 "target": "tag",
                 "enforcement": "active",
@@ -109,6 +124,28 @@ class ReleaseReadyTests(unittest.TestCase):
         self.responses["/environments/release-signing"]["protection_rules"] = []
         with self.assertRaisesRegex(ValueError, "approval"):
             self.run_ready()
+
+    def test_missing_creation_rule_is_refused(self):
+        self.responses["/rulesets"] = [{"id": 1}]
+        with self.assertRaisesRegex(ValueError, "creation ruleset"):
+            self.run_ready()
+
+    def test_read_only_rulesets_without_bypass_lists_are_accepted(self):
+        for key in ("/rulesets/1", "/rulesets/2"):
+            self.responses[key].pop("bypass_actors", None)
+        self.run_ready()
+
+    def test_creation_rule_must_cover_version_tags_without_exclusions(self):
+        for field, value in (
+            ("exclude", ["refs/tags/v1.*"]),
+            ("include", ["refs/tags/other-*"]),
+        ):
+            with self.subTest(field=field):
+                original = copy.deepcopy(self.responses["/rulesets/2"])
+                self.responses["/rulesets/2"]["conditions"]["ref_name"][field] = value
+                with self.assertRaisesRegex(ValueError, "creation ruleset"):
+                    self.run_ready()
+                self.responses["/rulesets/2"] = original
 
     def test_widened_environment_is_refused(self):
         self.responses["/environments/release-signing/deployment-branch-policies"][
