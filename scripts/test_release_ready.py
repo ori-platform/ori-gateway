@@ -146,6 +146,24 @@ class ReleaseReadyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "immutable version-tag ruleset"):
             self.run_ready()
 
+    def test_matching_ruleset_after_others_is_accepted(self):
+        # As in the live repository: a creation-only tag ruleset and a branch
+        # ruleset listed before the immutable one, which alone must match.
+        self.responses["/rulesets"] = [{"id": 2}, {"id": 3}, {"id": 1}]
+        self.responses["/rulesets/2"] = {
+            "target": "tag",
+            "enforcement": "active",
+            "conditions": {"ref_name": {"include": ["refs/tags/v*"], "exclude": []}},
+            "rules": [{"type": "creation"}],
+        }
+        self.responses["/rulesets/3"] = {
+            "target": "branch",
+            "enforcement": "active",
+            "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
+            "rules": [{"type": "update"}, {"type": "deletion"}],
+        }
+        self.run_ready()
+
     def test_branch_ruleset_is_refused(self):
         self.responses["/rulesets/1"]["target"] = "branch"
         with self.assertRaisesRegex(ValueError, "immutable version-tag ruleset"):
