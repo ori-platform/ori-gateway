@@ -912,9 +912,11 @@ func randomRequestID() (string, error) {
 // own device_id, which its sender writes.
 func mapHealthSnapshot(item map[string]any, deviceID string, severity string) HealthSnapshot {
 	lastReadingMS := latestSensorSeenMS(item["sensors"])
-	gatewaySeen := false
-	if posture, ok := item["capability_posture"].(map[string]any); ok {
-		gatewaySeen = boolValue(posture, "gateway_reachable")
+	var gatewaySeen *bool
+	if posture, ok := item["capability_posture"].(map[string]any); ok && posture["available"] == true {
+		if reachable, ok := posture["gateway_reachable"].(bool); ok {
+			gatewaySeen = &reachable
+		}
 	}
 	policyStatus := ""
 	if policy, ok := item["device_policy"].(map[string]any); ok {
@@ -1140,10 +1142,12 @@ func mapReasoningLogEntry(item map[string]any, fallbackDeviceID string) Reasonin
 	}
 }
 
-func latestSensorSeenMS(value any) int64 {
+// latestSensorSeenMS is the latest positive last_seen_ms among sensors, and
+// nil when no sensor carries one.
+func latestSensorSeenMS(value any) *int64 {
 	items, ok := value.([]any)
 	if !ok {
-		return 0
+		return nil
 	}
 	var latest int64
 	for _, item := range items {
@@ -1156,7 +1160,10 @@ func latestSensorSeenMS(value any) int64 {
 			latest = seen
 		}
 	}
-	return latest
+	if latest <= 0 {
+		return nil
+	}
+	return &latest
 }
 
 func mapHistoryWindow(value any) ([]HistorySample, error) {
