@@ -94,6 +94,12 @@ func New(opts Options) (*Server, error) {
 	mux := http.NewServeMux()
 	mux.HandleFunc(PathProposalChallenge, s.proposalChallenge)
 	mux.HandleFunc(PathProposalSession, s.proposalSession)
+	// Every other path, those of the closed surface this version does not
+	// serve included, is a bare 404.
+	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
+		s.reqRef.Add(1)
+		w.WriteHeader(http.StatusNotFound)
+	})
 	s.handler = s.admit(mux)
 	return s, nil
 }
@@ -243,21 +249,8 @@ func (s *Server) proposalSession(w http.ResponseWriter, r *http.Request) {
 		s.refuse(w, ReasonMalformed)
 		return
 	}
-	proof, signature, ok := parseSessionBody(body)
-	if !ok {
-		s.refuse(w, ReasonMalformed)
-		return
-	}
-	// Check 2: the proof names this certificate's key and is signed by it.
-	signedInput := append([]byte(sessionProofDomain+"\x00"), proof.canonical...)
-	if proof.appSPKISHA256 != "sha256:"+hex.EncodeToString(digest[:]) || !ed25519.Verify(key, signedInput, signature) {
-		s.refuse(w, ReasonUnauthenticated)
-		return
-	}
-	// Checks 3 to 5, which use up the challenge.
-	bindingOK := proof.siteID == s.opts.SiteID && proof.deviceID == s.opts.DeviceID
 	now := s.now()
-	if reason := s.challenges.present(proof.challenge, digest, bindingOK, now); reason != "" {
+	if reason := s.judgeSession(body, digest, key, now); reason != "" {
 		s.refuse(w, reason)
 		return
 	}
@@ -274,6 +267,23 @@ func (s *Server) proposalSession(w http.ResponseWriter, r *http.Request) {
 		"session_id":    base64.StdEncoding.EncodeToString(id),
 		"expires_in_ms": SessionLifetime.Milliseconds(),
 	})
+}
+
+// judgeSession applies the proposal-session table's checks in order to a body
+// presented under the client key whose SPKI digest is digest, and returns the
+// first refusal, or none. Checks 3 to 5 use up the challenge.
+func (s *Server) judgeSession(body []byte, digest [sha256.Size]byte, key ed25519.PublicKey, now time.Time) string {
+	proof, signature, ok := parseSessionBody(body)
+	if !ok {
+		return ReasonMalformed
+	}
+	// Check 2: the proof names this certificate's key and is signed by it.
+	signedInput := append([]byte(sessionProofDomain+"\x00"), proof.canonical...)
+	if proof.appSPKISHA256 != "sha256:"+hex.EncodeToString(digest[:]) || !ed25519.Verify(key, signedInput, signature) {
+		return ReasonUnauthenticated
+	}
+	bindingOK := proof.siteID == s.opts.SiteID && proof.deviceID == s.opts.DeviceID
+	return s.challenges.present(proof.challenge, digest, bindingOK, now)
 }
 
 // sessionProof is a proof whose shape has passed.
