@@ -192,6 +192,12 @@ posture, the site health projection and the weekly report input), and by
 `TestConcurrentReadingsShareOneReader` (under `-race`) and
 `TestSiteExportSeverityNeverReadsAnUnknownValueAsOK`.
 
+Every `sensor_history`, `action_log`, `tier_c_decision_log` and
+`reasoning_log` row names the device the export was requested from, under
+whose topic its response was verified, never the item's `device_id`, which the
+runtime writes as the triggering event's device. Verified by
+`TestExportRowsNameTheRequestedDevice`.
+
 ## GW-15: Gateway process startup and shutdown must be ordered and explicit
 
 Startup order is config, the gateway state directory (in every configuration,
