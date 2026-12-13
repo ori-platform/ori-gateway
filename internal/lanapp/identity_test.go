@@ -4,6 +4,7 @@
 package lanapp
 
 import (
+	"bytes"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
@@ -114,6 +115,22 @@ func TestLoadIdentityRefusals(t *testing.T) {
 				return append(out, 0x00)
 			})
 		}},
+		{"a malformed BEGIN line before the key", func(t *testing.T, f identityFiles, _ *config.LanAppConfig) {
+			raw, _ := os.ReadFile(f.key)
+			os.WriteFile(f.key, append([]byte("-----BEGIN BROKEN\n"), raw...), 0o600)
+		}},
+		{"an undecodable block before the key", func(t *testing.T, f identityFiles, _ *config.LanAppConfig) {
+			raw, _ := os.ReadFile(f.key)
+			os.WriteFile(f.key, append([]byte("-----BEGIN PRIVATE KEY-----\n!!!!\n-----END PRIVATE KEY-----\n"), raw...), 0o600)
+		}},
+		{"a malformed BEGIN line before the certificate", func(t *testing.T, f identityFiles, _ *config.LanAppConfig) {
+			raw, _ := os.ReadFile(f.cert)
+			os.WriteFile(f.cert, append([]byte("-----BEGIN BROKEN\n"), raw...), 0o644)
+		}},
+		{"an undecodable block before the certificate", func(t *testing.T, f identityFiles, _ *config.LanAppConfig) {
+			raw, _ := os.ReadFile(f.cert)
+			os.WriteFile(f.cert, append([]byte("-----BEGIN CERTIFICATE-----\n!!!!\n-----END CERTIFICATE-----\n"), raw...), 0o644)
+		}},
 		{"text before the certificate", func(t *testing.T, f identityFiles, _ *config.LanAppConfig) {
 			raw, _ := os.ReadFile(f.cert)
 			os.WriteFile(f.cert, append([]byte("a note\n"), raw...), 0o644)
@@ -179,5 +196,100 @@ func TestTheKeyEditsStillParse(t *testing.T) {
 		if _, err := x509.ParsePKCS8PrivateKey(edited); err != nil {
 			t.Errorf("%s: the edit no longer parses (%v); the case would not test the gateway's check", name, err)
 		}
+	}
+}
+
+// TestTheLeadingPEMCasesDecode holds that the malformed-leading-material
+// cases above are refused by the gateway's own check: the standard decoder
+// skips the leading material and returns the valid block after it.
+func TestTheLeadingPEMCasesDecode(t *testing.T) {
+	f := writeIdentity(t)
+	raw, _ := os.ReadFile(f.key)
+	for _, lead := range []string{
+		"-----BEGIN BROKEN\n",
+		"-----BEGIN PRIVATE KEY-----\n!!!!\n-----END PRIVATE KEY-----\n",
+	} {
+		block, _ := pem.Decode(append([]byte(lead), raw...))
+		if block == nil || block.Type != "PRIVATE KEY" {
+			t.Errorf("%q: the decoder no longer skips it; the case would not test the gateway's check", lead)
+		}
+	}
+}
+
+// tlv encodes one DER element with a short-form length.
+func tlv(tag byte, contents ...[]byte) []byte {
+	var body []byte
+	for _, c := range contents {
+		body = append(body, c...)
+	}
+	if len(body) > 127 {
+		panic("tlv: long form not needed by these cases")
+	}
+	return append([]byte{tag, byte(len(body))}, body...)
+}
+
+// oneAsymmetricKey assembles an Ed25519 PKCS#8 key from its elements; a nil
+// element is left out.
+func oneAsymmetricKey(version byte, algorithm, privateKey, attributes, publicKey, extra []byte) []byte {
+	return tlv(0x30, []byte{0x02, 0x01, version}, algorithm, privateKey, attributes, publicKey, extra)
+}
+
+func TestPKCS8Encodings(t *testing.T) {
+	seed := make([]byte, ed25519.SeedSize)
+	rand.Read(seed)
+	private := ed25519.NewKeyFromSeed(seed)
+	public := private.Public().(ed25519.PublicKey)
+	otherPublic, _, _ := ed25519.GenerateKey(rand.Reader)
+	algorithm := tlv(0x30, []byte{0x06, 0x03, 0x2b, 0x65, 0x70})
+	privateKey := tlv(0x04, tlv(0x04, seed))
+	// RFC 8410 section 10.3's example attribute: a UTF8String value.
+	attribute := tlv(0x30, []byte{0x06, 0x0a, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x09, 0x09, 0x14}, tlv(0x31, tlv(0x0c, []byte("Curdle Chairs"))))
+	attributes := tlv(0xa0, attribute)
+	publicKey := tlv(0x81, []byte{0x00}, public)
+	for _, tc := range []struct {
+		name  string
+		der   []byte
+		admit bool
+	}{
+		{"version 0", oneAsymmetricKey(0, algorithm, privateKey, nil, nil, nil), true},
+		{"version 0 with attributes", oneAsymmetricKey(0, algorithm, privateKey, attributes, nil, nil), true},
+		{"version 0 with empty attributes", oneAsymmetricKey(0, algorithm, privateKey, tlv(0xa0), nil, nil), true},
+		{"version 1 with the public key", oneAsymmetricKey(1, algorithm, privateKey, nil, publicKey, nil), true},
+		{"version 1 with attributes and the public key", oneAsymmetricKey(1, algorithm, privateKey, attributes, publicKey, nil), true},
+		{"version 1 without the public key", oneAsymmetricKey(1, algorithm, privateKey, attributes, nil, nil), false},
+		{"version 0 with the public key", oneAsymmetricKey(0, algorithm, privateKey, nil, publicKey, nil), false},
+		{"version 2", oneAsymmetricKey(2, algorithm, privateKey, nil, publicKey, nil), false},
+		{"another public key", oneAsymmetricKey(1, algorithm, privateKey, nil, tlv(0x81, []byte{0x00}, otherPublic), nil), false},
+		{"public key with unused bits", oneAsymmetricKey(1, algorithm, privateKey, nil, tlv(0x81, []byte{0x01}, public), nil), false},
+		{"public key constructed", oneAsymmetricKey(1, algorithm, privateKey, nil, tlv(0xa1, tlv(0x03, []byte{0x00}, public)), nil), false},
+		{"public key before attributes", oneAsymmetricKey(1, algorithm, privateKey, publicKey, attributes, nil), false},
+		{"an element after the public key", oneAsymmetricKey(1, algorithm, privateKey, nil, publicKey, []byte{0x05, 0x00}), false},
+		{"an element after the seed", oneAsymmetricKey(0, algorithm, privateKey, nil, nil, []byte{0x05, 0x00}), false},
+		{"an element after the attributes", oneAsymmetricKey(0, algorithm, privateKey, attributes, nil, []byte{0x05, 0x00}), false},
+		{"algorithm parameters present", oneAsymmetricKey(0, tlv(0x30, []byte{0x06, 0x03, 0x2b, 0x65, 0x70, 0x05, 0x00}), privateKey, nil, nil, nil), false},
+		{"another algorithm", oneAsymmetricKey(0, tlv(0x30, []byte{0x06, 0x03, 0x2b, 0x65, 0x71}), privateKey, nil, nil, nil), false},
+		{"seed of 31 bytes", oneAsymmetricKey(0, algorithm, tlv(0x04, tlv(0x04, seed[:31])), nil, nil, nil), false},
+		{"seed unwrapped", oneAsymmetricKey(0, algorithm, tlv(0x04, seed), nil, nil, nil), false},
+		{"bytes after the seed", oneAsymmetricKey(0, algorithm, tlv(0x04, tlv(0x04, seed), []byte{0x00}), nil, nil, nil), false},
+		{"an attribute with a trailing element", oneAsymmetricKey(0, algorithm, privateKey, tlv(0xa0, tlv(0x30, attribute[2:], []byte{0x05, 0x00})), nil, nil), false},
+		{"an attribute without a value set", oneAsymmetricKey(0, algorithm, privateKey, tlv(0xa0, tlv(0x30, []byte{0x06, 0x01, 0x2a})), nil, nil), false},
+		{"an attribute that is not a sequence", oneAsymmetricKey(0, algorithm, privateKey, tlv(0xa0, []byte{0x05, 0x00}), nil, nil), false},
+		{"bytes after the structure", append(oneAsymmetricKey(0, algorithm, privateKey, nil, nil, nil), 0x00), false},
+		{"a non-minimal length", append([]byte{0x30, 0x81, 0x2e}, oneAsymmetricKey(0, algorithm, privateKey, nil, nil, nil)[2:]...), false},
+		{"a non-minimal version", tlv(0x30, []byte{0x02, 0x02, 0x00, 0x00}, algorithm, privateKey), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			key, ok := parseOneAsymmetricKey(tc.der)
+			if ok != tc.admit {
+				t.Fatalf("admitted = %v, want %v (% x)", ok, tc.admit, tc.der)
+			}
+			if ok && !key.Equal(private) {
+				t.Fatal("admitted another key")
+			}
+		})
+	}
+	canonical, _ := x509.MarshalPKCS8PrivateKey(private)
+	if !bytes.Equal(canonical, oneAsymmetricKey(0, algorithm, privateKey, nil, nil, nil)) {
+		t.Fatal("the version 0 case is not the standard library's encoding")
 	}
 }
