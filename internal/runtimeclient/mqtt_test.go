@@ -619,9 +619,9 @@ func TestMQTTRuntimeClientReasoningLogFiltersForwarded(t *testing.T) {
 			if got := req.Params[key]; got != want {
 				t.Fatalf("param %s = %#v, want %#v in %#v", key, got, want, req.Params)
 			}
-			if _, sent := req.Params["action_tier"]; sent {
-				t.Fatalf("the action_tier filter gateway-api/v2 removed was sent: %#v", req.Params)
-			}
+		}
+		if _, sent := req.Params["action_tier"]; sent {
+			t.Fatalf("the action_tier filter gateway-api/v2 removed was sent: %#v", req.Params)
 		}
 		b.respond(req.DeviceID, req.RequestID, map[string]any{
 			"export_type": "reasoning_log",
