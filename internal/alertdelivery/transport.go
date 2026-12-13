@@ -277,8 +277,9 @@ func ClassifyForwardResponse(status int, body []byte, requestDigest string) Forw
 		return keep(ClassUnparsable, "", "")
 	}
 	// The unauthenticated form is a refusal at checks 1 to 5: refused, with
-	// an empty reason, under 400 or 401.
-	if !authenticated && (outcome != "refused" || reason != "" || (status != 400 && status != 401)) {
+	// an empty reason, under 400 or 401, or under 503 from a receiver that
+	// cannot complete those checks.
+	if !authenticated && (outcome != "refused" || reason != "" || (status != 400 && status != 401 && status != 503)) {
 		return keep(ClassUnparsable, outcome, reason)
 	}
 	// 2. Unauthenticated.
