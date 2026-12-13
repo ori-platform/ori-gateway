@@ -21,8 +21,8 @@ import (
 
 // handoffOrderVectors is the part of the evidence-transport/v2 handoff-order
 // corpus this courier replays: the stop projections and the stop sequences.
-// The checkpoint sequences replay the runtime's handoff order and are not
-// read here.
+// The checkpoint sequences are carried raw and decoded strictly by
+// TestCheckpointSequencesAreReplayed.
 type handoffOrderVectors struct {
 	Secret    string `json:"secret"`
 	KeyID     string `json:"key_id"`
@@ -36,6 +36,8 @@ type handoffOrderVectors struct {
 		Expected                string          `json:"expected"`
 	} `json:"stop_cases"`
 	StopSequences []stopSequence `json:"stop_sequences"`
+
+	CheckpointSequences json.RawMessage `json:"checkpoint_sequences"`
 }
 
 type stopEntry struct {
