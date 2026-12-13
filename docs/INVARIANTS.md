@@ -222,7 +222,9 @@ is released without being handled; its PUBACK was already sent, so the broker
 does not deliver it again, and the runtime's own retry or fallback covers it. The decision to stop is one step
 (gateway-config/v2 `gateway.state_directory` rule 13): it refuses every later
 broker callback, on both broker clients, every later webhook request, which
-the bridge answers 503 without reading it, and every later posture fetch,
+the bridge answers 503 without reading it, every later LAN application
+request, which the surface answers 503 without reading it, and every later
+posture fetch,
 stops the signing clock, which from then on refuses to sign and starts no
 write of its mark, so a callback still running sends no reply, stops the
 posture receiver, which from then on admits no record and starts no read or
@@ -1445,6 +1447,15 @@ package's setting is refused. Certificate and peer verification are
 each link's own (the broker's `gateway.tls.ca_certfile`, the evidence
 authority's `evidence.authority_ca_file`, the platform store elsewhere) and
 are never weakened.
+
+The gateway is the server on one class, `gateway.lan_app` (gateway-config/v3
+*Transport security*), with `lan_app.enabled`: the same groups in the same
+order, over TLS 1.3 only in every mode, as lan-app-api/v1 requires. Only
+`transportsec.LanAppListener` serves it, with the gateway's Ed25519 server
+certificate, and it requires exactly one client certificate whose key is an
+RFC 8410 Ed25519 key, of any issuer; TLS 1.3's CertificateVerify proves the
+client holds it. `transportsec.LanAppPeerSPKI` alone reads that key for a
+request.
 Verified by `TestEveryTLSClientTakesThePolicy`,
 `TestTheGuardCatchesEveryPhrasing`, `TestThePolicyIsTheRelease`,
 `TestEveryClassOffersThePolicy`, `TestTheBrokerConnectionMakesTheReleaseOffer`,
@@ -1458,8 +1469,10 @@ Verified by `TestEveryTLSClientTakesThePolicy`,
 `TestAnMQTTSDialWithoutAConfigurationIsRefused`,
 `TestGODEBUGThatCanChangeThePolicyOrTrustIsRefused`,
 `TestEveryCryptoSettingOfTheToolchainIsRefused`,
-`TestTheGODEBUGTableReaderFailsClosed` and
-`TestAGODEBUGThatCanChangeThePolicyStopsTheStart`.
+`TestTheGODEBUGTableReaderFailsClosed`,
+`TestAGODEBUGThatCanChangeThePolicyStopsTheStart`,
+`TestTheClassRefusesWhatItDoesNotAdmit` and
+`TestTheClassOffersTheTableGroupsInOrder`.
 
 ## GW-27: Alert-delivery records are carried, never judged
 
@@ -1580,3 +1593,42 @@ Verified by `TestAlertDeliveryConfigVectors`, `TestJudgeRecordVectors`,
 `TestTheClimbStopsAtAMountRoot`,
 `TestEachNodeCarriesItsAlertDeliveryCustody` and
 `TestHeartbeatIsDegradedWhileAStateStoreIsUnavailable`.
+
+## GW-28: The LAN application surface holds no authority and bounds itself first
+
+With `lan_app.enabled` (gateway-config/v3 `lan_app`, load rules 1 to 7 in
+their order, after the state directory's and posture's), the gateway serves
+lan-app-api/v2's surface in `internal/lanapp`, under the run's supervisor and
+its stop decision. Disabled, it reads none of the section's files, opens no
+socket and starts no goroutine. At start, a private key file that is a link or
+not a regular file, grants group or other access, or is another user's, a key
+that is not exactly one unencrypted PKCS#8 Ed25519 key, a certificate that is
+not exactly one X.509 certificate of that key, or an anchor that is that key
+refuses the start before the broker is constructed, naming no path or key.
+This version serves `GET /lan/v1/proposal-challenge` and
+`POST /lan/v1/proposal-session`; every other path is a bare 404. A challenge is
+16 random bytes bound to the presenting client key, accepted at most once,
+within 30 s of issue on the monotonic clock, and never after a restart: no
+challenge or session is durable. A proposal-session body is judged in the
+contract's order (shape, key proof, binding, live, unused), and a presentation
+uses up the challenge it names when that challenge was issued to its key,
+whatever the outcome. A session is a transport credential only, stored under
+the SHA-256 of its 256-bit identifier with its kind, site, client key and a
+30-minute monotonic deadline. The surface's bounds are fixed in the release and
+applied before the work they protect: connections at accept, before any
+handshake (64 open, per source and in total), challenges per source, 256 live
+sessions, a per-session request rate, a 4096-byte session body, and held
+records (1024 sources, 4096 challenges). Every response carries
+`Cache-Control: no-store`, and a refusal carries exactly `v` and `refusal`.
+Verified by `TestLanAppLoadRules`, `TestLanAppAbsentOrDisabledIsNotValidated`,
+`TestLanAppPostureRulesComeFirst`, `TestLanAppRefusalNamesNoValue`,
+`TestLoadIdentityRefusals`, `TestSessionCorpus`,
+`TestSessionPresentationUsesUpTheChallenge`, `TestSessionShape`,
+`TestProposalSessionOverTLS`, `TestChallengeIsBoundToItsKey`,
+`TestProposalSessionRefusalsOverTLS`, `TestUnknownPathsAndMethods`,
+`TestChallengeBoundPerSource`, `TestConnectionsAreBoundedBeforeTheHandshake`,
+`TestSessionsAreBoundedAndExpire`, `TestChallengeRecordsAreBounded`,
+`TestSourceLimiterHoldsBoundedSources`, `TestStopDecisionRefusesRequests`,
+`TestLanAppServesUnderTheRunAndStopsWithIt`,
+`TestLanAppIdentityRefusalStopsTheStartBeforeTheBroker` and
+`TestDisabledLanAppTouchesNothing`.

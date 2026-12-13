@@ -95,7 +95,8 @@ alert delivery), provider, broker connect, optional
 modules, heartbeat, dispatcher, then MQTT subscribe; a failed required stage starts
 nothing later. Long-running tasks run under the shared `errgroup` supervisor.
 The decision to stop is one step: it refuses every later broker callback,
-webhook request, posture fetch and operator-socket request, stops the signing clock and the posture
+webhook request, LAN application request, posture fetch and operator-socket
+request, stops the signing clock and the posture
 receiver and cancels the run; admitted work is then joined. The state
 directory is released only once no write of the mark, the posture store or the
 retained-critical store is outstanding; at the 5-second quiescence bound the process
@@ -199,7 +200,9 @@ secp256r1, in that order, over TLS 1.2 or later, in offer mode, on every link
 class gateway-config/v2 *Transport security* names. No setting changes it;
 outside that package no code builds or overwrites one, passes one into a slot
 of another type in any context the Go specification calls assignable, or
-instantiates generic code with one. A GODEBUG naming a `tls` or `fips140` setting (transport-security/v1
+instantiates generic code with one. Its one TLS server, the `gateway.lan_app`
+class, is served only by `transportsec.LanAppListener`: the same groups, TLS
+1.3 only, a required Ed25519 client certificate. A GODEBUG naming a `tls` or `fips140` setting (transport-security/v1
 *Sources*) or an `x509`, `rsa` or `crypto` setting (gateway-config/v2 *Broker
 connection*, applied to every verified link as the gateway's own choice), or
 `dataindependenttiming`, stops the start. Trust and peer verification are
@@ -214,6 +217,13 @@ heartbeat. Nothing retires a record but the forwarding hop's contract:
 only a bound authenticated 200 retires one, and only a bound 400 or 422 or
 the end of its 7-day hold rejects one, into the durable rejected store
 before it leaves custody.
+
+28. `GW-28` The LAN application surface holds no authority and bounds itself
+first. With `lan_app.enabled`, `internal/lanapp` serves lan-app-api/v2 under
+the supervisor and the stop decision; disabled, it reads no file and opens no
+socket. Challenges and sessions live in memory only, a session is a transport
+credential, and every bound is a release constant applied before the work it
+protects.
 
 ## Verification
 
