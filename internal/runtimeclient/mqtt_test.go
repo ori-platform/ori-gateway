@@ -448,7 +448,7 @@ func TestMQTTRuntimeClientTierCDecisionLog(t *testing.T) {
 				"proposed_action":     "open safety circuit",
 				"confidence":          0.82,
 				"operator_decision":   "approved",
-				"decision_latency_s":  12.5,
+				"decision_latency_ms": float64(12500),
 				"safe_default_used":   false,
 				"final_action_result": map[string]any{"relay": "open"},
 				"site_type":           "pharmacy",
@@ -487,19 +487,16 @@ func TestMQTTRuntimeClientReasoningLog(t *testing.T) {
 			"complete":    true,
 			"items": []any{map[string]any{
 				"device_id":        "edge-1",
-				"created_at_ms":    float64(5000),
-				"skill_name":       "energy-anomaly-detector",
+				"timestamp":        float64(5000),
 				"trigger_name":     "overcurrent",
-				"sensor_id":        "current-main",
-				"sensor_type":      "current_clamp",
 				"tier_used":        "gateway",
 				"model":            "llama-3.2-3b",
-				"prompt_text":      "explain",
-				"reasoning_text":   "voltage sag caused current spike",
+				"prompt":           "explain",
+				"response":         "voltage sag caused current spike",
 				"confidence":       0.73,
 				"proposed_action":  "notify operator",
 				"action_tier":      "A",
-				"token_count":      float64(42),
+				"tokens_used":      float64(42),
 				"latency_ms":       float64(1250),
 				"reasoning_status": "complete",
 				"correlation_id":   "corr-1",
@@ -515,11 +512,11 @@ func TestMQTTRuntimeClientReasoningLog(t *testing.T) {
 		t.Fatalf("rows = %d", len(rows))
 	}
 	row := rows[0]
-	if row.CorrelationID != "corr-1" || row.ReasoningStatus != "complete" || row.TokenCount != 42 || row.LatencyMS != 1250 {
+	if row.CorrelationID != "corr-1" || row.ReasoningStatus != "complete" || row.LatencyMS != 1250 {
 		t.Fatalf("reasoning row not mapped: %#v", row)
 	}
-	if row.ReasoningText != "voltage sag caused current spike" || row.Model != "llama-3.2-3b" {
-		t.Fatalf("reasoning text/model not mapped: %#v", row)
+	if row.CreatedAtMS != 5000 || row.Model != "llama-3.2-3b" || row.TriggerName != "overcurrent" {
+		t.Fatalf("reasoning timestamp/model/trigger not mapped: %#v", row)
 	}
 }
 

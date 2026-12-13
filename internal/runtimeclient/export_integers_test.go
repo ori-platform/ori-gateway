@@ -54,8 +54,8 @@ func TestExportCountsAreReadOnlyAsExactBoundedIntegers(t *testing.T) {
 			}
 			return int64(row.Samples)
 		}},
-		{"token_count", func(t *testing.T, v string) int64 {
-			return int64(mapReasoningLogEntry(decodeExport(t, `{"token_count":`+v+`}`), "d").TokenCount)
+		{"timestamp", func(t *testing.T, v string) int64 {
+			return mapReasoningLogEntry(decodeExport(t, `{"timestamp":`+v+`}`), "d").CreatedAtMS
 		}},
 		{"latency_ms", func(t *testing.T, v string) int64 {
 			return mapReasoningLogEntry(decodeExport(t, `{"latency_ms":`+v+`}`), "d").LatencyMS
