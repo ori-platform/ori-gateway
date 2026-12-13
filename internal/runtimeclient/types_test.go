@@ -285,7 +285,6 @@ func TestReasoningLogRequestValidation(t *testing.T) {
 	req, err := NormalizeReasoningLogRequest(ReasoningLogRequest{
 		BoundedWindow:   BoundedWindow{DeviceID: "edge-1", SinceMS: 1, Limit: MaxLimit + 50},
 		TierUsed:        "gateway",
-		ActionTier:      "B",
 		ReasoningStatus: "incomplete",
 		CorrelationID:   "corr-1",
 	})
@@ -301,7 +300,6 @@ func TestReasoningLogRequestValidation(t *testing.T) {
 		req  ReasoningLogRequest
 	}{
 		{name: "bad tier", req: ReasoningLogRequest{BoundedWindow: validWindow(), TierUsed: "cloud"}},
-		{name: "bad action tier", req: ReasoningLogRequest{BoundedWindow: validWindow(), ActionTier: "Z"}},
 		{name: "bad status", req: ReasoningLogRequest{BoundedWindow: validWindow(), ReasoningStatus: "unknown"}},
 		{name: "bad window", req: ReasoningLogRequest{BoundedWindow: BoundedWindow{DeviceID: "edge-1", SinceMS: 1}}},
 	}

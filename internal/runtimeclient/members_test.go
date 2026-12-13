@@ -56,7 +56,7 @@ func TestEveryExportRequestTheClientPublishesIsAdmitted(t *testing.T) {
 	_, _ = client.SensorHistory(short(), SensorHistoryRequest{BoundedWindow: window, SensorID: "current-main", BucketMS: 3_600_000})
 	_, _ = client.ActionLog(short(), ActionLogRequest{BoundedWindow: window})
 	_, _ = client.TierCDecisionLog(short(), TierCDecisionLogRequest{BoundedWindow: window})
-	_, _ = client.ReasoningLog(short(), ReasoningLogRequest{BoundedWindow: window, TierUsed: "gateway", ActionTier: "C", ReasoningStatus: "complete", CorrelationID: "corr-1"})
+	_, _ = client.ReasoningLog(short(), ReasoningLogRequest{BoundedWindow: window, TierUsed: "gateway", ReasoningStatus: "complete", CorrelationID: "corr-1"})
 	if len(published) != 5 {
 		t.Fatalf("%d export requests published, want 5", len(published))
 	}

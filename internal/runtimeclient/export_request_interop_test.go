@@ -25,7 +25,7 @@ func TestExportRequestEmitsNoExponentNotation(t *testing.T) {
 		{
 			RequestID: "req-2", ExportType: "reasoning_log", DeviceID: "dev-01",
 			Params: reasoningLogParams(ReasoningLogRequest{
-				TierUsed: "local_slm", ActionTier: "A", ReasoningStatus: "ok", CorrelationID: "corr-1",
+				TierUsed: "local_slm", ReasoningStatus: "ok", CorrelationID: "corr-1",
 			}),
 		},
 	}
