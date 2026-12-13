@@ -51,7 +51,6 @@ type HealthSnapshot struct {
 	GatewayBrokerPosture *GatewayBrokerPosture        `json:"gateway_broker_posture,omitempty"`
 	StateStoreEncryption *StateStoreEncryptionPosture `json:"state_store_encryption,omitempty"`
 	AlertOutbox          *AlertOutboxPosture          `json:"alert_outbox,omitempty"`
-	LockoutRiskLevels    map[string]LockoutRiskState  `json:"lockout_risk_levels,omitempty"`
 }
 
 // GatewayBrokerPosture is runtime-declared MQTT broker hardening posture.
@@ -85,14 +84,6 @@ type AlertOutboxPosture struct {
 	MaxNonTierDAttempts           int     `json:"max_non_tier_d_attempts"`
 	TierDCriticalWarningThreshold int     `json:"tier_d_critical_warning_threshold"`
 	BatchSize                     int     `json:"batch_size"`
-}
-
-// LockoutRiskState is advisory remote-command sender risk state from runtime health.
-type LockoutRiskState struct {
-	RiskLevel   string `json:"risk_level"`
-	LockedOut   bool   `json:"locked_out"`
-	Stale       bool   `json:"stale"`
-	CheckedAtMS int64  `json:"checked_at_ms"`
 }
 
 // BoundedWindow scopes every runtime export request to one device, a time range, and a capped limit.

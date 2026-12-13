@@ -95,8 +95,8 @@ var noPinnedKey = PostureRecord{State: "unknown", Reason: "no_pinned_key"}
 
 // SiteNodePosture carries the runtime security posture for a projected site node.
 // Defined independently of runtimeclient posture types to preserve the GW-18
-// zero-import invariant. LockoutRiskLevels is intentionally excluded — its keys
-// are phone numbers (sender identities) and must never appear in projected output.
+// zero-import invariant. It carries no remote-command sender identity: phone
+// numbers must never appear in projected output.
 type SiteNodePosture struct {
 	// ExportSeverity is the severity of the node's runtime health export as
 	// the gateway read it under gateway-api/v2: ok, degraded, critical or

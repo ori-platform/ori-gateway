@@ -911,17 +911,14 @@ func randomRequestID() (string, error) {
 // snapshot names the device the export was requested from, never the item's
 // own device_id, which its sender writes.
 func mapHealthSnapshot(item map[string]any, deviceID string, severity string) HealthSnapshot {
-	lastReadingMS := int64Value(item, "last_reading_ms")
-	if lastReadingMS == 0 {
-		lastReadingMS = latestSensorSeenMS(item["sensors"])
-	}
-	gatewaySeen := boolValue(item, "gateway_seen")
+	lastReadingMS := latestSensorSeenMS(item["sensors"])
+	gatewaySeen := false
 	if posture, ok := item["capability_posture"].(map[string]any); ok {
-		gatewaySeen = gatewaySeen || boolValue(posture, "gateway_reachable")
+		gatewaySeen = boolValue(posture, "gateway_reachable")
 	}
-	policyStatus := stringValue(item, "policy_status", "")
+	policyStatus := ""
 	if policy, ok := item["device_policy"].(map[string]any); ok {
-		policyStatus = stringValue(policy, "tier", policyStatus)
+		policyStatus = stringValue(policy, "tier", "")
 		if policyStatus == "" && boolValue(policy, "enabled") {
 			policyStatus = "enabled"
 		}
@@ -936,7 +933,6 @@ func mapHealthSnapshot(item map[string]any, deviceID string, severity string) He
 		GatewayBrokerPosture: mapGatewayBrokerPosture(item),
 		StateStoreEncryption: mapStateStoreEncryptionPosture(item),
 		AlertOutbox:          mapAlertOutboxPosture(item),
-		LockoutRiskLevels:    mapLockoutRiskLevels(item),
 	}
 }
 
@@ -976,8 +972,10 @@ func mapAlertOutboxPosture(item map[string]any) *AlertOutboxPosture {
 	if !ok {
 		return nil
 	}
+	// runtime-health/v4: the block carries no available member, and its
+	// counts are present only while state is available.
 	return &AlertOutboxPosture{
-		Available:                     true,
+		Available:                     stringValue(posture, "state", "") == "available",
 		BacklogCount:                  intValue(posture, "backlog_count"),
 		OldestQueuedOriginalMS:        int64Value(posture, "oldest_queued_original_ts"),
 		OldestQueuedAgeMS:             int64Value(posture, "oldest_queued_age_ms"),
@@ -1139,48 +1137,6 @@ func mapReasoningLogEntry(item map[string]any, fallbackDeviceID string) Reasonin
 		ReasoningStatus: stringValue(item, "reasoning_status", ""),
 		CorrelationID:   stringValue(item, "correlation_id", ""),
 		CreatedAtMS:     int64Value(item, "timestamp"),
-	}
-}
-
-func mapLockoutRiskLevels(item map[string]any) map[string]LockoutRiskState {
-	if raw, ok := item["lockout_risk_levels"].(map[string]any); ok && len(raw) > 0 {
-		out := make(map[string]LockoutRiskState, len(raw))
-		for key, value := range raw {
-			m, ok := value.(map[string]any)
-			if !ok {
-				continue
-			}
-			out[key] = lockoutRiskStateFromMap(m)
-		}
-		return out
-	}
-
-	lockout, ok := item["remote_command_lockout"].(map[string]any)
-	if !ok {
-		return nil
-	}
-	senders, ok := lockout["senders"].([]any)
-	if !ok || len(senders) == 0 {
-		return nil
-	}
-	out := make(map[string]LockoutRiskState, len(senders))
-	for _, value := range senders {
-		m, ok := value.(map[string]any)
-		if !ok {
-			continue
-		}
-		key := stringValue(m, "channel", "") + ":" + stringValue(m, "from_number", "")
-		out[key] = lockoutRiskStateFromMap(m)
-	}
-	return out
-}
-
-func lockoutRiskStateFromMap(m map[string]any) LockoutRiskState {
-	return LockoutRiskState{
-		RiskLevel:   stringValue(m, "risk_level", ""),
-		LockedOut:   boolValue(m, "locked_out"),
-		Stale:       boolValue(m, "stale"),
-		CheckedAtMS: int64Value(m, "checked_at_ms"),
 	}
 }
 
