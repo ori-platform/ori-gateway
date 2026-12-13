@@ -39,13 +39,30 @@ type checkpointStep struct {
 	Durable       *bool  `json:"durable"`
 	Authenticated *bool  `json:"authenticated"`
 	Expect        struct {
-		HandedOff        *[]string `json:"handed_off"`
-		GatewayOrder     *[]string `json:"gateway_order"`
-		LocalWaiting     *[]string `json:"local_waiting"`
-		LocalStopped     *[]string `json:"local_stopped"`
-		DeliveryFailures *[]string `json:"delivery_failures"`
-		MovedCustody     *[]string `json:"moved_custody"`
+		HandedOff        expectList `json:"handed_off"`
+		GatewayOrder     expectList `json:"gateway_order"`
+		LocalWaiting     expectList `json:"local_waiting"`
+		LocalStopped     expectList `json:"local_stopped"`
+		DeliveryFailures expectList `json:"delivery_failures"`
+		MovedCustody     expectList `json:"moved_custody"`
 	} `json:"expect"`
+}
+
+// expectList is one expectation of a step. An absent member is not asserted;
+// a null one is refused at decode, so it can never pass as unasserted. It is
+// not a pointer: the decoder sets a pointer to nil on null without calling
+// UnmarshalJSON, and calls it for a value.
+type expectList struct {
+	present bool
+	ids     []string
+}
+
+func (l *expectList) UnmarshalJSON(raw []byte) error {
+	if string(raw) == "null" {
+		return fmt.Errorf("an expectation is null")
+	}
+	l.present = true
+	return json.Unmarshal(raw, &l.ids)
 }
 
 type checkpointSequence struct {
@@ -468,7 +485,10 @@ func (r *seqReplay) run(seq checkpointSequence) {
 			case "malformed", "binding_mismatch":
 				// Terminal, and the runtime settles it only once its failure
 				// record is durable.
-				if step.Recorded != nil && *step.Recorded {
+				if step.Recorded == nil {
+					r.t.Fatalf("%s: a terminal refusal without recorded", where)
+				}
+				if *step.Recorded {
 					a.state = rtFailed
 					r.failures = append(r.failures, a.id)
 				}
@@ -498,7 +518,10 @@ func (r *seqReplay) run(seq checkpointSequence) {
 			if step.Custody != "damaged" && step.Custody != "foreign_identity" {
 				r.t.Fatalf("%s: unknown custody %q", where, step.Custody)
 			}
-			if step.Durable != nil && *step.Durable {
+			if step.Durable == nil {
+				r.t.Fatalf("%s: a custody move without durable", where)
+			}
+			if *step.Durable {
 				a.state = rtMoved
 				r.moved = append(r.moved, a.id)
 			}
@@ -536,9 +559,9 @@ func (r *seqReplay) checkHandoff(where string, a *rtArtifact, refuse string, bef
 func (r *seqReplay) expect(where string, step checkpointStep, handedOff []string) {
 	r.t.Helper()
 	e := step.Expect
-	check := func(what string, got []string, want *[]string) {
-		if want != nil && !slices.Equal(got, *want) && !(len(got) == 0 && len(*want) == 0) {
-			r.t.Fatalf("%s: %s %v, corpus %v", where, what, got, *want)
+	check := func(what string, got []string, want expectList) {
+		if want.present && !slices.Equal(got, want.ids) && !(len(got) == 0 && len(want.ids) == 0) {
+			r.t.Fatalf("%s: %s %v, corpus %v", where, what, got, want.ids)
 		}
 	}
 	// A stop covers its epoch's held entries and no other epoch's.
@@ -586,5 +609,22 @@ func TestCheckpointSequencesAreReplayed(t *testing.T) {
 			}
 			newSeqReplay(t).run(seq)
 		})
+	}
+}
+
+// TestCheckpointExpectationNullIsRefused holds the decode rule that a null
+// expectation is refused rather than read as unasserted, and that an absent
+// one is left unasserted.
+func TestCheckpointExpectationNullIsRefused(t *testing.T) {
+	var step checkpointStep
+	if err := json.Unmarshal([]byte(`{"event":"drain","expect":{"handed_off":null}}`), &step); err == nil {
+		t.Fatal("a null expectation decoded")
+	}
+	step = checkpointStep{}
+	if err := json.Unmarshal([]byte(`{"event":"drain","expect":{"gateway_order":["A"]}}`), &step); err != nil {
+		t.Fatal(err)
+	}
+	if step.Expect.HandedOff.present || !step.Expect.GatewayOrder.present || len(step.Expect.GatewayOrder.ids) != 1 {
+		t.Fatalf("absent and present expectations misread: %+v", step.Expect)
 	}
 }
