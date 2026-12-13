@@ -389,9 +389,6 @@ func reasoningLogParams(req ReasoningLogRequest) map[string]any {
 	if req.TierUsed != "" {
 		params["tier_used"] = req.TierUsed
 	}
-	if req.ActionTier != "" {
-		params["action_tier"] = req.ActionTier
-	}
 	if req.ReasoningStatus != "" {
 		params["reasoning_status"] = req.ReasoningStatus
 	}
@@ -1115,7 +1112,6 @@ func mapTierCDecisionEntry(item map[string]any, fallbackDeviceID string) (TierCD
 		ReadingValue:      floatValue(item, "reading_value"),
 		HistoryWindow:     history,
 		ProposedAction:    stringValue(item, "proposed_action", ""),
-		Confidence:        floatValue(item, "confidence"),
 		OperatorDecision:  stringValue(item, "operator_decision", ""),
 		SafeDefaultUsed:   boolValue(item, "safe_default_used"),
 		FinalActionResult: mapValue(item, "final_action_result"),
@@ -1132,9 +1128,6 @@ func mapReasoningLogEntry(item map[string]any, fallbackDeviceID string) Reasonin
 		TriggerName:     stringValue(item, "trigger_name", ""),
 		TierUsed:        stringValue(item, "tier_used", ""),
 		Model:           stringValue(item, "model", ""),
-		Confidence:      floatValue(item, "confidence"),
-		ProposedAction:  stringValue(item, "proposed_action", ""),
-		ActionTier:      stringValue(item, "action_tier", ""),
 		LatencyMS:       int64Value(item, "latency_ms"),
 		ReasoningStatus: stringValue(item, "reasoning_status", ""),
 		CorrelationID:   stringValue(item, "correlation_id", ""),

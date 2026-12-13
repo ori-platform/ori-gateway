@@ -196,7 +196,6 @@ type TierCDecisionLogRequest struct {
 type ReasoningLogRequest struct {
 	BoundedWindow
 	TierUsed        string
-	ActionTier      string
 	ReasoningStatus string
 	CorrelationID   string
 }
@@ -207,9 +206,6 @@ type ReasoningLogEntry struct {
 	TriggerName     string
 	TierUsed        string
 	Model           string
-	Confidence      float64
-	ProposedAction  string
-	ActionTier      string
 	LatencyMS       int64
 	ReasoningStatus string
 	CorrelationID   string
@@ -238,7 +234,6 @@ type TierCDecisionEntry struct {
 	ReadingValue      float64
 	HistoryWindow     []HistorySample
 	ProposedAction    string
-	Confidence        float64
 	OperatorDecision  string
 	SafeDefaultUsed   bool
 	FinalActionResult map[string]any
@@ -301,9 +296,6 @@ func NormalizeReasoningLogRequest(req ReasoningLogRequest) (ReasoningLogRequest,
 	if req.TierUsed != "" && !isValidReasoningTier(req.TierUsed) {
 		return ReasoningLogRequest{}, fmt.Errorf("tier_used must be rule, local_slm, or gateway")
 	}
-	if req.ActionTier != "" && !isValidActionTier(req.ActionTier) {
-		return ReasoningLogRequest{}, fmt.Errorf("action_tier must be A, B, C, or D")
-	}
 	if req.ReasoningStatus != "" && !isValidReasoningStatus(req.ReasoningStatus) {
 		return ReasoningLogRequest{}, fmt.Errorf("reasoning_status must be complete, incomplete, or skipped")
 	}
@@ -314,15 +306,6 @@ func NormalizeReasoningLogRequest(req ReasoningLogRequest) (ReasoningLogRequest,
 func isValidReasoningTier(tier string) bool {
 	switch tier {
 	case "rule", "local_slm", "gateway":
-		return true
-	default:
-		return false
-	}
-}
-
-func isValidActionTier(tier string) bool {
-	switch tier {
-	case "A", "B", "C", "D":
 		return true
 	default:
 		return false

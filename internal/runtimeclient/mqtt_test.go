@@ -528,7 +528,6 @@ func TestMQTTRuntimeClientTierCDecisionLog(t *testing.T) {
 				"reading_value":       7.5,
 				"history_window":      []any{map[string]any{"sensor_id": "current-main", "timestamp": float64(3900), "value": 4.2}},
 				"proposed_action":     "open safety circuit",
-				"confidence":          0.82,
 				"operator_decision":   "approved",
 				"decision_latency_ms": float64(12500),
 				"safe_default_used":   false,
@@ -575,9 +574,7 @@ func TestMQTTRuntimeClientReasoningLog(t *testing.T) {
 				"model":            "llama-3.2-3b",
 				"prompt":           "explain",
 				"response":         "voltage sag caused current spike",
-				"confidence":       0.73,
-				"proposed_action":  "notify operator",
-				"action_tier":      "A",
+				"reasoning_source": "gateway_model",
 				"tokens_used":      float64(42),
 				"latency_ms":       float64(1250),
 				"reasoning_status": "complete",
@@ -615,7 +612,6 @@ func TestMQTTRuntimeClientReasoningLogFiltersForwarded(t *testing.T) {
 		}
 		wantParams := map[string]any{
 			"tier_used":        "gateway",
-			"action_tier":      "B",
 			"reasoning_status": "incomplete",
 			"correlation_id":   "corr-1",
 		}
@@ -623,6 +619,9 @@ func TestMQTTRuntimeClientReasoningLogFiltersForwarded(t *testing.T) {
 			if got := req.Params[key]; got != want {
 				t.Fatalf("param %s = %#v, want %#v in %#v", key, got, want, req.Params)
 			}
+		}
+		if _, sent := req.Params["action_tier"]; sent {
+			t.Fatalf("the action_tier filter gateway-api/v2 removed was sent: %#v", req.Params)
 		}
 		b.respond(req.DeviceID, req.RequestID, map[string]any{
 			"export_type": "reasoning_log",
@@ -634,7 +633,6 @@ func TestMQTTRuntimeClientReasoningLogFiltersForwarded(t *testing.T) {
 	rows, err := client.ReasoningLog(context.Background(), ReasoningLogRequest{
 		BoundedWindow:   BoundedWindow{DeviceID: "edge-1", SinceMS: 1, UntilMS: 2, Limit: 10},
 		TierUsed:        "gateway",
-		ActionTier:      "B",
 		ReasoningStatus: "incomplete",
 		CorrelationID:   "corr-1",
 	})
