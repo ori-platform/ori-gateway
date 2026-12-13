@@ -38,6 +38,9 @@ const sessionProofDomain = "ori.lan.proposal-session.v1"
 // spkiDigestPattern is a SPKI digest as lan-app-api/v1 writes one.
 var spkiDigestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 
+// ListenFunc opens the surface's listener at an address.
+type ListenFunc = func(address string) (net.Listener, error)
+
 // Options configure a Server.
 type Options struct {
 	// ListenAddr is lan_app.listen_addr.
@@ -55,8 +58,8 @@ type Options struct {
 	Now func() time.Time
 	// Random fills challenges and session identifiers; nil is crypto/rand.
 	Random io.Reader
-	// Listen opens the listener; nil is net.Listen on TCP. Tests only.
-	Listen func(address string) (net.Listener, error)
+	// Listen opens the listener; nil is a TCP listen. Tests only.
+	Listen ListenFunc
 }
 
 // Counts are the surface's refusal counters, for the gateway's own health.
