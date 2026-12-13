@@ -75,39 +75,59 @@ func (c *challenges) issue(value string, spki [sha256.Size]byte, now time.Time) 
 	return true
 }
 
-// present judges steps 3 to 5 of the proposal-session table for a proof whose
-// shape and key proof have passed: binding (site and device already judged by
-// the caller, so bindingOK carries them), then live, then unused. A
-// presentation uses up the challenge it names when that challenge was issued
-// to this key, whatever the outcome.
+// presented is what a presentation found of the challenge it names, read and
+// used up in one step under the store's lock.
+type presented struct {
+	// held reports a record of the value; mine, that it was issued to the
+	// presenting key; used, that it was presented before this one.
+	held, mine, used bool
+	issuedAt         time.Time
+	// keyHolds reports that the presenting key holds a record of some
+	// challenge.
+	keyHolds bool
+}
+
+// use reads the record of value for the key spki and, when it was issued to
+// that key, uses it up. A presentation uses up its challenge whatever its
+// outcome (lan-app-api/v1), so this runs before any check is judged, for
+// every presentation whose challenge can be read; a record issued to another
+// key is never touched.
+func (c *challenges) use(value string, spki [sha256.Size]byte, now time.Time) presented {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.prune(now)
+	var p presented
+	record, held := c.byValue[value]
+	p.held = held
+	p.keyHolds = c.perKey[spki] > 0
+	if held && subtle.ConstantTimeCompare(record.spki[:], spki[:]) == 1 {
+		p.mine, p.used, p.issuedAt = true, record.used, record.issuedAt
+		record.used = true
+	}
+	return p
+}
+
+// verdict judges steps 3 to 5 of the proposal-session table: binding (site
+// and device, judged by the caller, and the challenge issued to this key),
+// then live, then unused.
 //
 // A challenge the gateway holds no record of reads binding_mismatch when the
 // key holds a record of another challenge, since the proof names a challenge
 // not issued to it, and session_expired when the key holds none, as after a
 // restart, which forgets every record.
-func (c *challenges) present(value string, spki [sha256.Size]byte, bindingOK bool, now time.Time) string {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.prune(now)
-	record, held := c.byValue[value]
-	mine := held && subtle.ConstantTimeCompare(record.spki[:], spki[:]) == 1
-	used := false
-	if mine {
-		used = record.used
-		record.used = true
-	}
+func (p presented) verdict(bindingOK bool, now time.Time) string {
 	switch {
 	case !bindingOK:
 		return ReasonBindingMismatch
-	case held && !mine:
+	case p.held && !p.mine:
 		return ReasonBindingMismatch
-	case !held && c.perKey[spki] > 0:
+	case !p.held && p.keyHolds:
 		return ReasonBindingMismatch
-	case !held:
+	case !p.held:
 		return ReasonSessionExpired
-	case now.Sub(record.issuedAt) > ChallengeLifetime:
+	case now.Sub(p.issuedAt) > ChallengeLifetime:
 		return ReasonSessionExpired
-	case used:
+	case p.used:
 		return ReasonNonceReused
 	}
 	return ""

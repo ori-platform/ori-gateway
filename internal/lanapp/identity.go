@@ -13,6 +13,7 @@
 package lanapp
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/sha256"
 	"crypto/x509"
@@ -140,18 +141,20 @@ func readBounded(path string) ([]byte, error) {
 }
 
 // onlyBlock returns the one PEM block of type in raw, refusing anything else:
-// a second block, a block of another type, headers, or text that is not PEM.
+// text before or after the block (pem.Decode skips both, so each is judged
+// here), a second block, a block of another type, or headers. Only
+// whitespace may surround the block.
 func onlyBlock(raw []byte, blockType string) (*pem.Block, bool) {
-	block, rest := pem.Decode(raw)
+	trimmed := bytes.TrimLeft(raw, " \t\r\n")
+	if !bytes.HasPrefix(trimmed, []byte("-----BEGIN ")) {
+		return nil, false
+	}
+	block, rest := pem.Decode(trimmed)
 	if block == nil || block.Type != blockType || len(block.Headers) != 0 {
 		return nil, false
 	}
-	for _, b := range rest {
-		switch b {
-		case ' ', '\t', '\r', '\n':
-		default:
-			return nil, false
-		}
+	if len(bytes.TrimLeft(rest, " \t\r\n")) != 0 {
+		return nil, false
 	}
 	return block, true
 }
@@ -164,6 +167,14 @@ func parsePrivateKey(raw []byte) (ed25519.PrivateKey, error) {
 	parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
 	key, isEd := parsed.(ed25519.PrivateKey)
 	if err != nil || !isEd {
+		return nil, fmt.Errorf("%w: private_key_file must hold exactly one unencrypted PKCS#8 Ed25519 private key", ErrIdentity)
+	}
+	// The parser ignores bytes after the outer structure and after the
+	// embedded seed, so the DER must be exactly the key's one encoding
+	// (RFC 8410: version 0, the Ed25519 algorithm, the 32-byte seed, nothing
+	// else).
+	canonical, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil || !bytes.Equal(canonical, block.Bytes) {
 		return nil, fmt.Errorf("%w: private_key_file must hold exactly one unencrypted PKCS#8 Ed25519 private key", ErrIdentity)
 	}
 	return key, nil

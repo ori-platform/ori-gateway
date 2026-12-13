@@ -276,6 +276,13 @@ func (s *Server) proposalSession(w http.ResponseWriter, r *http.Request) {
 // presented under the client key whose SPKI digest is digest, and returns the
 // first refusal, or none. Checks 3 to 5 use up the challenge.
 func (s *Server) judgeSession(body []byte, digest [sha256.Size]byte, key ed25519.PublicKey, now time.Time) string {
+	// The challenge is used up first, whenever the body names one that can
+	// be read, so a presentation refused at any check, the shape and the key
+	// proof included, still uses up the challenge issued to its key.
+	var found presented
+	if challenge, ok := namedChallenge(body); ok {
+		found = s.challenges.use(challenge, digest, now)
+	}
 	proof, signature, ok := parseSessionBody(body)
 	if !ok {
 		return ReasonMalformed
@@ -286,7 +293,27 @@ func (s *Server) judgeSession(body []byte, digest [sha256.Size]byte, key ed25519
 		return ReasonUnauthenticated
 	}
 	bindingOK := proof.siteID == s.opts.SiteID && proof.deviceID == s.opts.DeviceID
-	return s.challenges.present(proof.challenge, digest, bindingOK, now)
+	return found.verdict(bindingOK, now)
+}
+
+// namedChallenge returns the challenge a body names, when it can be read
+// with one meaning: the body and its proof obey gateway-api/v2's strict
+// member rule, and the proof's challenge is a JSON string. The rest of the
+// shape is not judged here.
+func namedChallenge(body []byte) (string, bool) {
+	outer, err := canonicaljson.DecodeStrict(body, &canonicaljson.Shape{Members: []string{"proof", "signature"}})
+	if err != nil || outer["proof"] == nil {
+		return "", false
+	}
+	proof, err := canonicaljson.DecodeStrict(outer["proof"], &canonicaljson.Shape{Members: sessionProofMembers})
+	if err != nil || !isJSONString(proof["challenge"]) {
+		return "", false
+	}
+	var challenge string
+	if json.Unmarshal(proof["challenge"], &challenge) != nil {
+		return "", false
+	}
+	return challenge, true
 }
 
 // sessionProof is a proof whose shape has passed.

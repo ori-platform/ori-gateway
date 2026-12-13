@@ -135,24 +135,59 @@ func TestSessionCorpus(t *testing.T) {
 	}
 }
 
-// TestSessionPresentationUsesUpTheChallenge holds that a presentation uses up
-// its challenge, a failed one included: after a binding failure, the right
-// proof for the same challenge is refused nonce_reused.
+// TestSessionPresentationUsesUpTheChallenge holds that a presentation uses
+// up the challenge issued to its key at every check it can fail, the shape and
+// the key proof included, whenever the body names that challenge readably:
+// after the failed presentation, the right proof for the same challenge is
+// refused nonce_reused. A body whose challenge cannot be read, and a key the
+// challenge was not issued to, use up nothing.
 func TestSessionPresentationUsesUpTheChallenge(t *testing.T) {
 	corpus := readAdmission(t)
 	appKey, _ := base64.StdEncoding.DecodeString(corpus.PublicKeys["app"])
 	spki, _ := base64.StdEncoding.DecodeString(corpus.Fixtures.AppSPKIB64)
 	digest := sha256.Sum256(spki)
-	now := time.Unix(1_787_000_000, 0)
-	s := testServer(t, &now)
-	s.challenges.issue("MDEyMzQ1Njc4OTo7PD0+Pw==", digest, now)
-	s.opts.DeviceID = "edge-02"
-	if got := s.judgeSession(sessionBody(t, corpus.Fixtures.SessionProof), digest, appKey, now); got != ReasonBindingMismatch {
-		t.Fatalf("first presentation: %s", got)
-	}
-	s.opts.DeviceID = "edge-01"
-	if got := s.judgeSession(sessionBody(t, corpus.Fixtures.SessionProof), digest, appKey, now); got != ReasonNonceReused {
-		t.Fatalf("second presentation: %s", got)
+	good := string(sessionBody(t, corpus.Fixtures.SessionProof))
+	var otherKey [sha256.Size]byte
+	otherKey[0] = 7
+	for _, tc := range []struct {
+		name      string
+		body      string
+		device    string
+		presenter [sha256.Size]byte
+		first     string
+		usesUp    bool
+	}{
+		{"binding", good, "edge-02", digest, ReasonBindingMismatch, true},
+		{"key proof, a tampered signature", strings.Replace(good, `"signature":"NsBO`, `"signature":"MsBO`, 1), "", digest, ReasonUnauthenticated, true},
+		{"key proof, another key named", strings.Replace(good, "sha256:0b73df8b", "sha256:1b73df8b", 1), "", digest, ReasonUnauthenticated, true},
+		{"shape, a wrong version", strings.Replace(good, `"v":1`, `"v":2`, 1), "", digest, ReasonMalformed, true},
+		{"shape, an extra member", strings.Replace(good, `{"proof":`, `{"x":1,"proof":`, 1), "", digest, ReasonMalformed, true},
+		{"shape, a short signature", strings.Replace(good, `CQ=="`, `"`, 1), "", digest, ReasonMalformed, true},
+		{"shape, no signature", strings.Replace(good, `,"signature":"NsBOdBEVenKHO4u98yD6pqyuiaK7h3WluWAOTRE7rZ9c37llDl1qIubj3GWcZ84b5A7vC4n0a9wxRRASURcyCQ=="}`, `}`, 1), "", digest, ReasonMalformed, true},
+		{"unreadable, trailing data", good + "{}", "", digest, ReasonMalformed, false},
+		{"unreadable, a duplicate member", strings.Replace(good, `"challenge":`, `"challenge":"AAAAAAAAAAAAAAAAAAAAAA==","challenge":`, 1), "", digest, ReasonMalformed, false},
+		{"unreadable, a case variant", strings.Replace(good, `"challenge":`, `"Challenge":`, 1), "", digest, ReasonMalformed, false},
+		{"another key", good, "", otherKey, ReasonUnauthenticated, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			now := time.Unix(1_787_000_000, 0)
+			s := testServer(t, &now)
+			s.challenges.issue("MDEyMzQ1Njc4OTo7PD0+Pw==", digest, now)
+			if tc.device != "" {
+				s.opts.DeviceID = tc.device
+			}
+			if got := s.judgeSession([]byte(tc.body), tc.presenter, appKey, now); got != tc.first {
+				t.Fatalf("first presentation: %q, want %q", got, tc.first)
+			}
+			s.opts.DeviceID = "edge-01"
+			want := ""
+			if tc.usesUp {
+				want = ReasonNonceReused
+			}
+			if got := s.judgeSession([]byte(good), digest, appKey, now); got != want {
+				t.Fatalf("the right proof afterwards: %q, want %q", got, want)
+			}
+		})
 	}
 }
 
@@ -196,10 +231,6 @@ func TestSessionShape(t *testing.T) {
 			}
 			if got := s.judgeSession([]byte(body), digest, appKey, now); got != ReasonMalformed {
 				t.Fatalf("got %q, want malformed", got)
-			}
-			// A refused shape names no challenge, so none is used up.
-			if s.challenges.byValue["MDEyMzQ1Njc4OTo7PD0+Pw=="].used {
-				t.Fatal("a malformed body used up the challenge")
 			}
 		})
 	}
