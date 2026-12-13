@@ -48,9 +48,18 @@ class ReleaseReadyTests(unittest.TestCase):
             },
             "/rulesets": [{"id": 1}, {"id": 2}],
             "/rulesets/2": {
-                "target": "tag", "enforcement": "active",
-                "conditions": {"ref_name": {"include": ["refs/tags/v*"], "exclude": []}},
-                "bypass_actors": [{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"}],
+                "target": "tag",
+                "enforcement": "active",
+                "conditions": {
+                    "ref_name": {"include": ["refs/tags/v*"], "exclude": []}
+                },
+                "bypass_actors": [
+                    {
+                        "actor_id": 5,
+                        "actor_type": "RepositoryRole",
+                        "bypass_mode": "always",
+                    }
+                ],
                 "rules": [{"type": "creation"}],
             },
             "/rulesets/1": {
@@ -59,7 +68,8 @@ class ReleaseReadyTests(unittest.TestCase):
                 "conditions": {
                     "ref_name": {"include": ["refs/tags/v*"], "exclude": []}
                 },
-                "bypass_actors": [],
+                # No bypass_actors: GitHub returns it only to a caller with
+                # write access to the ruleset, which the workflow's token lacks.
                 "rules": [{"type": "update"}, {"type": "deletion"}],
             },
         }
@@ -115,21 +125,85 @@ class ReleaseReadyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "approval"):
             self.run_ready()
 
-    def test_missing_admin_creation_rule_is_refused(self):
+    def test_missing_creation_rule_is_refused(self):
         self.responses["/rulesets"] = [{"id": 1}]
-        with self.assertRaisesRegex(ValueError, "repository admins"):
+        with self.assertRaisesRegex(ValueError, "creation ruleset"):
             self.run_ready()
 
-    def test_non_admin_creation_bypass_is_refused(self):
-        self.responses["/rulesets/2"]["bypass_actors"][0]["actor_id"] = 4
-        with self.assertRaisesRegex(ValueError, "repository admins"):
-            self.run_ready()
+    def test_read_only_rulesets_without_bypass_lists_are_accepted(self):
+        for key in ("/rulesets/1", "/rulesets/2"):
+            self.responses[key].pop("bypass_actors", None)
+        self.run_ready()
+
+    def test_creation_rule_must_cover_version_tags_without_exclusions(self):
+        for field, value in (
+            ("exclude", ["refs/tags/v1.*"]),
+            ("include", ["refs/tags/other-*"]),
+        ):
+            with self.subTest(field=field):
+                original = copy.deepcopy(self.responses["/rulesets/2"])
+                self.responses["/rulesets/2"]["conditions"]["ref_name"][field] = value
+                with self.assertRaisesRegex(ValueError, "creation ruleset"):
+                    self.run_ready()
+                self.responses["/rulesets/2"] = original
 
     def test_widened_environment_is_refused(self):
         self.responses["/environments/release-signing/deployment-branch-policies"][
             "branch_policies"
         ].append({"type": "branch", "name": "*"})
         with self.assertRaisesRegex(ValueError, "only version tags"):
+            self.run_ready()
+
+    def test_ruleset_without_deletion_rule_is_refused(self):
+        self.responses["/rulesets/1"]["rules"] = [{"type": "update"}]
+        with self.assertRaisesRegex(ValueError, "immutable version-tag ruleset"):
+            self.run_ready()
+
+    def test_ruleset_without_update_rule_is_refused(self):
+        self.responses["/rulesets/1"]["rules"] = [{"type": "deletion"}]
+        with self.assertRaisesRegex(ValueError, "immutable version-tag ruleset"):
+            self.run_ready()
+
+    def test_ruleset_with_exclusion_is_refused(self):
+        self.responses["/rulesets/1"]["conditions"]["ref_name"]["exclude"] = [
+            "refs/tags/v1.1.0"
+        ]
+        with self.assertRaisesRegex(ValueError, "immutable version-tag ruleset"):
+            self.run_ready()
+
+    def test_ruleset_not_covering_version_tags_is_refused(self):
+        self.responses["/rulesets/1"]["conditions"]["ref_name"]["include"] = [
+            "refs/tags/release-*"
+        ]
+        with self.assertRaisesRegex(ValueError, "immutable version-tag ruleset"):
+            self.run_ready()
+
+    def test_inactive_ruleset_is_refused(self):
+        self.responses["/rulesets/1"]["enforcement"] = "evaluate"
+        with self.assertRaisesRegex(ValueError, "immutable version-tag ruleset"):
+            self.run_ready()
+
+    def test_matching_ruleset_after_others_is_accepted(self):
+        # As in the live repository: a creation-only tag ruleset and a branch
+        # ruleset listed before the immutable one, which alone must match.
+        self.responses["/rulesets"] = [{"id": 2}, {"id": 3}, {"id": 1}]
+        self.responses["/rulesets/2"] = {
+            "target": "tag",
+            "enforcement": "active",
+            "conditions": {"ref_name": {"include": ["refs/tags/v*"], "exclude": []}},
+            "rules": [{"type": "creation"}],
+        }
+        self.responses["/rulesets/3"] = {
+            "target": "branch",
+            "enforcement": "active",
+            "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
+            "rules": [{"type": "update"}, {"type": "deletion"}],
+        }
+        self.run_ready()
+
+    def test_branch_ruleset_is_refused(self):
+        self.responses["/rulesets/1"]["target"] = "branch"
+        with self.assertRaisesRegex(ValueError, "immutable version-tag ruleset"):
             self.run_ready()
 
 

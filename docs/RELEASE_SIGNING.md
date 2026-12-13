@@ -30,7 +30,12 @@ Account administrators retain key administration authority.
 The signing environment requires AdeGneus or Donkross360, prevents self-review,
 disables administrator bypass, and admits only `v*` tags. The temporary `main`
 deployment policy was removed on 2026-12-08. Version tags have an active
-no-update/no-deletion ruleset with no bypass actors. Immutable releases are
+no-update/no-deletion ruleset with no bypass actors, as an administrator read
+it back on 2026-12-13. The preflight checks that the ruleset is active, covers
+`refs/tags/v*` with no exclusion, and blocks update and deletion. It cannot
+check the bypass list, because GitHub returns `bypass_actors` only to a caller
+with write access to the ruleset. A bypass actor added later is therefore
+visible only to an administrator's read. Immutable releases are
 enabled. These settings and the three `ORI_RELEASE_*` environment variables
 were read back during setup. AWS credentials come from short-lived OIDC;
 there is no additional GitHub protection-read token or secret.
@@ -40,8 +45,9 @@ names the intended commit on `main`, that the tagged workflow is the reviewed
 release workflow, and that the release notes describe that revision. The
 preflight's ancestry check runs from the tagged revision itself. Any verified
 tag signature is admitted; the gateway tag creation is restricted to the repository Admin role by a separate
-active `v*` creation ruleset. Preflight checks that role restriction; it does
-not impose an SSH signer allowlist. This does not change runtime protections. Environment approval is the operative human
+active `v*` creation ruleset. Preflight checks the active creation rule and its tag coverage, but cannot
+read its bypass list with the workflow token. Administrators must check that
+list; GitHub enforces it. Preflight does not impose an SSH signer allowlist. This does not change runtime protections. Environment approval is the operative human
 boundary, not the signature check alone.
 
 ## Release path
@@ -119,7 +125,8 @@ not claim an artifact failed verification.
 A daily and manually dispatchable audit verifies all published releases and
 runs the pinned Go vulnerability scanner against downloaded binaries without
 executing them. Drafts are excluded. This audit scope is not a new support
-policy. Repeated audit failures reuse an existing open incident; operators must
+policy. Repeated audit failures append the current failure list and run link to an
+existing open incident; operators must
 inspect run logs and resolve incidents themselves. These new orchestration
 paths are locally tested with simulated GitHub responses; a tagged production
 release and a hosted scheduled audit remain unverified.

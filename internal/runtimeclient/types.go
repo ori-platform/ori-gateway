@@ -42,16 +42,20 @@ type HealthRequest struct {
 // HealthStatusCritical or HealthStatusUnknown, read under gateway-api/v2; it
 // is never ok for an item whose severity cannot be read.
 type HealthSnapshot struct {
-	DeviceID             string                       `json:"device_id"`
-	Status               string                       `json:"status"`
-	UptimeS              float64                      `json:"uptime_s"`
-	LastReadingMS        int64                        `json:"last_reading_ms"`
-	GatewaySeen          bool                         `json:"gateway_seen"`
+	DeviceID string  `json:"device_id"`
+	Status   string  `json:"status"`
+	UptimeS  float64 `json:"uptime_s"`
+	// LastReadingMS is the latest last_seen_ms any sensor carries, and nil
+	// when none carries one: no reading accepted is never read as time 0.
+	LastReadingMS *int64 `json:"last_reading_ms"`
+	// GatewaySeen is capability_posture's gateway_reachable, and nil unless
+	// the block says it is available: runtime-health/v4 Consumers never reads
+	// a member of a block that is not available, or an absent one, as false.
+	GatewaySeen          *bool                        `json:"gateway_seen"`
 	PolicyStatus         string                       `json:"policy_status"`
 	GatewayBrokerPosture *GatewayBrokerPosture        `json:"gateway_broker_posture,omitempty"`
 	StateStoreEncryption *StateStoreEncryptionPosture `json:"state_store_encryption,omitempty"`
 	AlertOutbox          *AlertOutboxPosture          `json:"alert_outbox,omitempty"`
-	LockoutRiskLevels    map[string]LockoutRiskState  `json:"lockout_risk_levels,omitempty"`
 }
 
 // GatewayBrokerPosture is runtime-declared MQTT broker hardening posture.
@@ -87,14 +91,6 @@ type AlertOutboxPosture struct {
 	BatchSize                     int     `json:"batch_size"`
 }
 
-// LockoutRiskState is advisory remote-command sender risk state from runtime health.
-type LockoutRiskState struct {
-	RiskLevel   string `json:"risk_level"`
-	LockedOut   bool   `json:"locked_out"`
-	Stale       bool   `json:"stale"`
-	CheckedAtMS int64  `json:"checked_at_ms"`
-}
-
 // BoundedWindow scopes every runtime export request to one device, a time range, and a capped limit.
 type BoundedWindow struct {
 	DeviceID string
@@ -124,7 +120,6 @@ type SensorAggregate struct {
 	MaxValue float64
 	Samples  int
 	Quality  float64
-	Metadata map[string]any
 	// ReceivedAtMS is the runtime's own clock when it received the reading,
 	// or the greatest receipt among the rows an aggregate covers, and 0 when
 	// the row carries no receipt: a runtime from before the field, or a value
@@ -164,7 +159,6 @@ type ActionLogEntry struct {
 	AttestationSeq        *int64
 	InputAttestationGrade string
 	InputPosture          string
-	Result                map[string]any
 	// RecordKind is what the row records as a consumer reads it under
 	// gateway-api/v2's What a row records: RecordKindDispatch,
 	// RecordKindContributor or RecordKindContributorLegacy, taken from the
@@ -210,18 +204,12 @@ type ReasoningLogRequest struct {
 // ReasoningLogEntry is a runtime reasoning log row shaped for gateway reporting and audit sync.
 type ReasoningLogEntry struct {
 	DeviceID        string
-	SkillName       string
 	TriggerName     string
-	SensorID        string
-	SensorType      string
 	TierUsed        string
 	Model           string
-	PromptText      string
-	ReasoningText   string
 	Confidence      float64
 	ProposedAction  string
 	ActionTier      string
-	TokenCount      int
 	LatencyMS       int64
 	ReasoningStatus string
 	CorrelationID   string
@@ -252,7 +240,6 @@ type TierCDecisionEntry struct {
 	ProposedAction    string
 	Confidence        float64
 	OperatorDecision  string
-	DecisionLatencyS  float64
 	SafeDefaultUsed   bool
 	FinalActionResult map[string]any
 	SiteType          string

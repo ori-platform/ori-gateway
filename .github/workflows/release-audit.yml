@@ -10,13 +10,13 @@ jobs:
   audit:
     outputs:
       audit_outcome: ${{ steps.audit.outputs.audit_outcome }}
+      audit_report: ${{ steps.audit.outputs.audit_report }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
       CGO_ENABLED: "0"
       GOFLAGS: "-mod=readonly"
       GONOSUMCHECK: ""
-      RELEASE_TAG: ${{ github.ref_name }}
     steps:
       - name: Harden runner
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2
@@ -49,7 +49,6 @@ jobs:
       CGO_ENABLED: "0"
       GOFLAGS: "-mod=readonly"
       GONOSUMCHECK: ""
-      RELEASE_TAG: ${{ github.ref_name }}
     steps:
       - name: Harden runner
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2
@@ -67,4 +66,5 @@ jobs:
       - name: Raise audit incident
         env:
           GH_TOKEN: ${{ github.token }}
+          AUDIT_REPORT: ${{ needs.audit.outputs.audit_report }}
         run: python3 scripts/release_incident.py --audit

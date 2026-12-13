@@ -48,8 +48,8 @@ func TestWeeklyReportBuildsInputFromRuntimeExports(t *testing.T) {
 		HealthSnapshot: runtimeclient.HealthSnapshot{
 			DeviceID:      "edge-1",
 			Status:        "healthy",
-			GatewaySeen:   true,
-			LastReadingMS: 1_799_999_000_000,
+			GatewaySeen:   new(true),
+			LastReadingMS: new(int64(1_799_999_000_000)),
 			PolicyStatus:  "active",
 			GatewayBrokerPosture: &runtimeclient.GatewayBrokerPosture{
 				Available:             true,
@@ -76,7 +76,6 @@ func TestWeeklyReportBuildsInputFromRuntimeExports(t *testing.T) {
 				TierDCriticalWarningThreshold: 2,
 				BatchSize:                     10,
 			},
-			LockoutRiskLevels: map[string]runtimeclient.LockoutRiskState{"sms:+2348012345678": {RiskLevel: "critical"}},
 		},
 		SensorHistoryRows: []runtimeclient.SensorAggregate{{
 			DeviceID: "edge-1",
@@ -187,7 +186,7 @@ func TestWeeklyReportBuildsInputFromRuntimeExports(t *testing.T) {
 	if action.InputAttestationGrade != "attested" || action.InputPosture != "hardware_key" {
 		t.Fatalf("action input evidence fields not preserved for reporting: %#v", action)
 	}
-	if input.Health.LastReadingMS != 1_799_999_000_000 || input.Health.PolicyStatus != "active" {
+	if input.Health.LastReadingMS == nil || *input.Health.LastReadingMS != 1_799_999_000_000 || input.Health.PolicyStatus != "active" {
 		t.Fatalf("safe health summary not attached: %#v", input.Health)
 	}
 	if input.Health.GatewayBrokerPosture == nil || !input.Health.GatewayBrokerPosture.RequiresACLHardening {
@@ -309,6 +308,7 @@ func TestWeeklyReportSurfacesHealthPostureWarnings(t *testing.T) {
 		HealthSnapshot: runtimeclient.HealthSnapshot{
 			DeviceID: "edge-1",
 			GatewayBrokerPosture: &runtimeclient.GatewayBrokerPosture{
+				Available:             true,
 				GatewayEnabled:        true,
 				RequireCredentials:    true,
 				CredentialsConfigured: false,
@@ -428,6 +428,7 @@ func TestWeeklyReportSanitizesReportFacingHealthPostureEnums(t *testing.T) {
 func TestWeeklyReportCredentialWarningRequiresCredentialPolicy(t *testing.T) {
 	warnings := healthPostureWarnings(CustomerHealthSummary{
 		GatewayBrokerPosture: &CustomerGatewayBrokerPosture{
+			Available:             true,
 			GatewayEnabled:        true,
 			RequireCredentials:    false,
 			CredentialsConfigured: false,
@@ -439,6 +440,7 @@ func TestWeeklyReportCredentialWarningRequiresCredentialPolicy(t *testing.T) {
 
 	warnings = healthPostureWarnings(CustomerHealthSummary{
 		GatewayBrokerPosture: &CustomerGatewayBrokerPosture{
+			Available:             true,
 			GatewayEnabled:        true,
 			RequireCredentials:    true,
 			CredentialsConfigured: false,
@@ -502,4 +504,81 @@ func TestWeeklyReportAlertOutboxWarningRequiresThresholdOrAge(t *testing.T) {
 	if len(warnings) != 1 || !strings.Contains(warnings[0], "outbox") {
 		t.Fatalf("expected aged outbox warning, got %#v", warnings)
 	}
+}
+
+// TestWeeklyReportReadsNoMemberOfAnUnavailableBrokerPosture: runtime-health/v4
+// Consumers reads a block's members only while it is available, so an
+// unavailable broker posture raises no warning from members a runtime filled
+// in.
+func TestWeeklyReportReadsNoMemberOfAnUnavailableBrokerPosture(t *testing.T) {
+	warnings := healthPostureWarnings(CustomerHealthSummary{
+		GatewayBrokerPosture: &CustomerGatewayBrokerPosture{
+			GatewayEnabled:        true,
+			RequiresACLHardening:  true,
+			RequireCredentials:    true,
+			CredentialsConfigured: false,
+		},
+	})
+	if len(warnings) != 0 {
+		t.Fatalf("warned from an unavailable broker posture: %#v", warnings)
+	}
+}
+
+// TestWeeklyReportCarriesGatewaySeenAsReported: gateway_seen reaches the
+// provider input and the artifact as the runtime reported it, and as nil when
+// it did not, never as false.
+func TestWeeklyReportCarriesGatewaySeenAsReported(t *testing.T) {
+	for name, seen := range map[string]*bool{"reported": new(true), "unreported": nil} {
+		runtime := &runtimeclient.FakeClient{HealthSnapshot: runtimeclient.HealthSnapshot{DeviceID: "edge-1", GatewaySeen: seen}}
+		provider := &fakeProvider{report: ProviderReport{Text: "ok", Provider: "gemini", Model: "m"}}
+		artifact, err := newGenerator(t, runtime, provider).Generate(context.Background(), WeeklyReportRequest{
+			DeviceID: "edge-1", SiteName: "Site A", SensorIDs: []string{"current-main"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for where, got := range map[string]*bool{"provider input": provider.input.Health.GatewaySeen, "artifact": artifact.RuntimeHealth.GatewaySeen} {
+			if (got == nil) != (seen == nil) || (got != nil && *got != *seen) {
+				t.Errorf("%s: %s gateway_seen is %v, want %v", name, where, got, seen)
+			}
+		}
+	}
+}
+
+// TestWeeklyReportHealthFactsShareNoValueWithTheSnapshot: a provider that
+// writes through the health facts it was given changes neither the delivered
+// artifact nor the runtime snapshot.
+func TestWeeklyReportHealthFactsShareNoValueWithTheSnapshot(t *testing.T) {
+	runtime := &runtimeclient.FakeClient{HealthSnapshot: runtimeclient.HealthSnapshot{
+		DeviceID: "edge-1", GatewaySeen: new(true), LastReadingMS: new(int64(7)),
+		GatewayBrokerPosture: &runtimeclient.GatewayBrokerPosture{Available: true, RequiresACLHardening: true},
+	}}
+	generator, err := NewWeeklyReportGenerator(runtime, mutatingProvider{}, WithNow(fixedNow))
+	if err != nil {
+		t.Fatal(err)
+	}
+	artifact, err := generator.Generate(context.Background(), WeeklyReportRequest{
+		DeviceID: "edge-1", SiteName: "Site A", SensorIDs: []string{"current-main"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !*artifact.RuntimeHealth.GatewaySeen || *artifact.RuntimeHealth.LastReadingMS != 7 {
+		t.Fatalf("provider rewrote the artifact's health facts: %v %v", *artifact.RuntimeHealth.GatewaySeen, *artifact.RuntimeHealth.LastReadingMS)
+	}
+	if !artifact.RuntimeHealth.GatewayBrokerPosture.RequiresACLHardening {
+		t.Fatal("provider rewrote the artifact's broker posture")
+	}
+	if !*runtime.HealthSnapshot.GatewaySeen || *runtime.HealthSnapshot.LastReadingMS != 7 {
+		t.Fatal("provider rewrote the runtime snapshot's health facts")
+	}
+}
+
+type mutatingProvider struct{}
+
+func (mutatingProvider) GenerateWeeklyReport(_ context.Context, input WeeklyReportInput) (ProviderReport, error) {
+	*input.Health.GatewaySeen = false
+	*input.Health.LastReadingMS = 0
+	input.Health.GatewayBrokerPosture.RequiresACLHardening = false
+	return ProviderReport{Text: "ok", Provider: "gemini", Model: "m"}, nil
 }

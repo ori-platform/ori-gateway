@@ -61,7 +61,6 @@ def main():
         gh("release", "download", tag, "--repo", REPO, "--dir", directory)
         verify(Path(directory), tag)
     gh("release", "edit", tag, "--repo", REPO, "--draft=false", "--latest=false")
-    output("published", "true")
     try:
         release = json.loads(gh("api", "repos/" + REPO + "/releases/tags/" + tag))
     except (subprocess.CalledProcessError, json.JSONDecodeError):

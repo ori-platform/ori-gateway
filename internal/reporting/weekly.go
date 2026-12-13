@@ -100,9 +100,11 @@ type WeeklyReportInput struct {
 // CustomerHealthSummary is the reporting-safe projection of runtime health.
 // It deliberately excludes DeviceID, operator identities, and lockout details.
 type CustomerHealthSummary struct {
-	Status               string
-	LastReadingMS        int64
-	GatewaySeen          bool
+	Status string
+	// LastReadingMS and GatewaySeen are nil when the runtime did not report
+	// the fact; a report never shows one as zero or false.
+	LastReadingMS        *int64
+	GatewaySeen          *bool
 	PolicyStatus         string
 	GatewayBrokerPosture *CustomerGatewayBrokerPosture
 	StateStoreEncryption *CustomerStateStoreEncryptionPosture
@@ -240,18 +242,20 @@ func (g *WeeklyReportGenerator) Generate(ctx context.Context, req WeeklyReportRe
 
 	generatedAtMS := now.UnixMilli()
 	return WeeklyReportArtifact{
-		DeviceID:           normalized.DeviceID,
-		CustomerName:       normalized.CustomerName,
-		SiteName:           normalized.SiteName,
-		WindowStartMS:      normalized.SinceMS,
-		WindowEndMS:        normalized.UntilMS,
-		GeneratedAtMS:      generatedAtMS,
-		Text:               report.Text,
-		Provider:           report.Provider,
-		Model:              report.Model,
-		Tokens:             report.Tokens,
-		LatencyMS:          report.LatencyMS,
-		RuntimeHealth:      healthSummary,
+		DeviceID:      normalized.DeviceID,
+		CustomerName:  normalized.CustomerName,
+		SiteName:      normalized.SiteName,
+		WindowStartMS: normalized.SinceMS,
+		WindowEndMS:   normalized.UntilMS,
+		GeneratedAtMS: generatedAtMS,
+		Text:          report.Text,
+		Provider:      report.Provider,
+		Model:         report.Model,
+		Tokens:        report.Tokens,
+		LatencyMS:     report.LatencyMS,
+		// Built afresh: the provider was handed healthSummary, and nothing it
+		// writes through a pointer there may reach the delivered artifact.
+		RuntimeHealth:      summarizeHealth(health),
 		SensorSeriesCount:  len(sensorSeries),
 		SensorRowCount:     sensorRowCount,
 		ActionCount:        len(actions),
@@ -317,13 +321,23 @@ func (g *WeeklyReportGenerator) normalizeRequest(req WeeklyReportRequest, now ti
 func summarizeHealth(health runtimeclient.HealthSnapshot) CustomerHealthSummary {
 	return CustomerHealthSummary{
 		Status:               health.Status,
-		LastReadingMS:        health.LastReadingMS,
-		GatewaySeen:          health.GatewaySeen,
+		LastReadingMS:        copyPointer(health.LastReadingMS),
+		GatewaySeen:          copyPointer(health.GatewaySeen),
 		PolicyStatus:         health.PolicyStatus,
 		GatewayBrokerPosture: summarizeGatewayBrokerPosture(health.GatewayBrokerPosture),
 		StateStoreEncryption: summarizeStateStoreEncryption(health.StateStoreEncryption),
 		AlertOutbox:          summarizeAlertOutbox(health.AlertOutbox),
 	}
+}
+
+// copyPointer returns a fresh pointer to *p, or nil, so the report never
+// shares a value with the runtime snapshot it summarises.
+func copyPointer[T any](p *T) *T {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
 }
 
 func summarizeGatewayBrokerPosture(posture *runtimeclient.GatewayBrokerPosture) *CustomerGatewayBrokerPosture {
@@ -372,7 +386,9 @@ func summarizeAlertOutbox(posture *runtimeclient.AlertOutboxPosture) *CustomerAl
 
 func healthPostureWarnings(health CustomerHealthSummary) []string {
 	warnings := make([]string, 0, 4)
-	if health.GatewayBrokerPosture != nil {
+	// runtime-health/v4 Consumers: a block's members are read only while it
+	// is available.
+	if health.GatewayBrokerPosture != nil && health.GatewayBrokerPosture.Available {
 		brokerPosture := health.GatewayBrokerPosture
 		if brokerPosture.GatewayEnabled && brokerPosture.RequiresACLHardening {
 			warnings = append(warnings, "runtime gateway broker posture requires ACL hardening")

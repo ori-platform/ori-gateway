@@ -422,3 +422,39 @@ func TestFileDelivererUsesWindowEndDateInFilename(t *testing.T) {
 		t.Errorf("filename should contain window end date, got %q", entries[0].Name())
 	}
 }
+
+// TestFileDelivererWritesUnreportedHealthFactsAsNull: a health fact the
+// runtime did not report is written as JSON null, never as 0 or false, and a
+// reported one as its value.
+func TestFileDelivererWritesUnreportedHealthFactsAsNull(t *testing.T) {
+	for name, tc := range map[string]struct {
+		health CustomerHealthSummary
+		want   string
+	}{
+		"unreported": {CustomerHealthSummary{Status: "ok"}, `"last_reading_ms":null,"gateway_seen":null`},
+		"reported": {CustomerHealthSummary{Status: "ok", LastReadingMS: new(int64(0)), GatewaySeen: new(false)},
+			`"last_reading_ms":0,"gateway_seen":false`},
+	} {
+		dir := t.TempDir()
+		artifact := WeeklyReportArtifact{
+			SiteName: "Lagos Office", WindowEndMS: time.Date(2026, 6, 15, 0, 0, 0, 0, time.UTC).UnixMilli(),
+			Text: "summary", RuntimeHealth: tc.health,
+		}
+		if err := (&FileDeliverer{Dir: dir}).Deliver(context.Background(), artifact); err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(filepath.Join(dir, "weekly-lagos_office-2026-06-15.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out struct {
+			RuntimeHealth json.RawMessage `json:"runtime_health"`
+		}
+		if err := json.Unmarshal(data, &out); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(out.RuntimeHealth), tc.want) {
+			t.Errorf("%s: runtime_health is %s, want it to hold %s", name, out.RuntimeHealth, tc.want)
+		}
+	}
+}

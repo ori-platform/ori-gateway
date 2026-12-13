@@ -164,6 +164,94 @@ func newTestMQTTClient(t *testing.T, b *fakeBroker, ids ...string) *MQTTClient {
 	return client
 }
 
+// TestHealthReadsOnlyRemoteProjectionMembers: a health item is read only
+// through members runtime-health/v4's Remote Health Projection carries.
+// last_reading_ms, gateway_seen and policy_status are members it does not
+// define, so a value under them never reaches the snapshot.
+func TestHealthReadsOnlyRemoteProjectionMembers(t *testing.T) {
+	item := decodeExport(t, `{"last_reading_ms":9999,"gateway_seen":true,"policy_status":"enterprise",`+
+		`"sensors":[{"last_seen_ms":5}],"capability_posture":{"gateway_reachable":false},"device_policy":{"tier":"trial"}}`)
+	got := mapHealthSnapshot(item, "edge-1", HealthStatusOK)
+	if got.LastReadingMS == nil || *got.LastReadingMS != 5 || got.GatewaySeen != nil || got.PolicyStatus != "trial" {
+		t.Fatalf("health read a member the projection does not define: %#v", got)
+	}
+	enabled := mapHealthSnapshot(decodeExport(t, `{"device_policy":{"enabled":true}}`), "edge-1", HealthStatusOK)
+	if enabled.PolicyStatus != "enabled" {
+		t.Fatalf("an enabled device_policy with no tier read as %q, want enabled", enabled.PolicyStatus)
+	}
+	bare := mapHealthSnapshot(decodeExport(t, `{"last_reading_ms":9999,"gateway_seen":true,"policy_status":"enterprise"}`), "edge-1", HealthStatusOK)
+	if bare.LastReadingMS != nil || bare.GatewaySeen != nil || bare.PolicyStatus != "" {
+		t.Fatalf("health read a member the projection does not define: %#v", bare)
+	}
+}
+
+// TestAlertOutboxIsAvailableOnlyWhenItsStateSaysSo: runtime-health/v4's
+// alert_outbox block carries state, never an available member, and its counts
+// only while state is available. A starting or unavailable block, or one with
+// no state, is never read as an available outbox with an empty backlog.
+func TestAlertOutboxIsAvailableOnlyWhenItsStateSaysSo(t *testing.T) {
+	for raw, want := range map[string]bool{
+		`{"alert_outbox":{"state":"available","backlog_count":0}}`: true,
+		`{"alert_outbox":{"state":"starting"}}`:                    false,
+		`{"alert_outbox":{"state":"unavailable"}}`:                 false,
+		`{"alert_outbox":{"backlog_count":0}}`:                     false,
+		`{"alert_outbox":{"state":"AVAILABLE"}}`:                   false,
+	} {
+		got := mapAlertOutboxPosture(decodeExport(t, raw))
+		if got == nil || got.Available != want {
+			t.Errorf("%s read as %#v, want available=%v", raw, got, want)
+		}
+	}
+}
+
+// TestHealthFactsTheRuntimeDidNotReportReadAsUnknown: runtime-health/v4
+// Consumers never reads an absent member, or a block that is not available,
+// as false or zero. gateway_seen is known only from an available
+// capability_posture, whatever its other members hold, and last_reading_ms
+// only from a sensor that carries a positive last_seen_ms.
+func TestHealthFactsTheRuntimeDidNotReportReadAsUnknown(t *testing.T) {
+	unknownSeen := []string{
+		`{}`,
+		`{"capability_posture":null}`,
+		`{"capability_posture":{"gateway_reachable":false}}`,
+		`{"capability_posture":{"available":false,"gateway_reachable":false,"checked_at_ms":0}}`,
+		`{"capability_posture":{"state":"starting","available":false}}`,
+		`{"capability_posture":{"available":"true","gateway_reachable":true}}`,
+		`{"capability_posture":{"available":true}}`,
+		`{"capability_posture":{"available":true,"gateway_reachable":"false"}}`,
+	}
+	for _, raw := range unknownSeen {
+		if got := mapHealthSnapshot(decodeExport(t, raw), "edge-1", HealthStatusOK).GatewaySeen; got != nil {
+			t.Errorf("%s: gateway_seen read as %v, want unknown", raw, *got)
+		}
+	}
+	for raw, want := range map[string]bool{
+		`{"capability_posture":{"available":true,"gateway_reachable":false}}`: false,
+		`{"capability_posture":{"available":true,"gateway_reachable":true}}`:  true,
+	} {
+		got := mapHealthSnapshot(decodeExport(t, raw), "edge-1", HealthStatusOK).GatewaySeen
+		if got == nil || *got != want {
+			t.Errorf("%s: gateway_seen read as %v, want %v", raw, got, want)
+		}
+	}
+	for _, raw := range []string{
+		`{}`,
+		`{"sensors":[]}`,
+		`{"sensors":[{"last_seen_ms":null}]}`,
+		`{"sensors":[{"last_seen_ms":0},{"last_seen_ms":-4}]}`,
+		`{"sensors":[{"last_seen_ms":2.5}]}`,
+		`{"sensors":{"last_seen_ms":7}}`,
+	} {
+		if got := mapHealthSnapshot(decodeExport(t, raw), "edge-1", HealthStatusOK).LastReadingMS; got != nil {
+			t.Errorf("%s: last_reading_ms read as %d, want unknown", raw, *got)
+		}
+	}
+	got := mapHealthSnapshot(decodeExport(t, `{"sensors":[{"last_seen_ms":null},{"last_seen_ms":7},{"last_seen_ms":3}]}`), "edge-1", HealthStatusOK).LastReadingMS
+	if got == nil || *got != 7 {
+		t.Errorf("last_reading_ms read as %v, want 7", got)
+	}
+}
+
 func TestMQTTRuntimeClientHealth(t *testing.T) {
 	b := newFakeBroker()
 	client := newTestMQTTClient(t, b, "health-1")
@@ -178,7 +266,7 @@ func TestMQTTRuntimeClientHealth(t *testing.T) {
 			"items": []any{map[string]any{
 				"device_id":          "edge-1",
 				"uptime_s":           42.5,
-				"capability_posture": map[string]any{"gateway_reachable": true},
+				"capability_posture": map[string]any{"state": "available", "available": true, "gateway_reachable": true},
 				"sensors":            []any{map[string]any{"last_seen_ms": float64(1234)}},
 				"device_policy":      map[string]any{"tier": "trial"},
 				"gateway_broker_posture": map[string]any{
@@ -199,6 +287,7 @@ func TestMQTTRuntimeClientHealth(t *testing.T) {
 					"path_prefix_configured": true,
 				},
 				"alert_outbox": map[string]any{
+					"state":                             "available",
 					"backlog_count":                     float64(2),
 					"oldest_queued_original_ts":         float64(123456),
 					"oldest_queued_age_ms":              float64(60000),
@@ -207,14 +296,11 @@ func TestMQTTRuntimeClientHealth(t *testing.T) {
 					"tier_d_critical_warning_threshold": float64(3),
 					"batch_size":                        float64(50),
 				},
-				"remote_command_lockout": map[string]any{"senders": []any{map[string]any{
-					"channel":       "sms",
-					"from_number":   "+2348012345678",
-					"risk_level":    "elevated",
-					"locked_out":    false,
-					"stale":         false,
-					"checked_at_ms": float64(99),
-				}}},
+				"remote_command_lockout": map[string]any{
+					"state":                   "available",
+					"sender_count":            float64(1),
+					"locked_out_sender_count": float64(0),
+				},
 			}},
 		})
 	}
@@ -223,10 +309,10 @@ func TestMQTTRuntimeClientHealth(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if health.DeviceID != "edge-1" || health.UptimeS != 42.5 || !health.GatewaySeen {
+	if health.DeviceID != "edge-1" || health.UptimeS != 42.5 || health.GatewaySeen == nil || !*health.GatewaySeen {
 		t.Fatalf("unexpected health: %#v", health)
 	}
-	if health.LastReadingMS != 1234 || health.PolicyStatus != "trial" {
+	if health.LastReadingMS == nil || *health.LastReadingMS != 1234 || health.PolicyStatus != "trial" {
 		t.Fatalf("runtime health fields not mapped: %#v", health)
 	}
 	if health.GatewayBrokerPosture == nil || !health.GatewayBrokerPosture.Available || health.GatewayBrokerPosture.RequiresACLHardening {
@@ -246,10 +332,6 @@ func TestMQTTRuntimeClientHealth(t *testing.T) {
 	}
 	if health.AlertOutbox.OldestQueuedOriginalMS != 123456 || health.AlertOutbox.OldestQueuedAgeMS != 60000 {
 		t.Fatalf("alert outbox timestamp fields not mapped: %#v", health.AlertOutbox)
-	}
-	state := health.LockoutRiskLevels["sms:+2348012345678"]
-	if state.RiskLevel != "elevated" || state.CheckedAtMS != 99 {
-		t.Fatalf("lockout state not mapped: %#v", health.LockoutRiskLevels)
 	}
 
 	requests := b.publishedRequests()
@@ -448,7 +530,7 @@ func TestMQTTRuntimeClientTierCDecisionLog(t *testing.T) {
 				"proposed_action":     "open safety circuit",
 				"confidence":          0.82,
 				"operator_decision":   "approved",
-				"decision_latency_s":  12.5,
+				"decision_latency_ms": float64(12500),
 				"safe_default_used":   false,
 				"final_action_result": map[string]any{"relay": "open"},
 				"site_type":           "pharmacy",
@@ -487,19 +569,16 @@ func TestMQTTRuntimeClientReasoningLog(t *testing.T) {
 			"complete":    true,
 			"items": []any{map[string]any{
 				"device_id":        "edge-1",
-				"created_at_ms":    float64(5000),
-				"skill_name":       "energy-anomaly-detector",
+				"timestamp":        float64(5000),
 				"trigger_name":     "overcurrent",
-				"sensor_id":        "current-main",
-				"sensor_type":      "current_clamp",
 				"tier_used":        "gateway",
 				"model":            "llama-3.2-3b",
-				"prompt_text":      "explain",
-				"reasoning_text":   "voltage sag caused current spike",
+				"prompt":           "explain",
+				"response":         "voltage sag caused current spike",
 				"confidence":       0.73,
 				"proposed_action":  "notify operator",
 				"action_tier":      "A",
-				"token_count":      float64(42),
+				"tokens_used":      float64(42),
 				"latency_ms":       float64(1250),
 				"reasoning_status": "complete",
 				"correlation_id":   "corr-1",
@@ -515,11 +594,11 @@ func TestMQTTRuntimeClientReasoningLog(t *testing.T) {
 		t.Fatalf("rows = %d", len(rows))
 	}
 	row := rows[0]
-	if row.CorrelationID != "corr-1" || row.ReasoningStatus != "complete" || row.TokenCount != 42 || row.LatencyMS != 1250 {
+	if row.CorrelationID != "corr-1" || row.ReasoningStatus != "complete" || row.LatencyMS != 1250 {
 		t.Fatalf("reasoning row not mapped: %#v", row)
 	}
-	if row.ReasoningText != "voltage sag caused current spike" || row.Model != "llama-3.2-3b" {
-		t.Fatalf("reasoning text/model not mapped: %#v", row)
+	if row.CreatedAtMS != 5000 || row.Model != "llama-3.2-3b" || row.TriggerName != "overcurrent" {
+		t.Fatalf("reasoning timestamp/model/trigger not mapped: %#v", row)
 	}
 }
 

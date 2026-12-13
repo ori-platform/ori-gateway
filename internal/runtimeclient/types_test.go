@@ -124,13 +124,11 @@ func TestFakeRuntimeDataClient(t *testing.T) {
 			DeviceID: "edge-1",
 			SensorID: "current-main",
 			AvgValue: 4.2,
-			Metadata: map[string]any{"phase": "a"},
 		}},
 		ActionLogRows: []ActionLogEntry{{
 			DeviceID:   "edge-1",
 			ActionName: "alert_whatsapp",
 			Tier:       "A",
-			Result:     map[string]any{"sent": true},
 		}},
 		TierCDecisionLogRows: []TierCDecisionEntry{{
 			DeviceID:          "edge-1",
@@ -207,35 +205,20 @@ func TestFakeRuntimeDataClient(t *testing.T) {
 func TestFakeRuntimeDataClientReturnsCopies(t *testing.T) {
 	attestationSeq := int64(42)
 	client := &FakeClient{
-		SensorHistoryRows: []SensorAggregate{{Metadata: map[string]any{"phase": "a"}}},
 		ActionLogRows: []ActionLogEntry{{
 			AttestationSeq: &attestationSeq,
-			Result:         map[string]any{"sent": true},
 		}},
 		TierCDecisionLogRows: []TierCDecisionEntry{{
 			HistoryWindow:     []HistorySample{{SensorID: "current-main", Value: 4.2}},
 			FinalActionResult: map[string]any{"relay": "open"},
 			LaterOutcome:      map[string]any{"stable": true},
 		}},
-		ReasoningLogRows: []ReasoningLogEntry{{CorrelationID: "corr-1", ReasoningText: "original"}},
-	}
-
-	history, err := client.SensorHistory(context.Background(), SensorHistoryRequest{BoundedWindow: validWindow(), SensorID: "current-main", BucketMS: DefaultWeeklyReportBucketMS})
-	if err != nil {
-		t.Fatal(err)
-	}
-	history[0].Metadata["phase"] = "tampered"
-	if got := client.SensorHistoryRows[0].Metadata["phase"]; got != "a" {
-		t.Fatalf("history metadata aliased into fake storage: %v", got)
+		ReasoningLogRows: []ReasoningLogEntry{{CorrelationID: "corr-1"}},
 	}
 
 	actions, err := client.ActionLog(context.Background(), ActionLogRequest{BoundedWindow: validWindow()})
 	if err != nil {
 		t.Fatal(err)
-	}
-	actions[0].Result["sent"] = false
-	if got := client.ActionLogRows[0].Result["sent"]; got != true {
-		t.Fatalf("action result aliased into fake storage: %v", got)
 	}
 	*actions[0].AttestationSeq = 99
 	if got := *client.ActionLogRows[0].AttestationSeq; got != 42 {
@@ -264,9 +247,9 @@ func TestFakeRuntimeDataClientReturnsCopies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reasoning[0].ReasoningText = "tampered"
-	if client.ReasoningLogRows[0].ReasoningText != "original" {
-		t.Fatalf("reasoning rows aliased into fake storage: %v", client.ReasoningLogRows[0].ReasoningText)
+	reasoning[0].CorrelationID = "tampered"
+	if client.ReasoningLogRows[0].CorrelationID != "corr-1" {
+		t.Fatalf("reasoning rows aliased into fake storage: %v", client.ReasoningLogRows[0].CorrelationID)
 	}
 }
 

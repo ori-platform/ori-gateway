@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Keep promotion metadata-only, audit failures visible and incidents bounded."""
 
+import base64
 import json
 import os
 import subprocess
@@ -88,25 +89,95 @@ class LifecycleTests(unittest.TestCase):
         ):
             with self.assertRaises(ValueError):
                 audit_releases.main()
-            self.assertEqual(
-                output.call_args_list[-1].args, ("audit_outcome", "failure")
+            self.assertNotIn(
+                unittest.mock.call("audit_outcome", "success"), output.call_args_list
             )
+
+    def test_audit_reports_every_failure_for_the_incident_job(self):
+        releases = [
+            [
+                {"draft": False, "tag_name": "v1.1.0"},
+                {"draft": False, "tag_name": "v1.2.0"},
+            ]
+        ]
+        with (
+            patch.object(audit_releases, "gh", return_value=json.dumps(releases)),
+            patch.object(
+                audit_releases,
+                "verify_published",
+                side_effect=[
+                    ValueError("dependency finding"),
+                    ValueError("binary digest mismatch"),
+                ],
+            ) as verify,
+            patch.object(audit_releases, "output") as output,
+        ):
+            with self.assertRaisesRegex(ValueError, "audit failed"):
+                audit_releases.main()
+            report = [
+                call.args[1]
+                for call in output.call_args_list
+                if call.args[0] == "audit_report"
+            ][-1]
+            self.assertEqual(
+                base64.b64decode(report).decode(),
+                "v1.1.0: dependency finding\nv1.2.0: binary digest mismatch",
+            )
+            self.assertEqual(verify.call_count, 2)
 
     def test_existing_incident_is_not_duplicated(self):
         title = "RELEASE INCIDENT: v1.1.0"
         with (
-            patch.dict(os.environ, {"RELEASE_TAG": "v1.1.0"}, clear=True),
+            patch.dict(
+                os.environ,
+                {"RELEASE_TAG": "v1.1.0", "GITHUB_RUN_ID": "456"},
+                clear=True,
+            ),
             patch("sys.argv", ["incident"]),
             patch.object(
                 release_incident.subprocess,
                 "check_output",
-                return_value=json.dumps([{"title": title}]),
+                return_value=json.dumps([{"title": title, "number": 42}]),
             ) as read,
             patch.object(release_incident.subprocess, "run") as write,
         ):
             release_incident.main()
             read.assert_called_once()
-            write.assert_not_called()
+            command = write.call_args.args[0]
+            self.assertEqual(command[:4], ["gh", "issue", "comment", "42"])
+            self.assertIn("actions/runs/456", command[-1])
+
+    def test_repeated_audit_comments_include_the_new_failure_list(self):
+        failures = "v1.1.0: dependency finding\nv1.2.0: binary digest mismatch"
+        with (
+            patch.dict(
+                os.environ,
+                {
+                    "GITHUB_RUN_ID": "789",
+                    "AUDIT_REPORT": base64.b64encode(failures.encode()).decode(),
+                },
+                clear=True,
+            ),
+            patch("sys.argv", ["incident", "--audit"]),
+            patch.object(
+                release_incident.subprocess,
+                "check_output",
+                return_value=json.dumps(
+                    [
+                        {
+                            "title": "RELEASE INCIDENT: published release audit",
+                            "number": 43,
+                        }
+                    ]
+                ),
+            ),
+            patch.object(release_incident.subprocess, "run") as write,
+        ):
+            release_incident.main()
+            command = write.call_args.args[0]
+            self.assertEqual(command[:4], ["gh", "issue", "comment", "43"])
+            self.assertIn(failures, command[-1])
+            self.assertIn("actions/runs/789", command[-1])
 
     def test_new_incident_links_run_and_preserves_release_evidence(self):
         with (

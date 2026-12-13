@@ -911,17 +911,16 @@ func randomRequestID() (string, error) {
 // snapshot names the device the export was requested from, never the item's
 // own device_id, which its sender writes.
 func mapHealthSnapshot(item map[string]any, deviceID string, severity string) HealthSnapshot {
-	lastReadingMS := int64Value(item, "last_reading_ms")
-	if lastReadingMS == 0 {
-		lastReadingMS = latestSensorSeenMS(item["sensors"])
+	lastReadingMS := latestSensorSeenMS(item["sensors"])
+	var gatewaySeen *bool
+	if posture, ok := item["capability_posture"].(map[string]any); ok && posture["available"] == true {
+		if reachable, ok := posture["gateway_reachable"].(bool); ok {
+			gatewaySeen = &reachable
+		}
 	}
-	gatewaySeen := boolValue(item, "gateway_seen")
-	if posture, ok := item["capability_posture"].(map[string]any); ok {
-		gatewaySeen = gatewaySeen || boolValue(posture, "gateway_reachable")
-	}
-	policyStatus := stringValue(item, "policy_status", "")
+	policyStatus := ""
 	if policy, ok := item["device_policy"].(map[string]any); ok {
-		policyStatus = stringValue(policy, "tier", policyStatus)
+		policyStatus = stringValue(policy, "tier", "")
 		if policyStatus == "" && boolValue(policy, "enabled") {
 			policyStatus = "enabled"
 		}
@@ -936,7 +935,6 @@ func mapHealthSnapshot(item map[string]any, deviceID string, severity string) He
 		GatewayBrokerPosture: mapGatewayBrokerPosture(item),
 		StateStoreEncryption: mapStateStoreEncryptionPosture(item),
 		AlertOutbox:          mapAlertOutboxPosture(item),
-		LockoutRiskLevels:    mapLockoutRiskLevels(item),
 	}
 }
 
@@ -976,8 +974,10 @@ func mapAlertOutboxPosture(item map[string]any) *AlertOutboxPosture {
 	if !ok {
 		return nil
 	}
+	// runtime-health/v4: the block carries no available member, and its
+	// counts are present only while state is available.
 	return &AlertOutboxPosture{
-		Available:                     true,
+		Available:                     stringValue(posture, "state", "") == "available",
 		BacklogCount:                  intValue(posture, "backlog_count"),
 		OldestQueuedOriginalMS:        int64Value(posture, "oldest_queued_original_ts"),
 		OldestQueuedAgeMS:             int64Value(posture, "oldest_queued_age_ms"),
@@ -1026,7 +1026,6 @@ func mapSensorAggregate(item map[string]any, fallbackDeviceID string, fallbackSe
 		MaxValue:     floatValue(item, "max_value"),
 		Samples:      intValue(item, "sample_count"),
 		Quality:      floatValue(item, "quality"),
-		Metadata:     mapValue(item, "metadata"),
 		ReceivedAtMS: receiptValue(item, "received_at_ms"),
 		ProducerTime: producerTime,
 	}, nil
@@ -1088,7 +1087,6 @@ func mapActionLogEntry(item map[string]any, fallbackDeviceID string) ActionLogEn
 		CreatedAtMS:           int64Value(item, "timestamp"),
 		ActionName:            stringValue(item, "action_name", ""),
 		Tier:                  tier,
-		SkillName:             stringValue(item, "skill_name", ""),
 		TriggerName:           stringValue(item, "trigger_name", ""),
 		SensorType:            stringValue(item, "sensor_type", ""),
 		SafeDefaultUsed:       boolValue(item, "safe_default_used"),
@@ -1098,7 +1096,6 @@ func mapActionLogEntry(item map[string]any, fallbackDeviceID string) ActionLogEn
 		AttestationSeq:        optionalInt64Value(item, "attestation_seq"),
 		InputAttestationGrade: stringValue(item, "input_attestation_grade", ""),
 		InputPosture:          stringValue(item, "input_posture", ""),
-		Result:                mapValue(item, "result"),
 	}
 }
 
@@ -1120,7 +1117,6 @@ func mapTierCDecisionEntry(item map[string]any, fallbackDeviceID string) (TierCD
 		ProposedAction:    stringValue(item, "proposed_action", ""),
 		Confidence:        floatValue(item, "confidence"),
 		OperatorDecision:  stringValue(item, "operator_decision", ""),
-		DecisionLatencyS:  floatValue(item, "decision_latency_s"),
 		SafeDefaultUsed:   boolValue(item, "safe_default_used"),
 		FinalActionResult: mapValue(item, "final_action_result"),
 		SiteType:          stringValue(item, "site_type", ""),
@@ -1131,77 +1127,27 @@ func mapTierCDecisionEntry(item map[string]any, fallbackDeviceID string) (TierCD
 }
 
 func mapReasoningLogEntry(item map[string]any, fallbackDeviceID string) ReasoningLogEntry {
-	createdAtMS := int64Value(item, "created_at_ms")
-	if createdAtMS == 0 {
-		createdAtMS = int64Value(item, "created_at", int64Value(item, "timestamp"))
-	}
 	return ReasoningLogEntry{
 		DeviceID:        stringValue(item, "device_id", fallbackDeviceID),
-		SkillName:       stringValue(item, "skill_name", ""),
 		TriggerName:     stringValue(item, "trigger_name", ""),
-		SensorID:        stringValue(item, "sensor_id", ""),
-		SensorType:      stringValue(item, "sensor_type", ""),
 		TierUsed:        stringValue(item, "tier_used", ""),
 		Model:           stringValue(item, "model", ""),
-		PromptText:      stringValue(item, "prompt_text", ""),
-		ReasoningText:   stringValue(item, "reasoning_text", ""),
 		Confidence:      floatValue(item, "confidence"),
 		ProposedAction:  stringValue(item, "proposed_action", ""),
 		ActionTier:      stringValue(item, "action_tier", ""),
-		TokenCount:      intValue(item, "token_count"),
 		LatencyMS:       int64Value(item, "latency_ms"),
 		ReasoningStatus: stringValue(item, "reasoning_status", ""),
 		CorrelationID:   stringValue(item, "correlation_id", ""),
-		CreatedAtMS:     createdAtMS,
+		CreatedAtMS:     int64Value(item, "timestamp"),
 	}
 }
 
-func mapLockoutRiskLevels(item map[string]any) map[string]LockoutRiskState {
-	if raw, ok := item["lockout_risk_levels"].(map[string]any); ok && len(raw) > 0 {
-		out := make(map[string]LockoutRiskState, len(raw))
-		for key, value := range raw {
-			m, ok := value.(map[string]any)
-			if !ok {
-				continue
-			}
-			out[key] = lockoutRiskStateFromMap(m)
-		}
-		return out
-	}
-
-	lockout, ok := item["remote_command_lockout"].(map[string]any)
-	if !ok {
-		return nil
-	}
-	senders, ok := lockout["senders"].([]any)
-	if !ok || len(senders) == 0 {
-		return nil
-	}
-	out := make(map[string]LockoutRiskState, len(senders))
-	for _, value := range senders {
-		m, ok := value.(map[string]any)
-		if !ok {
-			continue
-		}
-		key := stringValue(m, "channel", "") + ":" + stringValue(m, "from_number", "")
-		out[key] = lockoutRiskStateFromMap(m)
-	}
-	return out
-}
-
-func lockoutRiskStateFromMap(m map[string]any) LockoutRiskState {
-	return LockoutRiskState{
-		RiskLevel:   stringValue(m, "risk_level", ""),
-		LockedOut:   boolValue(m, "locked_out"),
-		Stale:       boolValue(m, "stale"),
-		CheckedAtMS: int64Value(m, "checked_at_ms"),
-	}
-}
-
-func latestSensorSeenMS(value any) int64 {
+// latestSensorSeenMS is the latest positive last_seen_ms among sensors, and
+// nil when no sensor carries one.
+func latestSensorSeenMS(value any) *int64 {
 	items, ok := value.([]any)
 	if !ok {
-		return 0
+		return nil
 	}
 	var latest int64
 	for _, item := range items {
@@ -1214,7 +1160,10 @@ func latestSensorSeenMS(value any) int64 {
 			latest = seen
 		}
 	}
-	return latest
+	if latest <= 0 {
+		return nil
+	}
+	return &latest
 }
 
 func mapHistoryWindow(value any) ([]HistorySample, error) {

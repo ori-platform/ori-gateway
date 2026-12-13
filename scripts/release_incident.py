@@ -4,6 +4,7 @@
 """Raise a bounded incident after an executed publication check or release audit fails."""
 
 import argparse
+import base64
 import json
 import os
 import subprocess
@@ -37,9 +38,6 @@ def main():
             timeout=120,
         )
     )
-    if any(issue["title"] == title for issue in existing):
-        print("An open incident already tracks", subject)
-        return
     run = f"https://github.com/{REPO}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
     body = (
         f"A release safety check failed. Treat {subject} as not usable until investigated.\n\n"
@@ -49,6 +47,28 @@ def main():
         "Preserve immutable releases and logs; never move or reuse a release tag.\n"
         "Confirm repository immutability and verify all public artifacts before resolving this incident."
     )
+    if args.audit and os.environ.get("AUDIT_REPORT"):
+        report = base64.b64decode(os.environ["AUDIT_REPORT"], validate=True).decode(
+            "utf-8"
+        )
+        body += "\n\nCurrent audit failures (full details in the run logs):\n" + report
+    matching = next((issue for issue in existing if issue["title"] == title), None)
+    if matching is not None:
+        subprocess.run(
+            [
+                "gh",
+                "issue",
+                "comment",
+                str(matching["number"]),
+                "--repo",
+                REPO,
+                "--body",
+                body,
+            ],
+            check=True,
+            timeout=120,
+        )
+        return
     subprocess.run(
         ["gh", "issue", "create", "--repo", REPO, "--title", title, "--body", body],
         check=True,

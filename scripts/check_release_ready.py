@@ -5,8 +5,9 @@
 
 import json
 import os
-import re
 import subprocess
+
+from release_checksums import VERSION_RE
 
 BASE = "repos/ori-platform/ori-gateway"
 
@@ -28,9 +29,7 @@ def main():
         "release requires a version-tag deployment",
     )
     require(
-        re.fullmatch(
-            r"v(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}(?:-rc\.[1-9][0-9]*)?", tag
-        ),
+        VERSION_RE.fullmatch(tag),
         "invalid release tag",
     )
     ref = api("/git/ref/tags/" + tag)["object"]
@@ -83,27 +82,25 @@ def main():
             continue
         refs = rule.get("conditions", {}).get("ref_name", {})
         kinds = {item["type"] for item in rule["rules"]}
+        # Who may bypass the ruleset is not checked here: GitHub returns
+        # bypass_actors only to a caller with write access to the ruleset,
+        # which this workflow's token never has.
         if (
             "refs/tags/v*" in refs.get("include", [])
             and not refs.get("exclude")
             and "creation" in kinds
-            and rule.get("bypass_actors")
-            == [
-                {"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"}
-            ]
         ):
             creation_restricted = True
         if (
             "refs/tags/v*" in refs.get("include", [])
             and not refs.get("exclude")
-            and not rule.get("bypass_actors")
             and {"update", "deletion"} <= kinds
         ):
             protected = True
     require(protected, "immutable version-tag ruleset missing")
     require(
         creation_restricted,
-        "version-tag creation must be restricted to repository admins",
+        "active version-tag creation ruleset missing",
     )
     require(
         os.path.isfile("docs/releases/" + tag + ".md"), "reviewed release notes missing"

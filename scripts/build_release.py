@@ -5,11 +5,14 @@
 
 import hashlib
 import os
-import re
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+# Import shared policy without dirtying the clean checkout with bytecode.
+sys.dont_write_bytecode = True
+from release_checksums import VERSION_RE
 
 
 def build(source, destination, tag):
@@ -22,9 +25,7 @@ def build(source, destination, tag):
         )
     source = source.resolve()
     destination = destination.resolve()
-    if not re.fullmatch(
-        r"v(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}(?:-rc\.[1-9][0-9]*)?", tag
-    ):
+    if not VERSION_RE.fullmatch(tag):
         raise ValueError("invalid release version")
     if destination.exists():
         raise ValueError("output directory already exists")
