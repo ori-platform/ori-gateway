@@ -80,10 +80,12 @@ def main():
             continue
         refs = rule.get("conditions", {}).get("ref_name", {})
         kinds = {item["type"] for item in rule["rules"]}
+        # Who may bypass the ruleset is not checked here: GitHub returns
+        # bypass_actors only to a caller with write access to the ruleset,
+        # which this workflow's token never has.
         if (
             "refs/tags/v*" in refs.get("include", [])
             and not refs.get("exclude")
-            and not rule.get("bypass_actors")
             and {"update", "deletion"} <= kinds
         ):
             protected = True

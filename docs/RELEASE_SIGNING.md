@@ -30,7 +30,12 @@ Account administrators retain key administration authority.
 The signing environment requires AdeGneus or Donkross360, prevents self-review,
 disables administrator bypass, and admits only `v*` tags. The temporary `main`
 deployment policy was removed on 2026-12-08. Version tags have an active
-no-update/no-deletion ruleset with no bypass actors. Immutable releases are
+no-update/no-deletion ruleset with no bypass actors, as an administrator read
+it back on 2026-12-13. The preflight checks that the ruleset is active, covers
+`refs/tags/v*` with no exclusion, and blocks update and deletion. It cannot
+check the bypass list, because GitHub returns `bypass_actors` only to a caller
+with write access to the ruleset. A bypass actor added later is therefore
+visible only to an administrator's read. Immutable releases are
 enabled. These settings and the three `ORI_RELEASE_*` environment variables
 were read back during setup. AWS credentials come from short-lived OIDC;
 there is no additional GitHub protection-read token or secret.
