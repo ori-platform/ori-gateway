@@ -29,15 +29,15 @@ import (
 const checkpointSequenceCount = 13
 
 type checkpointStep struct {
-	Event         string `json:"event"`
-	Kind          string `json:"kind"`
-	ID            string `json:"id"`
-	Epoch         string `json:"epoch"`
-	Reason        string `json:"reason"`
-	Custody       string `json:"custody"`
-	Recorded      *bool  `json:"recorded"`
-	Durable       *bool  `json:"durable"`
-	Authenticated *bool  `json:"authenticated"`
+	Event         string  `json:"event"`
+	Kind          string  `json:"kind"`
+	ID            string  `json:"id"`
+	Epoch         string  `json:"epoch"`
+	Reason        string  `json:"reason"`
+	Custody       string  `json:"custody"`
+	Recorded      optBool `json:"recorded"`
+	Durable       optBool `json:"durable"`
+	Authenticated optBool `json:"authenticated"`
 	Expect        struct {
 		HandedOff        expectList `json:"handed_off"`
 		GatewayOrder     expectList `json:"gateway_order"`
@@ -55,6 +55,21 @@ type checkpointStep struct {
 type expectList struct {
 	present bool
 	ids     []string
+}
+
+// optBool is a step's optional flag: absent is told apart from false, and a
+// null one is refused at decode, as for expectList.
+type optBool struct {
+	present bool
+	value   bool
+}
+
+func (b *optBool) UnmarshalJSON(raw []byte) error {
+	if string(raw) == "null" {
+		return fmt.Errorf("a step flag is null")
+	}
+	b.present = true
+	return json.Unmarshal(raw, &b.value)
 }
 
 func (l *expectList) UnmarshalJSON(raw []byte) error {
@@ -389,7 +404,11 @@ func (r *seqReplay) forged(ack sentAck) sentAck {
 	return sentAck{raw: raw, sent: ack.sent}
 }
 
-func authenticated(step checkpointStep) bool { return step.Authenticated == nil || *step.Authenticated }
+// authenticated reads an absent flag as authentic, as the corpus omits it for
+// an authentic step.
+func authenticated(step checkpointStep) bool {
+	return !step.Authenticated.present || step.Authenticated.value
+}
 
 func ids(list []*rtArtifact, keep func(*rtArtifact) bool) []string {
 	out := []string{}
@@ -485,10 +504,10 @@ func (r *seqReplay) run(seq checkpointSequence) {
 			case "malformed", "binding_mismatch":
 				// Terminal, and the runtime settles it only once its failure
 				// record is durable.
-				if step.Recorded == nil {
+				if !step.Recorded.present {
 					r.t.Fatalf("%s: a terminal refusal without recorded", where)
 				}
-				if *step.Recorded {
+				if step.Recorded.value {
 					a.state = rtFailed
 					r.failures = append(r.failures, a.id)
 				}
@@ -518,10 +537,10 @@ func (r *seqReplay) run(seq checkpointSequence) {
 			if step.Custody != "damaged" && step.Custody != "foreign_identity" {
 				r.t.Fatalf("%s: unknown custody %q", where, step.Custody)
 			}
-			if step.Durable == nil {
+			if !step.Durable.present {
 				r.t.Fatalf("%s: a custody move without durable", where)
 			}
-			if *step.Durable {
+			if step.Durable.value {
 				a.state = rtMoved
 				r.moved = append(r.moved, a.id)
 			}
@@ -619,6 +638,12 @@ func TestCheckpointExpectationNullIsRefused(t *testing.T) {
 	var step checkpointStep
 	if err := json.Unmarshal([]byte(`{"event":"drain","expect":{"handed_off":null}}`), &step); err == nil {
 		t.Fatal("a null expectation decoded")
+	}
+	for _, flag := range []string{"recorded", "durable", "authenticated"} {
+		step = checkpointStep{}
+		if err := json.Unmarshal([]byte(`{"event":"ack","`+flag+`":null}`), &step); err == nil {
+			t.Fatalf("a null %s decoded", flag)
+		}
 	}
 	step = checkpointStep{}
 	if err := json.Unmarshal([]byte(`{"event":"drain","expect":{"gateway_order":["A"]}}`), &step); err != nil {
