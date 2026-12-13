@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"maps"
 	"strings"
 	"testing"
 	"time"
@@ -99,9 +100,7 @@ func TestSessionCorpus(t *testing.T) {
 				"challenge": "MDEyMzQ1Njc4OTo7PD0+Pw==", "app_spki_sha256": corpus.Fixtures.SessionProof["app_spki_sha256"],
 				"age_ms": 100.0, "used": false, "restarted": false,
 			}
-			for k, v := range c.Context {
-				ctx[k] = v
-			}
+			maps.Copy(ctx, c.Context)
 			raw, err := hex.DecodeString(strings.TrimPrefix(ctx["app_spki_sha256"].(string), "sha256:"))
 			if err != nil || len(raw) != sha256.Size {
 				t.Fatal("context digest")
@@ -167,25 +166,25 @@ func TestSessionShape(t *testing.T) {
 	good := string(sessionBody(t, corpus.Fixtures.SessionProof))
 	now := time.Unix(1_787_000_000, 0)
 	for name, body := range map[string]string{
-		"empty":                "",
-		"not an object":        "[]",
-		"trailing data":        good + " {}",
-		"duplicate member":     strings.Replace(good, `{"proof":`, `{"signature":"x","proof":`, 1),
-		"extra outer member":   strings.Replace(good, `{"proof":`, `{"x":1,"proof":`, 1),
-		"case variant":         strings.Replace(good, `"signature":"Ns`, `"Signature":"Ns`, 1),
-		"v a string":           strings.Replace(good, `"v":1`, `"v":"1"`, 1),
-		"v two":                strings.Replace(good, `"v":1`, `"v":2`, 1),
-		"v a float":            strings.Replace(good, `"v":1`, `"v":1.0`, 1),
-		"challenge unpadded":   strings.Replace(good, `Pw=="`, `Pw"`, 1),
-		"challenge 15 bytes":   strings.Replace(good, `"MDEyMzQ1Njc4OTo7PD0+Pw=="`, `"MDEyMzQ1Njc4OTo7PD0+"`, 1),
-		"digest upper hex":     strings.Replace(good, "sha256:0b73df8b", "sha256:0B73DF8B", 1),
-		"signature short":      strings.Replace(good, `CQ=="`, `"`, 1),
-		"site_id empty":        strings.Replace(good, `"site_id":"site-a"`, `"site_id":""`, 1),
-		"site_id a number":     strings.Replace(good, `"site_id":"site-a"`, `"site_id":7`, 1),
-		"invalid UTF-8":        strings.Replace(good, "site-a", "site-\xff", 1),
-		"lone surrogate":       strings.Replace(good, "site-a", `site-\ud800`, 1),
-		"proof not an object":  `{"proof":"x","signature":"x"}`,
-		"over the body bound":  `{"proof":{"pad":"` + strings.Repeat("a", MaxSessionBody) + `"},"signature":"x"}`,
+		"empty":               "",
+		"not an object":       "[]",
+		"trailing data":       good + " {}",
+		"duplicate member":    strings.Replace(good, `{"proof":`, `{"signature":"x","proof":`, 1),
+		"extra outer member":  strings.Replace(good, `{"proof":`, `{"x":1,"proof":`, 1),
+		"case variant":        strings.Replace(good, `"signature":"Ns`, `"Signature":"Ns`, 1),
+		"v a string":          strings.Replace(good, `"v":1`, `"v":"1"`, 1),
+		"v two":               strings.Replace(good, `"v":1`, `"v":2`, 1),
+		"v a float":           strings.Replace(good, `"v":1`, `"v":1.0`, 1),
+		"challenge unpadded":  strings.Replace(good, `Pw=="`, `Pw"`, 1),
+		"challenge 15 bytes":  strings.Replace(good, `"MDEyMzQ1Njc4OTo7PD0+Pw=="`, `"MDEyMzQ1Njc4OTo7PD0+"`, 1),
+		"digest upper hex":    strings.Replace(good, "sha256:0b73df8b", "sha256:0B73DF8B", 1),
+		"signature short":     strings.Replace(good, `CQ=="`, `"`, 1),
+		"site_id empty":       strings.Replace(good, `"site_id":"site-a"`, `"site_id":""`, 1),
+		"site_id a number":    strings.Replace(good, `"site_id":"site-a"`, `"site_id":7`, 1),
+		"invalid UTF-8":       strings.Replace(good, "site-a", "site-\xff", 1),
+		"lone surrogate":      strings.Replace(good, "site-a", `site-\ud800`, 1),
+		"proof not an object": `{"proof":"x","signature":"x"}`,
+		"over the body bound": `{"proof":{"pad":"` + strings.Repeat("a", MaxSessionBody) + `"},"signature":"x"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := testServer(t, &now)
