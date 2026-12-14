@@ -574,32 +574,67 @@ func TestOnlyContractsWritesATopic(t *testing.T) {
 				names[id.Name] = at
 			}
 		}
-		var stack []ast.Node
-		ast.Inspect(file, func(n ast.Node) bool {
-			if n == nil {
-				stack = stack[:len(stack)-1]
-				return true
-			}
-			stack = append(stack, n)
-			lit, ok := n.(*ast.BasicLit)
-			if !ok || lit.Kind != token.STRING {
-				return true
-			}
-			v, err := strconv.Unquote(lit.Value)
-			if err != nil || !(strings.HasPrefix(v, "ori/") || v == "ori") {
-				return true
-			}
-			if len(stack) >= 2 && isParseContext(stack[len(stack)-2], lit) {
-				return true
-			}
-			if !inContracts {
-				t.Errorf("%s:%d: string literal %q writes a topic outside internal/contracts; %s",
-					rel, fset.Position(lit.Pos()).Line, v, tierDLimit)
-			} else if fault := writtenTopicFault(v, stack[len(stack)-2]); fault != "" {
-				t.Errorf("%s:%d: topic literal %q %s; %s",
-					rel, fset.Position(lit.Pos()).Line, v, fault, tierDLimit)
-			}
-			return true
-		})
+		for _, fault := range topicLiteralFaults(fset, file, inContracts) {
+			t.Errorf("%s:%s; %s", rel, fault, tierDLimit)
+		}
 	})
+}
+
+// topicLiteralFaults lists, as "line: fault", each string literal of file
+// starting with "ori/" or equal to "ori" that is not a parse context and,
+// outside internal/contracts, any at all, inside it one writtenTopicFault
+// refuses.
+func topicLiteralFaults(fset *token.FileSet, file *ast.File, inContracts bool) []string {
+	var faults []string
+	var stack []ast.Node
+	ast.Inspect(file, func(n ast.Node) bool {
+		if n == nil {
+			stack = stack[:len(stack)-1]
+			return true
+		}
+		stack = append(stack, n)
+		lit, ok := n.(*ast.BasicLit)
+		if !ok || lit.Kind != token.STRING {
+			return true
+		}
+		v, err := strconv.Unquote(lit.Value)
+		if err != nil || !(strings.HasPrefix(v, "ori/") || v == "ori") {
+			return true
+		}
+		parent := stack[len(stack)-2]
+		if isParseContext(parent, lit) {
+			return true
+		}
+		line := fset.Position(lit.Pos()).Line
+		if !inContracts {
+			faults = append(faults, fmt.Sprintf("%d: string literal %q writes a topic outside internal/contracts", line, v))
+		} else if fault := writtenTopicFault(v, parent); fault != "" {
+			faults = append(faults, fmt.Sprintf("%d: topic literal %q %s", line, v, fault))
+		}
+		return true
+	})
+	return faults
+}
+
+// TestTopicLiteralFaultsJudgesByPlace holds topicLiteralFaults to its rule:
+// a parse context passes anywhere, a whole topic that reaches no firmware
+// topic only in contracts, and a firmware-reaching one nowhere.
+func TestTopicLiteralFaultsJudgesByPlace(t *testing.T) {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, "x.go", `package x
+func parse(topic string) bool { return topic == "ori" }
+func good(d string) string { return fmt.Sprintf("ori/%s/lan/reply", d) }
+func bad() string { return "ori/#" }
+`, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inside := strings.Join(topicLiteralFaults(fset, file, true), "|")
+	if !strings.HasPrefix(inside, "4: ") || strings.Contains(inside, "|") {
+		t.Errorf("in contracts: %s, want line 4 alone", inside)
+	}
+	outside := topicLiteralFaults(fset, file, false)
+	if len(outside) != 2 || !strings.HasPrefix(outside[0], "3: ") || !strings.HasPrefix(outside[1], "4: ") {
+		t.Errorf("outside contracts: %v, want lines 3 and 4", outside)
+	}
 }
