@@ -305,10 +305,112 @@ func TestOutboxIsBounded(t *testing.T) {
 	if err := o.Commit(unsignedFor(t, nonce(MaxOutboxEntries))); !errors.Is(err, ErrOutboxUnavailable) {
 		t.Fatalf("over the bound: %v", err)
 	}
-	failing := openOutbox(t, t.TempDir())
-	failing.syncDir = func(string) error { return errors.New("disk gone") }
-	if err := failing.Commit(unsignedFor(t, testNonce)); !errors.Is(err, ErrOutboxUnavailable) || failing.Len() != 0 {
-		t.Fatalf("a failed write: %v, %d held", err, failing.Len())
+}
+
+// TestAFailedCommitIsUndoneOrCounted: a commit whose directory sync fails
+// after the entry is named is refused, and its file is removed; a file that
+// cannot be removed durably stays counted, set aside and never answered
+// queued, so no run of failures exceeds the bound on disk or at reopen.
+func TestAFailedCommitIsUndoneOrCounted(t *testing.T) {
+	// One failure, then the disk recovers: the file is removed again, its
+	// slot counted until a sync succeeds, and the same relay then commits.
+	dir := t.TempDir()
+	o := openOutbox(t, dir)
+	failures := 1
+	o.syncDir = func(d string) error {
+		if failures > 0 {
+			failures--
+			return errors.New("directory sync failed")
+		}
+		return nil
+	}
+	unsigned := unsignedFor(t, testNonce)
+	if err := o.Commit(unsigned); !errors.Is(err, ErrOutboxUnavailable) || o.Len() != 1 || o.unsureLen() != 1 {
+		t.Fatalf("a failed commit: %v, %d slots, %d unsure", err, o.Len(), o.unsureLen())
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Fatalf("a failed commit left %d files", len(entries))
+	}
+	if err := o.Commit(unsigned); err != nil || o.Len() != 1 || o.unsureLen() != 0 {
+		t.Fatalf("the same relay after recovery: %v, %d slots, %d unsure", err, o.Len(), o.unsureLen())
+	}
+
+	// The disk keeps failing: every removal that is not durable stays
+	// counted, none is answered queued, and the bound holds on disk, for any
+	// file a crash could restore, and at reopen.
+	dir = t.TempDir()
+	o = openOutbox(t, dir)
+	o.syncDir = func(string) error { return errors.New("directory sync failed") }
+	for i := range MaxOutboxEntries + 8 {
+		if err := o.Commit(unsignedFor(t, nonce(i))); !errors.Is(err, ErrOutboxUnavailable) {
+			t.Fatalf("commit %d under a failing disk: %v", i, err)
+		}
+	}
+	if err := o.Commit(unsignedFor(t, nonce(0))); !errors.Is(err, ErrOutboxUnavailable) {
+		t.Fatalf("a set-aside relay was answered queued: %v", err)
+	}
+	entries, _ := os.ReadDir(dir)
+	if len(entries) > o.Len() || o.Len() != MaxOutboxEntries {
+		t.Fatalf("%d files on disk, %d slots counted, bound %d", len(entries), o.Len(), MaxOutboxEntries)
+	}
+	if _, _, ok, _ := o.first(); ok {
+		t.Fatal("a set-aside relay is published")
+	}
+	if reopened := openOutbox(t, dir); reopened.Len() > MaxOutboxEntries {
+		t.Fatalf("reopen holds %d relays", reopened.Len())
+	}
+}
+
+// TestAFailedRetirementFreesItsSlot: once a published relay's file is gone,
+// its slot is free even when the directory sync fails, and the outbox admits
+// a relay in its place without a restart; a file that is gone when it is read
+// is forgotten, not set aside.
+func TestAFailedRetirementFreesItsSlot(t *testing.T) {
+	r := newReplyRig(t, t.TempDir())
+	var mu sync.Mutex
+	failed := false
+	r.outbox.syncDir = func(string) error {
+		mu.Lock()
+		defer mu.Unlock()
+		if !failed && r.outbox.Len() == 1 && len(r.published()) == 1 {
+			failed = true
+			return errors.New("directory sync failed after unlink")
+		}
+		return nil
+	}
+	unsigned := unsignedFor(t, testNonce)
+	if err := r.outbox.Commit(unsigned); err != nil {
+		t.Fatal(err)
+	}
+	r.run(t)
+	eventually(t, "the slot is freed", func() bool { return r.outbox.Len() == 0 })
+	mu.Lock()
+	if !failed {
+		t.Fatal("the retirement's sync never failed")
+	}
+	mu.Unlock()
+	if _, err := os.Stat(filepath.Join(r.dir, sha(unsigned)+entrySuffix)); !os.IsNotExist(err) {
+		t.Fatalf("the retired file remains: %v", err)
+	}
+	if err := r.outbox.Commit(unsignedFor(t, nonce(3))); err != nil {
+		t.Fatalf("no admission after the freed slot: %v", err)
+	}
+	// The same bytes again are a new commit with a file of their own, never
+	// a success from bookkeeping alone.
+	if err := r.outbox.Commit(unsigned); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the recommitted relay is published", func() bool { return len(r.published()) >= 3 })
+
+	o := openOutbox(t, t.TempDir())
+	if err := o.Commit(unsigned); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Remove(filepath.Join(o.dir, sha(unsigned)+entrySuffix))
+	digest, _, _, err := o.first()
+	o.unreadable(digest, err)
+	if o.Len() != 0 {
+		t.Fatalf("a vanished file holds %d slots", o.Len())
 	}
 }
 
@@ -506,5 +608,75 @@ func TestNoOutboxQueuesNothing(t *testing.T) {
 	r := newRig(t)
 	if err := r.relay.CommitReply(unsignedFor(t, testNonce)); !errors.Is(err, ErrOutboxUnavailable) {
 		t.Fatalf("commit with no outbox: %v", err)
+	}
+}
+
+// TestAnUnsureRelayIsNotRecommitted: while a relay's removal is not durable,
+// the same relay is refused, even when its own write would sync: otherwise a
+// later reconcile would remove the file the new commit holds.
+func TestAnUnsureRelayIsNotRecommitted(t *testing.T) {
+	dir := t.TempDir()
+	o := openOutbox(t, dir)
+	calls := 0
+	// The commit's sync fails, then Commit's own reconcile fails; the write
+	// that follows would sync.
+	o.syncDir = func(string) error {
+		calls++
+		if calls <= 2 {
+			return errors.New("directory sync failed")
+		}
+		return nil
+	}
+	unsigned := unsignedFor(t, testNonce)
+	if err := o.Commit(unsigned); !errors.Is(err, ErrOutboxUnavailable) {
+		t.Fatalf("first commit: %v", err)
+	}
+	if err := o.Commit(unsigned); !errors.Is(err, ErrOutboxUnavailable) {
+		t.Fatalf("an unsure relay was committed again: %v", err)
+	}
+	if err := o.reconcile(); err != nil || o.Len() != 0 {
+		t.Fatalf("reconcile: %v, %d slots", err, o.Len())
+	}
+	if err := o.Commit(unsigned); err != nil {
+		t.Fatalf("after reconcile: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, sha(unsigned)+entrySuffix)); err != nil {
+		t.Fatalf("the committed file is missing: %v", err)
+	}
+}
+
+// TestAnUnsyncedRetirementStaysCountedUntilTheDiskSyncs: a published relay
+// whose removal cannot be made durable keeps its slot, and is not published
+// again, until a directory sync succeeds.
+func TestAnUnsyncedRetirementStaysCountedUntilTheDiskSyncs(t *testing.T) {
+	r := newReplyRig(t, t.TempDir())
+	var mu sync.Mutex
+	failing := false
+	r.outbox.syncDir = func(string) error {
+		mu.Lock()
+		defer mu.Unlock()
+		if failing {
+			return errors.New("directory sync failed")
+		}
+		return nil
+	}
+	if err := r.outbox.Commit(unsignedFor(t, testNonce)); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	failing = true
+	mu.Unlock()
+	r.run(t)
+	eventually(t, "the relay is published and unsure", func() bool { return len(r.published()) == 1 && r.outbox.unsureLen() == 1 })
+	time.Sleep(50 * time.Millisecond)
+	if r.outbox.Len() != 1 || len(r.published()) != 1 {
+		t.Fatalf("while the disk fails: %d slots, %d publications", r.outbox.Len(), len(r.published()))
+	}
+	mu.Lock()
+	failing = false
+	mu.Unlock()
+	eventually(t, "the slot is freed once the disk syncs", func() bool { return r.outbox.Len() == 0 })
+	if n := len(r.published()); n != 1 {
+		t.Fatalf("%d publications", n)
 	}
 }

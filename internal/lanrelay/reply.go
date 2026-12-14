@@ -131,6 +131,14 @@ const (
 // its auth, in a file of its own in the state directory, until the broker
 // acknowledges its publication. A relay committed here survives a restart and
 // is published again.
+//
+// A slot is counted for exactly as long as its file may exist, across a
+// crash too: held (to be published), aside (a file that cannot be read, never
+// published), unsure (a file removed, its removal not yet durable, so a crash
+// could restore it), or reserved (a commit in progress). A later successful
+// directory sync makes every earlier removal durable and frees the unsure
+// slots. So no storage error leaves a file uncounted, and none holds a slot
+// once its removal is durable.
 type Outbox struct {
 	dir string
 	// syncDir syncs the outbox directory; tests replace it.
@@ -139,6 +147,8 @@ type Outbox struct {
 	mu       sync.Mutex
 	order    []string
 	held     map[string]bool
+	aside    map[string]bool
+	unsure   map[string]bool
 	reserved map[string]bool
 	writes   int
 	stopping bool
@@ -154,7 +164,7 @@ type Outbox struct {
 // the open.
 func OpenOutbox(dir string) (*Outbox, error) {
 	o := &Outbox{
-		dir: dir, syncDir: durable.SyncDirectory, held: map[string]bool{}, reserved: map[string]bool{},
+		dir: dir, syncDir: durable.SyncDirectory, held: map[string]bool{}, aside: map[string]bool{}, unsure: map[string]bool{}, reserved: map[string]bool{},
 		idle: make(chan struct{}), wake: make(chan struct{}, 1),
 	}
 	entries, err := os.ReadDir(dir)
@@ -268,29 +278,47 @@ func (o *Outbox) endWriteLocked() {
 // bytes are written and synced, then named, then the directory is synced,
 // before it returns nil. A relay already held is not written again. It
 // returns ErrOutboxUnavailable when the outbox is stopping, full, or cannot
-// write; nothing is then queued.
+// write; nothing is then queued. A file named before a failure is removed
+// again, its slot counted until that removal is durable; it is never
+// published from this run or answered queued.
 func (o *Outbox) Commit(unsigned []byte) error {
 	sum := sha256.Sum256(unsigned)
 	digest := hex.EncodeToString(sum[:])
+	o.mu.Lock()
+	unsure := len(o.unsure) > 0
+	o.mu.Unlock()
+	if unsure {
+		// Free the slots of earlier removals, if the disk now syncs.
+		_ = o.reconcile()
+	}
 	o.mu.Lock()
 	if o.held[digest] {
 		o.mu.Unlock()
 		return nil
 	}
-	if o.reserved[digest] || len(o.held)+len(o.reserved) >= MaxOutboxEntries || !o.beginWriteLocked() {
+	if o.reserved[digest] || o.aside[digest] || o.unsure[digest] || o.countLocked() >= MaxOutboxEntries || !o.beginWriteLocked() {
 		o.mu.Unlock()
 		return ErrOutboxUnavailable
 	}
 	o.reserved[digest] = true
 	o.mu.Unlock()
 
-	err := o.write(digest, unsigned)
+	named, err := o.write(digest, unsigned)
+	if err != nil && named {
+		// The file was named but is not durably committed: remove it again.
+		// Until a directory sync succeeds after that, a crash could restore
+		// it, so its slot stays counted.
+		_ = os.Remove(filepath.Join(o.dir, digest+entrySuffix))
+	}
 
 	o.mu.Lock()
 	delete(o.reserved, digest)
-	if err == nil {
+	switch {
+	case err == nil:
 		o.held[digest] = true
 		o.order = append(o.order, digest)
+	case named:
+		o.unsure[digest] = true
 	}
 	o.endWriteLocked()
 	o.mu.Unlock()
@@ -304,10 +332,12 @@ func (o *Outbox) Commit(unsigned []byte) error {
 	return nil
 }
 
-func (o *Outbox) write(digest string, payload []byte) error {
+// write stages, syncs and names one entry, then syncs the directory. named
+// reports that the entry's final file was named, whatever the error.
+func (o *Outbox) write(digest string, payload []byte) (named bool, err error) {
 	tmp, err := os.CreateTemp(o.dir, stagedPrefix+"*")
 	if err != nil {
-		return err
+		return false, err
 	}
 	tmpName := tmp.Name()
 	committed := false
@@ -318,22 +348,76 @@ func (o *Outbox) write(digest string, payload []byte) error {
 		}
 	}()
 	if err := tmp.Chmod(0o600); err != nil {
-		return err
+		return false, err
 	}
 	if _, err := tmp.Write(payload); err != nil {
-		return err
+		return false, err
 	}
 	if err := tmp.Sync(); err != nil {
-		return err
+		return false, err
 	}
 	if err := tmp.Close(); err != nil {
-		return err
+		return false, err
 	}
 	if err := os.Rename(tmpName, filepath.Join(o.dir, digest+entrySuffix)); err != nil {
-		return err
+		return false, err
 	}
 	committed = true
-	return o.syncDir(o.dir)
+	return true, o.syncDir(o.dir)
+}
+
+// reconcile syncs the directory; once that succeeds, every earlier removal
+// is durable, and an unsure slot whose file is gone is freed. An unsure file
+// still present (its removal failed) is removed again first.
+func (o *Outbox) reconcile() error {
+	o.mu.Lock()
+	if len(o.unsure) == 0 || !o.beginWriteLocked() {
+		o.mu.Unlock()
+		return nil
+	}
+	pending := make([]string, 0, len(o.unsure))
+	for digest := range o.unsure {
+		pending = append(pending, digest)
+	}
+	o.mu.Unlock()
+	for _, digest := range pending {
+		_ = os.Remove(filepath.Join(o.dir, digest+entrySuffix))
+	}
+	err := o.syncDir(o.dir)
+	o.mu.Lock()
+	if err == nil {
+		for _, digest := range pending {
+			if _, statErr := os.Lstat(filepath.Join(o.dir, digest+entrySuffix)); errors.Is(statErr, os.ErrNotExist) {
+				delete(o.unsure, digest)
+			}
+		}
+	}
+	o.endWriteLocked()
+	o.mu.Unlock()
+	return err
+}
+
+// unsureLen is the number of slots whose removal is not yet durable.
+func (o *Outbox) unsureLen() int {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return len(o.unsure)
+}
+
+// countLocked is the slots in use: held, set aside, unsure and reserved.
+func (o *Outbox) countLocked() int {
+	return len(o.held) + len(o.aside) + len(o.unsure) + len(o.reserved)
+}
+
+// dropLocked takes digest out of the held relays and the publication order.
+func (o *Outbox) dropLocked(digest string) {
+	delete(o.held, digest)
+	for i, d := range o.order {
+		if d == digest {
+			o.order = append(o.order[:i], o.order[i+1:]...)
+			break
+		}
+	}
 }
 
 // first returns the oldest held relay and its digest.
@@ -356,9 +440,18 @@ func (o *Outbox) first() (string, []byte, bool, error) {
 	return digest, payload, true, nil
 }
 
-// retire removes a relay the broker acknowledged. While the outbox is
-// stopping nothing is removed; the relay is then published again after the
-// restart, and the runtime's deduplication makes that harmless.
+// errRetireUnsynced is a retirement whose file is gone but whose removal was
+// not made durable: its slot stays counted until a directory sync succeeds,
+// and a crash before then may restore the relay, which is then published
+// again; the runtime's deduplication makes that harmless.
+var errRetireUnsynced = errors.New("lanrelay: a retired relay's removal is not durable")
+
+// retire removes a relay the broker acknowledged. Once its file is gone it is
+// no longer published; when the directory sync then fails
+// (errRetireUnsynced) its slot stays counted, unsure, until reconcile
+// succeeds. A file that cannot be removed stays held and is published again. While the
+// outbox is stopping nothing is removed; the relay is then published again
+// after the restart, and the runtime's deduplication makes that harmless.
 func (o *Outbox) retire(digest string) error {
 	o.mu.Lock()
 	if !o.held[digest] || !o.beginWriteLocked() {
@@ -367,17 +460,19 @@ func (o *Outbox) retire(digest string) error {
 	}
 	o.mu.Unlock()
 	err := os.Remove(filepath.Join(o.dir, digest+entrySuffix))
-	if err == nil || errors.Is(err, os.ErrNotExist) {
-		err = o.syncDir(o.dir)
+	removed := err == nil || errors.Is(err, os.ErrNotExist)
+	if removed {
+		if o.syncDir(o.dir) != nil {
+			err = errRetireUnsynced
+		} else {
+			err = nil
+		}
 	}
 	o.mu.Lock()
-	if err == nil {
-		delete(o.held, digest)
-		for i, d := range o.order {
-			if d == digest {
-				o.order = append(o.order[:i], o.order[i+1:]...)
-				break
-			}
+	if removed {
+		o.dropLocked(digest)
+		if err != nil {
+			o.unsure[digest] = true
 		}
 	}
 	o.endWriteLocked()
@@ -385,24 +480,27 @@ func (o *Outbox) retire(digest string) error {
 	return err
 }
 
-// unreadable sets aside a relay that can no longer be read: it is left where
-// it is and no longer published, so one bad file never holds up the others.
-func (o *Outbox) unreadable(digest string) {
+// unreadable judges a relay that can no longer be read: one whose file is
+// gone is forgotten and frees its slot; any other is set aside, left where it
+// is, still counted and no longer published, so one bad file never holds up
+// the others.
+func (o *Outbox) unreadable(digest string, err error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	for i, d := range o.order {
-		if d == digest {
-			o.order = append(o.order[:i], o.order[i+1:]...)
-			break
-		}
+	if !o.held[digest] {
+		return
+	}
+	o.dropLocked(digest)
+	if !errors.Is(err, os.ErrNotExist) {
+		o.aside[digest] = true
 	}
 }
 
-// Len is the number of relays held, those set aside included.
+// Len is the number of slots in use: relays held, set aside or unsure.
 func (o *Outbox) Len() int {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	return len(o.held)
+	return len(o.held) + len(o.aside) + len(o.unsure)
 }
 
 // Stop refuses every later write and returns a channel closed once no write
@@ -444,6 +542,14 @@ func (r *Relay) RunReplies(ctx context.Context) error {
 	}
 	wait := time.Duration(0)
 	for {
+		if outbox.unsureLen() > 0 && outbox.reconcile() != nil {
+			// The disk does not sync: earlier removals are not durable yet.
+			wait = min(max(2*wait, r.retryFirst), ReplyRetryMost)
+			if !sleep(ctx, wait) {
+				return ctx.Err()
+			}
+			continue
+		}
 		digest, unsigned, ok, err := outbox.first()
 		switch {
 		case !ok:
@@ -454,15 +560,18 @@ func (r *Relay) RunReplies(ctx context.Context) error {
 			}
 			continue
 		case err != nil:
-			r.log.Warn("lan reply outbox entry cannot be read; set aside, not relayed", "device_id", r.opts.DeviceID)
-			outbox.unreadable(digest)
+			r.log.Warn("lan reply outbox entry cannot be read; not relayed", "device_id", r.opts.DeviceID)
+			outbox.unreadable(digest, err)
 			continue
 		}
 		if err := r.publishReply(ctx, topic, unsigned); err == nil {
 			err = outbox.retire(digest)
-			if err == nil {
+			if err == nil || errors.Is(err, errRetireUnsynced) {
 				wait = 0
 				r.log.Info("lan reply relayed to the broker; not an approval", "device_id", r.opts.DeviceID)
+				if err != nil {
+					r.log.Warn("lan reply removal from the outbox is not durable; a restart may publish it again", "device_id", r.opts.DeviceID)
+				}
 				continue
 			}
 			r.log.Warn("lan reply published but not removed from the outbox; it is published again", "device_id", r.opts.DeviceID)
@@ -470,13 +579,21 @@ func (r *Relay) RunReplies(ctx context.Context) error {
 			r.log.Warn("lan reply publication failed; it stays in the outbox", "device_id", r.opts.DeviceID)
 		}
 		wait = min(max(2*wait, r.retryFirst), ReplyRetryMost)
-		timer := time.NewTimer(wait)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
+		if !sleep(ctx, wait) {
 			return ctx.Err()
-		case <-timer.C:
 		}
+	}
+}
+
+// sleep waits d, and reports false when ctx ends first.
+func sleep(ctx context.Context, d time.Duration) bool {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
 	}
 }
 

@@ -1712,7 +1712,13 @@ session, for the session's life, and answered exactly `status` `queued`,
 `lan-reply-outbox` in `gateway.state_directory` (gateway-config/v3), one file
 per relay without its `auth`, named by its SHA-256, written, synced, renamed
 and its directory synced before `queued`; a staged file is removed at open and
-a file that does not match its name is left and not relayed. A supervised
+a file that does not match its name is left and not relayed. A slot is counted
+for as long as its file may exist, across a crash too: a file named by a
+commit whose directory sync then failed is removed again and never published
+or answered `queued`, a published relay whose removal did not sync is not
+published again in the run, and either keeps its slot until a later directory
+sync succeeds; an unreadable file keeps its slot, and one gone when read frees
+it. A supervised
 runner publishes the relays oldest first on `lan/reply` at QoS 1, not
 retained, each in an envelope newly signed from the shared signing clock with
 `request_id` its `proposal_id`, and removes one only once the broker
@@ -1796,5 +1802,8 @@ never replaces the final answer. Verified by `TestLanAppLoadRules`, `TestLanAppA
 `TestOutboxStopWaitsForItsWrites`,
 `TestRepliesAreRelayedAndRetiredAtTheBrokersAcknowledgement`,
 `TestAFailedPublishIsRetriedInANewEnvelope`, `TestARestartRepublishes`,
-`TestNoOutboxQueuesNothing`, `TestLanReplyOutboxIsPublishedAtStart` and
+`TestNoOutboxQueuesNothing`, `TestAFailedCommitIsUndoneOrCounted`,
+`TestAFailedRetirementFreesItsSlot`, `TestAnUnsureRelayIsNotRecommitted`,
+`TestAnUnsyncedRetirementStaysCountedUntilTheDiskSyncs`,
+`TestLanReplyOutboxIsPublishedAtStart` and
 `TestLanReplyOutboxNeedsAuth`.
