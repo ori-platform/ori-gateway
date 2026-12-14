@@ -674,6 +674,28 @@ func TestTheSessionSlotIsHeldThroughTheRedemptionCommit(t *testing.T) {
 	}
 }
 
+// TestAReservedSlotIsCounted: a reserved slot counts against MaxSessions for
+// a later reservation and a later session alike.
+func TestAReservedSlotIsCounted(t *testing.T) {
+	now := time.Unix(1_787_000_000, 0)
+	s := testServer(t, &now)
+	for i := range MaxSessions - 1 {
+		if !s.sessions.open([]byte{byte(i), byte(i >> 8)}, SessionProposal, "site-a", [sha256.Size]byte{}, now) {
+			t.Fatal("filling the sessions")
+		}
+	}
+	if !s.sessions.reserve(now) {
+		t.Fatal("the last slot")
+	}
+	if s.sessions.reserve(now) || s.sessions.open([]byte("late"), SessionProposal, "site-a", [sha256.Size]byte{}, now) {
+		t.Fatal("the reserved slot was taken again")
+	}
+	s.sessions.release()
+	if !s.sessions.reserve(now) {
+		t.Fatal("a released slot")
+	}
+}
+
 // TestNoRevocationSourceRevokesEveryGrant: a server given no revocation set
 // reads every grant revoked.
 func TestNoRevocationSourceRevokesEveryGrant(t *testing.T) {
