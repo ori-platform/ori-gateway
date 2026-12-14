@@ -4,6 +4,7 @@
 package lanapp
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/ecdsa"
@@ -272,6 +273,75 @@ func TestUnknownPathsAndMethods(t *testing.T) {
 		if status != tc.status || header.Get("Cache-Control") != "no-store" {
 			t.Errorf("%s %s: %d", tc.method, tc.path, status)
 		}
+	}
+}
+
+// wire is one TLS connection of the app's on which requests are written
+// exactly as given and each first response is read off the wire.
+type wire struct {
+	conn   *tls.Conn
+	reader *bufio.Reader
+}
+
+func (a appClient) wire(t *testing.T, r running) wire {
+	t.Helper()
+	conn, err := tls.Dial("tcp", r.addr, a.client.Transport.(*http.Transport).TLSClientConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
+	return wire{conn: conn, reader: bufio.NewReader(conn)}
+}
+
+// send writes request as given and returns the response read off the wire,
+// its body read whole.
+func (w wire) send(t *testing.T, request string) (*http.Response, []byte) {
+	t.Helper()
+	if _, err := io.WriteString(w.conn, request); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.ReadResponse(w.reader, nil)
+	if err != nil {
+		t.Fatalf("%q: %v", request, err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	return resp, body
+}
+
+// TestNonCanonicalPathsAreBare404 holds that a request target is matched as
+// sent: one the standard library's mux would clean and redirect, or a
+// variant of a served path, is a bare 404 as the first response, and
+// OPTIONS * is too.
+func TestNonCanonicalPathsAreBare404(t *testing.T) {
+	r := startServer(t, Options{})
+	app := newApp(t, r, nil)
+	w := app.wire(t, r)
+	for _, target := range []string{
+		"/lan//v1/proposal-challenge",
+		"//lan/v1/proposal-challenge",
+		"/lan/v1/./proposal-challenge",
+		"/lan/v1/x/../proposal-challenge",
+		"/lan/v1/proposal-challenge/",
+		"/lan/v1/proposal%2Dchallenge",
+		"/LAN/v1/proposal-challenge",
+		"https://gateway/lan/v1/proposal-challenge",
+		"*",
+	} {
+		method := http.MethodGet
+		if target == "*" {
+			method = http.MethodOptions
+		}
+		resp, body := w.send(t, method+" "+target+" HTTP/1.1\r\nHost: gateway\r\n\r\n")
+		if resp.StatusCode != http.StatusNotFound || len(body) != 0 {
+			t.Errorf("%s %s: %d with %d body bytes, want a bare 404", method, target, resp.StatusCode, len(body))
+		}
+	}
+	// The served path, as sent, is still served.
+	resp, _ := w.send(t, "GET "+PathProposalChallenge+"?x=1 HTTP/1.1\r\nHost: gateway\r\n\r\n")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("the served path: %d", resp.StatusCode)
 	}
 }
 

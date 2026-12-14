@@ -76,10 +76,16 @@ func decodeExact(raw []byte) (any, bool) {
 	return v, true
 }
 
-// isBare reports a case or answer with no body.
-func isBare(body []byte) bool {
-	trimmed := bytes.TrimSpace(body)
-	return len(trimmed) == 0 || string(trimmed) == "null"
+// caseBare reports a corpus case with no body: its body is the JSON null
+// sentinel.
+func caseBare(body json.RawMessage) bool {
+	return string(body) == "null"
+}
+
+// wireBare reports an answer with no body on the wire: zero bytes, nothing
+// else.
+func wireBare(body []byte) bool {
+	return len(body) == 0
 }
 
 // sameAnswer judges an answer against a case as the contract does: a bare
@@ -87,10 +93,10 @@ func isBare(body []byte) bool {
 // its exact Content-Type and Cache-Control, an absent header differing from
 // a present one.
 func sameAnswer(c httpAnswerCase, a answer) bool {
-	if c.Status != a.status || isBare(c.Body) != isBare(a.body) {
+	if c.Status != a.status || caseBare(c.Body) != wireBare(a.body) {
 		return false
 	}
-	if isBare(c.Body) {
+	if caseBare(c.Body) {
 		return true
 	}
 	want, ok1 := decodeExact(c.Body)
@@ -130,7 +136,7 @@ func TestHTTPAnswerCorpus(t *testing.T) {
 			handler.ServeHTTP(w, httptest.NewRequest(http.MethodDelete, PathProposalChallenge, nil))
 		}),
 	}
-	if unlisted := writers[2]; unlisted.status != http.StatusServiceUnavailable || !isBare(unlisted.body) {
+	if unlisted := writers[2]; unlisted.status != http.StatusServiceUnavailable || !wireBare(unlisted.body) {
 		t.Fatalf("an unlisted reason is answered %d %s, want a bare 503", unlisted.status, unlisted.body)
 	}
 	for reason := range refusalStatus {
@@ -165,7 +171,7 @@ func TestHTTPAnswerCorpus(t *testing.T) {
 					t.Fatalf("no writer answers %d %s", c.Status, c.Body)
 				}
 				var body struct{ Refusal string }
-				if !isBare(c.Body) && json.Unmarshal(c.Body, &body) == nil {
+				if !caseBare(c.Body) && json.Unmarshal(c.Body, &body) == nil {
 					table[body.Refusal] = c.Status
 				}
 			case "invalid":
@@ -225,5 +231,19 @@ func checkServedSuccess(t *testing.T, c httpAnswerCase) {
 		if !reflect.DeepEqual(got, v) {
 			t.Fatalf("member %s: %v, want %v", k, got, v)
 		}
+	}
+}
+
+// TestWireBareIsZeroBytes holds the oracle: a body of null, spaces or a
+// newline on the wire is a body, never a bare answer.
+func TestWireBareIsZeroBytes(t *testing.T) {
+	bare := httpAnswerCase{Status: http.StatusTooManyRequests, Body: json.RawMessage("null")}
+	for _, body := range []string{"null", " ", "\n", "\r\n"} {
+		if sameAnswer(bare, answer{status: http.StatusTooManyRequests, body: []byte(body)}) {
+			t.Errorf("a wire body %q was judged bare", body)
+		}
+	}
+	if !sameAnswer(bare, answer{status: http.StatusTooManyRequests}) {
+		t.Error("an empty wire body was not judged bare")
 	}
 }

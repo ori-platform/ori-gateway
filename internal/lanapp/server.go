@@ -94,16 +94,7 @@ func New(opts Options) (*Server, error) {
 		s.random = rand.Reader
 	}
 	s.challengeL = newSourceLimiter(SourceChallengeBurst*MaxSources, SourceChallengesPerSecond*MaxSources, SourceChallengeBurst, SourceChallengesPerSecond, s.now)
-	mux := http.NewServeMux()
-	mux.HandleFunc(PathProposalChallenge, s.proposalChallenge)
-	mux.HandleFunc(PathProposalSession, s.proposalSession)
-	// Every other path, those of the closed surface this version does not
-	// serve included, is a bare 404.
-	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
-		s.reqRef.Add(1)
-		w.WriteHeader(http.StatusNotFound)
-	})
-	s.handler = s.admit(mux)
+	s.handler = s.admit(http.HandlerFunc(s.dispatch))
 	return s, nil
 }
 
@@ -142,6 +133,9 @@ func (s *Server) Run(ctx context.Context) error {
 		WriteTimeout:      RequestTimeout,
 		IdleTimeout:       IdleTimeout,
 		MaxHeaderBytes:    MaxHeaderBytes,
+		// OPTIONS * reaches dispatch, which answers a bare 404, instead of
+		// the standard library's own answer.
+		DisableGeneralOptionsHandler: true,
 		// The standard library's log of a refused handshake can carry the
 		// peer's address; nothing of the surface is logged through it.
 		ErrorLog: discardLogger,
@@ -197,6 +191,24 @@ func (s *Server) randomBytes(n int) ([]byte, error) {
 	out := make([]byte, n)
 	_, err := io.ReadFull(s.random, out)
 	return out, err
+}
+
+// dispatch routes a request by its request target's path exactly as sent.
+// Nothing is cleaned, decoded or redirected first (http.ServeMux would
+// redirect a path such as /lan//v1/proposal-challenge), so every other
+// target, those of the closed surface this version does not serve and
+// OPTIONS * included, is a bare 404.
+func (s *Server) dispatch(w http.ResponseWriter, r *http.Request) {
+	path, _, _ := strings.Cut(r.RequestURI, "?")
+	switch path {
+	case PathProposalChallenge:
+		s.proposalChallenge(w, r)
+	case PathProposalSession:
+		s.proposalSession(w, r)
+	default:
+		s.reqRef.Add(1)
+		w.WriteHeader(http.StatusNotFound)
+	}
 }
 
 // proposalChallenge serves GET /lan/v1/proposal-challenge: a one-use
