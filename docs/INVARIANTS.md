@@ -997,6 +997,15 @@ through `TestInboundRetirementCorpus`, and by `TestUnknownInboundReasonIsHeld`,
 absent, null or of another JSON type is no decision: a null or absent `reason`
 never reads as `applied`'s empty one.
 
+Every `artifact_b64` the courier reads, from the runtime's carriage and in
+the authority's returned artifacts, is RFC 4648 standard Base64 with padding
+in its one canonical text, decoded only by `internal/canonb64`: a line break,
+which Go's strict decoder would skip, refuses the carriage or the response.
+Verified by `TestRuntimeIngressRefusesAnAmbiguousCarriageMember` and
+`TestHTTPChannelRefusesAnAmbiguousResponseMember`, and by
+`TestNoOtherBase64Decode`, which refuses a Base64 decode anywhere else in the
+gateway.
+
 ## GW-20: Contract vectors are vendored, and an unmet case is pinned, never skipped
 
 Every `ori-specs` vector a test reads is vendored in `internal/specvectors`,
@@ -1587,6 +1596,7 @@ moved out; and `unauthenticated_refusals`, the device's sends answered with
 the unauthenticated form under 400 this run, a retry included. Disabled,
 every count is zero and both states read `disabled`.
 Verified by `TestAlertDeliveryConfigVectors`, `TestJudgeRecordVectors`,
+`TestSignatureFormIsCanonical`,
 `TestCarriageSequenceVectors`, `TestCustodySurvivesARestart`,
 `TestAnUnreadableStoreChangesNothing`, `TestAWriteFailureIsStoreUnavailable`,
 `TestTheAcknowledgementIsTheContractsEnvelope`,

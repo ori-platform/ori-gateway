@@ -24,6 +24,7 @@ import (
 
 	canonicaljson "github.com/ori-platform/ori-canonicaljson"
 
+	"github.com/ori-platform/ori-gateway/internal/canonb64"
 	"github.com/ori-platform/ori-gateway/internal/runtimeclient"
 	"github.com/ori-platform/ori-gateway/internal/site"
 	"github.com/ori-platform/ori-gateway/internal/transportsec"
@@ -431,8 +432,8 @@ func isJSONString(raw json.RawMessage) bool {
 
 // canonicalBase64 decodes canonical padded RFC 4648 Base64 of exactly n bytes.
 func canonicalBase64(text string, n int) ([]byte, bool) {
-	raw, err := base64.StdEncoding.Strict().DecodeString(text)
-	if err != nil || len(raw) != n || base64.StdEncoding.EncodeToString(raw) != text {
+	raw, ok := canonb64.Std(text)
+	if !ok || len(raw) != n {
 		return nil, false
 	}
 	return raw, true

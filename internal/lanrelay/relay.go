@@ -15,7 +15,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -30,6 +29,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/ori-platform/ori-gateway/internal/asynclog"
+	"github.com/ori-platform/ori-gateway/internal/canonb64"
 	"github.com/ori-platform/ori-gateway/internal/contracts"
 	"github.com/ori-platform/ori-gateway/internal/mqttauth"
 )
@@ -598,6 +598,6 @@ func sortedUnique(ids []string) bool {
 }
 
 func canonicalBase64(text string, n int) bool {
-	raw, err := base64.StdEncoding.Strict().DecodeString(text)
-	return err == nil && len(raw) == n && base64.StdEncoding.EncodeToString(raw) == text
+	raw, ok := canonb64.Std(text)
+	return ok && len(raw) == n
 }

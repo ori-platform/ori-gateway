@@ -11,10 +11,10 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/x509"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/ori-platform/ori-gateway/internal/canonb64"
 	"github.com/ori-platform/ori-gateway/internal/evidence/custody"
 	"github.com/ori-platform/ori-gateway/internal/evidence/refusal"
 	"io"
@@ -236,8 +236,8 @@ func decodeAuthorityArtifacts(returned []channelAuthorityArtifact) ([]AuthorityA
 		if !validAuthorityArtifactType(kind) {
 			return nil, unrecognised("unknown authority artifact type")
 		}
-		payload, err := base64.StdEncoding.Strict().DecodeString(entry.ArtifactB64)
-		if err != nil || len(payload) == 0 {
+		payload, ok := canonb64.Std(entry.ArtifactB64)
+		if !ok || len(payload) == 0 {
 			return nil, unrecognised("malformed authority artifact bytes")
 		}
 		authority = append(authority, AuthorityArtifact{Type: kind, Payload: payload})

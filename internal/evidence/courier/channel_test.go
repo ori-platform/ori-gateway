@@ -342,6 +342,11 @@ func TestHTTPChannelRefusesAnAmbiguousResponseMember(t *testing.T) {
 		"a returned entry's case-variant type": {http.StatusOK, func(digest string) string {
 			return `{"v":1,"outcome":"accepted","reason":"","retriable":false,"artifact_digest":"` + digest + `","authority_artifacts":[{"Artifact_Type":"delivery_receipt","artifact_b64":"` + receipt + `"}]}`
 		}},
+		// RFC 4648 standard Base64 admits no line break, which Go's strict
+		// decoder would skip.
+		"a returned entry's artifact_b64 with a line break": {http.StatusOK, func(digest string) string {
+			return `{"v":1,"outcome":"accepted","reason":"","retriable":false,"artifact_digest":"` + digest + `","authority_artifacts":[{"artifact_type":"delivery_receipt","artifact_b64":"` + receipt[:8] + `\n` + receipt[8:] + `"}]}`
+		}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			channel, err := NewHTTPChannel(HTTPChannelOptions{

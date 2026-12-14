@@ -4,6 +4,7 @@
 package alertdelivery
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"slices"
 	"testing"
@@ -90,6 +91,21 @@ func TestIntegerRule(t *testing.T) {
 	} {
 		if _, ok := integer(json.RawMessage(raw)); ok != want {
 			t.Errorf("integer(%s) = %v, want %v", raw, ok, want)
+		}
+	}
+}
+
+// TestSignatureFormIsCanonical: a signature is canonical padded Base64 of 64
+// bytes; a line break, which Go's strict decoder would skip, is refused.
+func TestSignatureFormIsCanonical(t *testing.T) {
+	text := base64.StdEncoding.EncodeToString(make([]byte, 64))
+	quote := func(s string) json.RawMessage { raw, _ := json.Marshal(s); return raw }
+	if !signature(quote(text)) {
+		t.Fatal("a canonical signature is refused")
+	}
+	for _, s := range []string{text[:10] + "\r\n" + text[10:], text + "\n", "\n" + text, text[:len(text)-2]} {
+		if signature(quote(s)) {
+			t.Errorf("%q admitted", s)
 		}
 	}
 }
