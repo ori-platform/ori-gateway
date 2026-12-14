@@ -554,3 +554,73 @@ func TestPairingAttemptsAreBoundedPerSource(t *testing.T) {
 		t.Fatalf("past the burst: %d %v", status, body)
 	}
 }
+
+// pairingAt is an admission-level server with revocations and a store of the
+// test's own.
+func pairingAt(t *testing.T, signer grantSigner, nowMS int64, revoked func(string, int64) bool) *Server {
+	t.Helper()
+	now := time.Unix(nowMS/1000, 0)
+	s, err := New(Options{
+		ListenAddr: "127.0.0.1:0", SiteID: "site-a", DeviceID: "edge-01", GatewayID: "gateway-a",
+		Identity: testIdentity(t), Now: func() time.Time { return now }, PairingGrantKey: signer.anchor,
+		Clock: &fixedClock{ms: nowMS, trusted: true}, Pairing: lanpair.NewStore(&memoryBacking{}), Revoked: revoked,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// TestARefusedPairingRedeemsNothing: a grant refused revoked while the set is
+// incomplete, or refused at the session bound, is not redeemed, so it pairs
+// once the set is complete or a session ends.
+func TestARefusedPairingRedeemsNothing(t *testing.T) {
+	signer := newGrantSigner(t)
+	const nowMS = 1_787_000_000_000
+	digest := sha256.Sum256([]byte("app"))
+	appDigest := "sha256:" + hex.EncodeToString(digest[:])
+
+	revocations := &lanpair.Revocations{}
+	s := pairingAt(t, signer, nowMS, revocations.Revoked)
+	body := pairBodyFor(signer.grant(t, "grant-1", "customer-a", appDigest, s.opts.Identity.SPKISHA256, nowMS, nil), testCode)
+	if got := outcomeName(s.admitPairing(context.Background(), body, digest)); got != ReasonRevoked {
+		t.Fatalf("with no complete set: %s", got)
+	}
+	revocations.Apply(nil, true)
+	if got := outcomeName(s.admitPairing(context.Background(), body, digest)); got != "accept" {
+		t.Fatalf("once the set is complete: %s", got)
+	}
+
+	s = pairingAt(t, signer, nowMS, complete().Revoked)
+	for i := 0; i < MaxSessions; i++ {
+		if !s.sessions.open([]byte{byte(i), byte(i >> 8)}, SessionProposal, "site-a", [sha256.Size]byte{}, s.now()) {
+			t.Fatal("filling the sessions")
+		}
+	}
+	body = pairBodyFor(signer.grant(t, "grant-2", "customer-a", appDigest, s.opts.Identity.SPKISHA256, nowMS, nil), testCode)
+	if got := outcomeName(s.admitPairing(context.Background(), body, digest)); got != "bounded" {
+		t.Fatalf("at the session bound: %s", got)
+	}
+	s.sessions.mu.Lock()
+	for id := range s.sessions.byID {
+		delete(s.sessions.byID, id)
+		break
+	}
+	s.sessions.mu.Unlock()
+	if got := outcomeName(s.admitPairing(context.Background(), body, digest)); got != "accept" {
+		t.Fatalf("once a session ends: %s", got)
+	}
+}
+
+// TestNoRevocationSourceRevokesEveryGrant: a server given no revocation set
+// reads every grant revoked.
+func TestNoRevocationSourceRevokesEveryGrant(t *testing.T) {
+	signer := newGrantSigner(t)
+	const nowMS = 1_787_000_000_000
+	digest := sha256.Sum256([]byte("app"))
+	s := pairingAt(t, signer, nowMS, nil)
+	body := pairBodyFor(signer.grant(t, "grant-1", "customer-a", "sha256:"+hex.EncodeToString(digest[:]), s.opts.Identity.SPKISHA256, nowMS, nil), testCode)
+	if got := outcomeName(s.admitPairing(context.Background(), body, digest)); got != ReasonRevoked {
+		t.Fatalf("got %s", got)
+	}
+}
