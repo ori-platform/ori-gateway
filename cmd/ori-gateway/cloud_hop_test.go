@@ -6,7 +6,9 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"github.com/ori-platform/ori-gateway/internal/lanapp"
 	"log/slog"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -167,6 +169,9 @@ func TestCloudHopEnabledWiresEachKind(t *testing.T) {
 		!o.WeeklyReport || len(o.Devices) != 1 || o.Devices[0] != "dev-01" {
 		t.Fatalf("options %+v", o)
 	}
+	if o.Binding != nil {
+		t.Fatalf("a site binding with lan_app disabled: %+v", o.Binding)
+	}
 	if len(deliverers) != 2 {
 		t.Fatalf("deliverers %v, want the log and the hop", deliverers)
 	}
@@ -177,6 +182,36 @@ func TestCloudHopEnabledWiresEachKind(t *testing.T) {
 	want, _ := reporting.MarshalWeeklyReportPayload(artifact)
 	if len(hop.reports) != 1 || string(hop.reports[0]) != string(want) {
 		t.Fatalf("submitted %q, want %q", hop.reports, want)
+	}
+}
+
+// TestCloudHopWithLanAppSendsTheBinding: with lan_app also enabled the hop
+// reports lan_app's gateway, server key and device, and hands each stored
+// answer's revocations to the gateway's set.
+func TestCloudHopWithLanAppSendsTheBinding(t *testing.T) {
+	setHopEnv(t)
+	cfg := cloudHopConfig()
+	certFile, keyFile := lanAppFiles(t)
+	cfg.LanApp = lanAppConfig(certFile, keyFile)
+	fb := newFakeBroker()
+	deps := baseDeps(t, cfg, fb, &fakeProvider{healthy: true}, newFakeHeartbeat())
+	deps.newRuntimeClient = func(brokerClient, ...runtimeclient.MQTTClientOption) (runtimeclient.Client, error) {
+		return &runtimeclient.FakeClient{}, nil
+	}
+	deps.listenLanApp = func(string) (net.Listener, error) { return net.Listen("tcp", "127.0.0.1:0") }
+	hop := &fakeCloudHop{started: make(chan struct{})}
+	deps.newCloudHop = func(opts cloudhop.Options) (cloudHopSender, error) {
+		hop.opts = opts
+		return hop, nil
+	}
+	startUntilSubscribed(t, deps, fb, nil)
+	identity, err := lanapp.LoadIdentity(cfg.LanApp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := hop.opts.Binding
+	if b == nil || b.GatewayID != "gateway-a" || b.DeviceID != "device-1" || b.GatewaySPKISHA256 != identity.SPKISHA256 || b.OnRevocations == nil {
+		t.Fatalf("binding %+v", b)
 	}
 }
 

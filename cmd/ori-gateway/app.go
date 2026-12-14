@@ -37,6 +37,7 @@ import (
 	"github.com/ori-platform/ori-gateway/internal/gatewaystate"
 	"github.com/ori-platform/ori-gateway/internal/heartbeat"
 	"github.com/ori-platform/ori-gateway/internal/lanapp"
+	"github.com/ori-platform/ori-gateway/internal/lanpair"
 	"github.com/ori-platform/ori-gateway/internal/lanrelay"
 	"github.com/ori-platform/ori-gateway/internal/mqttauth"
 	"github.com/ori-platform/ori-gateway/internal/operatorsocket"
@@ -659,11 +660,17 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 	// nothing. Its publisher is the broker client, bound once it is built.
 	var lanRelay *lanrelay.Relay
 	var lanRelayPublish lanrelay.PublishFunc
+	// lanRevocations is the site's revocation set of lan-app-api/v1, from the
+	// cloud hop's site_binding answers; it holds no complete set until one
+	// arrives, and none ever without the hop.
+	var lanIdentity lanapp.Identity
+	lanRevocations := &lanpair.Revocations{}
 	if cfg.LanApp.Enabled {
 		identity, err := lanapp.LoadIdentity(cfg.LanApp)
 		if err != nil {
 			return fmt.Errorf("lan application surface: %w", err)
 		}
+		lanIdentity = identity
 		var proposals lanapp.ProposalSource
 		var replies lanapp.ReplyRelay
 		if gatewaySecrets.Enabled {
@@ -805,6 +812,16 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 				return exports.TierCDecisionPages(ctx, runtimeclient.TierCDecisionLogRequest{
 					BoundedWindow: runtimeclient.BoundedWindow{DeviceID: device, SinceMS: sinceMS, Limit: runtimeclient.MaxLimit},
 				}, visit)
+			}
+		}
+		if cfg.LanApp.Enabled {
+			// site_binding, and time_assertion when pairing asks for it,
+			// are sent only while both cloud_hop and lan_app are enabled.
+			opts.Binding = &cloudhop.Binding{
+				GatewayID:         cfg.LanApp.GatewayID,
+				GatewaySPKISHA256: lanIdentity.SPKISHA256,
+				DeviceID:          cfg.LanApp.DeviceID,
+				OnRevocations:     lanRevocations.Apply,
 			}
 		}
 		if cfg.CloudHop.NodeState {

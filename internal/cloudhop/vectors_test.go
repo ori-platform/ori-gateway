@@ -25,23 +25,9 @@ type hopPin struct {
 	Observed    string
 }
 
-// hopPins are keyed by section and case: the site_binding and time_assertion
-// exchanges serve LAN pairing, which this sender does not build.
-var hopPins = map[string]hopPin{
-	"paths/site_binding":                                 {Requirement: "missing_requirement:lan-pairing", Issue: "https://github.com/ori-platform/ori-gateway/issues/117", Observed: `path "", corpus "/v1/gateway/site-binding"`},
-	"paths/time_assertion":                               {Requirement: "missing_requirement:lan-pairing", Issue: "https://github.com/ori-platform/ori-gateway/issues/117", Observed: `path "", corpus "/v1/gateway/time-assertion"`},
-	"responses/site_binding_stored":                      {Requirement: "missing_requirement:lan-pairing", Issue: "https://github.com/ori-platform/ori-gateway/issues/117", Observed: "stored=false, corpus stored"},
-	"responses/site_binding_stored_empty":                {Requirement: "missing_requirement:lan-pairing", Issue: "https://github.com/ori-platform/ori-gateway/issues/117", Observed: "stored=false, corpus stored"},
-	"responses/site_binding_stored_incomplete":           {Requirement: "missing_requirement:lan-pairing", Issue: "https://github.com/ori-platform/ori-gateway/issues/117", Observed: "stored=false, corpus stored"},
-	"responses/site_binding_stored_code_point_order":     {Requirement: "missing_requirement:lan-pairing", Issue: "https://github.com/ori-platform/ori-gateway/issues/117", Observed: "stored=false, corpus stored"},
-	"responses/site_binding_stored_customer_id_64_bytes": {Requirement: "missing_requirement:lan-pairing", Issue: "https://github.com/ori-platform/ori-gateway/issues/117", Observed: "stored=false, corpus stored"},
-	"responses/site_binding_stored_256_entries":          {Requirement: "missing_requirement:lan-pairing", Issue: "https://github.com/ori-platform/ori-gateway/issues/117", Observed: "stored=false, corpus stored"},
-	"responses/site_binding_stored_32768_bytes":          {Requirement: "missing_requirement:lan-pairing", Issue: "https://github.com/ori-platform/ori-gateway/issues/117", Observed: "stored=false, corpus stored"},
-	"responses/site_binding_stored_4097_bytes":           {Requirement: "missing_requirement:lan-pairing", Issue: "https://github.com/ori-platform/ori-gateway/issues/117", Observed: "stored=false, corpus stored"},
-	"responses/site_binding_not_stored_plain":            {Requirement: "missing_requirement:lan-pairing", Issue: "https://github.com/ori-platform/ori-gateway/issues/117", Observed: "stored=true, corpus not_stored"},
-	"responses/time_assertion_answered":                  {Requirement: "missing_requirement:lan-pairing", Issue: "https://github.com/ori-platform/ori-gateway/issues/117", Observed: "class answered is not one the sender makes"},
-	"responses/time_assertion_answered_text_bytes":       {Requirement: "missing_requirement:lan-pairing", Issue: "https://github.com/ori-platform/ori-gateway/issues/117", Observed: "class answered is not one the sender makes"},
-}
+// hopPins are keyed by section and case: each corpus case the gateway does
+// not yet meet, pinned under GW-20. None is pinned today.
+var hopPins = map[string]hopPin{}
 
 // checkHopPin holds a case to its pin: unpinned, it must conform; pinned, it
 // must deviate exactly as recorded.
@@ -263,7 +249,7 @@ func TestHopRequestVectors(t *testing.T) {
 				t.Fatalf("content type %q", one("Content-Type"))
 			}
 			if tc.Verdict.ResponseBody != nil {
-				v := Classify(tc.Verdict.Status, http.Header{}, []byte(*tc.Verdict.ResponseBody), req.BodyDigest)
+				v := Classify(kindOfPath(t, c, path), tc.Verdict.Status, http.Header{}, []byte(*tc.Verdict.ResponseBody), req.BodyDigest)
 				if !v.Stored {
 					t.Fatalf("the accepted response is not stored: %+v", v)
 				}
@@ -277,6 +263,16 @@ func TestHopRequestVectors(t *testing.T) {
 	if inputs == 0 || signed == 0 {
 		t.Fatalf("%d HMAC inputs and %d signed requests checked", inputs, signed)
 	}
+}
+
+// kindOfPath is the corpus kind whose path is path.
+func kindOfPath(t *testing.T, c hopCorpus, path string) Kind {
+	t.Helper()
+	kind, ok := c.Endpoint.Paths[path]
+	if !ok {
+		t.Fatalf("no corpus kind has path %s", path)
+	}
+	return Kind(kind)
 }
 
 // checkPageRebuilds reduces an accepted page's items again, under the device
@@ -325,12 +321,12 @@ func TestHopResponseVectors(t *testing.T) {
 				header.Add(k, v)
 			}
 			body := bodyBytes(t, tc.Response.Body, tc.Response.BodyHex)
-			v := Classify(tc.Response.Status, header, body, tc.RequestDigest)
+			v := Classify(Kind(tc.Kind), tc.Response.Status, header, body, tc.RequestDigest)
 			observed := ""
 			switch {
-			case tc.Class != "stored" && tc.Class != "not_stored":
+			case tc.Class != Kind(tc.Kind).success() && tc.Class != "not_stored":
 				observed = "class " + tc.Class + " is not one the sender makes"
-			case v.Stored != (tc.Class == "stored"):
+			case v.Stored != (tc.Class == Kind(tc.Kind).success()):
 				observed = fmt.Sprintf("stored=%t, corpus %s", v.Stored, tc.Class)
 			}
 			checkHopPin(t, "responses/"+tc.Name, observed)

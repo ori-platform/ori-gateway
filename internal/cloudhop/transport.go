@@ -18,6 +18,7 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -39,6 +40,10 @@ const (
 	KindWeeklyReport   Kind = "weekly_report"
 	KindTierCDecisions Kind = "tier_c_decisions"
 	KindNodeState      Kind = "node_state"
+	// KindSiteBinding and KindTimeAssertion serve lan-app-api/v1 pairing,
+	// and are sent only while lan_app is enabled.
+	KindSiteBinding   Kind = "site_binding"
+	KindTimeAssertion Kind = "time_assertion"
 )
 
 // Path is the kind's request path, appended to the configured origin.
@@ -52,8 +57,20 @@ func (k Kind) Path() string {
 		return "/v1/gateway/tier-c-decisions"
 	case KindNodeState:
 		return "/v1/gateway/node-state"
+	case KindSiteBinding:
+		return "/v1/gateway/site-binding"
+	case KindTimeAssertion:
+		return "/v1/gateway/time-assertion"
 	}
 	return ""
+}
+
+// MaxResponse is the most of a response to kind the gateway reads.
+func (k Kind) MaxResponse() int {
+	if k == KindSiteBinding {
+		return MaxBindingResponseBytes
+	}
+	return MaxResponseBytes
 }
 
 const (
@@ -64,6 +81,14 @@ const (
 	MaxBodyBytes = 65536
 	// MaxResponseBytes bounds the response body a gateway reads.
 	MaxResponseBytes = 4096
+	// MaxBindingResponseBytes bounds the response to site_binding.
+	MaxBindingResponseBytes = 32768
+	// MaxRevocations bounds a site_binding answer's revocations.
+	MaxRevocations = 256
+	// MaxCustomerIDBytes bounds a revocation's customer_id.
+	MaxCustomerIDBytes = 64
+	// maxIssuedBeforeMS is the largest issued_before_ms.
+	maxIssuedBeforeMS = 9007199254740991
 	// MaxRetryAfter caps an honoured Retry-After.
 	MaxRetryAfter = 3600 * time.Second
 
@@ -196,7 +221,8 @@ func Sign(secret, clientID, keyID string, sentAtMS int64, nonce, path string, bo
 
 // Verdict is a classed response, gateway-cloud-hop/v1 *Response*.
 type Verdict struct {
-	// Stored is true only when every condition of the stored rule holds.
+	// Stored is true only when every condition of the stored rule holds; for
+	// time_assertion it is the class the contract names answered.
 	Stored bool
 	// RetryAfter is honoured when the response meets every condition of the
 	// stored rule but its status is 429 or 503, its outcome retry_later, and
@@ -210,12 +236,27 @@ type Verdict struct {
 	Status  int
 	Outcome string
 	Reason  string
+	// Revocations and RevocationsComplete are a stored site_binding
+	// answer's, under *Site binding*.
+	Revocations         []Revocation
+	RevocationsComplete bool
+	// TimeAssertion is an answered time_assertion's document, its exact
+	// bytes, not judged here.
+	TimeAssertion []byte
+}
+
+// Revocation is one entry of a site_binding answer: grants issued to
+// CustomerID before IssuedBeforeMS, on the backend's clock, are revoked.
+type Revocation struct {
+	CustomerID     string
+	IssuedBeforeMS int64
 }
 
 // tableRows are the authenticated form's (outcome, reason) pairs the table
 // names.
 var tableRows = map[string]map[string]bool{
-	"stored": {"": true},
+	"stored":   {"": true},
+	"answered": {"": true},
 	"refused": {
 		"malformed": true, "not_canonical": true, "not_owned": true, "key_not_enrolled": true,
 		"key_revoked": true, "signature_invalid": true, "key_retired": true,
@@ -224,7 +265,30 @@ var tableRows = map[string]map[string]bool{
 	"retry_later": {"": true},
 }
 
-var responseShape = &canonicaljson.Shape{Members: []string{"body_digest", "outcome", "reason", "v"}}
+// baseMembers are the authenticated form's members; added are those a kind's
+// 200 answer adds, and success its outcome there.
+var (
+	baseMembers = []string{"body_digest", "outcome", "reason", "v"}
+	added       = map[Kind][]string{
+		KindSiteBinding:   {"revocations", "revocations_complete"},
+		KindTimeAssertion: {"time_assertion_b64"},
+	}
+	revocationMembers = []string{"customer_id", "issued_before_ms"}
+	responseShapes    = map[Kind]*canonicaljson.Shape{
+		KindSiteBinding:   {Members: append(append(append([]string(nil), baseMembers...), added[KindSiteBinding]...), revocationMembers...)},
+		KindTimeAssertion: {Members: append(append([]string(nil), baseMembers...), added[KindTimeAssertion]...)},
+	}
+	responseShape    = &canonicaljson.Shape{Members: baseMembers}
+	revocationShape  = &canonicaljson.Shape{Members: revocationMembers}
+	issuedBeforeForm = regexp.MustCompile(`^[1-9][0-9]{0,15}$`)
+)
+
+func (k Kind) success() string {
+	if k == KindTimeAssertion {
+		return "answered"
+	}
+	return "stored"
+}
 
 // jsonString decodes raw into out only when raw is a JSON string: a null is
 // no string.
@@ -232,24 +296,42 @@ func jsonString(raw json.RawMessage, out *string) bool {
 	return len(raw) > 0 && raw[0] == '"' && json.Unmarshal(raw, out) == nil
 }
 
-// Classify classes a response to a request whose body digest is
-// requestDigest. body is at most MaxResponseBytes; the caller treats a longer
-// one as no response. Every response the stored rule does not admit is
-// not_stored, and nothing else infers storage.
-func Classify(status int, header http.Header, body []byte, requestDigest string) Verdict {
+// Classify classes a response to a request of kind whose body digest is
+// requestDigest. body is at most kind.MaxResponse(); the caller treats a
+// longer one as no response. Every response the stored rule does not admit
+// is not_stored, and nothing else infers storage. A kind that adds members
+// is stored only with exactly its own; every other answer to it is judged as
+// for a kind that adds none.
+func Classify(kind Kind, status int, header http.Header, body []byte, requestDigest string) Verdict {
 	verdict := Verdict{Status: status}
-	if len(body) > MaxResponseBytes {
+	if len(body) > kind.MaxResponse() {
 		return verdict
+	}
+	shape := responseShapes[kind]
+	if shape == nil {
+		shape = responseShape
 	}
 	// One JSON object: no member twice at any depth, no unpaired surrogate,
 	// bounded nesting, only whitespace after it.
-	members, err := canonicaljson.DecodeStrict(body, responseShape)
-	if err != nil || len(members) != 4 {
+	members, err := canonicaljson.DecodeStrict(body, shape)
+	if err != nil {
 		return verdict
 	}
+	extra := added[kind]
+	switch len(members) {
+	case len(baseMembers):
+		extra = nil
+	case len(baseMembers) + len(extra):
+	default:
+		return verdict
+	}
+	for _, name := range append(append([]string(nil), baseMembers...), extra...) {
+		if _, ok := members[name]; !ok {
+			return verdict
+		}
+	}
 	var outcome, reason, digest string
-	v, hasV := members["v"]
-	if !hasV || string(v) != "1" {
+	if string(members["v"]) != "1" {
 		return verdict
 	}
 	if !jsonString(members["outcome"], &outcome) || !jsonString(members["reason"], &reason) ||
@@ -263,14 +345,93 @@ func Classify(status int, header http.Header, body []byte, requestDigest string)
 		return verdict
 	}
 	switch {
-	case status == http.StatusOK && outcome == "stored":
-		verdict.Stored = true
-	case (status == http.StatusTooManyRequests || status == http.StatusServiceUnavailable) && outcome == "retry_later":
+	case status == http.StatusOK && outcome == kind.success():
+		if added[kind] == nil {
+			verdict.Stored = true
+		} else if extra != nil {
+			verdict.Stored = addedMembers(kind, members, &verdict)
+		}
+	case extra == nil && (status == http.StatusTooManyRequests || status == http.StatusServiceUnavailable) && outcome == "retry_later":
 		if delay, ok := retryAfter(header); ok {
 			verdict.RetryAfter, verdict.Delay = true, delay
 		}
 	}
 	return verdict
+}
+
+// addedMembers judges the members kind adds, each in the form its section
+// gives, and records them in verdict.
+func addedMembers(kind Kind, members map[string]json.RawMessage, verdict *Verdict) bool {
+	switch kind {
+	case KindSiteBinding:
+		revocations, ok := readRevocations(members["revocations"])
+		if !ok {
+			return false
+		}
+		switch string(members["revocations_complete"]) {
+		case "true":
+			verdict.RevocationsComplete = true
+		case "false":
+		default:
+			return false
+		}
+		verdict.Revocations = revocations
+		return true
+	case KindTimeAssertion:
+		var text string
+		if !jsonString(members["time_assertion_b64"], &text) || text == "" {
+			return false
+		}
+		// Strict decoding skips CR and LF, so only the text that re-encodes
+		// to itself is canonical.
+		document, err := base64.StdEncoding.Strict().DecodeString(text)
+		if err != nil || base64.StdEncoding.EncodeToString(document) != text {
+			return false
+		}
+		verdict.TimeAssertion = document
+		return true
+	}
+	return false
+}
+
+// readRevocations reads a site_binding answer's revocations: an array of at
+// most MaxRevocations objects with exactly customer_id, 1 to 64 bytes, and
+// issued_before_ms, an integer from 1 to 9007199254740991 written with no
+// fraction or exponent, sorted by customer_id by code point, none twice.
+func readRevocations(raw json.RawMessage) ([]Revocation, bool) {
+	if len(raw) == 0 || raw[0] != '[' {
+		return nil, false
+	}
+	var entries []json.RawMessage
+	if err := json.Unmarshal(raw, &entries); err != nil || len(entries) > MaxRevocations {
+		return nil, false
+	}
+	out := make([]Revocation, 0, len(entries))
+	for _, entry := range entries {
+		members, err := canonicaljson.DecodeStrict(entry, revocationShape)
+		if err != nil || len(members) != len(revocationMembers) {
+			return nil, false
+		}
+		var r Revocation
+		if !jsonString(members["customer_id"], &r.CustomerID) || r.CustomerID == "" || len(r.CustomerID) > MaxCustomerIDBytes {
+			return nil, false
+		}
+		number := string(members["issued_before_ms"])
+		if !issuedBeforeForm.MatchString(number) {
+			return nil, false
+		}
+		n, err := strconv.ParseInt(number, 10, 64)
+		if err != nil || n > maxIssuedBeforeMS {
+			return nil, false
+		}
+		r.IssuedBeforeMS = n
+		// UTF-8 byte order is code point order.
+		if len(out) > 0 && out[len(out)-1].CustomerID >= r.CustomerID {
+			return nil, false
+		}
+		out = append(out, r)
+	}
+	return out, true
 }
 
 // retryAfter reads exactly one Retry-After of one or more ASCII digits,
