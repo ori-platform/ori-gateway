@@ -625,16 +625,22 @@ func TestTopicLiteralFaultsJudgesByPlace(t *testing.T) {
 func parse(topic string) bool { return topic == "ori" }
 func good(d string) string { return fmt.Sprintf("ori/%s/lan/reply", d) }
 func bad() string { return "ori/#" }
+var piece = "ori"
 `, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	inside := strings.Join(topicLiteralFaults(fset, file, true), "|")
-	if !strings.HasPrefix(inside, "4: ") || strings.Contains(inside, "|") {
-		t.Errorf("in contracts: %s, want line 4 alone", inside)
+	lines := func(faults []string) string {
+		var out []string
+		for _, f := range faults {
+			out = append(out, strings.SplitN(f, ":", 2)[0])
+		}
+		return strings.Join(out, ",")
 	}
-	outside := topicLiteralFaults(fset, file, false)
-	if len(outside) != 2 || !strings.HasPrefix(outside[0], "3: ") || !strings.HasPrefix(outside[1], "4: ") {
-		t.Errorf("outside contracts: %v, want lines 3 and 4", outside)
+	if got := lines(topicLiteralFaults(fset, file, true)); got != "4,5" {
+		t.Errorf("in contracts: faults on lines %s, want 4,5", got)
+	}
+	if got := lines(topicLiteralFaults(fset, file, false)); got != "3,4,5" {
+		t.Errorf("outside contracts: faults on lines %s, want 3,4,5", got)
 	}
 }
