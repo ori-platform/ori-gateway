@@ -91,10 +91,14 @@ func TestEverySubscriptionHasAPayloadMaximum(t *testing.T) {
 		Enabled: true, QueueDirectory: filepath.Join(t.TempDir(), "alert-delivery"), MaxRecordsPerDevice: 4,
 	}
 	cfg.SiteHealth = config.SiteHealthConfig{Enabled: true, ListenAddr: loopbackAddr(t)}
+	certFile, keyFile := lanAppFiles(t)
+	cfg.LanApp = lanAppConfig(certFile, keyFile)
+	cfg.LanApp.DeviceID = "dev-01"
 
 	mainBroker, evidenceBroker := newFakeBroker(), newFakeBroker()
 	deps := baseDeps(t, cfg, mainBroker, &fakeProvider{healthy: true}, newFakeHeartbeat())
 	deps.logger = slog.New(slog.NewTextHandler(io.Discard, nil))
+	deps.listenLanApp = func(string) (net.Listener, error) { return net.Listen("tcp", "127.0.0.1:0") }
 	var optsMu sync.Mutex
 	var brokerOpts []broker.Options
 	deps.newBroker = func(opts broker.Options) (brokerClient, error) {

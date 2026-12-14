@@ -28,6 +28,9 @@ const (
 	EvidenceOutboundAckMessageType     = "evidence_outbound_ack"
 	EvidenceInboundMessageType         = "evidence_inbound"
 	AlertDeliveryAckMessageType        = "alert_delivery_ack"
+	LanProposalMessageType             = "lan_proposal"
+	LanDisclosureRequestMessageType    = "lan_disclosure_request"
+	LanDisclosureResponseMessageType   = "lan_disclosure_response"
 	EvidenceInboundAckMessageType      = "evidence_inbound_ack"
 	HeartbeatAuthScheme                = "hmac-sha256"
 
@@ -232,6 +235,57 @@ func DeviceIDFromRuntimeAlertDeliveryTopic(topic string) (string, error) {
 		return "", err
 	}
 	return parts[1], nil
+}
+
+// LanProposalTopic is the device's LAN proposal projection topic
+// (gateway-api/v2 LAN Tier C Reply Relay).
+func LanProposalTopic(deviceID string) (string, error) {
+	if err := validateMQTTDeviceID(deviceID); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("ori/%s/lan/proposal", deviceID), nil
+}
+
+// DeviceIDFromLanProposalTopic is the device of a LAN proposal topic.
+func DeviceIDFromLanProposalTopic(topic string) (string, error) {
+	parts := strings.Split(topic, "/")
+	if len(parts) != 4 || parts[0] != "ori" || parts[2] != "lan" || parts[3] != "proposal" {
+		return "", fmt.Errorf("invalid lan proposal topic %q", topic)
+	}
+	if err := validateMQTTDeviceID(parts[1]); err != nil {
+		return "", err
+	}
+	return parts[1], nil
+}
+
+// LanDisclosureRequestTopic is the device's LAN disclosure request topic.
+func LanDisclosureRequestTopic(deviceID string) (string, error) {
+	if err := validateMQTTDeviceID(deviceID); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("ori/%s/lan/disclosure/request", deviceID), nil
+}
+
+// LanDisclosureResponseTopicFilter subscribes to every disclosure response
+// of the device.
+func LanDisclosureResponseTopicFilter(deviceID string) (string, error) {
+	if err := validateMQTTDeviceID(deviceID); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("ori/%s/lan/disclosure/response/+", deviceID), nil
+}
+
+// LanDisclosureResponseRouting is the device and request_id a disclosure
+// response topic names.
+func LanDisclosureResponseRouting(topic string) (deviceID, requestID string, ok bool) {
+	parts := strings.Split(topic, "/")
+	if len(parts) != 6 || parts[0] != "ori" || parts[2] != "lan" || parts[3] != "disclosure" || parts[4] != "response" {
+		return "", "", false
+	}
+	if validateMQTTDeviceID(parts[1]) != nil || validateMQTTRequestID(parts[5]) != nil {
+		return "", "", false
+	}
+	return parts[1], parts[5], true
 }
 
 func EvidenceOutboundTopic(deviceID string) (string, error) {

@@ -34,6 +34,7 @@ const (
 	PathProposalSession   = "/lan/v1/proposal-session"
 	PathSiteHealth        = "/lan/v1/site/health"
 	PathReadings          = "/lan/v1/readings"
+	PathProposals         = "/lan/v1/proposals"
 )
 
 // sessionProofDomain is the proposal-session proof's signing domain.
@@ -74,6 +75,9 @@ type Options struct {
 	// Readings runs one sensor's sensor_history export, page by page; nil
 	// fails every traversal.
 	Readings func(ctx context.Context, req runtimeclient.SensorHistoryWindow, visit runtimeclient.PageVisitor) error
+	// Proposals holds the runtime's proposal projections and runs the
+	// disclosure exchange; nil, as with gateway.auth off, discloses nothing.
+	Proposals ProposalSource
 }
 
 // Counts are the surface's refusal counters, for the gateway's own health.
@@ -234,6 +238,8 @@ func (s *Server) dispatch(w http.ResponseWriter, r *http.Request) {
 		s.siteHealth(w, r)
 	case PathReadings:
 		s.readingsRead(w, r)
+	case PathProposals:
+		s.proposalsRead(w, r)
 	default:
 		s.reqRef.Add(1)
 		w.WriteHeader(http.StatusNotFound)

@@ -6,6 +6,7 @@ package lanapp
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -13,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ori-platform/ori-gateway/internal/lanrelay"
 	"github.com/ori-platform/ori-gateway/internal/specvectors"
 )
 
@@ -31,7 +33,6 @@ type httpAnswerCase struct {
 // serve. Each stays pinned until its endpoint is served, and the test fails a
 // pin whose endpoint is.
 var httpAnswerPins = map[string]struct{ Requirement, Issue, Path, Method string }{
-	"success_proposals_200":    {Requirement: "missing_requirement:lan-disclosure", Issue: "https://github.com/ori-platform/ori-gateway/issues/117", Method: http.MethodGet, Path: "/lan/v1/proposals"},
 	"success_reply_queued_200": {Requirement: "missing_requirement:lan-reply-relay", Issue: "https://github.com/ori-platform/ori-gateway/issues/119", Method: http.MethodPost, Path: "/lan/v1/proposals/AB12CD34/replies"},
 	"stored_relay_200":         {Requirement: "missing_requirement:lan-reply-relay", Issue: "https://github.com/ori-platform/ori-gateway/issues/119", Method: http.MethodPost, Path: "/lan/v1/proposals/AB12CD34/replies"},
 }
@@ -193,7 +194,10 @@ func TestHTTPAnswerCorpus(t *testing.T) {
 // with the values a test gateway for site-a and edge-01 gives.
 func checkServedSuccess(t *testing.T, c httpAnswerCase) {
 	t.Helper()
-	r := startServer(t, Options{})
+	r := startServer(t, Options{Proposals: &fakeProposals{
+		candidates: []lanrelay.Proposal{fixtureProposal},
+		decision:   lanrelay.Decision{Allowed: []string{fixtureProposal.ProposalID}, IdentityEpoch: fixtureEpoch},
+	}})
 	app := newApp(t, r, nil)
 	var status int
 	var header http.Header
@@ -204,6 +208,22 @@ func checkServedSuccess(t *testing.T, c httpAnswerCase) {
 	case "POST " + PathProposalSession:
 		_, _, challenge := app.do(t, r, http.MethodGet, PathProposalChallenge, nil)
 		status, header, body = app.do(t, r, http.MethodPost, PathProposalSession, app.prove(t, "site-a", "edge-01", challenge["challenge"].(string)))
+	case "GET " + PathProposals:
+		_, _, challenge := app.do(t, r, http.MethodGet, PathProposalChallenge, nil)
+		_, _, session := app.do(t, r, http.MethodPost, PathProposalSession, app.prove(t, "site-a", "edge-01", challenge["challenge"].(string)))
+		req, _ := http.NewRequest(http.MethodGet, "https://"+r.addr+PathProposals, nil)
+		req.Header.Set("Authorization", "Bearer "+session["session_id"].(string))
+		resp, err := app.client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		raw, _ := io.ReadAll(resp.Body)
+		if !sameJSON(t, raw, c.Body) {
+			t.Fatalf("answered %s, want %s", raw, c.Body)
+		}
+		status, header = resp.StatusCode, resp.Header
+		_ = json.Unmarshal(raw, &body)
 	default:
 		t.Fatalf("a success for %s, which this version does not serve, is not pinned", c.Endpoint)
 	}

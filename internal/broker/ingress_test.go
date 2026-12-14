@@ -23,14 +23,16 @@ import (
 // ingressTopics are a concrete topic for each family the gateway receives, on
 // a device whose name must never reach a refusal record.
 var ingressTopics = map[string]string{
-	contracts.FamilyRuntimeHeartbeat:     "ori/dev-secret-7/runtime/heartbeat",
-	contracts.FamilyReasoningRequest:     "ori/dev-secret-7/reasoning/request",
-	contracts.FamilyEnrichmentRequest:    "ori/dev-secret-7/tier_c/enrichment/request",
-	contracts.FamilyExportResponse:       "ori/dev-secret-7/export/response/req-1",
-	contracts.FamilyEvidenceOutbound:     "ori/dev-secret-7/evidence/outbound",
-	contracts.FamilyEvidenceInboundAck:   "ori/dev-secret-7/evidence/inbound/ack",
-	contracts.FamilyRuntimePosture:       "ori/dev-secret-7/runtime/posture",
-	contracts.FamilyRuntimeAlertDelivery: "ori/dev-secret-7/runtime/alert-delivery",
+	contracts.FamilyRuntimeHeartbeat:      "ori/dev-secret-7/runtime/heartbeat",
+	contracts.FamilyReasoningRequest:      "ori/dev-secret-7/reasoning/request",
+	contracts.FamilyEnrichmentRequest:     "ori/dev-secret-7/tier_c/enrichment/request",
+	contracts.FamilyExportResponse:        "ori/dev-secret-7/export/response/req-1",
+	contracts.FamilyEvidenceOutbound:      "ori/dev-secret-7/evidence/outbound",
+	contracts.FamilyEvidenceInboundAck:    "ori/dev-secret-7/evidence/inbound/ack",
+	contracts.FamilyRuntimePosture:        "ori/dev-secret-7/runtime/posture",
+	contracts.FamilyRuntimeAlertDelivery:  "ori/dev-secret-7/runtime/alert-delivery",
+	contracts.FamilyLanProposal:           "ori/dev-secret-7/lan/proposal",
+	contracts.FamilyLanDisclosureResponse: "ori/dev-secret-7/lan/disclosure/response/req-1",
 }
 
 type ingressMessage struct {

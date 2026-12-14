@@ -225,9 +225,11 @@ before it leaves custody.
 28. `GW-28` The LAN application surface holds no authority and bounds itself
 first. With `lan_app.enabled`, `internal/lanapp` serves lan-app-api/v2 under
 the supervisor and the stop decision; disabled, it reads no file and opens no
-socket. Challenges and sessions live in memory only, a session is a transport
-credential, and every bound is a release constant applied before the work it
-protects.
+socket. Challenges, sessions and proposal projections live in memory only, a
+session is a transport credential, a proposal is listed only on the runtime's
+fresh disclosure decision for the presented key (never cached, and never with
+`gateway.auth` off), and every bound is a release constant applied before the
+work it protects.
 
 ## Verification
 

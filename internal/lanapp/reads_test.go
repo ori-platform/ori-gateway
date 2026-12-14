@@ -533,3 +533,23 @@ func TestStopMidTraversalIsABare503(t *testing.T) {
 		t.Fatalf("the stop waited %v for the traversal", elapsed)
 	}
 }
+
+// TestStopDuringTheSiteHealthReadIsABare503 holds that a stop decided while
+// the site health is read answers a bare 503, never the health.
+func TestStopDuringTheSiteHealthReadIsABare503(t *testing.T) {
+	var decide func()
+	r := startServer(t, Options{
+		DeviceIDs: []string{"edge-01"},
+		SiteHealth: func() ([]site.DeviceHealth, bool) {
+			decide()
+			return nil, true
+		},
+	})
+	decide = r.decide
+	f := &readFixture{r: r, healthy: true}
+	f.app = newApp(t, r, nil)
+	status, _, body := f.get(t, PathSiteHealth, f.session(t, SessionProduct))
+	if status != http.StatusServiceUnavailable || len(body) != 0 {
+		t.Fatalf("status %d body %s, want a bare 503", status, body)
+	}
+}
