@@ -131,6 +131,18 @@ func TestLoadIdentityRefusals(t *testing.T) {
 			raw, _ := os.ReadFile(f.cert)
 			os.WriteFile(f.cert, append([]byte("-----BEGIN CERTIFICATE-----\n!!!!\n-----END CERTIFICATE-----\n"), raw...), 0o644)
 		}},
+		{"attributes in the key", func(t *testing.T, f identityFiles, _ *config.LanAppConfig) {
+			// RFC 8410 section 10.3's attribute after the seed.
+			rewriteKeyDER(t, f, func(der []byte) []byte {
+				attributes := tlv(0xa0, tlv(0x30, []byte{0x06, 0x0a, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x09, 0x09, 0x14}, tlv(0x31, tlv(0x0c, []byte("Curdle Chairs")))))
+				return tlv(0x30, der[2:], attributes)
+			})
+		}},
+		{"an attribute with a malformed value in the key", func(t *testing.T, f identityFiles, _ *config.LanAppConfig) {
+			rewriteKeyDER(t, f, func(der []byte) []byte {
+				return tlv(0x30, der[2:], tlv(0xa0, tlv(0x30, []byte{0x06, 0x01, 0x2a}, tlv(0x31, []byte{0x01, 0x02, 0xff, 0xff}))))
+			})
+		}},
 		{"text before the certificate", func(t *testing.T, f identityFiles, _ *config.LanAppConfig) {
 			raw, _ := os.ReadFile(f.cert)
 			os.WriteFile(f.cert, append([]byte("a note\n"), raw...), 0o644)
@@ -252,11 +264,11 @@ func TestPKCS8Encodings(t *testing.T) {
 		admit bool
 	}{
 		{"version 0", oneAsymmetricKey(0, algorithm, privateKey, nil, nil, nil), true},
-		{"version 0 with attributes", oneAsymmetricKey(0, algorithm, privateKey, attributes, nil, nil), true},
-		{"version 0 with empty attributes", oneAsymmetricKey(0, algorithm, privateKey, tlv(0xa0), nil, nil), true},
+		{"version 0 with attributes", oneAsymmetricKey(0, algorithm, privateKey, attributes, nil, nil), false},
+		{"version 0 with empty attributes", oneAsymmetricKey(0, algorithm, privateKey, tlv(0xa0), nil, nil), false},
 		{"version 1 with the public key", oneAsymmetricKey(1, algorithm, privateKey, nil, publicKey, nil), true},
-		{"version 1 with attributes and the public key", oneAsymmetricKey(1, algorithm, privateKey, attributes, publicKey, nil), true},
-		{"version 1 without the public key", oneAsymmetricKey(1, algorithm, privateKey, attributes, nil, nil), false},
+		{"version 1 with attributes and the public key", oneAsymmetricKey(1, algorithm, privateKey, attributes, publicKey, nil), false},
+		{"version 1 without the public key", oneAsymmetricKey(1, algorithm, privateKey, nil, nil, nil), false},
 		{"version 0 with the public key", oneAsymmetricKey(0, algorithm, privateKey, nil, publicKey, nil), false},
 		{"version 2", oneAsymmetricKey(2, algorithm, privateKey, nil, publicKey, nil), false},
 		{"another public key", oneAsymmetricKey(1, algorithm, privateKey, nil, tlv(0x81, []byte{0x00}, otherPublic), nil), false},
@@ -273,6 +285,8 @@ func TestPKCS8Encodings(t *testing.T) {
 		{"bytes after the seed", oneAsymmetricKey(0, algorithm, tlv(0x04, tlv(0x04, seed), []byte{0x00}), nil, nil, nil), false},
 		{"an attribute with a trailing element", oneAsymmetricKey(0, algorithm, privateKey, tlv(0xa0, tlv(0x30, attribute[2:], []byte{0x05, 0x00})), nil, nil), false},
 		{"an attribute without a value set", oneAsymmetricKey(0, algorithm, privateKey, tlv(0xa0, tlv(0x30, []byte{0x06, 0x01, 0x2a})), nil, nil), false},
+		{"an attribute with a malformed primitive value", oneAsymmetricKey(0, algorithm, privateKey, tlv(0xa0, tlv(0x30, []byte{0x06, 0x01, 0x2a}, tlv(0x31, []byte{0x01, 0x02, 0xff, 0xff}))), nil, nil), false},
+		{"an attribute with a malformed nested value", oneAsymmetricKey(0, algorithm, privateKey, tlv(0xa0, tlv(0x30, []byte{0x06, 0x01, 0x2a}, tlv(0x31, tlv(0x30, []byte{0x02, 0x00})))), nil, nil), false},
 		{"an attribute that is not a sequence", oneAsymmetricKey(0, algorithm, privateKey, tlv(0xa0, []byte{0x05, 0x00}), nil, nil), false},
 		{"bytes after the structure", append(oneAsymmetricKey(0, algorithm, privateKey, nil, nil, nil), 0x00), false},
 		{"a non-minimal length", append([]byte{0x30, 0x81, 0x2e}, oneAsymmetricKey(0, algorithm, privateKey, nil, nil, nil)[2:]...), false},

@@ -179,17 +179,18 @@ var errPrivateKey = fmt.Errorf("%w: private_key_file must hold exactly one unenc
 // oidEd25519 is id-Ed25519 (RFC 8410).
 var oidEd25519 = asn1.ObjectIdentifier{1, 3, 101, 112}
 
-// parseOneAsymmetricKey reads an Ed25519 PKCS#8 key (RFC 5958
-// OneAsymmetricKey, RFC 8410 section 7) and admits it only when every byte
-// is consumed:
+// parseOneAsymmetricKey reads an Ed25519 PKCS#8 key in one of the two forms
+// gateway-config/v3 admits (RFC 8410 section 7 OneAsymmetricKey, DER) and
+// admits it only when every byte is consumed:
 //
 //	SEQUENCE {
 //	  INTEGER version            -- 0, or 1 exactly when publicKey is present
 //	  SEQUENCE { OID id-Ed25519 } -- parameters absent
 //	  OCTET STRING { OCTET STRING (32-byte seed) }
-//	  [0] attributes OPTIONAL     -- SET OF SEQUENCE { OID, SET OF ANY }
-//	  [1] publicKey OPTIONAL      -- BIT STRING, the seed's public key
+//	  [1] publicKey OPTIONAL      -- BIT STRING, the seed's own public key
 //	}
+//
+// Attributes ([0]) are refused, as is anything else.
 //
 // encoding/asn1's struct decoding, which x509.ParsePKCS8PrivateKey uses,
 // ignores bytes after a structure and extra elements inside one, so each
@@ -228,17 +229,6 @@ func parseOneAsymmetricKey(der []byte) (ed25519.PrivateKey, bool) {
 		if body, err = asn1.Unmarshal(body, &next); err != nil {
 			return nil, false
 		}
-		if next.Class == asn1.ClassContextSpecific && next.Tag == 0 && next.IsCompound {
-			if !wellFormedAttributes(next.Bytes) {
-				return nil, false
-			}
-			next = asn1.RawValue{}
-			if len(body) != 0 {
-				if body, err = asn1.Unmarshal(body, &next); err != nil {
-					return nil, false
-				}
-			}
-		}
 	}
 	hasPublicKey := next.FullBytes != nil
 	if hasPublicKey {
@@ -252,35 +242,6 @@ func parseOneAsymmetricKey(der []byte) (ed25519.PrivateKey, bool) {
 		return nil, false
 	}
 	return key, true
-}
-
-// wellFormedAttributes holds the contents of [0] attributes to SET OF
-// Attribute, each SEQUENCE { OID, SET OF ANY } and nothing more.
-func wellFormedAttributes(contents []byte) bool {
-	for len(contents) != 0 {
-		var attribute asn1.RawValue
-		var err error
-		if contents, err = asn1.Unmarshal(contents, &attribute); err != nil ||
-			attribute.Class != asn1.ClassUniversal || attribute.Tag != asn1.TagSequence || !attribute.IsCompound {
-			return false
-		}
-		var oid asn1.ObjectIdentifier
-		rest, err := asn1.Unmarshal(attribute.Bytes, &oid)
-		if err != nil {
-			return false
-		}
-		values, ok := onlyElement(rest)
-		if !ok || values.Class != asn1.ClassUniversal || values.Tag != asn1.TagSet || !values.IsCompound {
-			return false
-		}
-		for inner := values.Bytes; len(inner) != 0; {
-			var value asn1.RawValue
-			if inner, err = asn1.Unmarshal(inner, &value); err != nil {
-				return false
-			}
-		}
-	}
-	return true
 }
 
 // onlyElement reads one DER element that fills der.

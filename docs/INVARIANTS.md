@@ -1602,7 +1602,9 @@ lan-app-api/v2's surface in `internal/lanapp`, under the run's supervisor and
 its stop decision. Disabled, it reads none of the section's files, opens no
 socket and starts no goroutine. At start, a private key file that is a link or
 not a regular file, grants group or other access, or is another user's, a key
-that is not exactly one unencrypted PKCS#8 Ed25519 key, a certificate that is
+file that is not exactly one PEM `PRIVATE KEY` block holding one DER RFC 8410
+OneAsymmetricKey (version 0 with no attributes, or version 1 with the seed's
+own public key and no attributes) with nothing after it, a certificate that is
 not exactly one X.509 certificate of that key, or an anchor that is that key
 refuses the start before the broker is constructed, naming no path or key.
 This version serves `GET /lan/v1/proposal-challenge` and
@@ -1619,10 +1621,15 @@ applied before the work they protect: connections at accept, before any
 handshake (64 open, per source and in total), challenges per source, 256 live
 sessions, a per-session request rate, a 4096-byte session body, and held
 records (1024 sources, 4096 challenges). Every response carries
-`Cache-Control: no-store`, and a refusal carries exactly `v` and `refusal`.
-Verified by `TestLanAppLoadRules`, `TestLanAppAbsentOrDisabledIsNotValidated`,
+`Cache-Control: no-store`. Answers follow lan-app-api/v1 *Status and refusal
+body on the proposal path*: a refusal carries exactly `v` and `refusal` at its
+reason's status, under exactly `Content-Type: application/json` and
+`Cache-Control: no-store`; a rate or count bound is a bare 429, an unknown path
+404, an unknown method 405, and a stop or a fault of the gateway's own a bare
+503. Verified by `TestLanAppLoadRules`, `TestLanAppAbsentOrDisabledIsNotValidated`,
 `TestLanAppPostureRulesComeFirst`, `TestLanAppRefusalNamesNoValue`,
-`TestLoadIdentityRefusals`, `TestSessionCorpus`,
+`TestLoadIdentityRefusals`, `TestPKCS8Encodings`, `TestHTTPAnswerCorpus`,
+`TestSessionCorpus`,
 `TestSessionPresentationUsesUpTheChallenge`, `TestSessionShape`,
 `TestProposalSessionOverTLS`, `TestChallengeIsBoundToItsKey`,
 `TestProposalSessionRefusalsOverTLS`, `TestUnknownPathsAndMethods`,
