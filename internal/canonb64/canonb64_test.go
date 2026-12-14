@@ -193,7 +193,6 @@ func ownedSources(root, skip string) (map[string]bool, error) {
 	if err := noReplace(filepath.Join(root, "go.mod")); err != nil {
 		return nil, err
 	}
-	vendor := filepath.Join(root, "vendor")
 	files := map[string]bool{}
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -202,11 +201,15 @@ func ownedSources(root, skip string) (map[string]bool, error) {
 		if d.Type()&fs.ModeSymlink != 0 {
 			return fmt.Errorf("symlink in the module tree: %s", path)
 		}
-		if d.Name() == "go.work" {
+		// Go finds go.work and vendor through the filesystem, which may fold
+		// case, so both names are matched without regard to it.
+		if strings.EqualFold(d.Name(), "go.work") {
 			return fmt.Errorf("go.work in the module tree: %s", path)
 		}
 		if !d.IsDir() {
-			if strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, "_test.go") {
+			// Only the skipped package's own files are left out, never a
+			// directory below it.
+			if strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, "_test.go") && filepath.Dir(path) != skip {
 				files[path] = true
 			}
 			return nil
@@ -214,12 +217,12 @@ func ownedSources(root, skip string) (map[string]bool, error) {
 		if path == root {
 			return nil
 		}
-		if path == skip || path == filepath.Join(root, ".git") {
+		if path == filepath.Join(root, ".git") {
 			return filepath.SkipDir
 		}
 		// Go ends a module only at a go.mod regular file, and never inside the
 		// main module's vendor directory, whose packages it compiles.
-		if path == vendor || strings.HasPrefix(path, vendor+string(filepath.Separator)) {
+		if rel, _ := filepath.Rel(root, path); strings.EqualFold(strings.Split(rel, string(filepath.Separator))[0], "vendor") {
 			return nil
 		}
 		fi, err := os.Lstat(filepath.Join(path, "go.mod"))
@@ -271,6 +274,7 @@ func TestTheInventoryReadsTheWholeTree(t *testing.T) {
 		"m.go", "internal/plain/h.go", "internal/testdata/fixture/h.go", "internal/.hidden/h.go",
 		"vendor/example.com/v/h.go", "m_windows.go", "m_amd64.go", "m_arm64.go", "m_linux_riscv64.go", "ignored.go",
 		"vendor/example.com/withmod/h.go", "internal/gomoddir/h.go",
+		"internal/self/sub/h.go",
 	}
 	for _, rel := range want {
 		write(t, root, rel, "//go:build ignore\n\npackage p\n")
@@ -279,11 +283,14 @@ func TestTheInventoryReadsTheWholeTree(t *testing.T) {
 	write(t, root, "vendor/example.com/withmod/go.mod", "module example.com/withmod\n")
 	// A go.mod that is a directory, not a regular file, ends no module.
 	write(t, root, "internal/gomoddir/go.mod/keep.txt", "")
+	// The skipped package's own files are left out, never a directory below
+	// it.
+	write(t, root, "internal/self/s.go", "package self\n")
 	write(t, root, "internal/plain/h_test.go", "package plain\n")
 	write(t, root, "tools/go.mod", "module example.com/tools\n")
 	write(t, root, "tools/t.go", "package tools\n")
 	write(t, root, ".git/hooks/h.go", "package hooks\n")
-	files, err := ownedSources(root, "")
+	files, err := ownedSources(root, filepath.Join(root, "internal/self"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -294,6 +301,16 @@ func TestTheInventoryReadsTheWholeTree(t *testing.T) {
 	}
 	if len(files) != len(want) {
 		t.Errorf("inventory holds %d files, want %d: %v", len(files), len(want), files)
+	}
+
+	// A vendor directory in another case is the vendor directory on a
+	// case-folding filesystem: its vendored module is read, in a tree of its
+	// own, so no lower-case vendor directory takes its place.
+	folded := module(t)
+	write(t, folded, "Vendor/example.com/folded/go.mod", "module example.com/folded\n")
+	write(t, folded, "Vendor/example.com/folded/h.go", "package folded\n")
+	if files, err := ownedSources(folded, ""); err != nil || !files[filepath.Join(folded, "Vendor/example.com/folded/h.go")] {
+		t.Errorf("Vendor/example.com/folded/h.go is not in the inventory: %v %v", files, err)
 	}
 
 	refused := map[string]func(t *testing.T, root string){
@@ -336,6 +353,7 @@ func TestTheInventoryReadsTheWholeTree(t *testing.T) {
 			t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
 		},
 		"a go.work":        func(t *testing.T, root string) { write(t, root, "go.work", "go 1.21\n\nuse .\n") },
+		"a GO.WORK":        func(t *testing.T, root string) { write(t, root, "GO.WORK", "go 1.21\n\nuse .\n") },
 		"a nested go.work": func(t *testing.T, root string) { write(t, root, "internal/x/go.work", "go 1.21\n\nuse .\n") },
 		"a replace with no space": func(t *testing.T, root string) {
 			write(t, root, "go.mod", "module example.com/m\n\nreplace(\n\texample.com/x v1.0.0 => example.com/y v1.0.0\n)\n")
