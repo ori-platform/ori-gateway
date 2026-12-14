@@ -86,8 +86,7 @@ func UnsignedReply(body, spkiDER []byte) ([]byte, error) {
 	if len(raw) < 2 || raw[0] != '{' || raw[len(raw)-1] != '}' || len(spkiDER) == 0 {
 		return nil, ErrReplyMalformed
 	}
-	unsigned := make([]byte, 0, len(raw)+128)
-	unsigned = append(unsigned, raw[:len(raw)-1]...)
+	unsigned := append([]byte(nil), raw[:len(raw)-1]...)
 	if len(raw) > 2 {
 		unsigned = append(unsigned, ',')
 	}
@@ -117,8 +116,7 @@ func withAuth(unsigned []byte, auth contracts.HeartbeatAuth) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := make([]byte, 0, len(unsigned)+len(member)+10)
-	out = append(out, unsigned[:len(unsigned)-1]...)
+	out := append([]byte(nil), unsigned[:len(unsigned)-1]...)
 	out = append(out, `,"auth":`...)
 	out = append(out, member...)
 	return append(out, '}'), nil
