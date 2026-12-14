@@ -281,6 +281,10 @@ func (c *MQTTClient) Health(ctx context.Context, req HealthRequest) (HealthSnaps
 	}
 	snapshot := mapHealthSnapshot(items[0], normalized.DeviceID, reading.severity)
 	snapshot.Projection = remoteProjection(items[0], normalized.DeviceID)
+	if snapshot.Projection == nil && items[0]["projection"] == healthProjectionMarker {
+		c.warn("runtime health projection not held; the LAN surface reads the device unknown",
+			"device_id", normalized.DeviceID, "fault", "projection_members")
+	}
 	return snapshot, nil
 }
 
