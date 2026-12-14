@@ -51,12 +51,16 @@ constraints allow: tags or `_GOOS`/`_GOARCH` file names).
 The gateway also keeps Tier D evaluation and actuation APIs out of this
 repository.
 
-The tests foreclose a gateway publish on a firmware command or actuation
-topic. The source guards read string literals and do not trace values, so a
-topic assembled from pieces none of which starts with `ori` (for example
-`"or" + "i/"`), or from a constant of `internal/contracts`, is not seen; nor
-is a `%s` argument holding more than one segment. They do not show that Tier D
-is independent of gateway availability; the runtime owns that proof.
+The tests check the gateway's topic table, builders and whole topic literals
+against the firmware command and actuation topics; they do not prove that the
+gateway cannot publish there. The source guards read whole string literals and
+do not trace values: inside `internal/contracts` a topic assembled at run time
+is not seen, whether from a prefix literal (`"ori/"` with `path.Join`, `+=`,
+`fmt.Sprint` or a local variable), from one of its constants, from a `%s`
+inside a segment or spanning segments, or from pieces none of which starts
+with `ori` (for example `"or" + "i/"`). Topic assembly in `internal/contracts`
+is left to review. They do not show that Tier D is independent of gateway
+availability; the runtime owns that proof.
 
 ## GW-6: Heartbeat must be reliable
 

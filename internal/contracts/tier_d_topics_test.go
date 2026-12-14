@@ -20,10 +20,11 @@ import (
 // subscribes to may reach a firmware node's inbound command or actuation
 // topic. These tests foreclose that by topic shape. They do not show that
 // Tier D is independent of gateway availability; the runtime owns that proof.
-const tierDLimit = "this forecloses a gateway publish on a firmware command or actuation topic; " +
+const tierDLimit = "this checks the gateway's topic literals against the firmware command and actuation topics; " +
 	"it does not show that Tier D is independent of gateway availability (the runtime owns that proof); " +
-	"the source guards read string literals and do not trace values, so a topic assembled from pieces " +
-	"none of which starts with \"ori\", or from a contracts constant, is not seen"
+	"the source guards read whole string literals and do not trace values, so a topic assembled at run time " +
+	"(from a prefix literal, a contracts constant, a %s inside a segment or spanning segments, or pieces none " +
+	"of which starts with \"ori\") is not seen"
 
 // firmwareInboundPatterns are the topics a firmware node receives on, from
 // firmware-commands/v1 (MQTT Transport Binding: cmd, provision),
