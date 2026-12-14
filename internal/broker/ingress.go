@@ -78,6 +78,14 @@ var IngressRates = map[string]IngressRate{
 	// exactly: a bucket of 10 records gaining one a second, with a byte
 	// budget of 10 maxima gaining one maximum a second.
 	contracts.FamilyRuntimeAlertDelivery: {PerSecond: 1, Burst: 10, BytesPerSecond: 4096, BurstBytes: 10 * 4096},
+	// A runtime projects a proposal when it opens and when it closes; Tier
+	// C proposals are operator-paced. A dropped projection is not retried,
+	// and the proposal it named expires.
+	contracts.FamilyLanProposal: {PerSecond: 2, Burst: 20, BytesPerSecond: 32 << 10, BurstBytes: 20 * 16384},
+	// Disclosure responses answer the gateway's own requests, at most
+	// lanrelay.MaxDisclosuresInFlight at once; a dropped one ends its
+	// request at its 2-second bound, disclosing nothing.
+	contracts.FamilyLanDisclosureResponse: {PerSecond: 4, Burst: 8, BytesPerSecond: 64 << 10, BurstBytes: 8 * 16384},
 }
 
 // CheckSubscription reports whether topic may be subscribed: it must belong to

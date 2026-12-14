@@ -21,6 +21,12 @@ import (
 // malformed one), then a live product session under the same key and its
 // request bound. It writes the refusal and returns false when one applies.
 func (s *Server) readGate(w http.ResponseWriter, r *http.Request, judge func(rawQuery string, hasQuery bool) bool) bool {
+	return s.sessionGate(w, r, judge, false)
+}
+
+// sessionGate is readGate, admitting a proposal session too when
+// proposalSession is true: either session kind may request proposals.
+func (s *Server) sessionGate(w http.ResponseWriter, r *http.Request, judge func(rawQuery string, hasQuery bool) bool, proposalSession bool) bool {
 	if r.Method != http.MethodGet {
 		s.refuseMethod(w, http.MethodGet)
 		return false
@@ -45,7 +51,7 @@ func (s *Server) readGate(w http.ResponseWriter, r *http.Request, judge func(raw
 	case reason != "":
 		s.refuse(w, reason)
 		return false
-	case kind != SessionProduct:
+	case kind != SessionProduct && !(proposalSession && kind == SessionProposal):
 		// Only a product session may read; a proposal session is no
 		// product session.
 		s.refuse(w, ReasonUnauthenticated)
@@ -84,6 +90,11 @@ func (s *Server) siteHealth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	entries, ok := s.opts.SiteHealth()
+	if r.Context().Err() != nil {
+		// The run decided to stop during the read: a bare 503.
+		s.refuseUnavailable(w)
+		return
+	}
 	if !ok {
 		s.refuseUnavailable(w)
 		return

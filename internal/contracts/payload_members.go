@@ -142,11 +142,28 @@ var definedMembers = map[string][]string{
 		"encryption", "format", "key_id", "nonce", "outcome", "reason",
 		"record_digest", "scheme", "signature", "signed_at_ms",
 	},
+	// The four LAN families share one section, so one set.
+	FamilyLanProposal:           lanRelayMembers,
+	FamilyLanDisclosureRequest:  lanRelayMembers,
+	FamilyLanDisclosureResponse: lanRelayMembers,
 	FamilyEvidenceInboundAck: {
 		"acknowledged_at_ms", "artifact_digest", "artifact_type", "auth",
 		"ciphertext", "device_id", "encrypted", "encryption", "format", "key_id",
 		"nonce", "outcome", "reason", "scheme", "signature", "signed_at_ms",
 	},
+}
+
+// lanRelayMembers are the defined members of gateway-api/v2 LAN Tier C Reply
+// Relay, which gives every LAN family's members, with the Envelope Members
+// keys.
+var lanRelayMembers = []string{
+	"allowed_proposal_ids", "app_signatures", "app_spki_b64",
+	"app_spki_sha256", "auth", "authority_snapshot_digest", "ciphertext",
+	"client_nonce", "created_at_ms", "device_id", "encrypted", "encryption",
+	"expires_at_ms", "format", "identity_epoch", "key_id", "message_type",
+	"nonce", "operation", "proposal_id", "proposal_ids", "reply",
+	"request_id", "scheme", "signature", "signed_at_ms", "site_id",
+	"summary", "v",
 }
 
 // itemMembers are the further defined members that hold only for the objects

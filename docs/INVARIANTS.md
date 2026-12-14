@@ -1633,8 +1633,8 @@ own public key and no attributes) with nothing after it, a certificate that is
 not exactly one X.509 certificate of that key, or an anchor that is that key
 refuses the start before the broker is constructed, naming no path or key.
 This version serves `GET /lan/v1/proposal-challenge`,
-`POST /lan/v1/proposal-session`, `GET /lan/v1/site/health` and
-`GET /lan/v1/readings`, matched as the request target sends them,
+`POST /lan/v1/proposal-session`, `GET /lan/v1/site/health`,
+`GET /lan/v1/readings` and `GET /lan/v1/proposals`, matched as the request target sends them,
 with nothing cleaned or redirected; every other target is a bare 404. A challenge is
 16 random bytes bound to the presenting client key, accepted at most once,
 within 30 s of issue on the monotonic clock, and never after a restart: no
@@ -1643,7 +1643,7 @@ contract's order (shape, key proof, binding, live, unused), and a presentation
 uses up the challenge it names when that challenge was issued to its key,
 whatever the outcome. A session is a transport credential only, stored under
 the SHA-256 of its 256-bit identifier with its kind, site, client key and a
-30-minute monotonic deadline. A stop cancels a read in flight, which is answered a bare 503. A read is judged in order: the method, a
+30-minute monotonic deadline. A stop cancels a read in flight, which is answered a bare 503, a stop decided while a read's source is read included. A read is judged in order: the method, a
 client certificate, the query's syntax (`malformed`), then a live product
 session under the same key presented as `Authorization: Bearer` (a proposal
 session reads `unauthenticated`) and its request rate, then, for readings,
@@ -1660,12 +1660,38 @@ that only failed a write leaves it answered. Readings
 traverse the named device's `sensor_history` export for the query's exact
 window, sending `since_ms` and `until_ms` as given, and answer every row
 unchanged in page order, or `runtime_readings_unavailable` for a failed
-traversal or one over 3003 rows; no partial answer is given. The surface's bounds are fixed in the release and
+traversal or one over 3003 rows; no partial answer is given. Proposals
+(gateway-api/v2 LAN Tier C Reply Relay, in `internal/lanrelay`) need the
+runtime-gateway secret on every envelope: with `gateway.auth` off no LAN topic
+is subscribed and the read is `runtime_disclosure_unavailable`, never an empty
+list. With it on, `lan_app.device_id`'s `lan/proposal` and
+`lan/disclosure/response/+` are subscribed at QoS 1. A projection is verified
+under its `proposal_id` before any authority-bearing member is read, and held
+in memory only while its site, device, `v`, operation, times, 256-byte summary
+and digest hold and its `expires_at_ms` is ahead of the wall clock; a `close`
+removes it. A proposals read takes no query and either session kind, and
+releases nothing, not even a count, before the runtime's decision: no open
+projection answers an empty list with no runtime request; more than 100 is
+`runtime_disclosure_unavailable`; otherwise one disclosure request, signed from
+the shared signing clock under a fresh `request_id` and naming the presented
+key's SPKI digest and the sorted candidates, waits at most 2 s on the monotonic
+clock from its publish. Only a verified response matching every echoed member,
+its allowed IDs a sorted unique subset with an epoch exactly when one is
+allowed, ends the wait, and its handover ends the request's pending state, so
+no later response for it is handed over or records a replay key; any other is
+dropped, records no replay key, and leaves the request waiting. The answer lists the allowed candidates still open once
+the runtime has answered, each with the runtime's epoch; no answer within the
+bound, or a failed publish, is `runtime_disclosure_unavailable`, and a request
+the gateway cannot sign is a bare 503. No decision is cached. The surface's bounds are fixed in the release and
 applied before the work they protect: connections at accept, before any
 handshake (64 open, per source and in total), challenges per source, 256 live
 sessions, a per-session request rate, a 4096-byte session body, four
 readings traversals at once (429 before any export is asked), each within 12
-s, and held records (1024 sources, 4096 challenges). Every response carries
+s, four disclosure exchanges at once and a disclosure request bucket of 10
+gaining 2 a second (each beyond them a bare 429, not queued and not
+published), and held records (1024 sources, 4096 challenges, 1024 projections,
+an upsert naming a new proposal beyond them dropped and counted as a volume
+drop). Every response carries
 `Cache-Control: no-store`. Answers follow lan-app-api/v1 *Status and refusal
 body*: a refusal carries exactly `v` and `refusal` at its
 reason's status, under exactly `Content-Type: application/json` and
@@ -1699,5 +1725,21 @@ never replaces the final answer. Verified by `TestLanAppLoadRules`, `TestLanAppA
 `TestLanSiteHealthIsUnavailableWithTheRetainedStore` and
 `TestLanAppAloneFetchesHealthOnHeartbeat`, `TestStopMidTraversalIsABare503`,
 `TestAFailedHealthFetchForgetsTheProjection`,
-`TestLanSiteHealthIsAnsweredWhileTheStoreIsOnlyUnwritten` and
-`TestEveryProjectionCaseIsHeld`.
+`TestLanSiteHealthIsAnsweredWhileTheStoreIsOnlyUnwritten`,
+`TestEveryProjectionCaseIsHeld`, `TestProposalResponseCorpus`,
+`TestProposalsGateOrder`, `TestProposalsWithoutARelayDiscloseNothing`,
+`TestStopDuringDisclosureIsABare503`,
+`TestStopDuringACandidateReadIsABare503`,
+`TestStopDuringTheSiteHealthReadIsABare503`,
+`TestProjectionsAreHeldOnlyWhenVerifiedAndCurrent`,
+`TestHeldProjectionsAreBounded`, `TestDisclosureCorpus`,
+`TestDisclosureRequestIsTheContractsShape`,
+`TestDisclosureRefusesWhatItCannotAsk`, `TestDisclosureRateBound`,
+`TestDisclosureResponseMustMatchEveryEchoedField`,
+`TestALateOrUnrequestedResponseAddsNothing`,
+`TestDisclosureEndsWithItsCaller`, `TestAMismatchedResponseRecordsNoReplayKey`,
+`TestAResponseAfterTheBoundIsRefused`,
+`TestSettleTakesADecisionHandedOverBeforeIt`,
+`TestASecondResponseAfterTheDecisionIsTakenAddsNothing`,
+`TestAnUnusableSigningClockIsAFault`, `TestLanProposalsEndToEnd` and
+`TestLanProposalsWithoutAuthSubscribeNothing`.

@@ -11,4 +11,6 @@ const (
 	// QoSAlertDelivery is gateway-api/v2's QoS for an alert-delivery record
 	// and its acknowledgement.
 	QoSAlertDelivery = 1
+	// QoSLan is gateway-api/v2's QoS for every LAN Tier C Reply Relay topic.
+	QoSLan = 1
 )

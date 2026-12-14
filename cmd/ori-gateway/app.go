@@ -37,6 +37,7 @@ import (
 	"github.com/ori-platform/ori-gateway/internal/gatewaystate"
 	"github.com/ori-platform/ori-gateway/internal/heartbeat"
 	"github.com/ori-platform/ori-gateway/internal/lanapp"
+	"github.com/ori-platform/ori-gateway/internal/lanrelay"
 	"github.com/ori-platform/ori-gateway/internal/mqttauth"
 	"github.com/ori-platform/ori-gateway/internal/operatorsocket"
 	"github.com/ori-platform/ori-gateway/internal/posture"
@@ -633,10 +634,32 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 	// The runtime export client is built below; the surface's readings reach
 	// it through this variable once its run has started.
 	var runtimeExportClient runtimeclient.Client
+	// The LAN relay (gateway-api/v2 LAN Tier C Reply Relay) needs the
+	// runtime-gateway secret on every envelope: with gateway.auth off there is
+	// none, no LAN topic is subscribed, and the proposals read discloses
+	// nothing. Its publisher is the broker client, bound once it is built.
+	var lanRelay *lanrelay.Relay
+	var lanRelayPublish lanrelay.PublishFunc
 	if cfg.LanApp.Enabled {
 		identity, err := lanapp.LoadIdentity(cfg.LanApp)
 		if err != nil {
 			return fmt.Errorf("lan application surface: %w", err)
+		}
+		var proposals lanapp.ProposalSource
+		if gatewaySecrets.Enabled {
+			lanRelay, err = lanrelay.New(lanrelay.Options{
+				SiteID: cfg.LanApp.SiteID, DeviceID: cfg.LanApp.DeviceID,
+				Secret: gatewaySecrets.CurrentSecret, PreviousSecret: gatewaySecrets.PreviousSecret,
+				Clock: signingClock, QoS: broker.QoSLan, Now: deps.now, Logger: deps.logger,
+				Publish: func(ctx context.Context, topic string, qos byte, retained bool, payload []byte) error {
+					return lanRelayPublish(ctx, topic, qos, retained, payload)
+				},
+				Dropped: func(length int) { ingress.Drop(contracts.FamilyLanProposal, length) },
+			})
+			if err != nil {
+				return fmt.Errorf("lan relay: %w", err)
+			}
+			proposals = lanRelay
 		}
 		lanApp, err = lanapp.New(lanapp.Options{
 			ListenAddr: cfg.LanApp.ListenAddr,
@@ -650,6 +673,7 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 			Readings: func(ctx context.Context, req runtimeclient.SensorHistoryWindow, visit runtimeclient.PageVisitor) error {
 				return runtimeExportClient.SensorHistoryPages(ctx, req, visit)
 			},
+			Proposals: proposals,
 		})
 		if err != nil {
 			return fmt.Errorf("lan application surface: %w", err)
@@ -672,6 +696,7 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 		return fmt.Errorf("construct broker: %w", err)
 	}
 	client := callbacks.wrap(rawClient)
+	lanRelayPublish = client.Publish
 	if err := client.Connect(ctx); err != nil {
 		return fmt.Errorf("connect broker: %w", err)
 	}
@@ -1187,6 +1212,28 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 				shutdownRunners()
 				return stopCause(fmt.Errorf("subscribe runtime alert-delivery records: %w", err))
 			}
+		}
+	}
+
+	// The LAN relay's two runtime families, for the lan_app device alone.
+	if lanRelay != nil {
+		proposalTopic, err := contracts.LanProposalTopic(cfg.LanApp.DeviceID)
+		if err != nil {
+			shutdownRunners()
+			return fmt.Errorf("lan proposal topic: %w", err)
+		}
+		if err := client.Subscribe(runCtx, proposalTopic, broker.QoSLan, lanRelay.HandleProposal); err != nil {
+			shutdownRunners()
+			return stopCause(fmt.Errorf("subscribe lan proposal projections: %w", err))
+		}
+		responseFilter, err := contracts.LanDisclosureResponseTopicFilter(cfg.LanApp.DeviceID)
+		if err != nil {
+			shutdownRunners()
+			return fmt.Errorf("lan disclosure response topic: %w", err)
+		}
+		if err := client.Subscribe(runCtx, responseFilter, broker.QoSLan, lanRelay.HandleDisclosureResponse); err != nil {
+			shutdownRunners()
+			return stopCause(fmt.Errorf("subscribe lan disclosure responses: %w", err))
 		}
 	}
 

@@ -133,7 +133,7 @@ func Sign(value any, messageType string, deviceID string, requestID string, sign
 
 // VerifyJSON verifies a signed JSON payload and returns the unsigned payload map.
 func (v *Verifier) VerifyJSON(payload []byte, messageType string, expectedDeviceID string, expectedRequestID string) (map[string]any, error) {
-	return v.verifyJSON(payload, messageType, expectedDeviceID, expectedRequestID, nil)
+	return v.verifyJSON(payload, messageType, expectedDeviceID, "request_id", expectedRequestID, nil)
 }
 
 // VerifyJSONThenDecide verifies a signed JSON payload, then calls decide with
@@ -147,11 +147,27 @@ func (v *Verifier) VerifyJSONThenDecide(payload []byte, messageType string, expe
 	if decide == nil {
 		return fmt.Errorf("mqtt auth decide must not be nil")
 	}
-	_, err := v.verifyJSON(payload, messageType, expectedDeviceID, expectedRequestID, decide)
+	_, err := v.verifyJSON(payload, messageType, expectedDeviceID, "request_id", expectedRequestID, decide)
 	return err
 }
 
-func (v *Verifier) verifyJSON(payload []byte, messageType string, expectedDeviceID string, expectedRequestID string, decide func(map[string]any) (bool, error)) (map[string]any, error) {
+// VerifyJSONCorrelatedThenDecide is VerifyJSONThenDecide for a family whose
+// correlation value, the request_id of its signing input and replay key, is
+// carried in correlationMember rather than in request_id: gateway-api/v2's
+// lan_proposal carries it in proposal_id. The payload's correlationMember
+// must equal correlation.
+func (v *Verifier) VerifyJSONCorrelatedThenDecide(payload []byte, messageType string, expectedDeviceID string, correlationMember string, correlation string, decide func(unsigned map[string]any) (applied bool, err error)) error {
+	if decide == nil {
+		return fmt.Errorf("mqtt auth decide must not be nil")
+	}
+	if correlationMember == "" || correlation == "" {
+		return fmt.Errorf("mqtt auth correlation must not be empty")
+	}
+	_, err := v.verifyJSON(payload, messageType, expectedDeviceID, correlationMember, correlation, decide)
+	return err
+}
+
+func (v *Verifier) verifyJSON(payload []byte, messageType string, expectedDeviceID string, correlationMember string, expectedRequestID string, decide func(map[string]any) (bool, error)) (map[string]any, error) {
 	if v == nil {
 		return nil, fmt.Errorf("mqtt auth verifier is nil")
 	}
@@ -191,7 +207,7 @@ func (v *Verifier) verifyJSON(payload []byte, messageType string, expectedDevice
 	if !strings.HasPrefix(auth.Signature, signaturePrefix) {
 		return nil, fmt.Errorf("signature must use %s prefix", signaturePrefix)
 	}
-	if err := validateExpectedFields(envelope, expectedDeviceID, expectedRequestID); err != nil {
+	if err := validateExpectedFields(envelope, expectedDeviceID, correlationMember, expectedRequestID); err != nil {
 		return nil, err
 	}
 
@@ -254,7 +270,7 @@ func computeSignature(secret string, signingInput string) string {
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
-func validateExpectedFields(payload map[string]any, expectedDeviceID string, expectedRequestID string) error {
+func validateExpectedFields(payload map[string]any, expectedDeviceID string, correlationMember string, expectedRequestID string) error {
 	if expectedDeviceID != "" {
 		deviceID, ok := payload["device_id"].(string)
 		if !ok || deviceID != expectedDeviceID {
@@ -262,9 +278,9 @@ func validateExpectedFields(payload map[string]any, expectedDeviceID string, exp
 		}
 	}
 	if expectedRequestID != "" {
-		requestID, ok := payload["request_id"].(string)
+		requestID, ok := payload[correlationMember].(string)
 		if !ok || requestID != expectedRequestID {
-			return fmt.Errorf("request_id %q does not match expected request_id %q", requestID, expectedRequestID)
+			return fmt.Errorf("%s %q does not match expected %q", correlationMember, requestID, expectedRequestID)
 		}
 	}
 	return nil

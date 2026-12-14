@@ -59,6 +59,7 @@ type running struct {
 	server *Server
 	addr   string
 	stop   func()
+	decide func() // the stop decision alone, without joining the run
 	pin    string
 }
 
@@ -93,7 +94,7 @@ func startServer(t *testing.T, opts Options) running {
 		})
 	}
 	t.Cleanup(stop)
-	return running{server: s, addr: ln.Addr().String(), stop: stop, pin: opts.Identity.SPKISHA256}
+	return running{server: s, addr: ln.Addr().String(), stop: stop, decide: cancel, pin: opts.Identity.SPKISHA256}
 }
 
 // appClient is a LAN application: an Ed25519 key and its self-signed client
@@ -266,7 +267,8 @@ func TestUnknownPathsAndMethods(t *testing.T) {
 		{http.MethodPost, PathProposalChallenge, http.StatusMethodNotAllowed},
 		{http.MethodGet, PathProposalSession, http.StatusMethodNotAllowed},
 		{http.MethodGet, "/lan/v1/pair", http.StatusNotFound},
-		{http.MethodGet, "/lan/v1/proposals", http.StatusNotFound},
+		{http.MethodPost, PathProposals, http.StatusMethodNotAllowed},
+		{http.MethodGet, "/lan/v1/proposals/AB12CD34/replies", http.StatusNotFound},
 		{http.MethodGet, "/health", http.StatusNotFound},
 	} {
 		status, header, _ := app.do(t, r, tc.method, tc.path, nil)
