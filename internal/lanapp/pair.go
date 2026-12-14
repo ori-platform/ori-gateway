@@ -193,29 +193,28 @@ func (s *Server) redeem(grant lanpair.Grant, code string, nowMS int64, assertion
 	if s.revoked(grant.CustomerID, grant.IssuedAtMS) {
 		return pairOutcome{reason: ReasonRevoked}
 	}
-	// A grant is redeemed only when a session can follow, so the session
-	// bound does not burn it.
-	if s.sessions.live(s.now()) >= MaxSessions {
+	// A grant is redeemed only when a session can follow: the slot is
+	// reserved before the commit, so the session bound never burns it.
+	if !s.sessions.reserve(s.now()) {
 		return pairOutcome{bounded: true}
 	}
 	id, err := s.randomBytes(32)
 	if err != nil {
+		s.sessions.release()
 		return pairOutcome{unavailable: true}
 	}
 	record.Redeemed, record.Assertion = true, assertion
 	if err := store.Put(grant.GrantID, record, nowMS); err != nil {
+		s.sessions.release()
 		return storeFault(err)
 	}
 	// The revocation set is read again under the sessions' lock: a set
 	// applied since the check above destroys nothing this session would
 	// escape.
-	switch s.sessions.openProduct(id, s.opts.SiteID, digest, s.now(), productGrant{
+	if !s.sessions.openProduct(id, s.opts.SiteID, digest, s.now(), productGrant{
 		customerID: grant.CustomerID, role: grant.Role, issuedAtMS: grant.IssuedAtMS,
 	}, s.revoked) {
-	case openRevoked:
 		return pairOutcome{reason: ReasonRevoked}
-	case openFull:
-		return pairOutcome{bounded: true}
 	}
 	return pairOutcome{sessionID: base64.StdEncoding.EncodeToString(id)}
 }

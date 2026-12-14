@@ -37,6 +37,8 @@ type memoryBacking struct {
 	data       []byte
 	failWrites bool
 	writes     int
+	// onWrite, when set, runs before each write is taken.
+	onWrite func()
 }
 
 func (m *memoryBacking) Read() ([]byte, error) {
@@ -46,6 +48,9 @@ func (m *memoryBacking) Read() ([]byte, error) {
 }
 
 func (m *memoryBacking) Write(data []byte) error {
+	if m.onWrite != nil {
+		m.onWrite()
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.failWrites {
@@ -378,9 +383,14 @@ func TestARevocationAppliedDuringPairingIsNotEscaped(t *testing.T) {
 	now := time.Unix(1_787_000_000, 0)
 	s := testServer(t, &now)
 	revoked := func(string, int64) bool { return true } // applied since admission's check
-	got := s.sessions.openProduct([]byte("id"), "site-a", [sha256.Size]byte{}, now, productGrant{customerID: "c"}, revoked)
-	if got != openRevoked || s.sessions.live(now) != 0 {
-		t.Fatalf("openProduct %v with %d live", got, s.sessions.live(now))
+	if !s.sessions.reserve(now) {
+		t.Fatal("reserve")
+	}
+	if s.sessions.openProduct([]byte("id"), "site-a", [sha256.Size]byte{}, now, productGrant{customerID: "c"}, revoked) || s.sessions.live(now) != 0 {
+		t.Fatalf("openProduct opened a revoked grant's session: %d live", s.sessions.live(now))
+	}
+	if s.sessions.reserved != 0 {
+		t.Fatalf("the refused session kept its slot: %d reserved", s.sessions.reserved)
 	}
 }
 
@@ -609,6 +619,58 @@ func TestARefusedPairingRedeemsNothing(t *testing.T) {
 	s.sessions.mu.Unlock()
 	if got := outcomeName(s.admitPairing(context.Background(), body, digest)); got != "accept" {
 		t.Fatalf("once a session ends: %s", got)
+	}
+}
+
+// TestTheSessionSlotIsHeldThroughTheRedemptionCommit: pairing reserves its
+// session's slot before it commits the redemption, so a session opened while
+// the commit is written takes the slot only if one is left, and the redeemed
+// grant's session always opens. A refusal after the reservation gives the slot
+// back.
+func TestTheSessionSlotIsHeldThroughTheRedemptionCommit(t *testing.T) {
+	signer := newGrantSigner(t)
+	const nowMS = 1_787_000_000_000
+	digest := sha256.Sum256([]byte("app"))
+	appDigest := "sha256:" + hex.EncodeToString(digest[:])
+	s := pairingAt(t, signer, nowMS, complete().Revoked)
+	backing := &memoryBacking{}
+	s.opts.Pairing = lanpair.NewStore(backing)
+	for i := range MaxSessions - 1 {
+		if !s.sessions.open([]byte{byte(i), byte(i >> 8)}, SessionProposal, "site-a", [sha256.Size]byte{}, s.now()) {
+			t.Fatal("filling the sessions")
+		}
+	}
+	var lateOpened bool
+	backing.onWrite = func() {
+		lateOpened = s.sessions.open([]byte("late"), SessionProposal, "site-a", [sha256.Size]byte{}, s.now())
+	}
+	body := pairBodyFor(signer.grant(t, "grant-1", "customer-a", appDigest, s.opts.Identity.SPKISHA256, nowMS, nil), testCode)
+	if got := outcomeName(s.admitPairing(context.Background(), body, digest)); got != "accept" {
+		t.Fatalf("with one slot left: %s", got)
+	}
+	if lateOpened {
+		t.Fatal("a session opened during the redemption commit took the reserved slot")
+	}
+	if live := s.sessions.live(s.now()); live != MaxSessions || s.sessions.reserved != 0 {
+		t.Fatalf("%d live, %d reserved", live, s.sessions.reserved)
+	}
+
+	backing.onWrite = nil
+	s.sessions.mu.Lock()
+	for id := range s.sessions.byID {
+		delete(s.sessions.byID, id)
+		break
+	}
+	s.sessions.mu.Unlock()
+	backing.mu.Lock()
+	backing.failWrites = true
+	backing.mu.Unlock()
+	body = pairBodyFor(signer.grant(t, "grant-2", "customer-a", appDigest, s.opts.Identity.SPKISHA256, nowMS, nil), testCode)
+	if got := outcomeName(s.admitPairing(context.Background(), body, digest)); got != "storage_unavailable" {
+		t.Fatalf("with the store down: %s", got)
+	}
+	if s.sessions.reserved != 0 || !s.sessions.open([]byte("after"), SessionProposal, "site-a", [sha256.Size]byte{}, s.now()) {
+		t.Fatalf("a failed commit kept its slot: %d reserved", s.sessions.reserved)
 	}
 }
 

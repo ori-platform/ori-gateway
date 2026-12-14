@@ -170,10 +170,14 @@ type session struct {
 	replies map[string]storedReply
 }
 
-// sessions holds at most MaxSessions live sessions. Restart destroys them all.
+// sessions holds at most MaxSessions live sessions, a reserved slot counted
+// as one. Restart destroys them all.
 type sessions struct {
 	mu   sync.Mutex
 	byID map[[sha256.Size]byte]*session
+	// reserved counts the slots pairing holds for a product session while it
+	// commits the grant's redemption.
+	reserved int
 }
 
 func newSessions() *sessions {
@@ -205,37 +209,53 @@ func (s *sessions) open(id []byte, kind SessionKind, siteID string, spki [sha256
 
 func (s *sessions) openLocked(id []byte, held *session, now time.Time) bool {
 	s.pruneLocked(now)
-	if len(s.byID) >= MaxSessions {
+	if len(s.byID)+s.reserved >= MaxSessions {
 		return false
 	}
-	held.issuedAt, held.deadline, held.requests = now, now.Add(SessionLifetime), newBucket(SessionRequestBurst, now)
-	s.byID[sha256.Sum256(id)] = held
+	s.insertLocked(id, held, now)
 	return true
 }
 
-// openResult is what openProduct did.
-type openResult int
+func (s *sessions) insertLocked(id []byte, held *session, now time.Time) {
+	held.issuedAt, held.deadline, held.requests = now, now.Add(SessionLifetime), newBucket(SessionRequestBurst, now)
+	s.byID[sha256.Sum256(id)] = held
+}
 
-const (
-	opened openResult = iota
-	openRevoked
-	openFull
-)
-
-// openProduct stores a new product session for grant, unless revoked, read
-// under the sessions' lock, revokes the grant. destroyRevoked takes the same
-// lock, so a revocation set applied at any point is either read here or
-// destroys the session after it opens.
-func (s *sessions) openProduct(id []byte, siteID string, spki [sha256.Size]byte, now time.Time, grant productGrant, revoked func(customerID string, issuedAtMS int64) bool) openResult {
+// reserve holds a slot for a product session, so a session can follow the
+// redemption commit. It reports false when MaxSessions are live or reserved.
+// Every reservation ends in exactly one openProduct or release.
+func (s *sessions) reserve(now time.Time) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.pruneLocked(now)
+	if len(s.byID)+s.reserved >= MaxSessions {
+		return false
+	}
+	s.reserved++
+	return true
+}
+
+// release gives back a reserved slot that no session took.
+func (s *sessions) release() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.reserved--
+}
+
+// openProduct takes a reserved slot for a new product session for grant,
+// unless revoked, read under the sessions' lock, revokes the grant; the slot
+// is given back either way. destroyRevoked takes the same lock, so a
+// revocation set applied at any point is either read here or destroys the
+// session after it opens. It reports false when revoked.
+func (s *sessions) openProduct(id []byte, siteID string, spki [sha256.Size]byte, now time.Time, grant productGrant, revoked func(customerID string, issuedAtMS int64) bool) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.reserved--
 	if revoked(grant.customerID, grant.issuedAtMS) {
-		return openRevoked
+		return false
 	}
-	if !s.openLocked(id, &session{kind: SessionProduct, siteID: siteID, spki: spki, product: grant}, now) {
-		return openFull
-	}
-	return opened
+	s.insertLocked(id, &session{kind: SessionProduct, siteID: siteID, spki: spki, product: grant}, now)
+	return true
 }
 
 // destroyRevoked destroys every product session whose grant revoked revokes.
