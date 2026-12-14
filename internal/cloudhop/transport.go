@@ -1,0 +1,298 @@
+// Copyright 2026 Ori Nexus Systems LTD
+// SPDX-License-Identifier: Apache-2.0
+
+// Package cloudhop is the gateway's sender for gateway-cloud-hop/v1: it sends
+// the cloud receiver the site-health projection, the weekly report and each device's
+// Tier C decision rows, under its own gateway_cloud_sync credential, with no
+// custody. It shares no client, credential, store, queue, retry state or
+// endpoint with the evidence courier or the alert-delivery forwarder, and
+// carries no authority: nothing it sends or receives approves, refuses,
+// delays or causes any action.
+//
+// This file holds the hop's request and response rules, with no network and
+// no state.
+package cloudhop
+
+import (
+	"crypto/hkdf"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	canonicaljson "github.com/ori-platform/ori-canonicaljson"
+)
+
+// Kind is one of the hop's kinds, gateway-cloud-hop/v1 *Kinds*.
+type Kind string
+
+const (
+	KindSiteHealth     Kind = "site_health"
+	KindWeeklyReport   Kind = "weekly_report"
+	KindTierCDecisions Kind = "tier_c_decisions"
+	KindNodeState      Kind = "node_state"
+)
+
+// Path is the kind's request path, appended to the configured origin.
+func (k Kind) Path() string {
+	switch k {
+	case KindSiteHealth:
+		return "/v1/gateway/site-health"
+	case KindWeeklyReport:
+		return "/v1/gateway/weekly-reports"
+	case KindTierCDecisions:
+		return "/v1/gateway/tier-c-decisions"
+	case KindNodeState:
+		return "/v1/gateway/node-state"
+	}
+	return ""
+}
+
+const (
+	// ContentType is the request body's media type.
+	ContentType = "application/json"
+	// MaxBodyBytes bounds a request body: an item whose body would exceed it
+	// is not sent.
+	MaxBodyBytes = 65536
+	// MaxResponseBytes bounds the response body a gateway reads.
+	MaxResponseBytes = 4096
+	// MaxRetryAfter caps an honoured Retry-After.
+	MaxRetryAfter = 3600 * time.Second
+
+	keyIDSalt  = "ori.gateway_cloud_sync_key_id.v1"
+	keyIDInfo  = "gateway_cloud_sync"
+	hmacDomain = "ori.gateway_cloud_sync_request.v1"
+	authPrefix = "Ori-Hop-HMAC hmac-sha256:"
+	maxSentAt  = 1<<53 - 1
+)
+
+// The request headers gateway-cloud-hop/v1 *Client authentication* requires,
+// beside Authorization.
+const (
+	HeaderClient = "X-Ori-Hop-Client"
+	HeaderKeyID  = "X-Ori-Hop-Key-Id"
+	HeaderSentAt = "X-Ori-Hop-Sent-At-Ms"
+	HeaderNonce  = "X-Ori-Hop-Nonce"
+	HeaderDigest = "X-Ori-Hop-Body-Digest"
+)
+
+var (
+	nonceForm  = regexp.MustCompile(`^[0-9a-f]{32}$`)
+	digestForm = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+)
+
+// KeyID derives the secret's identifier: "hkdf-sha256:" and the lowercase hex
+// of 16 bytes of HKDF-SHA256 over the secret's UTF-8 bytes.
+func KeyID(secret string) (string, error) {
+	key, err := hkdf.Key(sha256.New, []byte(secret), []byte(keyIDSalt), keyIDInfo, 16)
+	if err != nil {
+		return "", fmt.Errorf("cloudhop: derive key id: %w", err)
+	}
+	return "hkdf-sha256:" + hex.EncodeToString(key), nil
+}
+
+// BodyDigest is "sha256:" and the lowercase hex SHA-256 of the exact body.
+func BodyDigest(body []byte) string {
+	sum := sha256.Sum256(body)
+	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
+// ValidClientID reports whether id is in the X-Ori-Hop-Client form: 1 to 128
+// characters, each from U+0020 to U+007E, the first and the last not U+0020.
+func ValidClientID(id string) bool {
+	if len(id) < 1 || len(id) > 128 || id[0] == ' ' || id[len(id)-1] == ' ' {
+		return false
+	}
+	for i := 0; i < len(id); i++ {
+		if id[i] < 0x20 || id[i] > 0x7e {
+			return false
+		}
+	}
+	return true
+}
+
+// Nonce returns 32 lowercase hex characters from 16 random bytes.
+func Nonce() (string, error) {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", fmt.Errorf("cloudhop: nonce: %w", err)
+	}
+	return hex.EncodeToString(b[:]), nil
+}
+
+// HMACInput is the bytes a request's HMAC covers: the domain, one NUL byte,
+// then the canonical JSON of the request's authenticated members.
+func HMACInput(clientID, keyID string, sentAtMS int64, nonce, path, bodyDigest string) ([]byte, error) {
+	canonical, err := canonicaljson.Marshal(map[string]any{
+		"body_digest": bodyDigest,
+		"client_id":   clientID,
+		"key_id":      keyID,
+		"method":      http.MethodPost,
+		"nonce":       nonce,
+		"path":        path,
+		"sent_at_ms":  json.Number(strconv.FormatInt(sentAtMS, 10)),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("cloudhop: request input: %w", err)
+	}
+	input := make([]byte, 0, len(hmacDomain)+1+len(canonical))
+	input = append(input, hmacDomain...)
+	input = append(input, 0)
+	return append(input, canonical...), nil
+}
+
+// Request is one signed request's header values; the body is sent as given.
+type Request struct {
+	ClientID      string
+	KeyID         string
+	SentAtMS      int64
+	Nonce         string
+	BodyDigest    string
+	Authorization string
+}
+
+// Headers returns the request's required headers, Content-Type among them.
+func (r Request) Headers() [][2]string {
+	return [][2]string{
+		{"Content-Type", ContentType},
+		{HeaderClient, r.ClientID},
+		{HeaderKeyID, r.KeyID},
+		{HeaderSentAt, strconv.FormatInt(r.SentAtMS, 10)},
+		{HeaderNonce, r.Nonce},
+		{HeaderDigest, r.BodyDigest},
+		{"Authorization", r.Authorization},
+	}
+}
+
+// Sign builds the signed request for body sent to path under secret. A retry
+// carries the same body and digest under a fresh sentAtMS and nonce.
+func Sign(secret, clientID, keyID string, sentAtMS int64, nonce, path string, body []byte) (Request, error) {
+	if sentAtMS < 1 || sentAtMS > maxSentAt {
+		return Request{}, fmt.Errorf("cloudhop: sending time %d is outside 1 to 2^53-1", sentAtMS)
+	}
+	if !nonceForm.MatchString(nonce) {
+		return Request{}, errors.New("cloudhop: nonce is not 32 lowercase hex characters")
+	}
+	digest := BodyDigest(body)
+	input, err := HMACInput(clientID, keyID, sentAtMS, nonce, path, digest)
+	if err != nil {
+		return Request{}, err
+	}
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write(input)
+	return Request{
+		ClientID: clientID, KeyID: keyID, SentAtMS: sentAtMS, Nonce: nonce, BodyDigest: digest,
+		Authorization: authPrefix + hex.EncodeToString(mac.Sum(nil)),
+	}, nil
+}
+
+// Verdict is a classed response, gateway-cloud-hop/v1 *Response*.
+type Verdict struct {
+	// Stored is true only when every condition of the stored rule holds.
+	Stored bool
+	// RetryAfter is honoured when the response meets every condition of the
+	// stored rule but its status is 429 or 503, its outcome retry_later, and
+	// it carries exactly one Retry-After of ASCII digits; Delay is then that
+	// many seconds, capped at MaxRetryAfter.
+	RetryAfter bool
+	Delay      time.Duration
+	// Status is the HTTP status. Outcome and Reason are set only when the
+	// body is of the authenticated form and both are strings a row of the
+	// table names: the only strings from a response a log may carry.
+	Status  int
+	Outcome string
+	Reason  string
+}
+
+// tableRows are the authenticated form's (outcome, reason) pairs the table
+// names.
+var tableRows = map[string]map[string]bool{
+	"stored": {"": true},
+	"refused": {
+		"malformed": true, "not_canonical": true, "not_owned": true, "key_not_enrolled": true,
+		"key_revoked": true, "signature_invalid": true, "key_retired": true,
+		"binding_conflict": true, "not_bound": true,
+	},
+	"retry_later": {"": true},
+}
+
+var responseShape = &canonicaljson.Shape{Members: []string{"body_digest", "outcome", "reason", "v"}}
+
+// jsonString decodes raw into out only when raw is a JSON string: a null is
+// no string.
+func jsonString(raw json.RawMessage, out *string) bool {
+	return len(raw) > 0 && raw[0] == '"' && json.Unmarshal(raw, out) == nil
+}
+
+// Classify classes a response to a request whose body digest is
+// requestDigest. body is at most MaxResponseBytes; the caller treats a longer
+// one as no response. Every response the stored rule does not admit is
+// not_stored, and nothing else infers storage.
+func Classify(status int, header http.Header, body []byte, requestDigest string) Verdict {
+	verdict := Verdict{Status: status}
+	if len(body) > MaxResponseBytes {
+		return verdict
+	}
+	// One JSON object: no member twice at any depth, no unpaired surrogate,
+	// bounded nesting, only whitespace after it.
+	members, err := canonicaljson.DecodeStrict(body, responseShape)
+	if err != nil || len(members) != 4 {
+		return verdict
+	}
+	var outcome, reason, digest string
+	v, hasV := members["v"]
+	if !hasV || string(v) != "1" {
+		return verdict
+	}
+	if !jsonString(members["outcome"], &outcome) || !jsonString(members["reason"], &reason) ||
+		!jsonString(members["body_digest"], &digest) || !digestForm.MatchString(digest) {
+		return verdict
+	}
+	if tableRows[outcome][reason] {
+		verdict.Outcome, verdict.Reason = outcome, reason
+	}
+	if digest != requestDigest || reason != "" {
+		return verdict
+	}
+	switch {
+	case status == http.StatusOK && outcome == "stored":
+		verdict.Stored = true
+	case (status == http.StatusTooManyRequests || status == http.StatusServiceUnavailable) && outcome == "retry_later":
+		if delay, ok := retryAfter(header); ok {
+			verdict.RetryAfter, verdict.Delay = true, delay
+		}
+	}
+	return verdict
+}
+
+// retryAfter reads exactly one Retry-After of one or more ASCII digits,
+// judged after removing spaces and tabs at either end, capped at
+// MaxRetryAfter.
+func retryAfter(header http.Header) (time.Duration, bool) {
+	values := header.Values("Retry-After")
+	if len(values) != 1 {
+		return 0, false
+	}
+	value := strings.Trim(values[0], " \t")
+	if value == "" || strings.Trim(value, "0123456789") != "" {
+		return 0, false
+	}
+	value = strings.TrimLeft(value, "0")
+	if len(value) > 5 {
+		// Beyond 99999 s, which is past the cap.
+		return MaxRetryAfter, true
+	}
+	n := 0
+	if value != "" {
+		n, _ = strconv.Atoi(value)
+	}
+	return min(time.Duration(n)*time.Second, MaxRetryAfter), true
+}

@@ -29,6 +29,11 @@ type Client interface {
 	SensorHistory(ctx context.Context, req SensorHistoryRequest) ([]SensorAggregate, error)
 	ActionLog(ctx context.Context, req ActionLogRequest) ([]ActionLogEntry, error)
 	TierCDecisionLog(ctx context.Context, req TierCDecisionLogRequest) ([]TierCDecisionEntry, error)
+	// TierCDecisionPages hands each page of the tier_c_decision_log export
+	// to visit, its items exactly as admitted under gateway-api/v2, numbers
+	// as json.Number, for a reader that judges each member's type itself
+	// (gateway-cloud-hop/v1). It holds no earlier page.
+	TierCDecisionPages(ctx context.Context, req TierCDecisionLogRequest, visit PageVisitor) error
 	ReasoningLog(ctx context.Context, req ReasoningLogRequest) ([]ReasoningLogEntry, error)
 }
 

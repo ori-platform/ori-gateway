@@ -310,7 +310,7 @@ func TestAForwardingSecretMustBeItsOwn(t *testing.T) {
 			t.Setenv("AD_CLIENT", "site-a-gateway")
 			t.Setenv("GATEWAY_ENVELOPE", tc.envelope)
 			cfg := alertConfig(t, true)
-			cfg.Gateway.Auth.SharedSecretEnv = "GATEWAY_ENVELOPE"
+			setSecretKey(&cfg, "gateway.auth.shared_secret_env", "GATEWAY_ENVELOPE")
 			cfg.AlertDelivery.EndpointEnv, cfg.AlertDelivery.ClientIDEnv, cfg.AlertDelivery.SecretEnv = "AD_ENDPOINT", "AD_CLIENT", "AD_SECRET"
 			err := checkForwardingSecret(cfg)
 			if (err != nil) != tc.refused {
@@ -340,9 +340,10 @@ func TestAForwardingSecretMustBeItsOwn(t *testing.T) {
 func TestEveryRuleEightVariableIsCompared(t *testing.T) {
 	for _, set := range []func(*config.Config){
 		func(c *config.Config) { c.AlertDelivery.ClientIDEnv = "SAME" },
-		func(c *config.Config) { c.Gateway.Auth.PreviousSharedSecretEnv = "SAME" },
-		func(c *config.Config) { c.Gateway.Custody.SecretEnv = "SAME" },
-		func(c *config.Config) { c.Evidence.SecretEnv = "SAME" },
+		func(c *config.Config) { setSecretKey(c, "gateway.auth.shared_secret_env", "SAME") },
+		func(c *config.Config) { setSecretKey(c, "gateway.auth.previous_shared_secret_env", "SAME") },
+		func(c *config.Config) { setSecretKey(c, "gateway.custody.secret_env", "SAME") },
+		func(c *config.Config) { setSecretKey(c, "evidence.secret_env", "SAME") },
 	} {
 		t.Setenv("AD_SECRET", "one-value")
 		t.Setenv("SAME", "one-value")
@@ -533,4 +534,16 @@ func TestSiteHealthCarriesTheForwardingCounts(t *testing.T) {
 	if view.RejectedStoreState != "unavailable" || view.Rejected["malformed"] != 2 || view.RejectedEvicted["malformed"] != 1 {
 		t.Fatalf("unavailable view %+v", view)
 	}
+}
+
+// setSecretKey gives key the name env in cfg.SecretKeys, as config.Load
+// would from the document.
+func setSecretKey(cfg *config.Config, key, env string) {
+	for i := range cfg.SecretKeys {
+		if cfg.SecretKeys[i].Key == key {
+			cfg.SecretKeys[i].Env = env
+			return
+		}
+	}
+	cfg.SecretKeys = append(cfg.SecretKeys, config.SecretKey{Key: key, Env: env})
 }

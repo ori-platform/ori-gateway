@@ -361,6 +361,25 @@ func (c *MQTTClient) TierCDecisionLog(ctx context.Context, req TierCDecisionLogR
 	return out, nil
 }
 
+// TierCDecisionPages runs the same export as TierCDecisionLog and hands each
+// page's items to visit as admitted, numbers as json.Number, without holding
+// earlier pages, so a reader can take every row of a window however many
+// pages it spans (gateway-cloud-hop/v1 Tier C decision rows). req.Limit is
+// the page size.
+func (c *MQTTClient) TierCDecisionPages(ctx context.Context, req TierCDecisionLogRequest, visit PageVisitor) error {
+	normalized, err := NormalizeTierCDecisionLogRequest(req)
+	if err != nil {
+		return err
+	}
+	return c.exportPages(ctx, exportRequest{
+		DeviceID:   normalized.DeviceID,
+		ExportType: exportTypeTierCDecisionLog,
+		SinceMS:    normalized.SinceMS,
+		UntilMS:    normalized.UntilMS,
+		Limit:      normalized.Limit,
+	}, visit)
+}
+
 func (c *MQTTClient) ReasoningLog(ctx context.Context, req ReasoningLogRequest) ([]ReasoningLogEntry, error) {
 	normalized, err := NormalizeReasoningLogRequest(req)
 	if err != nil {
@@ -402,6 +421,40 @@ func reasoningLogParams(req ReasoningLogRequest) map[string]any {
 }
 
 func (c *MQTTClient) exportAll(ctx context.Context, base exportRequest) ([]map[string]any, error) {
+	var all []map[string]any
+	overflow := false
+	err := c.exportPages(ctx, base, func(items []map[string]any, restarted bool) bool {
+		if restarted {
+			all = nil
+		}
+		if len(all)+len(items) > MaxLimit {
+			overflow = true
+			return false
+		}
+		all = append(all, items...)
+		return true
+	})
+	if err != nil {
+		return nil, err
+	}
+	if overflow {
+		return nil, fmt.Errorf("runtimeclient: runtime export %s exceeded max item limit %d", base.ExportType, MaxLimit)
+	}
+	return all, nil
+}
+
+// PageVisitor receives an export's pages in order, each page's items as
+// admitted. restarted reports that the traversal began again from the first
+// page (gateway-api/v2 Page Order), so items visited before it are visited
+// again. It returns false to end the export without reading further pages.
+type PageVisitor func(items []map[string]any, restarted bool) bool
+
+// exportPages runs one export, page by page, handing each page to visit
+// without holding earlier pages, under gateway-api/v2 Page Order: a refused
+// token begins the traversal again once; a second refusal, any other error,
+// a repeated token or an incomplete page without a token fails it; and at
+// most maxExportPages are requested.
+func (c *MQTTClient) exportPages(ctx context.Context, base exportRequest, visit PageVisitor) error {
 	// Subscribing is bounded like a request, so a stalled broker never holds
 	// the caller.
 	subscribeCtx, cancel := context.WithTimeoutCause(ctx, c.exportWait, ErrExportTimeout)
@@ -412,30 +465,24 @@ func (c *MQTTClient) exportAll(ctx context.Context, base exportRequest) ([]map[s
 		if expired {
 			c.warn("runtime export response subscription timed out",
 				"device_id", base.DeviceID, "export_type", base.ExportType, "wait", c.exportWait)
-			return nil, fmt.Errorf("%w: subscribing for %s after %s", ErrExportTimeout, base.ExportType, c.exportWait)
+			return fmt.Errorf("%w: subscribing for %s after %s", ErrExportTimeout, base.ExportType, c.exportWait)
 		}
-		return nil, err
+		return err
 	}
 
-	var all []map[string]any
 	pageToken := ""
 	seenPageTokens := make(map[string]bool)
-	restarted := false
+	restarted, freshRestart := false, false
 	// The restart spends this loop's page bound, so it adds no request or
 	// wait beyond the export's own.
 	for range maxExportPages {
 		base.PageToken = pageToken
 		resp, err := c.requestPage(ctx, base)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		// gateway-api/v2 Page Order: a refused token begins the traversal
-		// again once, from an empty token, with the rows and tokens
-		// collected so far discarded; a second one, or any other error,
-		// fails the export.
 		if resp.Error == pageTokenInvalid && !restarted {
-			restarted = true
-			all = nil
+			restarted, freshRestart = true, true
 			pageToken = ""
 			seenPageTokens = make(map[string]bool)
 			continue
@@ -443,25 +490,23 @@ func (c *MQTTClient) exportAll(ctx context.Context, base exportRequest) ([]map[s
 		// Neither the runtime's error text nor a page token is echoed: both
 		// are page content, which an encrypted export seals and no log carries.
 		if resp.Error != "" {
-			return nil, fmt.Errorf("runtimeclient: runtime export %s failed: the runtime reported an error", base.ExportType)
+			return fmt.Errorf("runtimeclient: runtime export %s failed: the runtime reported an error", base.ExportType)
 		}
-		if len(all)+len(resp.Items) > MaxLimit {
-			return nil, fmt.Errorf("runtimeclient: runtime export %s exceeded max item limit %d", base.ExportType, MaxLimit)
-		}
-		all = append(all, resp.Items...)
-		if resp.Complete {
-			return all, nil
+		more := visit(resp.Items, freshRestart)
+		freshRestart = false
+		if resp.Complete || !more {
+			return nil
 		}
 		if resp.NextPageToken == "" {
-			return nil, fmt.Errorf("runtimeclient: runtime export %s incomplete without next_page_token", base.ExportType)
+			return fmt.Errorf("runtimeclient: runtime export %s incomplete without next_page_token", base.ExportType)
 		}
 		if seenPageTokens[resp.NextPageToken] {
-			return nil, fmt.Errorf("runtimeclient: runtime export %s repeated a next_page_token", base.ExportType)
+			return fmt.Errorf("runtimeclient: runtime export %s repeated a next_page_token", base.ExportType)
 		}
 		seenPageTokens[resp.NextPageToken] = true
 		pageToken = resp.NextPageToken
 	}
-	return nil, fmt.Errorf("runtimeclient: runtime export %s exceeded max page limit %d", base.ExportType, maxExportPages)
+	return fmt.Errorf("runtimeclient: runtime export %s exceeded max page limit %d", base.ExportType, maxExportPages)
 }
 
 // ensureResponseSubscription subscribes to deviceID's export responses, once.

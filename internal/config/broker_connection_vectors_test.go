@@ -69,6 +69,13 @@ func brokerConnectionDocument(t *testing.T, tc brokerConnectionCase) string {
 		"provider": map[string]any{"name": "echo"},
 	}
 	for dotted, name := range tc.SecretEnvs {
+		// gateway-config/v3 removes v2's weekly-report cloud channel, refuses
+		// a file that sets it, and names cloud_hop.secret_env in its place in
+		// rule password_env_shared; the corpus is v2's, so the key is written
+		// as its v3 successor.
+		if dotted == "reporting.weekly_report.delivery.cloud.auth_env" {
+			dotted = "cloud_hop.secret_env"
+		}
 		parts := strings.Split(dotted, ".")
 		section := doc
 		for _, part := range parts[:len(parts)-1] {

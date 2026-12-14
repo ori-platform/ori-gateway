@@ -4,6 +4,7 @@
 package site
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -40,9 +41,24 @@ func (h *HealthHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	projection := h.viewer.Project(h.now(), h.gatewayView())
+	body, err := EncodeProjection(h.viewer.Project(h.now(), h.gatewayView()))
+	if err != nil {
+		http.Error(w, "projection unavailable", http.StatusInternalServerError)
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(projection)
+	_, _ = w.Write(body)
+}
+
+// EncodeProjection is the projection as the gateway serialises it, the bytes
+// GET /health serves and the cloud hop's site_health kind sends
+// (gateway-cloud-hop/v1 Site health).
+func EncodeProjection(projection SiteHealth) ([]byte, error) {
+	var b bytes.Buffer
+	if err := json.NewEncoder(&b).Encode(projection); err != nil {
+		return nil, err
+	}
+	return b.Bytes(), nil
 }
 
 // Run starts the HTTP server on h.listenAddr and blocks until ctx is cancelled or the server fails.

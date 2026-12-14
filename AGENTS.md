@@ -51,8 +51,9 @@ one `internal/asynclog` queue, and exit lines get a bounded flush
 (`asynclog.ExitFlushBound`, 1 s). Site health reports the gateway `degraded`
 while its heartbeat is not going out.
 
-7. `GW-7` Fleet/cloud forwarding is opt-in. With fleet disabled, the gateway
-performs zero HTTP, DNS, auth, credential, or background cloud work.
+7. `GW-7` Fleet/cloud forwarding is opt-in. With fleet disabled, and with
+`cloud_hop` disabled, the gateway performs zero HTTP, DNS, auth, credential,
+or background cloud work for it.
 
 8. `GW-8` Site coordination is LAN-scoped. Cross-device correlation and shared
 GSM are site functions; fleet analytics and billing belong in `ori-cloud`.
@@ -92,8 +93,8 @@ or inconsistent member reads `unknown`, never `ok`.
 Startup order is config, the gateway state directory (required in every
 configuration), the evidence stores (with evidence), the alert-delivery store (with
 alert delivery), provider, broker connect, optional
-modules, heartbeat, dispatcher, then MQTT subscribe; a failed required stage starts
-nothing later. Long-running tasks run under the shared `errgroup` supervisor.
+modules (the cloud hop's settings among them, with the hop), heartbeat,
+dispatcher, then MQTT subscribe; a failed required stage starts nothing later. Long-running tasks run under the shared `errgroup` supervisor.
 The decision to stop is one step: it refuses every later broker callback,
 webhook request, LAN application request, posture fetch and operator-socket
 request, stops the signing clock and the posture
@@ -197,7 +198,7 @@ pinned device reads `unknown(store_unavailable)` and the gateway reports
 26. `GW-26` Every gateway TLS client takes the release's transport policy
 from `internal/transportsec`: the groups X25519MLKEM768, x25519 and
 secp256r1, in that order, over TLS 1.2 or later, in offer mode, on every link
-class gateway-config/v2 *Transport security* names. No setting changes it;
+class gateway-config/v3 *Transport security* names. No setting changes it;
 outside that package no code builds or overwrites one, passes one into a slot
 of another type in any context the Go specification calls assignable, or
 instantiates generic code with one. Its one TLS server, the `gateway.lan_app`

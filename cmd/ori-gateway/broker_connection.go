@@ -21,11 +21,13 @@ import (
 // value exactly as set; every other secret's resolver removes surrounding
 // whitespace. Custody and the evidence ingest secret key MACs from the bytes
 // as provisioned. alert_delivery.secret_env has no consumer in this gateway,
-// so its value is compared as set.
+// so its value is compared as set. The cloud hop keys its HMAC from its
+// secret's exact bytes.
 var untrimmedSecretKeys = map[string]bool{
 	"gateway.custody.secret_env": true,
 	"evidence.secret_env":        true,
 	"alert_delivery.secret_env":  true,
+	"cloud_hop.secret_env":       true,
 }
 
 // brokerConnection is what every MQTT connection the gateway opens uses:

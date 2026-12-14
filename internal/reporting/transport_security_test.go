@@ -34,23 +34,3 @@ func TestTheGeminiReportClientMakesTheReleaseOffer(t *testing.T) {
 		},
 	})
 }
-
-// TestTheCloudDelivererMakesTheReleaseOffer runs the offer-mode probes
-// through NewCloudDeliverer's own client for gateway.weekly_report, judged
-// up to its certificate check.
-func TestTheCloudDelivererMakesTheReleaseOffer(t *testing.T) {
-	deliverers := map[string]*CloudDeliverer{}
-	transportsectest.RunProbes(t, transportsectest.NewCA(t, "unrelated CA"), release, transportsectest.Probe{
-		Attempt: func(t testing.TB, addr string) (tls.ConnectionState, error) {
-			deliverer, ok := deliverers[addr]
-			if !ok {
-				var err error
-				if deliverer, err = NewCloudDeliverer("https://"+addr+"/v1/reports", "probe-key", CloudDelivererOptions{}); err != nil {
-					t.Fatal(err)
-				}
-				deliverers[addr] = deliverer
-			}
-			return tls.ConnectionState{}, deliverer.Deliver(context.Background(), WeeklyReportArtifact{DeviceID: "site-a-edge-01", SiteName: "Site A", Text: "report"})
-		},
-	})
-}

@@ -22,8 +22,12 @@ type FakeClient struct {
 	ActionLogErr         error
 	TierCDecisionLogRows []TierCDecisionEntry
 	TierCDecisionLogErr  error
-	ReasoningLogRows     []ReasoningLogEntry
-	ReasoningLogErr      error
+	// TierCDecisionItemRows are the raw items TierCDecisionPages hands out,
+	// in pages of the request's limit;
+	// TierCDecisionLogErr fails it too.
+	TierCDecisionItemRows []map[string]any
+	ReasoningLogRows      []ReasoningLogEntry
+	ReasoningLogErr       error
 
 	lastHealthRequest           HealthRequest
 	lastSensorHistoryRequest    SensorHistoryRequest
@@ -98,6 +102,43 @@ func (f *FakeClient) TierCDecisionLog(ctx context.Context, req TierCDecisionLogR
 		return nil, f.TierCDecisionLogErr
 	}
 	return copyTierCDecisionEntries(f.TierCDecisionLogRows), nil
+}
+
+func (f *FakeClient) TierCDecisionPages(ctx context.Context, req TierCDecisionLogRequest, visit PageVisitor) error {
+	normalized, err := NormalizeTierCDecisionLogRequest(req)
+	if err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	f.lastTierCDecisionLogRequest = normalized
+	if f.TierCDecisionLogErr != nil {
+		f.mu.Unlock()
+		return f.TierCDecisionLogErr
+	}
+	// Pages of normalized.Limit items, in order.
+	var pages [][]map[string]any
+	for start := 0; start < len(f.TierCDecisionItemRows); start += normalized.Limit {
+		end := min(start+normalized.Limit, len(f.TierCDecisionItemRows))
+		page := make([]map[string]any, 0, end-start)
+		for _, item := range f.TierCDecisionItemRows[start:end] {
+			page = append(page, maps.Clone(item))
+		}
+		pages = append(pages, page)
+	}
+	f.mu.Unlock()
+	if len(pages) == 0 {
+		visit(nil, false)
+		return nil
+	}
+	for _, page := range pages {
+		if !visit(page, false) {
+			return nil
+		}
+	}
+	return nil
 }
 
 func (f *FakeClient) ReasoningLog(ctx context.Context, req ReasoningLogRequest) ([]ReasoningLogEntry, error) {

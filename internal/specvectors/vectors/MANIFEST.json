@@ -24,6 +24,7 @@
     "gateway-api/vectors/payload-members-v2.json": "6508f42b75320228fbb1d544ea83cf410727c3ea8ea17021591422e61ea7bc73",
     "gateway-api/vectors/payload-size-v2.json": "7c14090f26a270830c833e62872382ae4d04e710d25dd25a40c7a428c9efe563",
     "gateway-api/vectors/replay-v2.json": "8038ba42c8569e6ce26c29ea2473a5478f2b8032df143a6c9241d999a8144daf",
+    "gateway-cloud-hop/vectors/gateway-cloud-hop-v1.json": "6a301ba88393996e3f6efd59cb9b695d211c8c52fb852e57b0a201a175f3fb19",
     "gateway-config/vectors/broker-connection-v2.json": "9b83331889bfa3344cdd8782bc94ee96f6e4e16e0fce23ad8ce81679bd3be6cb",
     "gateway-config/vectors/evidence-config-v3.json": "b2c5a4c0a8f34509f4b40ba07470817c19dd51350facba2eb7220832c7bf7ba1",
     "gateway-config/vectors/state-directory-v2.json": "49e44d2dd9dc8322aeab4432214cb2ceb7d2d308b75bfb8145f10120bbd1b4dc",

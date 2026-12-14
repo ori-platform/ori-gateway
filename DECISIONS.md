@@ -426,6 +426,8 @@ all callers that pre-date delivery config.
 
 **Status:** Accepted
 
+> **Status (2026-12-14):** Superseded for the cloud channel. gateway-config/v3 removes `delivery.cloud` and refuses a file that sets it (`weekly_report_cloud_removed`); the report reaches the cloud receiver only as the `weekly_report` kind of gateway-cloud-hop/v1, over `cloud_hop`, with the same customer-safe payload. `CloudDeliverer` and its Bearer token are deleted. `log` and `file` are unchanged.
+
 `reporting.weekly_report.delivery` is a nested block, not a flat field, because
 ori-cloud report persistence is the next backend and adding it later as a peer
 field (e.g. `output_dir` + `cloud_endpoint`) would produce an incoherent shape.

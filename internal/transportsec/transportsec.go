@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package transportsec holds the gateway's transport-security/v1 policy, as
-// gateway-config/v2 *Transport security* gives it, and builds every TLS
+// gateway-config/v3 *Transport security* gives it, and builds every TLS
 // client configuration the gateway uses from it.
 //
 // The gateway is the server on one class, gateway.lan_app, under
@@ -12,7 +12,7 @@
 // transport). LanAppListener is the only way to serve it.
 //
 // Every link class the gateway is the client on (gateway.broker,
-// gateway.evidence_courier, gateway.alert_delivery, gateway.weekly_report,
+// gateway.evidence_courier, gateway.alert_delivery, gateway.cloud_hop,
 // gateway.cloud_llm, gateway.gemini, gateway.llama_cpp and
 // gateway.webhook_forward) is at generation 1, in offer mode, with the
 // groups X25519MLKEM768, x25519 and secp256r1, in that order, over TLS 1.2 or
@@ -71,9 +71,27 @@ func ClientConfig(roots *x509.CertPool, serverName string) *tls.Config {
 // TLS configuration. timeout is the client's request timeout; zero sets none.
 // Neither http.DefaultTransport nor http.DefaultClient is changed.
 func NewHTTPClient(timeout time.Duration, roots *x509.CertPool) *http.Client {
+	return &http.Client{Timeout: timeout, Transport: newTransport(roots)}
+}
+
+// NewHTTP1Client is NewHTTPClient for a link class whose contract names
+// HTTP/1.1 alone, gateway.cloud_hop (gateway-cloud-hop/v1 *Endpoint*): its
+// transport offers and speaks HTTP/1.1 only, never HTTP/2, under the same
+// TLS configuration.
+func NewHTTP1Client(timeout time.Duration, roots *x509.CertPool) *http.Client {
+	transport := newTransport(roots)
+	var protocols http.Protocols
+	protocols.SetHTTP1(true)
+	transport.Protocols = &protocols
+	return &http.Client{Timeout: timeout, Transport: transport}
+}
+
+// newTransport is a copy of the default transport with ClientConfig(roots,
+// "") as its TLS configuration.
+func newTransport(roots *x509.CertPool) *http.Transport {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.TLSClientConfig = ClientConfig(roots, "")
-	return &http.Client{Timeout: timeout, Transport: transport}
+	return transport
 }
 
 // ErrNoConfig refuses a TLS dial that carries no configuration, which would

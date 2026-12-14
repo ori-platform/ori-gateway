@@ -251,35 +251,55 @@ type SecretKey struct {
 	Env string
 }
 
-// brokerSecretNames gives the name each secret key of rule password_env_shared
-// holds. A key written empty or as whitespace alone is absent; an absent key
-// takes its default, and one with no default names nothing.
-func (f *fileConfig) brokerSecretNames(alertDeliverySecretEnv string) []SecretKey {
-	pick := func(written, fallback string) string {
-		if trimmed := strings.TrimSpace(written); trimmed != "" {
-			return trimmed
-		}
-		return fallback
+// secretNames gives the name each secret key of rule password_env_shared
+// holds, read from the document as written: its string, trimmed, or its
+// default when absent or written empty. A key whose value is not a string,
+// like an absent key with no default, names nothing, and is left out; no
+// value is coerced to a name (gateway-config/v3 Broker connection). Each
+// counts whether or not its section is enabled.
+func secretNames(doc *yaml.Node) []SecretKey {
+	keys := []struct {
+		key, fallback string
+		path          []string
+	}{
+		{"gateway.auth.previous_shared_secret_env", "", []string{"gateway", "auth", "previous_shared_secret_env"}},
+		{"gateway.auth.shared_secret_env", DefaultGatewayAuthSecretEnv, []string{"gateway", "auth", "shared_secret_env"}},
+		{"gateway.custody.secret_env", "", []string{"gateway", "custody", "secret_env"}},
+		{"evidence.secret_env", "", []string{"evidence", "secret_env"}},
+		{"provider.cloud_llm.api_key_env", "", []string{"provider", "cloud_llm", "api_key_env"}},
+		{"reporting.gemini.api_key_env", "", []string{"reporting", "gemini", "api_key_env"}},
+		{"cloud_hop.secret_env", "", []string{"cloud_hop", "secret_env"}},
+		{"webhook_bridge.runtime_token_env", DefaultWebhookBridgeRuntimeTokenEnv, []string{"webhook_bridge", "runtime_token_env"}},
+		{"webhook_bridge.hmac_secret_env", DefaultWebhookBridgeHMACSecretEnv, []string{"webhook_bridge", "hmac_secret_env"}},
+		{"alert_delivery.secret_env", "", []string{"alert_delivery", "secret_env"}},
 	}
-	keys := []SecretKey{
-		{"gateway.auth.previous_shared_secret_env", pick(f.Gateway.Auth.PreviousSharedSecretEnv, "")},
-		{"gateway.auth.shared_secret_env", pick(f.Gateway.Auth.SharedSecretEnv, DefaultGatewayAuthSecretEnv)},
-		{"gateway.custody.secret_env", pick(f.Gateway.Custody.SecretEnv, "")},
-		{"evidence.secret_env", pick(f.Evidence.SecretEnv, "")},
-		{"provider.cloud_llm.api_key_env", pick(f.Provider.CloudLLM.APIKeyEnv, "")},
-		{"reporting.gemini.api_key_env", pick(f.Reporting.Gemini.APIKeyEnv, "")},
-		{"reporting.weekly_report.delivery.cloud.auth_env", pick(f.Reporting.WeeklyReport.Delivery.Cloud.AuthEnv, "")},
-		{"webhook_bridge.runtime_token_env", pick(f.WebhookBridge.RuntimeTokenEnv, DefaultWebhookBridgeRuntimeTokenEnv)},
-		{"webhook_bridge.hmac_secret_env", pick(f.WebhookBridge.HMACSecretEnv, DefaultWebhookBridgeHMACSecretEnv)},
-		{"alert_delivery.secret_env", pick(alertDeliverySecretEnv, "")},
-	}
-	out := keys[:0]
+	var out []SecretKey
 	for _, k := range keys {
-		if k.Env != "" {
-			out = append(out, k)
+		if env := writtenName(doc, k.fallback, k.path...); env != "" {
+			out = append(out, SecretKey{Key: k.key, Env: env})
 		}
 	}
 	return out
+}
+
+// AlertDeliveryCredentialEnvs are the credential names alert_delivery rule 8
+// compares alert_delivery.secret_env against, each as SecretKeys holds it.
+func (c Config) AlertDeliveryCredentialEnvs() []string {
+	return []string{
+		c.SecretEnv("gateway.auth.shared_secret_env"), c.SecretEnv("gateway.auth.previous_shared_secret_env"),
+		c.SecretEnv("gateway.custody.secret_env"), c.SecretEnv("evidence.secret_env"),
+	}
+}
+
+// SecretEnv is the variable name the secret key holds in SecretKeys, or ""
+// when it names nothing.
+func (c Config) SecretEnv(key string) string {
+	for _, k := range c.SecretKeys {
+		if k.Key == key {
+			return k.Env
+		}
+	}
+	return ""
 }
 
 var passwordEnvName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
@@ -553,16 +573,6 @@ func readBrokerPosture(doc *yaml.Node) (BrokerPosture, error) {
 // A mapping or sequence holds no Value, so none is one, whatever its tag.
 func postureString(value *yaml.Node, allowed ...string) bool {
 	return value.ShortTag() == "!!str" && slices.Contains(allowed, value.Value)
-}
-
-// alertDeliverySecretEnv returns alert_delivery.secret_env when it is written
-// as a string, for rule password_env_shared, and "" otherwise.
-func alertDeliverySecretEnv(doc *yaml.Node) string {
-	value := resolveAlias(mappingValue(resolveAlias(mappingValue(documentRoot(doc), "alert_delivery")), "secret_env"))
-	if value == nil || value.Kind != yaml.ScalarNode || value.ShortTag() != "!!str" {
-		return ""
-	}
-	return value.Value
 }
 
 // yamlLine is the position a parser or decoder message starts with.

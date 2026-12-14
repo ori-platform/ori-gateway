@@ -1844,7 +1844,7 @@ a loopback path such as an SSH tunnel.
 
 ## TLS key exchange on the gateway's links
 
-The gateway's TLS links follow gateway-config/v2 *Transport security*, which
+The gateway's TLS links follow gateway-config/v3 *Transport security*, which
 adopts transport-security/v1. The gateway is the client on each link class:
 
 | Link class | Server | Used when |
@@ -1852,7 +1852,7 @@ adopts transport-security/v1. The gateway is the client on each link class:
 | `gateway.broker` | The MQTT broker | `broker_url` uses `mqtts` |
 | `gateway.evidence_courier` | The evidence authority | `evidence.enabled` |
 | `gateway.alert_delivery` | The report receiver | `alert_delivery.enabled`, once the gateway forwards; this version takes custody only and opens no connection |
-| `gateway.weekly_report` | The report ingest endpoint | `reporting.weekly_report.delivery.cloud.enabled` |
+| `gateway.cloud_hop` | The cloud receiver, under gateway-cloud-hop/v1 | `cloud_hop.enabled`; this version sends `site_health`, `weekly_report` and `tier_c_decisions`, and no `node_state` record, since it does not yet receive node-state/v1 records |
 | `gateway.cloud_llm` | The model vendor's endpoint | `provider.cloud_llm` is used |
 | `gateway.gemini` | The Gemini endpoint | `reporting.gemini` is used |
 | `gateway.llama_cpp` | The llama.cpp completion server | `provider.llama_cpp.url` uses `https://` |
