@@ -1608,7 +1608,8 @@ own public key and no attributes) with nothing after it, a certificate that is
 not exactly one X.509 certificate of that key, or an anchor that is that key
 refuses the start before the broker is constructed, naming no path or key.
 This version serves `GET /lan/v1/proposal-challenge` and
-`POST /lan/v1/proposal-session`; every other path is a bare 404. A challenge is
+`POST /lan/v1/proposal-session`, matched as the request target sends them,
+with nothing cleaned or redirected; every other target is a bare 404. A challenge is
 16 random bytes bound to the presenting client key, accepted at most once,
 within 30 s of issue on the monotonic clock, and never after a restart: no
 challenge or session is durable. A proposal-session body is judged in the
@@ -1633,6 +1634,7 @@ reason's status, under exactly `Content-Type: application/json` and
 `TestSessionPresentationUsesUpTheChallenge`, `TestSessionShape`,
 `TestProposalSessionOverTLS`, `TestChallengeIsBoundToItsKey`,
 `TestProposalSessionRefusalsOverTLS`, `TestUnknownPathsAndMethods`,
+`TestNonCanonicalPathsAreBare404`, `TestWireBareIsZeroBytes`,
 `TestChallengeBoundPerSource`, `TestConnectionsAreBoundedBeforeTheHandshake`,
 `TestSessionsAreBoundedAndExpire`, `TestChallengeRecordsAreBounded`,
 `TestSourceLimiterHoldsBoundedSources`, `TestStopDecisionRefusesRequests`,
