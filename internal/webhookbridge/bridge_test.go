@@ -287,3 +287,27 @@ func TestARequestTheGatewayNoLongerAdmitsIsNeverReadOrForwarded(t *testing.T) {
 		t.Fatalf("an admitted request was released %d times, %d of them while it was forwarded; want once, after it was answered", released, releasedWhileForwarding)
 	}
 }
+
+// TestBridgeNeverFollowsARedirect: a target that redirects is answered as a
+// rejection, and the signed body and runtime token never reach the redirect's
+// location.
+func TestBridgeNeverFollowsARedirect(t *testing.T) {
+	reached := false
+	elsewhere := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached = true }))
+	defer elsewhere.Close()
+	for _, code := range []int{http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther, http.StatusTemporaryRedirect, http.StatusPermanentRedirect} {
+		target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, elsewhere.URL+"/x", code)
+		}))
+		bridge := newTestServer(t, target.URL)
+		req := httptest.NewRequest(http.MethodPost, "/webhooks/sms/africastalking", strings.NewReader("from=%2B2348000000000&text=YES"))
+		req.RemoteAddr = "127.0.0.1:55123"
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rr := httptest.NewRecorder()
+		bridge.ServeHTTP(rr, req)
+		target.Close()
+		if rr.Code != http.StatusBadGateway || reached {
+			t.Fatalf("%d redirect: answered %d, location reached %v", code, rr.Code, reached)
+		}
+	}
+}

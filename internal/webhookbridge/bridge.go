@@ -103,6 +103,12 @@ func New(cfg config.WebhookBridgeConfig, opts Options) (*Server, error) {
 		// gateway.webhook_forward, under the release's transport policy.
 		client = transportsec.NewHTTPClient(time.Duration(cfg.RequestTimeoutMS)*time.Millisecond, nil)
 	}
+	// A redirect is never followed: it would carry the signed body and the
+	// runtime token to a target the configuration never judged (GW-16). A
+	// 3xx is answered as any other non-2xx.
+	clientCopy := *client
+	clientCopy.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	client = &clientCopy
 	logger := opts.Logger
 	if logger == nil {
 		logger = slog.Default()
