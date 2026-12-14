@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -78,6 +79,9 @@ type Options struct {
 	// Proposals holds the runtime's proposal projections and runs the
 	// disclosure exchange; nil, as with gateway.auth off, discloses nothing.
 	Proposals ProposalSource
+	// Replies queues a reply's relay durably; nil, as with gateway.auth off,
+	// queues none, and every new reply is refused relay_unavailable.
+	Replies ReplyRelay
 }
 
 // Counts are the surface's refusal counters, for the gateway's own health.
@@ -96,9 +100,13 @@ type Server struct {
 	challengeL *sourceLimiter
 	readings   chan struct{}
 	devices    map[string]bool
-	connRef    atomic.Uint64
-	reqRef     atomic.Uint64
-	handler    http.Handler
+	// replyMu makes a reply's lookup, commit and record one step; proposalL
+	// is held under it.
+	replyMu   sync.Mutex
+	proposalL *proposalLimiter
+	connRef   atomic.Uint64
+	reqRef    atomic.Uint64
+	handler   http.Handler
 }
 
 // New returns a server under opts. It opens nothing until Run.
@@ -109,6 +117,7 @@ func New(opts Options) (*Server, error) {
 	s := &Server{
 		opts: opts, now: opts.Now, random: opts.Random, challenges: newChallenges(), sessions: newSessions(),
 		readings: make(chan struct{}, MaxReadingsInFlight), devices: make(map[string]bool, len(opts.DeviceIDs)),
+		proposalL: newProposalLimiter(),
 	}
 	for _, deviceID := range opts.DeviceIDs {
 		s.devices[deviceID] = true
@@ -241,6 +250,10 @@ func (s *Server) dispatch(w http.ResponseWriter, r *http.Request) {
 	case PathProposals:
 		s.proposalsRead(w, r)
 	default:
+		if id, ok := replyPathID(path); ok {
+			s.proposalReply(w, r, id)
+			return
+		}
 		s.reqRef.Add(1)
 		w.WriteHeader(http.StatusNotFound)
 	}

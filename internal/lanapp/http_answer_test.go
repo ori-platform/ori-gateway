@@ -29,14 +29,6 @@ type httpAnswerCase struct {
 	Result   string            `json:"result"`
 }
 
-// httpAnswerPins are the success answers of endpoints this version does not
-// serve. Each stays pinned until its endpoint is served, and the test fails a
-// pin whose endpoint is.
-var httpAnswerPins = map[string]struct{ Requirement, Issue, Path, Method string }{
-	"success_reply_queued_200": {Requirement: "missing_requirement:lan-reply-relay", Issue: "https://github.com/ori-platform/ori-gateway/issues/119", Method: http.MethodPost, Path: "/lan/v1/proposals/AB12CD34/replies"},
-	"stored_relay_200":         {Requirement: "missing_requirement:lan-reply-relay", Issue: "https://github.com/ori-platform/ori-gateway/issues/119", Method: http.MethodPost, Path: "/lan/v1/proposals/AB12CD34/replies"},
-}
-
 func readHTTPAnswers(t *testing.T) []httpAnswerCase {
 	t.Helper()
 	raw, err := specvectors.Read(admissionCorpus)
@@ -147,15 +139,6 @@ func TestHTTPAnswerCorpus(t *testing.T) {
 	table := map[string]int{}
 	for _, c := range cases {
 		t.Run(c.Name, func(t *testing.T) {
-			if pin, pinned := httpAnswerPins[c.Name]; pinned {
-				got := record("pinned", func(w http.ResponseWriter) {
-					handler.ServeHTTP(w, httptest.NewRequest(pin.Method, pin.Path, nil))
-				})
-				if got.status != http.StatusNotFound {
-					t.Fatalf("%s %s is served (%d): unpin the case", pin.Method, pin.Path, got.status)
-				}
-				return
-			}
 			if c.Status == http.StatusOK {
 				checkServedSuccess(t, c)
 				return
@@ -197,7 +180,7 @@ func checkServedSuccess(t *testing.T, c httpAnswerCase) {
 	r := startServer(t, Options{Proposals: &fakeProposals{
 		candidates: []lanrelay.Proposal{fixtureProposal},
 		decision:   lanrelay.Decision{Allowed: []string{fixtureProposal.ProposalID}, IdentityEpoch: fixtureEpoch},
-	}})
+	}, Replies: &fakeReplies{}})
 	app := newApp(t, r, nil)
 	var status int
 	var header http.Header
@@ -224,8 +207,32 @@ func checkServedSuccess(t *testing.T, c httpAnswerCase) {
 		}
 		status, header = resp.StatusCode, resp.Header
 		_ = json.Unmarshal(raw, &body)
+	case "POST /lan/v1/proposals/{proposal_id}/replies":
+		_, _, challenge := app.do(t, r, http.MethodGet, PathProposalChallenge, nil)
+		_, _, session := app.do(t, r, http.MethodPost, PathProposalSession, app.prove(t, "site-a", "edge-01", challenge["challenge"].(string)))
+		post := func() (*http.Response, []byte) {
+			req, _ := http.NewRequest(http.MethodPost, "https://"+r.addr+"/lan/v1/proposals/AB12CD34/replies", bytes.NewReader(replyBody(t, nil)))
+			req.Header.Set("Authorization", "Bearer "+session["session_id"].(string))
+			resp, err := app.client.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			raw, _ := io.ReadAll(resp.Body)
+			return resp, raw
+		}
+		resp, raw := post()
+		if c.Result == "stored_relay" {
+			// The stored result is the answer to an exact retry.
+			resp, raw = post()
+		}
+		if !sameJSON(t, raw, c.Body) {
+			t.Fatalf("answered %s, want %s", raw, c.Body)
+		}
+		status, header = resp.StatusCode, resp.Header
+		_ = json.Unmarshal(raw, &body)
 	default:
-		t.Fatalf("a success for %s, which this version does not serve, is not pinned", c.Endpoint)
+		t.Fatalf("a success for %s, which this version does not serve", c.Endpoint)
 	}
 	if status != c.Status || header.Values("Content-Type")[0] != c.Headers["Content-Type"] || len(header.Values("Content-Type")) != 1 {
 		t.Fatalf("%d %v", status, header)

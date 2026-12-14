@@ -144,6 +144,7 @@ var definedMembers = map[string][]string{
 	},
 	// The four LAN families share one section, so one set.
 	FamilyLanProposal:           lanRelayMembers,
+	FamilyLanReply:              lanRelayMembers,
 	FamilyLanDisclosureRequest:  lanRelayMembers,
 	FamilyLanDisclosureResponse: lanRelayMembers,
 	FamilyEvidenceInboundAck: {

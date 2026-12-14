@@ -64,6 +64,17 @@ const (
 	// longer body is malformed.
 	MaxSessionBody = 4096
 
+	// MaxSessionReplies is the most replies one session may queue in its
+	// life; each is kept for that life to answer a retry, so a reply beyond
+	// it is answered 429.
+	MaxSessionReplies = 32
+	// ProposalReplyBurst and ProposalRepliesPerSecond bound new relays for
+	// one proposal, across sessions; MaxReplyProposals is the most proposals
+	// whose buckets are held at once.
+	ProposalReplyBurst       = 4
+	ProposalRepliesPerSecond = 0.2
+	MaxReplyProposals        = 256
+
 	// MaxReadingsInFlight is the most readings traversals run at once; a
 	// read beyond it is answered 429 before any export is asked.
 	MaxReadingsInFlight = 4

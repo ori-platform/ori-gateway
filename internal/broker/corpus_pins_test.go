@@ -29,17 +29,14 @@ var (
 // familyPins are the corpus families absent from the gateway's member
 // table, keyed by family.
 var familyPins = map[string]corpusPin{
-	"ori/{device_id}/lan/reply":          {Family: "ori/{device_id}/lan/reply", Requirement: "missing_requirement:lan-reply-relay", Issue: "https://github.com/ori-platform/ori-gateway/issues/119", Observed: "not in the gateway's member table"},
 	"ori/{device_id}/runtime/node-state": {Family: "ori/{device_id}/runtime/node-state", Requirement: "missing_requirement:node-state-receipt", Issue: "https://github.com/ori-platform/ori-gateway/issues/283", Observed: "not in the gateway's member table"},
 }
 
 // memberCasePins are the payload-members cases the gateway does not yet
 // satisfy, keyed by case name.
 var memberCasePins = map[string]corpusPin{
-	"envelope_variant_10":              {Family: "ori/{device_id}/lan/reply", Requirement: "missing_requirement:lan-reply-relay", Issue: "https://github.com/ori-platform/ori-gateway/issues/119", Observed: "accept, want case_variant_member"},
 	"envelope_variant_16":              {Family: "ori/{device_id}/runtime/node-state", Requirement: "missing_requirement:node-state-receipt", Issue: "https://github.com/ori-platform/ori-gateway/issues/283", Observed: "accept, want case_variant_member"},
 	"node_state_nested_anchor_variant": {Family: "ori/{device_id}/runtime/node-state", Requirement: "missing_requirement:node-state-receipt", Issue: "https://github.com/ori-platform/ori-gateway/issues/283", Observed: "accept, want case_variant_member"},
-	"lan_envelope_only_variant_3":      {Family: "ori/{device_id}/lan/reply", Requirement: "missing_requirement:lan-reply-relay", Issue: "https://github.com/ori-platform/ori-gateway/issues/119", Observed: "accept, want case_variant_member"},
 }
 
 // sizeCasePins are the payload-size cases the gateway does not yet
@@ -53,14 +50,6 @@ var sizeCasePins = map[string]corpusPin{
 	"runtime_node-state_configured_half_over":   {Family: "ori/{device_id}/runtime/node-state", Requirement: "missing_requirement:node-state-receipt", Issue: "https://github.com/ori-platform/ori-gateway/issues/283", Observed: "direction runtime_to_gateway disagrees with the families the gateway receives"},
 	"runtime_node-state_configured_above_table": {Family: "ori/{device_id}/runtime/node-state", Requirement: "missing_requirement:node-state-receipt", Issue: "https://github.com/ori-platform/ori-gateway/issues/283", Observed: "direction runtime_to_gateway disagrees with the families the gateway receives"},
 	"runtime_node-state_configured_below_floor": {Family: "ori/{device_id}/runtime/node-state", Requirement: "missing_requirement:node-state-receipt", Issue: "https://github.com/ori-platform/ori-gateway/issues/283", Observed: "direction runtime_to_gateway disagrees with the families the gateway receives"},
-	"lan_reply_at_maximum":                      {Family: "ori/{device_id}/lan/reply", Requirement: "missing_requirement:lan-reply-relay", Issue: "https://github.com/ori-platform/ori-gateway/issues/119", Observed: "topic is not in the gateway's table"},
-	"lan_reply_one_over":                        {Family: "ori/{device_id}/lan/reply", Requirement: "missing_requirement:lan-reply-relay", Issue: "https://github.com/ori-platform/ori-gateway/issues/119", Observed: "topic is not in the gateway's table"},
-	"lan_reply_four_times":                      {Family: "ori/{device_id}/lan/reply", Requirement: "missing_requirement:lan-reply-relay", Issue: "https://github.com/ori-platform/ori-gateway/issues/119", Observed: "topic is not in the gateway's table"},
-	"lan_reply_invalid_utf8_one_over":           {Family: "ori/{device_id}/lan/reply", Requirement: "missing_requirement:lan-reply-relay", Issue: "https://github.com/ori-platform/ori-gateway/issues/119", Observed: "topic is not in the gateway's table"},
-	"lan_reply_configured_half_at":              {Family: "ori/{device_id}/lan/reply", Requirement: "missing_requirement:lan-reply-relay", Issue: "https://github.com/ori-platform/ori-gateway/issues/119", Observed: "topic is not in the gateway's table"},
-	"lan_reply_configured_half_over":            {Family: "ori/{device_id}/lan/reply", Requirement: "missing_requirement:lan-reply-relay", Issue: "https://github.com/ori-platform/ori-gateway/issues/119", Observed: "topic is not in the gateway's table"},
-	"lan_reply_configured_above_table":          {Family: "ori/{device_id}/lan/reply", Requirement: "missing_requirement:lan-reply-relay", Issue: "https://github.com/ori-platform/ori-gateway/issues/119", Observed: "topic is not in the gateway's table"},
-	"lan_reply_configured_below_floor":          {Family: "ori/{device_id}/lan/reply", Requirement: "missing_requirement:lan-reply-relay", Issue: "https://github.com/ori-platform/ori-gateway/issues/119", Observed: "topic is not in the gateway's table"},
 }
 
 // pinReporter is the part of testing.T a pin check reports through.

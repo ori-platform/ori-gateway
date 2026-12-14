@@ -163,6 +163,9 @@ type session struct {
 	issuedAt time.Time
 	deadline time.Time
 	requests bucket
+	// replies are the replies this session queued, by client_nonce, kept for
+	// its life (lan-app-api/v1 write deduplication).
+	replies map[string]storedReply
 }
 
 // sessions holds at most MaxSessions live sessions. Restart destroys them all.
@@ -217,6 +220,42 @@ func (s *sessions) authenticate(id []byte, spki [sha256.Size]byte, now time.Time
 		return held.kind, "", true
 	}
 	return held.kind, "", false
+}
+
+// reply returns what the live session id keeps of the reply it queued under
+// nonce. live is false once the session has ended.
+func (s *sessions) reply(id []byte, nonce string) (stored storedReply, held, live bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	session, ok := s.byID[sha256.Sum256(id)]
+	if !ok {
+		return storedReply{}, false, false
+	}
+	stored, held = session.replies[nonce]
+	return stored, held, true
+}
+
+// replyRoom reports whether the live session id may queue another reply:
+// it keeps fewer than MaxSessionReplies.
+func (s *sessions) replyRoom(id []byte) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	session, ok := s.byID[sha256.Sum256(id)]
+	return ok && len(session.replies) < MaxSessionReplies
+}
+
+// recordReply keeps a queued reply for the session's life.
+func (s *sessions) recordReply(id []byte, nonce string, stored storedReply) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	session, ok := s.byID[sha256.Sum256(id)]
+	if !ok {
+		return
+	}
+	if session.replies == nil {
+		session.replies = map[string]storedReply{}
+	}
+	session.replies[nonce] = stored
 }
 
 // live counts live sessions.
