@@ -108,8 +108,8 @@ exits with status 1 holding it.
 16. `GW-16` Public SMS provider ingress must be signed before it reaches
 runtime. The webhook bridge validates source CIDRs, caps the body, preserves
 the raw body, signs it with `X-Ori-Webhook-*` HMAC headers from
-environment-sourced secrets, and forwards only to the runtime's local webhook
-URL. It bounds volume per sender and bridge-wide (429, never forwarded) and
+environment-sourced secrets, and forwards only to the runtime's webhook: over
+plain `http` to a loopback host alone, over `https` to any host. It bounds volume per sender and bridge-wide (429, never forwarded) and
 never decides authority. Nothing it exposes carries target URLs, env var
 names, CIDRs, SMS bodies, phone numbers, bearer tokens, or HMAC secrets.
 

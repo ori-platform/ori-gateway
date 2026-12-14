@@ -1098,6 +1098,15 @@ func validateWebhookBridge(cfg WebhookBridgeConfig) error {
 	if target.Scheme != "http" && target.Scheme != "https" {
 		return fmt.Errorf("webhook_bridge.target_url must use http or https")
 	}
+	// The bridge forwards an operator's reply. It may cross the network only
+	// as https, under link class gateway.webhook_forward; plain http reaches
+	// the runtime's local webhook alone (GW-16).
+	if target.User != nil {
+		return fmt.Errorf("webhook_bridge.target_url must not carry userinfo")
+	}
+	if target.Scheme == "http" && !loopbackHost(target) {
+		return fmt.Errorf("webhook_bridge.target_url uses http to a host that is not loopback; use https")
+	}
 	if err := validateEnvVarName("webhook_bridge.runtime_token_env", cfg.RuntimeTokenEnv); err != nil {
 		return err
 	}
@@ -1333,4 +1342,17 @@ func isValidWeekday(day string) bool {
 	default:
 		return false
 	}
+}
+
+// loopbackHost reports whether u's host is localhost or a loopback address,
+// read as the broker rules read one: localhost in any case, a dotted-decimal
+// IPv4 literal in 127.0.0.0/8, or the IPv6 literal ::1. Any other spelling,
+// a trailing dot or a shortened IPv4 form included, is not loopback.
+func loopbackHost(u *url.URL) bool {
+	host := u.Hostname()
+	if strings.HasPrefix(u.Host, "[") {
+		addr, ok := parseIPv6Literal(host)
+		return ok && addr == netip.IPv6Loopback()
+	}
+	return strings.EqualFold(host, "localhost") || ipv4LiteralLoopback(host)
 }
