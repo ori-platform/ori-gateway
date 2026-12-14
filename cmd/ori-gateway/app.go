@@ -2022,11 +2022,7 @@ func checkForwardingSecret(cfg config.Config) error {
 		return fmt.Errorf("alert_delivery.secret_env names an empty value")
 	}
 	forms := []string{secret, strings.TrimSpace(secret)}
-	for _, other := range []string{
-		ad.EndpointEnv, ad.ClientIDEnv,
-		cfg.Gateway.Auth.SharedSecretEnv, cfg.Gateway.Auth.PreviousSharedSecretEnv,
-		cfg.Gateway.Custody.SecretEnv, cfg.Evidence.SecretEnv,
-	} {
+	for _, other := range append([]string{ad.EndpointEnv, ad.ClientIDEnv}, cfg.AlertDeliveryCredentialEnvs()...) {
 		if other == "" {
 			continue
 		}

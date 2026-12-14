@@ -222,11 +222,9 @@ func validateAlertDelivery(c *AlertDeliveryConfig, cfg Config) error {
 			return alertRefusal(AlertRuleEnvNameMalformed, "alert_delivery's forwarding keys must each be an environment variable name")
 		}
 	}
-	for _, other := range []string{
-		c.EndpointEnv, c.ClientIDEnv,
-		cfg.Gateway.Auth.SharedSecretEnv, cfg.Gateway.Auth.PreviousSharedSecretEnv,
-		cfg.Gateway.Custody.SecretEnv, cfg.Evidence.SecretEnv,
-	} {
+	// The credentials' names as written: one whose value is not a string
+	// names nothing (gateway-config/v3 alert_delivery rule 8).
+	for _, other := range append([]string{c.EndpointEnv, c.ClientIDEnv}, cfg.AlertDeliveryCredentialEnvs()...) {
 		if other != "" && other == c.SecretEnv {
 			return alertRefusal(AlertRuleSecretEnvShared, "alert_delivery.secret_env must name a variable of its own")
 		}

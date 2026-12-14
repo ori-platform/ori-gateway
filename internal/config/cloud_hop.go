@@ -129,16 +129,6 @@ func cloudHopSection(doc *yaml.Node) *yaml.Node {
 	return section
 }
 
-// cloudHopSecretEnv is cloud_hop.secret_env as written when it holds a
-// string, whether or not the hop is enabled, for rule password_env_shared.
-func cloudHopSecretEnv(doc *yaml.Node) string {
-	value := resolveAlias(mappingValue(cloudHopSection(doc), "secret_env"))
-	if !scalarOf(value, "!!str") {
-		return ""
-	}
-	return value.Value
-}
-
 // writtenName is the name the secret key at the dotted path holds: its
 // string, trimmed, and "" when it holds no string. Absent, it is fallback.
 func writtenName(doc *yaml.Node, fallback string, path ...string) string {

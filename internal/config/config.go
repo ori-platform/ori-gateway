@@ -365,10 +365,9 @@ type WebhookBridgeConfig struct {
 }
 
 type fileConfig struct {
-	// alertDeliverySecretEnv and cloudHopSecretEnv are alert_delivery.secret_env
-	// and cloud_hop.secret_env as written, for rule password_env_shared.
-	alertDeliverySecretEnv string
-	cloudHopSecretEnv      string
+	// secretKeys are rule password_env_shared's names, read from the
+	// document as written (secretNames).
+	secretKeys []SecretKey
 	// brokerPosture and brokerPostureErr are gateway.broker_posture judged as
 	// written; the refusal is named only after every earlier load rule holds.
 	brokerPosture    BrokerPosture
@@ -486,15 +485,24 @@ func Load(path string) (Config, error) {
 	if err := doc.Decode(&generic); err != nil {
 		return Config{}, fmt.Errorf("parse config %q: %w", path, yamlFailure(err))
 	}
+	evidenceEnabled, err := checkEvidenceTypes(&doc)
+	if err != nil {
+		return Config{}, fmt.Errorf("validate config %q: %w", path, err)
+	}
+	decoded := &doc
+	if !evidenceEnabled {
+		if decoded, err = withDisabledEvidence(data); err != nil {
+			return Config{}, fmt.Errorf("parse config %q: %w", path, yamlFailure(err))
+		}
+	}
 	var raw fileConfig
-	if err := doc.Decode(&raw); err != nil {
+	if err := decoded.Decode(&raw); err != nil {
 		if _, ok := errors.AsType[*notIntegerError](err); ok {
 			return Config{}, fmt.Errorf("parse config %q: %w", path, nameStrictIntKey(data, err))
 		}
 		return Config{}, fmt.Errorf("parse config %q: %w", path, yamlFailure(err))
 	}
-	raw.alertDeliverySecretEnv = alertDeliverySecretEnv(&doc)
-	raw.cloudHopSecretEnv = cloudHopSecretEnv(&doc)
+	raw.secretKeys = secretNames(&doc)
 	raw.brokerPosture, raw.brokerPostureErr = readBrokerPosture(&doc)
 
 	cfg, err := raw.normalize()
@@ -598,7 +606,7 @@ func (f *fileConfig) normalize() (Config, error) {
 
 	// The broker connection's load rules come first among the gateway's, so
 	// a refusal names the first of them a configuration breaks.
-	secretKeys := f.brokerSecretNames(f.alertDeliverySecretEnv, f.cloudHopSecretEnv)
+	secretKeys := f.secretKeys
 	broker, err := validateBrokerConnection(f.Gateway, secretKeys)
 	if err != nil {
 		return Config{}, err

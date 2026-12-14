@@ -115,7 +115,13 @@ func TestNonIntegerValuesAreRefusedForEveryIntegerKey(t *testing.T) {
 		for _, v := range []string{"1.5", "30.0", "1e1", `"30"`, `!!int "5"`, "010", "08", "0x10", "0o17", "0b101", "1_0", "true", "[1]", "{a: 1}"} {
 			t.Run(name+"="+v, func(t *testing.T) {
 				file := filepath.Join(t.TempDir(), "gateway.yaml")
-				if err := os.WriteFile(file, []byte(yamlAt(k.path, v)), 0o600); err != nil {
+				doc := yamlAt(k.path, v)
+				if k.path[0] == "evidence" {
+					// A disabled courier's keys are not judged; an enabled
+					// one's are (gateway-config/v3).
+					doc = strings.Replace(doc, "evidence:\n", "evidence:\n  enabled: true\n", 1)
+				}
+				if err := os.WriteFile(file, []byte(doc), 0o600); err != nil {
 					t.Fatal(err)
 				}
 				_, err := Load(file)
