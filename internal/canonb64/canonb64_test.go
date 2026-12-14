@@ -322,6 +322,19 @@ func TestTheInventoryReadsTheWholeTree(t *testing.T) {
 				t.Skipf("no symlink here: %v", err)
 			}
 		},
+		"a go.mod it cannot check": func(t *testing.T, root string) {
+			if os.Geteuid() == 0 {
+				t.Skip("root reads past permissions")
+			}
+			write(t, root, "internal/x/h.go", "package x\n")
+			dir := filepath.Join(root, "internal/x")
+			// Listable, not searchable: the walk lists h.go, and the go.mod
+			// check cannot tell whether a module ends here.
+			if err := os.Chmod(dir, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+		},
 		"a go.work":        func(t *testing.T, root string) { write(t, root, "go.work", "go 1.21\n\nuse .\n") },
 		"a nested go.work": func(t *testing.T, root string) { write(t, root, "internal/x/go.work", "go 1.21\n\nuse .\n") },
 		"a replace with no space": func(t *testing.T, root string) {
