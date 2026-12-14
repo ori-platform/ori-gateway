@@ -787,7 +787,7 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 			deliverers = append(deliverers, fd)
 		}
 		if hop != nil && cfg.CloudHop.WeeklyReport {
-			// The report reaches ori-cloud only over the cloud hop
+			// The report reaches the cloud receiver only over the cloud hop
 			// (gateway-config/v3 reporting.weekly_report.delivery).
 			deliverers = append(deliverers, cloudHopReport{hop: hop})
 		}
@@ -2068,7 +2068,7 @@ func checkCloudHopSecret(cfg config.Config, getenv func(string) (string, bool)) 
 
 // cloudHopReport hands each weekly report to the cloud hop as the bytes the
 // file channel writes. Sending is the hop's, latest-wins, so delivery never
-// waits on ori-cloud.
+// waits on the cloud receiver.
 type cloudHopReport struct{ hop cloudHopSender }
 
 func (d cloudHopReport) Deliver(_ context.Context, artifact reporting.WeeklyReportArtifact) error {

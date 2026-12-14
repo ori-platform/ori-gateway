@@ -94,7 +94,7 @@ var reviewedImports = map[string]map[string]string{
 	"internal/cloudhop": {
 		"github.com/ori-platform/ori-canonicaljson": "canonical JSON; no I/O",
 		"net/http": "the cloud hop sender, over transportsec.NewHTTP1Client or an injected client",
-		"net/url":  "ori-cloud's origin",
+		"net/url":  "the cloud receiver's origin",
 	},
 	"internal/contracts":        {"github.com/ori-platform/ori-canonicaljson": "canonical JSON; no I/O"},
 	"internal/evidence/custody": {"github.com/ori-platform/ori-canonicaljson": "canonical JSON; no I/O"},

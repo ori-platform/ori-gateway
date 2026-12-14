@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package cloudhop is the gateway's sender for gateway-cloud-hop/v1: it sends
-// ori-cloud the site-health projection, the weekly report and each device's
+// the cloud receiver the site-health projection, the weekly report and each device's
 // Tier C decision rows, under its own gateway_cloud_sync credential, with no
 // custody. It shares no client, credential, store, queue, retry state or
 // endpoint with the evidence courier or the alert-delivery forwarder, and

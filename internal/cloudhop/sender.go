@@ -47,7 +47,7 @@ type TierCSource func(ctx context.Context, device string, sinceMS int64, visit f
 // Options configure a Sender. A kind whose source is nil, or whose switch is
 // false, is never sent.
 type Options struct {
-	// Endpoint is ori-cloud's HTTPS origin: scheme https, a host and an
+	// Endpoint is the cloud receiver's HTTPS origin: scheme https, a host and an
 	// optional port, with no path, userinfo, query or fragment.
 	Endpoint string
 	// ClientID is the gateway's hop client identifier.

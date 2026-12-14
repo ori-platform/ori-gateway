@@ -174,11 +174,11 @@ reporting:
     enabled: false # advisory only; with gateway.auth.enabled the requests are verified and responses signed
 
 cloud_hop:
-  # Sends site state to ori-cloud under gateway-cloud-hop/v1. Disabled, the
+  # Sends site state to the cloud receiver under gateway-cloud-hop/v1. Disabled, the
   # gateway does no network, DNS or credential work for it. The weekly report
-  # reaches ori-cloud only here (weekly_report below).
+  # reaches the cloud receiver only here (weekly_report below).
   enabled: false
-  endpoint_env: "ORI_CLOUD_HOP_ENDPOINT"   # env var holding ori-cloud's HTTPS origin
+  endpoint_env: "ORI_CLOUD_HOP_ENDPOINT"   # env var holding the cloud receiver's HTTPS origin
   client_id_env: "ORI_CLOUD_HOP_CLIENT_ID" # env var holding the hop client identifier
   secret_env: "ORI_CLOUD_HOP_SECRET"       # env var holding the gateway_cloud_sync secret
   # Each kind defaults to true while the hop is enabled.

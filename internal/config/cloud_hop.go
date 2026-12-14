@@ -25,7 +25,7 @@ const (
 )
 
 // CloudHopConfig is gateway-config/v3 cloud_hop: the gateway's sending of
-// site state to ori-cloud under gateway-cloud-hop/v1. Disabled, nothing else
+// site state to the cloud receiver under gateway-cloud-hop/v1. Disabled, nothing else
 // in it is read or validated, and every kind is off.
 type CloudHopConfig struct {
 	Enabled bool `yaml:"-"`
@@ -75,7 +75,7 @@ func checkWeeklyReportCloudRemoved(doc *yaml.Node) error {
 		}
 	}
 	return cloudHopRefusal(RuleWeeklyReportCloudRemoved,
-		"reporting.weekly_report.delivery.cloud is removed; the weekly report reaches ori-cloud over cloud_hop")
+		"reporting.weekly_report.delivery.cloud is removed; the weekly report reaches the cloud receiver over cloud_hop")
 }
 
 // checkRepeatedKeys refuses a mapping anywhere in the document that writes

@@ -197,7 +197,7 @@ func TestHopKeyIDVectors(t *testing.T) {
 // headers, where the corpus gives one, and, for every request the receiver
 // accepts, the gateway's whole signed request from the same inputs: the body
 // digest, and the Authorization header under the secret of its key_id. The
-// receiver's checks are ori-cloud's; the gateway is held to what it sends.
+// receiver's checks are the cloud receiver's; the gateway is held to what it sends.
 func TestHopRequestVectors(t *testing.T) {
 	c := loadHopCorpus(t)
 	secrets := map[string]string{}

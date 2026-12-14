@@ -311,7 +311,7 @@ type WeeklyReportConfig struct {
 
 // WeeklyReportDeliveryConfig configures the output channels for completed
 // weekly reports. gateway-config/v2's cloud channel is removed: the report
-// reaches ori-cloud over cloud_hop (gateway-config/v3).
+// reaches the cloud receiver over cloud_hop (gateway-config/v3).
 type WeeklyReportDeliveryConfig struct {
 	File WeeklyReportFileDeliveryConfig `yaml:"file"`
 }

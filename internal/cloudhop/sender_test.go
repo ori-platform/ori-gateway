@@ -36,7 +36,7 @@ type received struct {
 }
 
 // receiver is a TLS test receiver that verifies each request's HMAC as
-// ori-cloud would, records it, and answers with answer.
+// the cloud receiver would, records it, and answers with answer.
 type receiver struct {
 	t       *testing.T
 	server  *httptest.Server
