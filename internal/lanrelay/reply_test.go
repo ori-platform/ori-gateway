@@ -218,10 +218,10 @@ func TestUnsignedReplyKeepsTheBodysOwnEncoding(t *testing.T) {
 // ErrReplyMalformed, never truncated.
 func TestUnsignedReplyRefusals(t *testing.T) {
 	for name, body := range map[string][]byte{
-		"over the topic's maximum": testReply(testNonce, `["`+strings.Repeat("x", 16200)+`"]`),
-		"a case-variant member":    testReply(testNonce, `[{"Auth":1}]`),
-		"not JSON":                 []byte(`{"v":2,`),
-		"not an object":            []byte(`["v",2]`),
+		"over the HTTP leg's maximum": testReply(testNonce, `["`+strings.Repeat("x", MaxReplyBody)+`"]`),
+		"a case-variant member":       testReply(testNonce, `[{"Auth":1}]`),
+		"not JSON":                    []byte(`{"v":2,`),
+		"not an object":               []byte(`["v",2]`),
 	} {
 		if _, err := UnsignedReply(body, testSPKI); !errors.Is(err, ErrReplyMalformed) {
 			t.Errorf("%s: %v", name, err)
@@ -229,6 +229,15 @@ func TestUnsignedReplyRefusals(t *testing.T) {
 	}
 	if _, err := UnsignedReply(testReply(testNonce, `[]`), nil); !errors.Is(err, ErrReplyMalformed) {
 		t.Errorf("no SPKI: %v", err)
+	}
+	// A body within its own bound whose relay, with its SPKI, would exceed
+	// the reply topic's maximum.
+	if _, err := UnsignedReply(testReply(testNonce, `[]`), bytes.Repeat([]byte{1}, 12300)); !errors.Is(err, ErrReplyMalformed) {
+		t.Errorf("relay over the topic's maximum: %v", err)
+	}
+	maximum := contracts.PayloadMaxima[contracts.FamilyLanReply]
+	if _, err := withAuth(append(bytes.Repeat([]byte{' '}, maximum), '}'), longestAuth); !errors.Is(err, ErrReplyMalformed) {
+		t.Errorf("withAuth over the topic's maximum: %v", err)
 	}
 }
 

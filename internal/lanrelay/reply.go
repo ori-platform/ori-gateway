@@ -71,10 +71,13 @@ var longestAuth = contracts.HeartbeatAuth{
 // without its auth: the body's members as received, compacted, then
 // message_type and app_spki_b64, the RFC 4648 padded Base64 of spkiDER, the
 // client certificate's DER SubjectPublicKeyInfo. Nothing of the body is
-// re-encoded. It returns ErrReplyMalformed for a relay the gateway could not
-// publish: one whose signed form would exceed the reply topic's maximum, one
+// re-encoded. It returns ErrReplyMalformed for a body over MaxReplyBody, and
+// for a relay the gateway could not publish: one whose signed form would exceed the reply topic's maximum, one
 // the Payload Member Rule refuses, or one with no canonical form to sign.
 func UnsignedReply(body, spkiDER []byte) ([]byte, error) {
+	if len(body) > MaxReplyBody {
+		return nil, ErrReplyMalformed
+	}
 	var compact bytes.Buffer
 	if err := json.Compact(&compact, body); err != nil {
 		return nil, ErrReplyMalformed
@@ -104,9 +107,10 @@ func UnsignedReply(body, spkiDER []byte) ([]byte, error) {
 	return unsigned, nil
 }
 
-// withAuth appends auth as the relay's last member.
+// withAuth appends auth as the relay's last member. A relay over the reply
+// topic's maximum is refused before anything is built.
 func withAuth(unsigned []byte, auth contracts.HeartbeatAuth) ([]byte, error) {
-	if len(unsigned) < 2 || unsigned[len(unsigned)-1] != '}' {
+	if len(unsigned) < 2 || len(unsigned) > contracts.PayloadMaxima[contracts.FamilyLanReply] || unsigned[len(unsigned)-1] != '}' {
 		return nil, ErrReplyMalformed
 	}
 	member, err := json.Marshal(auth)
