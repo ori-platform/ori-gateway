@@ -194,6 +194,7 @@ func TestReadingsQueryCorpus(t *testing.T) {
 				t.Fatal(err)
 			}
 			q, ok := s.parseReadingsQuery(encodeQuery(c.Query))
+			ok = ok && s.knownDevice(q.deviceID)
 			switch c.Expect {
 			case "accept":
 				if !ok {
@@ -370,7 +371,8 @@ func TestReadingsAnswerCorpus(t *testing.T) {
 }
 
 // TestReadsGateOrder holds each read to the check order: the method, then
-// the query, then a live product session under the same key and its bound.
+// the query's syntax, then a live product session under the same key and its
+// bound, then, for readings, the device's membership of gateway.device_ids.
 func TestReadsGateOrder(t *testing.T) {
 	f := startReads(t, []string{"edge-01"})
 	f.set(func() { f.health = []site.DeviceHealth{{DeviceID: "edge-01", State: site.DeviceStateUnknown}} })
@@ -402,6 +404,12 @@ func TestReadsGateOrder(t *testing.T) {
 	check(PathSiteHealth+"?x=1", "", http.StatusBadRequest, ReasonMalformed)
 	check(PathReadings, product, http.StatusBadRequest, ReasonMalformed)
 	check(good+"&x=1", "", http.StatusBadRequest, ReasonMalformed)
+	// Membership of gateway.device_ids is judged after the session, so no
+	// request without one tells a configured device from another.
+	unknown := PathReadings + "?device_id=edge-09&sensor_id=s&since_ms=0&until_ms=300000&bucket_ms=300000"
+	check(unknown, "", http.StatusUnauthorized, ReasonUnauthenticated)
+	check(unknown, proposal, http.StatusUnauthorized, ReasonUnauthenticated)
+	check(unknown, product, http.StatusBadRequest, ReasonMalformed)
 	check(PathSiteHealth, "", http.StatusUnauthorized, ReasonUnauthenticated)
 	check(PathSiteHealth, "not-base64", http.StatusUnauthorized, ReasonUnauthenticated)
 	check(PathSiteHealth, proposal, http.StatusUnauthorized, ReasonUnauthenticated)
@@ -499,18 +507,27 @@ func TestStopMidTraversalIsABare503(t *testing.T) {
 	type result struct {
 		status int
 		body   []byte
+		err    error
 	}
 	done := make(chan result, 1)
 	go func() {
-		status, _, raw := f.get(t, PathReadings+"?device_id=edge-01&sensor_id=s&since_ms=0&until_ms=0&bucket_ms=300000", bearer)
-		done <- result{status, raw}
+		req, _ := http.NewRequest(http.MethodGet, "https://"+r.addr+PathReadings+"?device_id=edge-01&sensor_id=s&since_ms=0&until_ms=0&bucket_ms=300000", nil)
+		req.Header.Set("Authorization", "Bearer "+bearer)
+		resp, err := f.app.client.Do(req)
+		if err != nil {
+			done <- result{err: err}
+			return
+		}
+		defer resp.Body.Close()
+		raw, err := io.ReadAll(resp.Body)
+		done <- result{status: resp.StatusCode, body: raw, err: err}
 	}()
 	<-entered
 	started := time.Now()
 	r.stop()
 	got := <-done
-	if got.status != http.StatusServiceUnavailable || len(got.body) != 0 {
-		t.Fatalf("a traversal stopped mid-flight was answered %d %q", got.status, got.body)
+	if got.err != nil || got.status != http.StatusServiceUnavailable || len(got.body) != 0 {
+		t.Fatalf("a traversal stopped mid-flight was answered %d %q %v", got.status, got.body, got.err)
 	}
 	if elapsed := time.Since(started); elapsed > 500*time.Millisecond {
 		t.Fatalf("the stop waited %v for the traversal", elapsed)

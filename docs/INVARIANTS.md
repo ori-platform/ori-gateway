@@ -1639,9 +1639,11 @@ uses up the challenge it names when that challenge was issued to its key,
 whatever the outcome. A session is a transport credential only, stored under
 the SHA-256 of its 256-bit identifier with its kind, site, client key and a
 30-minute monotonic deadline. A stop cancels a read in flight, which is answered a bare 503. A read is judged in order: the method, a
-client certificate, the query (`malformed`), then a live product session
-under the same key presented as `Authorization: Bearer` (a proposal session
-reads `unauthenticated`) and its request rate. Site health lists each of
+client certificate, the query's syntax (`malformed`), then a live product
+session under the same key presented as `Authorization: Bearer` (a proposal
+session reads `unauthenticated`) and its request rate, then, for readings,
+`device_id`'s membership of `gateway.device_ids` (`malformed`), so no request
+without a session learns which devices are configured. Site health lists each of
 `gateway.device_ids`, sorted, `current` (the remote health projection the
 device's last health export reading carried, members unchanged, with its
 wall-clock receipt; a reading without one, or a failed export, leaves none) only while the device is observed with a report that is not stale

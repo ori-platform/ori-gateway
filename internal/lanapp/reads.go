@@ -119,9 +119,11 @@ var readingsParameters = []string{"device_id", "sensor_id", "since_ms", "until_m
 // decimalForm is a decimal integer with no sign or leading zero.
 var decimalForm = regexp.MustCompile(`^(0|[1-9][0-9]*)$`)
 
-// parseReadingsQuery admits a raw readings query under lan-app-api/v1: the
-// five parameters each once and nothing else, names and values compared
-// after percent-decoding.
+// parseReadingsQuery judges a raw readings query's syntax under
+// lan-app-api/v1: the five parameters each once and nothing else, names and
+// values compared after percent-decoding, the integer forms and the window
+// bounds. Whether device_id is configured is judged after the session
+// (knownDevice), so no request without one learns gateway.device_ids.
 func (s *Server) parseReadingsQuery(rawQuery string) (readingsQuery, bool) {
 	var q readingsQuery
 	values := make(map[string]string, len(readingsParameters))
@@ -165,12 +167,15 @@ func (s *Server) parseReadingsQuery(rawQuery string) (readingsQuery, bool) {
 		deviceID: values["device_id"], sensorID: values["sensor_id"],
 		sinceMS: numbers["since_ms"], untilMS: numbers["until_ms"], bucketMS: numbers["bucket_ms"],
 	}
-	if !s.devices[q.deviceID] || q.sensorID == "" || q.bucketMS < MinReadingsBucket ||
+	if q.deviceID == "" || q.sensorID == "" || q.bucketMS < MinReadingsBucket ||
 		q.untilMS < q.sinceMS || q.untilMS-q.sinceMS > ReadingsBucketFactor*q.bucketMS {
 		return readingsQuery{}, false
 	}
 	return q, true
 }
+
+// knownDevice reports whether deviceID is one of gateway.device_ids.
+func (s *Server) knownDevice(deviceID string) bool { return s.devices[deviceID] }
 
 // readingsRead serves GET /lan/v1/readings: every row of one sensor's
 // sensor_history traversal, unchanged, or a refusal.
@@ -182,6 +187,10 @@ func (s *Server) readingsRead(w http.ResponseWriter, r *http.Request) {
 		return hasQuery && ok
 	}
 	if !s.readGate(w, r, judge) {
+		return
+	}
+	if !s.knownDevice(q.deviceID) {
+		s.refuse(w, ReasonMalformed)
 		return
 	}
 	select {
