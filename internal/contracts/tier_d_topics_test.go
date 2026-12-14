@@ -422,6 +422,62 @@ func TestParseContextIsNarrow(t *testing.T) {
 	}
 }
 
+// topLevelNames are the package-scope names file declares: funcs, consts,
+// vars and types, never a method, init or _.
+func topLevelNames(file *ast.File) []*ast.Ident {
+	var out []*ast.Ident
+	add := func(id *ast.Ident) {
+		if id.Name != "_" && id.Name != "init" {
+			out = append(out, id)
+		}
+	}
+	for _, decl := range file.Decls {
+		switch d := decl.(type) {
+		case *ast.FuncDecl:
+			if d.Recv == nil {
+				add(d.Name)
+			}
+		case *ast.GenDecl:
+			for _, spec := range d.Specs {
+				switch sp := spec.(type) {
+				case *ast.ValueSpec:
+					for _, id := range sp.Names {
+						add(id)
+					}
+				case *ast.TypeSpec:
+					add(sp.Name)
+				}
+			}
+		}
+	}
+	return out
+}
+
+// TestTopLevelNamesSeesEveryDeclaration holds topLevelNames to every kind of
+// package-scope name, so a duplicate of any kind is seen.
+func TestTopLevelNamesSeesEveryDeclaration(t *testing.T) {
+	file, err := parser.ParseFile(token.NewFileSet(), "x.go", `package x
+import "fmt"
+const A, B = "ori/a", "ori/b"
+var C = fmt.Sprint
+var _ = C
+type D int
+func E() {}
+func (D) F() {}
+func init() {}
+`, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, id := range topLevelNames(file) {
+		got = append(got, id.Name)
+	}
+	if strings.Join(got, ",") != "A,B,C,D,E" {
+		t.Fatalf("topLevelNames = %v, want A,B,C,D,E", got)
+	}
+}
+
 // TestOnlyContractsWritesATopic fails on any string literal in a non-test Go
 // source whose value starts with "ori/" or equals "ori", unless it only
 // parses a topic (isParseContext) or sits in internal/contracts as a constant
@@ -437,34 +493,12 @@ func TestOnlyContractsWritesATopic(t *testing.T) {
 	walkSources(t, func(rel string, fset *token.FileSet, file *ast.File) {
 		inContracts := filepath.ToSlash(filepath.Dir(rel)) == "internal/contracts"
 		if inContracts {
-			declared := func(id *ast.Ident) {
-				if id.Name == "_" || id.Name == "init" {
-					return
-				}
+			for _, id := range topLevelNames(file) {
 				at := fmt.Sprintf("%s:%d", rel, fset.Position(id.Pos()).Line)
 				if earlier, dup := names[id.Name]; dup {
 					t.Errorf("%s: %s is declared again (first at %s); %s", at, id.Name, earlier, tierDLimit)
 				}
 				names[id.Name] = at
-			}
-			for _, decl := range file.Decls {
-				switch d := decl.(type) {
-				case *ast.FuncDecl:
-					if d.Recv == nil {
-						declared(d.Name)
-					}
-				case *ast.GenDecl:
-					for _, spec := range d.Specs {
-						switch sp := spec.(type) {
-						case *ast.ValueSpec:
-							for _, id := range sp.Names {
-								declared(id)
-							}
-						case *ast.TypeSpec:
-							declared(sp.Name)
-						}
-					}
-				}
 			}
 		}
 		var stack []ast.Node
