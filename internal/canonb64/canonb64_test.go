@@ -184,17 +184,16 @@ func TestTheGuardSeesEverySpelling(t *testing.T) {
 // leaving out the package directory skip. It reads every file, whatever its
 // build constraints, so a file compiled only on some operating system or
 // architecture is read too. It enters every directory, testdata, vendor and
-// hidden ones included, except the root's .git and a nested module (a
-// directory holding its own go.mod), whose files the module cannot compile.
-// So that nothing compiled lies outside the tree, it refuses a symlink
-// anywhere in it, a go.work at the root and any replace directive in go.mod.
+// hidden ones included, except the root's .git and a nested module (outside
+// the root's vendor directory, a directory holding its own go.mod regular
+// file), whose files the module cannot compile. So that nothing compiled lies
+// outside the tree, it refuses a symlink and a go.work anywhere it reads, and
+// any replace directive in go.mod.
 func ownedSources(root, skip string) (map[string]bool, error) {
-	if _, err := os.Lstat(filepath.Join(root, "go.work")); !errors.Is(err, fs.ErrNotExist) {
-		return nil, fmt.Errorf("go.work at the module root, or unreadable: %v", err)
-	}
 	if err := noReplace(filepath.Join(root, "go.mod")); err != nil {
 		return nil, err
 	}
+	vendor := filepath.Join(root, "vendor")
 	files := map[string]bool{}
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -202,6 +201,9 @@ func ownedSources(root, skip string) (map[string]bool, error) {
 		}
 		if d.Type()&fs.ModeSymlink != 0 {
 			return fmt.Errorf("symlink in the module tree: %s", path)
+		}
+		if d.Name() == "go.work" {
+			return fmt.Errorf("go.work in the module tree: %s", path)
 		}
 		if !d.IsDir() {
 			if strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, "_test.go") {
@@ -215,10 +217,17 @@ func ownedSources(root, skip string) (map[string]bool, error) {
 		if path == skip || path == filepath.Join(root, ".git") {
 			return filepath.SkipDir
 		}
-		if _, err := os.Lstat(filepath.Join(path, "go.mod")); err == nil {
-			return filepath.SkipDir
-		} else if !errors.Is(err, fs.ErrNotExist) {
+		// Go ends a module only at a go.mod regular file, and never inside the
+		// main module's vendor directory, whose packages it compiles.
+		if path == vendor || strings.HasPrefix(path, vendor+string(filepath.Separator)) {
+			return nil
+		}
+		fi, err := os.Lstat(filepath.Join(path, "go.mod"))
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
+		}
+		if err == nil && fi.Mode().IsRegular() {
+			return filepath.SkipDir
 		}
 		return nil
 	})
@@ -245,9 +254,11 @@ func noReplace(path string) error {
 
 // TestTheInventoryReadsTheWholeTree: every source every review round placed
 // where a narrower inventory missed it is read, whatever the build selects:
-// testdata, hidden and vendor directories, another operating system or
-// architecture, a build tag no build sets. A nested module is left out, and a
-// symlink, a go.work or a replace directive fails the inventory.
+// testdata, hidden and vendor directories (a vendored go.mod included),
+// another operating system or architecture, a build tag no build sets, and a
+// directory whose go.mod is no regular file. A nested module is left out, and
+// a symlink (a go.mod one included), a go.work anywhere or a replace directive
+// fails the inventory.
 func TestTheInventoryReadsTheWholeTree(t *testing.T) {
 	module := func(t *testing.T) string {
 		t.Helper()
@@ -259,10 +270,15 @@ func TestTheInventoryReadsTheWholeTree(t *testing.T) {
 	want := []string{
 		"m.go", "internal/plain/h.go", "internal/testdata/fixture/h.go", "internal/.hidden/h.go",
 		"vendor/example.com/v/h.go", "m_windows.go", "m_amd64.go", "m_arm64.go", "m_linux_riscv64.go", "ignored.go",
+		"vendor/example.com/withmod/h.go", "internal/gomoddir/h.go",
 	}
 	for _, rel := range want {
 		write(t, root, rel, "//go:build ignore\n\npackage p\n")
 	}
+	// A vendored module's own go.mod ends nothing: the main module compiles it.
+	write(t, root, "vendor/example.com/withmod/go.mod", "module example.com/withmod\n")
+	// A go.mod that is a directory, not a regular file, ends no module.
+	write(t, root, "internal/gomoddir/go.mod/keep.txt", "")
 	write(t, root, "internal/plain/h_test.go", "package plain\n")
 	write(t, root, "tools/go.mod", "module example.com/tools\n")
 	write(t, root, "tools/t.go", "package tools\n")
@@ -293,7 +309,24 @@ func TestTheInventoryReadsTheWholeTree(t *testing.T) {
 				t.Skipf("no symlink here: %v", err)
 			}
 		},
-		"a go.work": func(t *testing.T, root string) { write(t, root, "go.work", "go 1.21\n\nuse .\n") },
+		"a dangling go.mod symlink": func(t *testing.T, root string) {
+			write(t, root, "internal/x/h.go", "package x\n")
+			if err := os.Symlink("absent", filepath.Join(root, "internal/x/go.mod")); err != nil {
+				t.Skipf("no symlink here: %v", err)
+			}
+		},
+		"a go.mod symlink to a directory": func(t *testing.T, root string) {
+			write(t, root, "internal/x/h.go", "package x\n")
+			write(t, root, "internal/x/target/keep.txt", "")
+			if err := os.Symlink("target", filepath.Join(root, "internal/x/go.mod")); err != nil {
+				t.Skipf("no symlink here: %v", err)
+			}
+		},
+		"a go.work":        func(t *testing.T, root string) { write(t, root, "go.work", "go 1.21\n\nuse .\n") },
+		"a nested go.work": func(t *testing.T, root string) { write(t, root, "internal/x/go.work", "go 1.21\n\nuse .\n") },
+		"a replace with no space": func(t *testing.T, root string) {
+			write(t, root, "go.mod", "module example.com/m\n\nreplace(\n\texample.com/x v1.0.0 => example.com/y v1.0.0\n)\n")
+		},
 		"a replace": func(t *testing.T, root string) {
 			write(t, root, "go.mod", "module example.com/m\n\nreplace example.com/x => ../x\n")
 		},

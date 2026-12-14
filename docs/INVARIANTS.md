@@ -1011,8 +1011,9 @@ called at once. Every other reference is refused, including the `Encoding`
 type, every function and constant, and a dot import. The guard reads every
 non-test `.go` file in the module tree, whatever its build constraints, so
 every operating system and architecture: testdata, vendor and hidden
-directories included, only the root's `.git` and a nested module left out. It
-fails on a symlink anywhere in the tree, a `go.work` at the root, or a
+directories included, only the root's `.git` and a nested module left out:
+outside the root's `vendor` directory, a directory holding its own `go.mod`
+regular file. It fails on a symlink or a `go.work` anywhere it reads, or a
 `replace` directive in `go.mod`, any of which could build gateway code from
 outside it (`TestTheInventoryReadsTheWholeTree`). Two things are outside it: what another package does
 inside its own code (`encoding/pem` decodes PEM bodies, a different format),
