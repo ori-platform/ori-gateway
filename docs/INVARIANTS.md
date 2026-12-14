@@ -1011,11 +1011,14 @@ called at once. Every other reference is refused, including the `Encoding`
 type, every function and constant, and a dot import. The guard reads every
 non-test `.go` file in the module tree, whatever its build constraints, so
 every operating system and architecture: testdata, vendor and hidden
-directories included, only the root's `.git` and a nested module left out:
+directories and the directories below `internal/canonb64` included, only
+that package's own files, the root's `.git` and a nested module left out:
 outside the root's `vendor` directory, a directory holding its own `go.mod`
 regular file. It fails on a symlink or a `go.work` anywhere it reads, or a
 `replace` directive in `go.mod`, any of which could build gateway code from
-outside it (`TestTheInventoryReadsTheWholeTree`). Two things are outside it: what another package does
+outside it; `go.work` and `vendor` match in any case, as a case-folding
+filesystem finds them. The inventory is a walk that follows Go's rules as
+written here; it is not proven equal to what the go command compiles (`TestTheInventoryReadsTheWholeTree`). Two things are outside it: what another package does
 inside its own code (`encoding/pem` decodes PEM bodies, a different format),
 and decoding into a `[]byte` by `encoding/json`, whose only such field is the
 courier's own queue record, which is not contract input.
