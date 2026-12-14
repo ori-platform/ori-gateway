@@ -1905,7 +1905,12 @@ customer, role and `issued_at_ms`. The revocation set is read again under the
 sessions' lock as the session opens, and each stored `site_binding` answer
 destroys every product session its set revokes (every one while the set is
 incomplete) and no proposal session. A grant is redeemed only while a session
-can follow (fewer than 256 live), so the session bound never burns one. The
+can follow: its session's slot is reserved, against the 256 live sessions,
+before the redemption is written and given back if the write fails, so the
+session bound never burns one. The corpus case `malformed_time_assertion` is
+pinned: the assertion reaches the gateway over the cloud hop, not in the
+app's request, so pairing answers `no_trusted_time` where the case expects
+`malformed`. The
 pairing store is `.ori-lan-pairing-v1` in `gateway.state_directory`, written
 under the posture store's storage rules: one record per grant, under the
 SHA-256 of its `grant_id`, of its wrong-code count, its redemption and its
@@ -1923,6 +1928,8 @@ answer, as lan-app-api/v1 states; the gateway sets no age on it. Verified by
 `TestARevocationAppliedDuringPairingIsNotEscaped`,
 `TestWrongCodesBurnTheGrantDurably`,
 `TestRedemptionIsCommittedBeforeTheSession`,
+`TestTheSessionSlotIsHeldThroughTheRedemptionCommit`,
+`TestAReservedSlotIsCounted`, `TestARefusedPairingRedeemsNothing`,
 `TestPairingAttemptsAreBoundedPerSource`, `TestTheStoreSurvivesARestart`,
 `TestRecordsAreDroppedOnlyADayPastExpiry`, `TestTheStoreIsBounded`,
 `TestAnUnavailableStoreChangesNothing` and `TestStopRefusesLaterWrites`.
