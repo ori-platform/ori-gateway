@@ -427,21 +427,43 @@ func TestParseContextIsNarrow(t *testing.T) {
 // parses a topic (isParseContext) or sits in internal/contracts as a constant
 // value or inside a func listed in topicBuilders. So no hand-written topic
 // literal lies outside what the overlap and builder tests cover; a value
-// assembled from a contracts constant is not traced. A top-level func of
-// contracts defined twice, possible only under build tags, fails, since a
-// listed name would otherwise exempt a variant the builder test never runs.
+// assembled from a contracts constant is not traced. A top-level name of
+// contracts (func, const, var or type) declared twice, possible only under
+// build tags, fails: a listed builder name would otherwise exempt a variant
+// the builder test never runs, and a repeated constant would hide one value
+// from the overlap test.
 func TestOnlyContractsWritesATopic(t *testing.T) {
-	funcs := map[string]string{}
+	names := map[string]string{}
 	walkSources(t, func(rel string, fset *token.FileSet, file *ast.File) {
 		inContracts := filepath.ToSlash(filepath.Dir(rel)) == "internal/contracts"
 		if inContracts {
+			declared := func(id *ast.Ident) {
+				if id.Name == "_" || id.Name == "init" {
+					return
+				}
+				at := fmt.Sprintf("%s:%d", rel, fset.Position(id.Pos()).Line)
+				if earlier, dup := names[id.Name]; dup {
+					t.Errorf("%s: %s is declared again (first at %s); %s", at, id.Name, earlier, tierDLimit)
+				}
+				names[id.Name] = at
+			}
 			for _, decl := range file.Decls {
-				if d, ok := decl.(*ast.FuncDecl); ok && d.Recv == nil && d.Name.Name != "init" && d.Name.Name != "_" {
-					at := fmt.Sprintf("%s:%d", rel, fset.Position(d.Pos()).Line)
-					if earlier, dup := funcs[d.Name.Name]; dup {
-						t.Errorf("%s: func %s is defined again (first at %s); %s", at, d.Name.Name, earlier, tierDLimit)
+				switch d := decl.(type) {
+				case *ast.FuncDecl:
+					if d.Recv == nil {
+						declared(d.Name)
 					}
-					funcs[d.Name.Name] = at
+				case *ast.GenDecl:
+					for _, spec := range d.Specs {
+						switch sp := spec.(type) {
+						case *ast.ValueSpec:
+							for _, id := range sp.Names {
+								declared(id)
+							}
+						case *ast.TypeSpec:
+							declared(sp.Name)
+						}
+					}
 				}
 			}
 		}
