@@ -478,6 +478,59 @@ func init() {}
 	}
 }
 
+// contractsMayWrite reports whether a literal under stack, which starts at its
+// file, may write a topic in internal/contracts: it is in a top-level const
+// declaration, which the overlap test reads, or inside a listed builder,
+// whose output the builder test checks. A const declared in a function body
+// is read by neither, so it is never one.
+func contractsMayWrite(stack []ast.Node) bool {
+	if len(stack) < 2 {
+		return false
+	}
+	switch d := stack[1].(type) {
+	case *ast.GenDecl:
+		return d.Tok == token.CONST
+	case *ast.FuncDecl:
+		return d.Recv == nil && topicBuilders[d.Name.Name] != nil
+	}
+	return false
+}
+
+// TestContractsMayWriteOnlyTopLevelConstsAndBuilders holds contractsMayWrite
+// to a top-level const and a listed builder.
+func TestContractsMayWriteOnlyTopLevelConstsAndBuilders(t *testing.T) {
+	file, err := parser.ParseFile(token.NewFileSet(), "x.go", `package x
+const top = "ori/top"
+var v = "ori/var"
+func RequestTopic() string { const local = "ori/builder"; return local }
+func helper() string { const local = "ori/local"; return local }
+func (r R) RequestTopic() string { return "ori/method" }
+`, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]bool{"ori/top": true, "ori/var": false, "ori/builder": true, "ori/local": false, "ori/method": false}
+	var stack []ast.Node
+	ast.Inspect(file, func(n ast.Node) bool {
+		if n == nil {
+			stack = stack[:len(stack)-1]
+			return true
+		}
+		stack = append(stack, n)
+		if lit, ok := n.(*ast.BasicLit); ok && lit.Kind == token.STRING {
+			v, _ := strconv.Unquote(lit.Value)
+			if got := contractsMayWrite(stack); got != want[v] {
+				t.Errorf("contractsMayWrite for %s = %v, want %v", v, got, want[v])
+			}
+			delete(want, v)
+		}
+		return true
+	})
+	if len(want) != 0 {
+		t.Fatalf("literals not seen: %v", want)
+	}
+}
+
 // TestOnlyContractsWritesATopic fails on any string literal in a non-test Go
 // source whose value starts with "ori/" or equals "ori", unless it only
 // parses a topic (isParseContext) or sits in internal/contracts as a constant
@@ -519,19 +572,8 @@ func TestOnlyContractsWritesATopic(t *testing.T) {
 			if len(stack) >= 2 && isParseContext(stack[len(stack)-2], lit) {
 				return true
 			}
-			if inContracts {
-				for _, anc := range stack {
-					switch d := anc.(type) {
-					case *ast.GenDecl:
-						if d.Tok == token.CONST {
-							return true
-						}
-					case *ast.FuncDecl:
-						if d.Recv == nil && topicBuilders[d.Name.Name] != nil {
-							return true
-						}
-					}
-				}
+			if inContracts && contractsMayWrite(stack) {
+				return true
 			}
 			t.Errorf("%s:%d: string literal %q writes a topic outside a contracts constant or listed builder; %s",
 				rel, fset.Position(lit.Pos()).Line, v, tierDLimit)

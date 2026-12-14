@@ -46,7 +46,8 @@ holds a string literal naming `ori/fw/`) and `TestOnlyContractsWritesATopic`
 (in a non-test source, a literal starting with `ori/` or equal to `ori` appears
 only to compare a topic or as the prefix stripped from one, or in
 `internal/contracts` as a constant or inside a listed builder, and no
-top-level name of `internal/contracts` is declared twice under build tags).
+top-level name of `internal/contracts` is declared twice, as only build
+constraints allow: tags or `_GOOS`/`_GOARCH` file names).
 The gateway also keeps Tier D evaluation and actuation APIs out of this
 repository.
 
