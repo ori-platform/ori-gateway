@@ -45,8 +45,8 @@ the cited specs name), `TestNoSourceNamesAFirmwareTopic` (no non-test source
 holds a string literal naming `ori/fw/`) and `TestOnlyContractsWritesATopic`
 (in a non-test source, a literal starting with `ori/` or equal to `ori` appears
 only to compare a topic or as the prefix stripped from one, or in
-`internal/contracts` as a constant or inside a listed builder, and no
-top-level name of `internal/contracts` is declared twice, as only build
+`internal/contracts` as a whole topic, read as written with each `%s` as one
+segment, that can match no firmware inbound topic; and no top-level name of `internal/contracts` is declared twice, as only build
 constraints allow: tags or `_GOOS`/`_GOARCH` file names).
 The gateway also keeps Tier D evaluation and actuation APIs out of this
 repository.
@@ -54,9 +54,9 @@ repository.
 The tests foreclose a gateway publish on a firmware command or actuation
 topic. The source guards read string literals and do not trace values, so a
 topic assembled from pieces none of which starts with `ori` (for example
-`"or" + "i/"`), or assembled in `internal/contracts` from one of its constants
-outside a listed builder, is not seen. They do not show that Tier D is independent of
-gateway availability; the runtime owns that proof.
+`"or" + "i/"`), or from a constant of `internal/contracts`, is not seen; nor
+is a `%s` argument holding more than one segment. They do not show that Tier D
+is independent of gateway availability; the runtime owns that proof.
 
 ## GW-6: Heartbeat must be reliable
 

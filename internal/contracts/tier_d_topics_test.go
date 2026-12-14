@@ -23,7 +23,7 @@ import (
 const tierDLimit = "this forecloses a gateway publish on a firmware command or actuation topic; " +
 	"it does not show that Tier D is independent of gateway availability (the runtime owns that proof); " +
 	"the source guards read string literals and do not trace values, so a topic assembled from pieces " +
-	"none of which starts with \"ori\", or in contracts from one of its constants outside a listed builder, is not seen"
+	"none of which starts with \"ori\", or from a contracts constant, is not seen"
 
 // firmwareInboundPatterns are the topics a firmware node receives on, from
 // firmware-commands/v1 (MQTT Transport Binding: cmd, provision),
@@ -478,69 +478,89 @@ func init() {}
 	}
 }
 
-// contractsMayWrite reports whether a literal under stack, which starts at its
-// file, may write a topic in internal/contracts: it is in a top-level const
-// declaration, which the overlap test reads, or inside a listed builder,
-// whose output the builder test checks. A const declared in a function body
-// is read by neither, so it is never one.
-func contractsMayWrite(stack []ast.Node) bool {
-	if len(stack) < 2 {
-		return false
+// writtenTopicFault judges a topic literal written in internal/contracts,
+// as written: it must be a whole topic, never "ori" alone nor a piece of a +
+// join, its only verb %s, read as one segment, and it must overlap no
+// firmware inbound topic. "" means it passes.
+func writtenTopicFault(v string, parent ast.Node) string {
+	if v == "ori" {
+		return "is a piece of a topic, not a whole one"
 	}
-	switch d := stack[1].(type) {
-	case *ast.GenDecl:
-		return d.Tok == token.CONST
-	case *ast.FuncDecl:
-		return d.Recv == nil && topicBuilders[d.Name.Name] != nil
+	if b, ok := parent.(*ast.BinaryExpr); ok && b.Op == token.ADD {
+		return "is joined into a topic with +"
 	}
-	return false
+	if strings.Contains(strings.ReplaceAll(v, "%s", ""), "%") {
+		return "holds a verb other than %s"
+	}
+	topic := strings.ReplaceAll(v, "%s", "+")
+	for _, fw := range firmwareInboundPatterns {
+		if topicsOverlap(topic, fw) {
+			return "can match the firmware topic " + fw
+		}
+	}
+	return ""
 }
 
-// TestContractsMayWriteOnlyTopLevelConstsAndBuilders holds contractsMayWrite
-// to a top-level const and a listed builder.
-func TestContractsMayWriteOnlyTopLevelConstsAndBuilders(t *testing.T) {
-	file, err := parser.ParseFile(token.NewFileSet(), "x.go", `package x
-const top = "ori/top"
-var v = "ori/var"
-func RequestTopic() string { const local = "ori/builder"; return local }
-func helper() string { const local = "ori/local"; return local }
-func (r R) RequestTopic() string { return "ori/method" }
-`, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := map[string]bool{"ori/top": true, "ori/var": false, "ori/builder": true, "ori/local": false, "ori/method": false}
-	var stack []ast.Node
-	ast.Inspect(file, func(n ast.Node) bool {
-		if n == nil {
-			stack = stack[:len(stack)-1]
-			return true
+// TestWrittenTopicFaultSeesTheClass holds writtenTopicFault to each fault.
+func TestWrittenTopicFaultSeesTheClass(t *testing.T) {
+	for _, c := range []struct {
+		expr string
+		ok   bool
+	}{
+		{`"ori/gateway/health"`, true},
+		{`fmt.Sprintf("ori/%s/reasoning/request", d)`, true},
+		{`fmt.Sprintf("ori/%s/export/response/%s", d, r)`, true},
+		{`"ori"`, false},
+		{`"ori/" + d`, false},
+		{`"ori/#"`, false},
+		{`fmt.Sprintf("ori/%s/%s/cmd", d, e)`, false},
+		{`fmt.Sprintf("ori/%v/x", d)`, false},
+		{`"ori/fw/x/config"`, false},
+	} {
+		e, err := parser.ParseExpr(c.expr)
+		if err != nil {
+			t.Fatal(err)
 		}
-		stack = append(stack, n)
-		if lit, ok := n.(*ast.BasicLit); ok && lit.Kind == token.STRING {
-			v, _ := strconv.Unquote(lit.Value)
-			if got := contractsMayWrite(stack); got != want[v] {
-				t.Errorf("contractsMayWrite for %s = %v, want %v", v, got, want[v])
+		var stack []ast.Node
+		seen := false
+		ast.Inspect(e, func(n ast.Node) bool {
+			if n == nil {
+				stack = stack[:len(stack)-1]
+				return true
 			}
-			delete(want, v)
+			stack = append(stack, n)
+			lit, ok := n.(*ast.BasicLit)
+			if !ok || lit.Kind != token.STRING {
+				return true
+			}
+			if v, _ := strconv.Unquote(lit.Value); strings.HasPrefix(v, "ori") {
+				var parent ast.Node
+				if len(stack) >= 2 {
+					parent = stack[len(stack)-2]
+				}
+				if got := writtenTopicFault(v, parent) == ""; got != c.ok {
+					t.Errorf("writtenTopicFault for %s passes = %v, want %v", c.expr, got, c.ok)
+				}
+				seen = true
+			}
+			return true
+		})
+		if !seen {
+			t.Fatalf("no topic literal in %s", c.expr)
 		}
-		return true
-	})
-	if len(want) != 0 {
-		t.Fatalf("literals not seen: %v", want)
 	}
 }
 
 // TestOnlyContractsWritesATopic fails on any string literal in a non-test Go
 // source whose value starts with "ori/" or equals "ori", unless it only
-// parses a topic (isParseContext) or sits in internal/contracts as a constant
-// value or inside a func listed in topicBuilders. So no hand-written topic
-// literal lies outside what the overlap and builder tests cover; a value
-// assembled from a contracts constant is not traced. A top-level name of
-// contracts (func, const, var or type) declared twice, possible only under
-// build tags, fails: a listed builder name would otherwise exempt a variant
-// the builder test never runs, and a repeated constant would hide one value
-// from the overlap test.
+// parses a topic (isParseContext) or sits in internal/contracts and passes
+// writtenTopicFault as written, wherever it sits there: a constant, a
+// builder, a dead branch or a closure alike. A value assembled from a
+// contracts constant, or from pieces none of which starts with "ori", is not
+// traced. A top-level name of contracts (func, const, var or type) declared
+// twice, possible only under build constraints, fails: a listed builder name
+// would otherwise hide a variant the builder test never runs, and a repeated
+// constant one value from the overlap test.
 func TestOnlyContractsWritesATopic(t *testing.T) {
 	names := map[string]string{}
 	walkSources(t, func(rel string, fset *token.FileSet, file *ast.File) {
@@ -572,11 +592,13 @@ func TestOnlyContractsWritesATopic(t *testing.T) {
 			if len(stack) >= 2 && isParseContext(stack[len(stack)-2], lit) {
 				return true
 			}
-			if inContracts && contractsMayWrite(stack) {
-				return true
+			if !inContracts {
+				t.Errorf("%s:%d: string literal %q writes a topic outside internal/contracts; %s",
+					rel, fset.Position(lit.Pos()).Line, v, tierDLimit)
+			} else if fault := writtenTopicFault(v, stack[len(stack)-2]); fault != "" {
+				t.Errorf("%s:%d: topic literal %q %s; %s",
+					rel, fset.Position(lit.Pos()).Line, v, fault, tierDLimit)
 			}
-			t.Errorf("%s:%d: string literal %q writes a topic outside a contracts constant or listed builder; %s",
-				rel, fset.Position(lit.Pos()).Line, v, tierDLimit)
 			return true
 		})
 	})
