@@ -14,9 +14,9 @@ import (
 // peer's address; the surface logs nothing through it.
 var discardLogger = log.New(io.Discard, "", 0)
 
-// refusalStatus is each reason's HTTP status on the proposal path: the
-// status table of lan-app-api/v1 *Status and refusal body on the proposal
-// path*, whole. No other reason is answered there.
+// refusalStatus is each reason's HTTP status on the endpoints of
+// lan-app-api/v1 *Status and refusal body*: its status table, whole. No other
+// reason is answered there.
 var refusalStatus = map[string]int{
 	ReasonMalformed:                    http.StatusBadRequest,
 	ReasonUnauthenticated:              http.StatusUnauthorized,
@@ -26,6 +26,7 @@ var refusalStatus = map[string]int{
 	ReasonNonceReused:                  http.StatusConflict,
 	ReasonRuntimeDisclosureUnavailable: http.StatusServiceUnavailable,
 	ReasonRelayUnavailable:             http.StatusServiceUnavailable,
+	ReasonRuntimeReadingsUnavailable:   http.StatusServiceUnavailable,
 }
 
 // refuse writes a refusal: exactly v and refusal, under exactly

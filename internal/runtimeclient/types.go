@@ -11,6 +11,7 @@ package runtimeclient
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 
 	"github.com/ori-platform/ori-gateway/internal/contracts"
@@ -35,6 +36,36 @@ type Client interface {
 	// (gateway-cloud-hop/v1). It holds no earlier page.
 	TierCDecisionPages(ctx context.Context, req TierCDecisionLogRequest, visit PageVisitor) error
 	ReasoningLog(ctx context.Context, req ReasoningLogRequest) ([]ReasoningLogEntry, error)
+	// SensorHistoryPages runs one sensor's sensor_history export over a
+	// window and hands each page's items to visit as admitted, numbers as
+	// json.Number, without holding earlier pages (lan-app-api/v1 readings).
+	SensorHistoryPages(ctx context.Context, req SensorHistoryWindow, visit PageVisitor) error
+}
+
+// SensorHistoryWindow asks for one sensor's sensor_history export over an
+// exact window: since_ms and until_ms are sent as given, zero included, under
+// gateway-api/v2's rule that until_ms is at least since_ms.
+type SensorHistoryWindow struct {
+	DeviceID string
+	SensorID string
+	SinceMS  int64
+	UntilMS  int64
+	BucketMS int64
+}
+
+// NormalizeSensorHistoryWindow validates req.
+func NormalizeSensorHistoryWindow(req SensorHistoryWindow) (SensorHistoryWindow, error) {
+	switch {
+	case req.DeviceID == "":
+		return SensorHistoryWindow{}, fmt.Errorf("device_id must not be empty")
+	case req.SensorID == "":
+		return SensorHistoryWindow{}, fmt.Errorf("sensor_id must not be empty")
+	case req.SinceMS < 0 || req.UntilMS < req.SinceMS:
+		return SensorHistoryWindow{}, fmt.Errorf("until_ms must not be less than since_ms, nor since_ms negative")
+	case req.BucketMS < 0:
+		return SensorHistoryWindow{}, fmt.Errorf("bucket_ms must not be negative")
+	}
+	return req, nil
 }
 
 // HealthRequest asks runtime for a device-scoped health snapshot.
@@ -61,6 +92,11 @@ type HealthSnapshot struct {
 	GatewayBrokerPosture *GatewayBrokerPosture        `json:"gateway_broker_posture,omitempty"`
 	StateStoreEncryption *StateStoreEncryptionPosture `json:"state_store_encryption,omitempty"`
 	AlertOutbox          *AlertOutboxPosture          `json:"alert_outbox,omitempty"`
+	// Projection is the export's item as admitted, encoded once, when it is
+	// a remote health projection (projection runtime-health/v4/remote) whose
+	// device_id is the device the export was requested from, and nil
+	// otherwise. Its members are the runtime's, unchanged.
+	Projection json.RawMessage `json:"-"`
 }
 
 // GatewayBrokerPosture is runtime-declared MQTT broker hardening posture.

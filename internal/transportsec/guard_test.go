@@ -129,6 +129,7 @@ var reviewedImports = map[string]map[string]string{
 		"net":       "the LAN application listener, wrapped by transportsec.LanAppListener",
 		"net/http":  "the LAN application server, over that listener",
 		"net/netip": "source addresses for the surface's bounds",
+		"net/url":   "percent-decoding the readings query; no I/O",
 	},
 	"internal/site": {
 		"net":      "the loopback health listener",

@@ -97,7 +97,7 @@ func runTokenAnswers(t *testing.T, answers []tokenAnswer) ([]string, []string, e
 		}
 		b.respond(req.DeviceID, req.RequestID, page)
 	}
-	items, err := client.exportAll(context.Background(), exportRequest{DeviceID: "edge-1", ExportType: exportTypeActionLog, SinceMS: 1, Limit: 10})
+	items, err := client.exportAll(context.Background(), exportRequest{DeviceID: "edge-1", ExportType: exportTypeActionLog, SinceMS: positiveMS(1), Limit: 10})
 	var ids []string
 	for _, item := range items {
 		ids = append(ids, item["id"].(string))

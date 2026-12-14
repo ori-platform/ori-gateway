@@ -1623,8 +1623,9 @@ OneAsymmetricKey (version 0 with no attributes, or version 1 with the seed's
 own public key and no attributes) with nothing after it, a certificate that is
 not exactly one X.509 certificate of that key, or an anchor that is that key
 refuses the start before the broker is constructed, naming no path or key.
-This version serves `GET /lan/v1/proposal-challenge` and
-`POST /lan/v1/proposal-session`, matched as the request target sends them,
+This version serves `GET /lan/v1/proposal-challenge`,
+`POST /lan/v1/proposal-session`, `GET /lan/v1/site/health` and
+`GET /lan/v1/readings`, matched as the request target sends them,
 with nothing cleaned or redirected; every other target is a bare 404. A challenge is
 16 random bytes bound to the presenting client key, accepted at most once,
 within 30 s of issue on the monotonic clock, and never after a restart: no
@@ -1633,13 +1634,28 @@ contract's order (shape, key proof, binding, live, unused), and a presentation
 uses up the challenge it names when that challenge was issued to its key,
 whatever the outcome. A session is a transport credential only, stored under
 the SHA-256 of its 256-bit identifier with its kind, site, client key and a
-30-minute monotonic deadline. The surface's bounds are fixed in the release and
+30-minute monotonic deadline. A read is judged in order: the method, a
+client certificate, the query (`malformed`), then a live product session
+under the same key presented as `Authorization: Bearer` (a proposal session
+reads `unauthenticated`) and its request rate. Site health lists each of
+`gateway.device_ids`, sorted, `current` (the last remote health projection
+the device's health export carried, members unchanged, with its wall-clock
+receipt) only while the device is observed with a report that is not stale
+and the projection is critical whenever its projected severity is; otherwise
+`retained_critical` when that severity is critical and `unknown` when not,
+judged against `site.NodeTTL` like the site-health projection.
+While the retained-critical store is unavailable it is a bare 503. Readings
+traverse the named device's `sensor_history` export for the query's exact
+window, sending `since_ms` and `until_ms` as given, and answer every row
+unchanged in page order, or `runtime_readings_unavailable` for a failed
+traversal or one over 3003 rows; no partial answer is given. The surface's bounds are fixed in the release and
 applied before the work they protect: connections at accept, before any
 handshake (64 open, per source and in total), challenges per source, 256 live
-sessions, a per-session request rate, a 4096-byte session body, and held
-records (1024 sources, 4096 challenges). Every response carries
+sessions, a per-session request rate, a 4096-byte session body, four
+readings traversals at once (429 before any export is asked), each within 12
+s, and held records (1024 sources, 4096 challenges). Every response carries
 `Cache-Control: no-store`. Answers follow lan-app-api/v1 *Status and refusal
-body on the proposal path*: a refusal carries exactly `v` and `refusal` at its
+body*: a refusal carries exactly `v` and `refusal` at its
 reason's status, under exactly `Content-Type: application/json` and
 `Cache-Control: no-store`; a rate or count bound is a bare 429, an unknown path
 404, an unknown method 405, and a stop or a fault of the gateway's own a bare
@@ -1660,5 +1676,13 @@ never replaces the final answer. Verified by `TestLanAppLoadRules`, `TestLanAppA
 `TestSessionsAreBoundedAndExpire`, `TestChallengeRecordsAreBounded`,
 `TestSourceLimiterHoldsBoundedSources`, `TestStopDecisionRefusesRequests`,
 `TestLanAppServesUnderTheRunAndStopsWithIt`,
-`TestLanAppIdentityRefusalStopsTheStartBeforeTheBroker` and
-`TestDisabledLanAppTouchesNothing`.
+`TestLanAppIdentityRefusalStopsTheStartBeforeTheBroker`,
+`TestDisabledLanAppTouchesNothing`, `TestReadingsQueryCorpus`,
+`TestReadingsQueryDecodesPercentOnly`, `TestHealthAnswerCorpus`,
+`TestReadingsAnswerCorpus`, `TestReadsGateOrder`, `TestReadingsTraversal`,
+`TestDeviceHealthStates`, `TestDeviceHealthRestoredCritical`,
+`TestHeldProjectionCritical`,
+`TestRemoteProjectionIsHeldOnlyWhenMarkedForTheDevice`,
+`TestSensorHistoryPagesSendsTheExactWindow`,
+`TestLanSiteHealthIsUnavailableWithTheRetainedStore` and
+`TestLanAppAloneFetchesHealthOnHeartbeat`.

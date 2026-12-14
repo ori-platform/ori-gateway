@@ -4,6 +4,7 @@
 package site
 
 import (
+	"encoding/json"
 	"sync"
 	"time"
 )
@@ -63,6 +64,11 @@ type Registry struct {
 	// export. A heartbeat never carries one, so it outlives every heartbeat
 	// and eviction, bounded like the registry by the configured devices.
 	exportSeverity map[string]string
+	// projections holds the last remote health projection each device's
+	// health export carried, with its wall-clock receipt. Like
+	// exportSeverity it outlives heartbeats and eviction and is bounded by
+	// the configured devices.
+	projections map[string]heldProjection
 	// silentCritical holds the devices EvictStale has retained as critical
 	// since their last heartbeat, so the retention is reported once.
 	silentCritical map[string]struct{}
@@ -194,6 +200,7 @@ func newRegistry(clock receiptClock) *Registry {
 		nodes:          map[string]NodeHeartbeat{},
 		evidence:       map[string]*evidenceTrack{},
 		exportSeverity: map[string]string{},
+		projections:    map[string]heldProjection{},
 		silentCritical: map[string]struct{}{},
 		clock:          clock,
 
@@ -292,6 +299,12 @@ func (r *Registry) snapshotLocked() []NodeHeartbeat {
 func (r *Registry) snapshotWithExportSeverity() ([]NodeHeartbeat, map[string]string, map[string]bool, time.Duration) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	return r.snapshotWithExportSeverityLocked()
+}
+
+// snapshotWithExportSeverityLocked is snapshotWithExportSeverity with r.mu
+// held.
+func (r *Registry) snapshotWithExportSeverityLocked() ([]NodeHeartbeat, map[string]string, map[string]bool, time.Duration) {
 	// A restored heartbeat source is held only for a device not heard from
 	// since the start, which therefore has no node.
 	restored := make(map[string]bool, len(r.restoredHeartbeat))
@@ -353,6 +366,15 @@ func cloneSiteNodePosture(p *SiteNodePosture) *SiteNodePosture {
 // posture itself is not. The caller passes only configured devices, whose
 // heartbeats alone reach the registry, so the record stays bounded by them.
 func (r *Registry) UpsertPosture(deviceID string, posture SiteNodePosture) {
+	r.UpsertHealthExport(deviceID, posture, nil)
+}
+
+// UpsertHealthExport is UpsertPosture, and also holds projection, when not
+// nil, as the device's last remote health projection, stamped with the
+// registry's wall clock, under the same lock: a reader never pairs the
+// projection with another export's severity. projection is
+// runtimeclient.HealthSnapshot.Projection.
+func (r *Registry) UpsertHealthExport(deviceID string, posture SiteNodePosture, projection json.RawMessage) {
 	r.mu.Lock()
 	before := r.retainedSourcesLocked(deviceID)
 	if posture.ExportSeverity != "" {
@@ -360,6 +382,9 @@ func (r *Registry) UpsertPosture(deviceID string, posture SiteNodePosture) {
 		// included.
 		r.exportSeverity[deviceID] = posture.ExportSeverity
 		r.exportRead[deviceID] = struct{}{}
+	}
+	if projection != nil {
+		r.projections[deviceID] = holdProjection(projection, r.clock.wall().UnixMilli())
 	}
 	if hb, ok := r.nodes[deviceID]; ok {
 		hb.ExportSeverity = r.exportSeverity[deviceID]

@@ -19,7 +19,7 @@ func TestExportRequestEmitsNoExponentNotation(t *testing.T) {
 	requests := []exportRequest{
 		{
 			RequestID: "req-1", ExportType: "sensor_history", DeviceID: "dev-01",
-			SinceMS: 1755820000000, UntilMS: 1755830000000, Limit: 100,
+			SinceMS: positiveMS(1755820000000), UntilMS: positiveMS(1755830000000), Limit: 100,
 			Params: map[string]any{"sensor_id": "load-current", "bucket_ms": int64(60000)},
 		},
 		{

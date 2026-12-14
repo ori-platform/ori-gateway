@@ -63,6 +63,13 @@ const (
 	// MaxSessionBody is the most bytes of a proposal-session body read; a
 	// longer body is malformed.
 	MaxSessionBody = 4096
+
+	// MaxReadingsInFlight is the most readings traversals run at once; a
+	// read beyond it is answered 429 before any export is asked.
+	MaxReadingsInFlight = 4
+	// ReadingsTimeout bounds one readings traversal, every export page wait
+	// included, inside RequestTimeout.
+	ReadingsTimeout = 12 * time.Second
 )
 
 // The contract's own numbers (lan-app-api/v1 Session and HTTP surface).
@@ -72,6 +79,16 @@ const (
 	ChallengeLifetime = 30 * time.Second
 	// SessionLifetime is a session's monotonic lifetime.
 	SessionLifetime = 30 * time.Minute
+	// MaxReadingsRows is the most rows a readings answer carries; a
+	// traversal that yields more is refused runtime_readings_unavailable.
+	MaxReadingsRows = 3003
+	// MinReadingsBucket and ReadingsBucketFactor bound a readings query:
+	// bucket_ms is at least MinReadingsBucket, and the window at most
+	// ReadingsBucketFactor buckets. MaxReadingsInteger is the largest
+	// since_ms, until_ms or bucket_ms.
+	MinReadingsBucket    = 300000
+	ReadingsBucketFactor = 1000
+	MaxReadingsInteger   = 9007199254740991
 )
 
 // bucket is a token bucket judged at each arrival. Its clock is the

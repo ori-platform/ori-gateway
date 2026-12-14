@@ -362,16 +362,8 @@ func (p *Projector) Project(now time.Time, gateway GatewayView) SiteHealth {
 	nodes := make([]SiteNode, 0, len(p.opts.ExpectedDeviceIDs))
 	for _, deviceID := range p.opts.ExpectedDeviceIDs {
 		n, seen := observed[deviceID]
+		status, stale := nodeSeverity(n, seen, exportSeverity[deviceID], restoredCritical[deviceID], receiptNow, ttl)
 		if !seen {
-			// An unobserved node is degraded, and critical when its health
-			// export last read critical, or when its heartbeat status was
-			// restored critical at this start: a reading recorded before or
-			// after its eviction, or before a gateway restart, is never folded
-			// by the node's silence.
-			status := max(severityDegraded, exportSeverityFloor(exportSeverity[deviceID]))
-			if restoredCritical[deviceID] {
-				status = severityCritical
-			}
 			nodes = append(nodes, SiteNode{
 				DeviceID:        deviceID,
 				Status:          siteStatusName(status),
@@ -381,24 +373,6 @@ func (p *Projector) Project(now time.Time, gateway GatewayView) SiteHealth {
 				AlertDelivery:   custodyOf(deviceID),
 			})
 			continue
-		}
-		stale := reportStale(n, receiptNow, ttl)
-		// The node's own status is a floor, never a ceiling: staleness and an
-		// evidence-integrity problem raise a healthy node to degraded and leave
-		// a critical one critical, and the severity read from its health
-		// export raises it the same way. An evidence-integrity problem is a truncated
-		// or rolled-back chain, or signing reported unavailable while evidence
-		// is enabled: Tier C/D actions are accumulating without verifiable
-		// attestation. Gap count alone stays informational — transient signing
-		// failures repair via runtime reconciliation.
-		status := projectedSeverity(n.Status)
-		if stale {
-			status = max(status, severityDegraded)
-		}
-		status = max(status, exportSeverityFloor(n.ExportSeverity))
-		if n.Evidence != nil &&
-			(n.Evidence.TruncationSuspected || n.Evidence.HeadRegressed || !n.Evidence.Available) {
-			status = max(status, severityDegraded)
 		}
 		nodes = append(nodes, SiteNode{
 			DeviceID:           deviceID,
@@ -438,6 +412,43 @@ func (p *Projector) Project(now time.Time, gateway GatewayView) SiteHealth {
 		Nodes:         nodes,
 		Gateway:       gateway,
 	}
+}
+
+// nodeSeverity is a configured device's projected severity, and whether it is
+// stale, from its node n when seen, the severity its health export last read,
+// and whether its heartbeat status was restored critical at this start.
+func nodeSeverity(n NodeHeartbeat, seen bool, exportSeverity string, restored bool, receiptNow, ttl time.Duration) (int, bool) {
+	if !seen {
+		// An unobserved node is degraded, and critical when its health
+		// export last read critical, or when its heartbeat status was
+		// restored critical at this start: a reading recorded before or
+		// after its eviction, or before a gateway restart, is never folded
+		// by the node's silence.
+		status := max(severityDegraded, exportSeverityFloor(exportSeverity))
+		if restored {
+			status = severityCritical
+		}
+		return status, true
+	}
+	stale := reportStale(n, receiptNow, ttl)
+	// The node's own status is a floor, never a ceiling: staleness and an
+	// evidence-integrity problem raise a healthy node to degraded and leave
+	// a critical one critical, and the severity read from its health
+	// export raises it the same way. An evidence-integrity problem is a truncated
+	// or rolled-back chain, or signing reported unavailable while evidence
+	// is enabled: Tier C/D actions are accumulating without verifiable
+	// attestation. Gap count alone stays informational — transient signing
+	// failures repair via runtime reconciliation.
+	status := projectedSeverity(n.Status)
+	if stale {
+		status = max(status, severityDegraded)
+	}
+	status = max(status, exportSeverityFloor(n.ExportSeverity))
+	if n.Evidence != nil &&
+		(n.Evidence.TruncationSuspected || n.Evidence.HeadRegressed || !n.Evidence.Available) {
+		status = max(status, severityDegraded)
+	}
+	return status, stale
 }
 
 // projectedSeverity reads a status into the projection's severity order. A
