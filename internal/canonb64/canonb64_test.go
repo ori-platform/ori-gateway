@@ -4,12 +4,15 @@
 package canonb64
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -179,11 +182,147 @@ func TestTheGuardSeesEverySpelling(t *testing.T) {
 	}
 }
 
-// TestNoOtherBase64Decode: no gateway source outside this package can decode
-// Base64 through encoding/base64, so none can admit text this package
-// refuses. Decoding into a []byte by encoding/json is outside this guard; the
-// only such field is the evidence courier's own queue record, which is not
-// contract input.
+// listedPackage is what `go list -json` reports of a package.
+type listedPackage struct {
+	Dir            string
+	Standard       bool
+	Module         *struct{ Path string }
+	GoFiles        []string
+	CgoFiles       []string
+	IgnoredGoFiles []string
+}
+
+// inventoryPlatforms are the targets whose build inputs the inventory lists,
+// so a file or package compiled only on one of them is still read.
+var inventoryPlatforms = []string{"linux", "darwin", "windows"}
+
+// ownedSources returns every non-test Go source of the module at root that
+// the guard must read. It reads two lists. The first is the files a walk of the
+// module's ordinary tree finds. The second is every file of each package of
+// the module that `go list -deps ./...` names as a build input, for each
+// platform, wherever that package lies, through a testdata or hidden directory
+// or a symlink included. A package in skip is left out. The walk alone is no
+// inventory of what is compiled: a gateway package may import one it never
+// reaches.
+func ownedSources(root, skip string) (map[string]bool, error) {
+	files := map[string]bool{}
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			name := d.Name()
+			if path == skip || (path != root && (strings.HasPrefix(name, ".") || name == "vendor" || name == "testdata")) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, "_test.go") {
+			files[path] = true
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	module, err := goCommand(root, "", "list", "-m")
+	if err != nil {
+		return nil, err
+	}
+	modulePath := strings.TrimSpace(string(module))
+	for _, goos := range inventoryPlatforms {
+		out, err := goCommand(root, goos, "list", "-e", "-deps", "-json=Dir,Standard,Module,GoFiles,CgoFiles,IgnoredGoFiles", "./...")
+		if err != nil {
+			return nil, err
+		}
+		decoder := json.NewDecoder(bytes.NewReader(out))
+		for decoder.More() {
+			var pkg listedPackage
+			if err := decoder.Decode(&pkg); err != nil {
+				return nil, err
+			}
+			if pkg.Standard || pkg.Module == nil || pkg.Module.Path != modulePath || filepath.Clean(pkg.Dir) == skip {
+				continue
+			}
+			for _, group := range [][]string{pkg.GoFiles, pkg.CgoFiles, pkg.IgnoredGoFiles} {
+				for _, name := range group {
+					if strings.HasSuffix(name, ".go") && !strings.HasSuffix(name, "_test.go") {
+						files[filepath.Join(pkg.Dir, name)] = true
+					}
+				}
+			}
+		}
+	}
+	return files, nil
+}
+
+// goCommand runs the go command in dir, for goos when it is set, and returns
+// its standard output. A failure fails the guard: no inventory, no pass.
+func goCommand(dir, goos string, args ...string) ([]byte, error) {
+	cmd := exec.Command("go", args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GOWORK=off")
+	if goos != "" {
+		cmd.Env = append(cmd.Env, "GOOS="+goos)
+	}
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("go %s: %w: %s", strings.Join(args, " "), err, stderr.String())
+	}
+	return out, nil
+}
+
+// TestTheInventoryReachesEveryImportedSource: a package imported from a
+// testdata directory, a hidden directory, through a directory symlink, or by
+// another platform's file alone is in the inventory, as is an ordinary one.
+func TestTheInventoryReachesEveryImportedSource(t *testing.T) {
+	// The go command reports a directory by its resolved path.
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	write := func(rel, text string) {
+		t.Helper()
+		path := filepath.Join(root, rel)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("go.mod", "module example.com/m\n\ngo 1.21\n")
+	helpers := map[string]string{
+		"plain": "internal/plain", "fixture": "internal/testdata/fixture", "hidden": "internal/.hidden", "linked": "internal/testdata/linked",
+	}
+	for name, dir := range helpers {
+		write(filepath.Join(dir, "h.go"), "package "+name+"\n\nfunc F() {}\n")
+	}
+	if err := os.Symlink("testdata/linked", filepath.Join(root, "internal", "link")); err != nil {
+		t.Skipf("no directory symlink here: %v", err)
+	}
+	write("m.go", "package m\n\nimport (\n\t\"example.com/m/internal/.hidden\"\n\t\"example.com/m/internal/link\"\n\t\"example.com/m/internal/plain\"\n\t\"example.com/m/internal/testdata/fixture\"\n)\n\nfunc G() { plain.F(); fixture.F(); hidden.F(); linked.F() }\n")
+	// A package another platform alone imports.
+	write("internal/testdata/winonly/h.go", "package winonly\n\nfunc F() {}\n")
+	write("m_windows.go", "package m\n\nimport \"example.com/m/internal/testdata/winonly\"\n\nfunc W() { winonly.F() }\n")
+	files, err := ownedSources(root, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"internal/plain/h.go", "internal/testdata/fixture/h.go", "internal/.hidden/h.go", "internal/link/h.go", "internal/testdata/winonly/h.go"} {
+		if !files[filepath.Join(root, want)] {
+			t.Errorf("%s is not in the inventory: %v", want, files)
+		}
+	}
+}
+
+// TestNoOtherBase64Decode: no gateway source outside this package, of those
+// ownedSources lists, can decode Base64 through encoding/base64, so none can
+// admit text this package refuses. Decoding into a []byte by encoding/json is
+// outside this guard; the only such field is the evidence courier's own queue
+// record, which is not contract input.
 func TestNoOtherBase64Decode(t *testing.T) {
 	root, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
@@ -193,40 +332,25 @@ func TestNoOtherBase64Decode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	checked := 0
-	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			name := d.Name()
-			if path == self || (path != root && (strings.HasPrefix(name, ".") || name == "vendor" || name == "testdata")) {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
-			return nil
-		}
+	files, err := ownedSources(root, self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) < 50 {
+		t.Fatalf("only %d source files listed", len(files))
+	}
+	for path := range files {
 		src, err := os.ReadFile(path)
 		if err != nil {
-			return err
+			t.Fatal(err)
 		}
 		rel, _ := filepath.Rel(root, path)
 		uses, err := base64Uses(rel, src)
 		if err != nil {
-			return err
+			t.Fatal(err)
 		}
-		checked++
 		for _, use := range uses {
 			t.Errorf("%s: Base64 decoding outside internal/canonb64", use)
 		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if checked < 50 {
-		t.Fatalf("only %d source files checked", checked)
 	}
 }

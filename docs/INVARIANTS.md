@@ -1008,8 +1008,12 @@ every gateway source and admit one shape: outside `internal/canonb64`, under
 every name `encoding/base64` is imported by, a reference to it is admitted only
 when it is one of its Encoding values and the receiver of an encode method
 called at once. Every other reference is refused, including the `Encoding`
-type, every function and constant, and a dot import. The guard reads the
-gateway's own sources. Two things are outside it: what another package does
+type, every function and constant, and a dot import. The guard reads every
+non-test source of the module: those a walk of its tree finds, and every
+build input of each of the module's packages that `go list -deps ./...`
+names for linux, darwin and windows, wherever that package lies, a testdata
+or hidden directory or a symlink included
+(`TestTheInventoryReachesEveryImportedSource`). Two things are outside it: what another package does
 inside its own code (`encoding/pem` decodes PEM bodies, a different format),
 and decoding into a `[]byte` by `encoding/json`, whose only such field is the
 courier's own queue record, which is not contract input.
