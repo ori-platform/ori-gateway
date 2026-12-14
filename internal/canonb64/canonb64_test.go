@@ -4,15 +4,13 @@
 package canonb64
 
 import (
-	"bytes"
-	"encoding/json"
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -182,139 +180,147 @@ func TestTheGuardSeesEverySpelling(t *testing.T) {
 	}
 }
 
-// listedPackage is what `go list -json` reports of a package.
-type listedPackage struct {
-	Dir            string
-	Standard       bool
-	Module         *struct{ Path string }
-	GoFiles        []string
-	CgoFiles       []string
-	IgnoredGoFiles []string
-}
-
-// inventoryPlatforms are the targets whose build inputs the inventory lists,
-// so a file or package compiled only on one of them is still read.
-var inventoryPlatforms = []string{"linux", "darwin", "windows"}
-
-// ownedSources returns every non-test Go source of the module at root that
-// the guard must read. It reads two lists. The first is the files a walk of the
-// module's ordinary tree finds. The second is every file of each package of
-// the module that `go list -deps ./...` names as a build input, for each
-// platform, wherever that package lies, through a testdata or hidden directory
-// or a symlink included. A package in skip is left out. The walk alone is no
-// inventory of what is compiled: a gateway package may import one it never
-// reaches.
+// ownedSources returns every non-test Go source in the module tree at root,
+// leaving out the package directory skip. It reads every file, whatever its
+// build constraints, so a file compiled only on some operating system or
+// architecture is read too. It enters every directory, testdata, vendor and
+// hidden ones included, except the root's .git and a nested module (a
+// directory holding its own go.mod), whose files the module cannot compile.
+// So that nothing compiled lies outside the tree, it refuses a symlink
+// anywhere in it, a go.work at the root and any replace directive in go.mod.
 func ownedSources(root, skip string) (map[string]bool, error) {
+	if _, err := os.Lstat(filepath.Join(root, "go.work")); !errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("go.work at the module root, or unreadable: %v", err)
+	}
+	if err := noReplace(filepath.Join(root, "go.mod")); err != nil {
+		return nil, err
+	}
 	files := map[string]bool{}
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		if d.IsDir() {
-			name := d.Name()
-			if path == skip || (path != root && (strings.HasPrefix(name, ".") || name == "vendor" || name == "testdata")) {
-				return filepath.SkipDir
+		if d.Type()&fs.ModeSymlink != 0 {
+			return fmt.Errorf("symlink in the module tree: %s", path)
+		}
+		if !d.IsDir() {
+			if strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, "_test.go") {
+				files[path] = true
 			}
 			return nil
 		}
-		if strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, "_test.go") {
-			files[path] = true
+		if path == root {
+			return nil
+		}
+		if path == skip || path == filepath.Join(root, ".git") {
+			return filepath.SkipDir
+		}
+		if _, err := os.Lstat(filepath.Join(path, "go.mod")); err == nil {
+			return filepath.SkipDir
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return err
 		}
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	module, err := goCommand(root, "", "list", "-m")
-	if err != nil {
-		return nil, err
-	}
-	modulePath := strings.TrimSpace(string(module))
-	for _, goos := range inventoryPlatforms {
-		out, err := goCommand(root, goos, "list", "-e", "-deps", "-json=Dir,Standard,Module,GoFiles,CgoFiles,IgnoredGoFiles", "./...")
-		if err != nil {
-			return nil, err
-		}
-		decoder := json.NewDecoder(bytes.NewReader(out))
-		for decoder.More() {
-			var pkg listedPackage
-			if err := decoder.Decode(&pkg); err != nil {
-				return nil, err
-			}
-			if pkg.Standard || pkg.Module == nil || pkg.Module.Path != modulePath || filepath.Clean(pkg.Dir) == skip {
-				continue
-			}
-			for _, group := range [][]string{pkg.GoFiles, pkg.CgoFiles, pkg.IgnoredGoFiles} {
-				for _, name := range group {
-					if strings.HasSuffix(name, ".go") && !strings.HasSuffix(name, "_test.go") {
-						files[filepath.Join(pkg.Dir, name)] = true
-					}
-				}
-			}
-		}
-	}
 	return files, nil
 }
 
-// goCommand runs the go command in dir, for goos when it is set, and returns
-// its standard output. A failure fails the guard: no inventory, no pass.
-func goCommand(dir, goos string, args ...string) ([]byte, error) {
-	cmd := exec.Command("go", args...)
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GOWORK=off")
-	if goos != "" {
-		cmd.Env = append(cmd.Env, "GOOS="+goos)
-	}
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
+// noReplace refuses a go.mod at path that holds a replace directive, which
+// could put a module's source outside the tree. The gateway has none.
+func noReplace(path string) error {
+	src, err := os.ReadFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("go %s: %w: %s", strings.Join(args, " "), err, stderr.String())
+		return err
 	}
-	return out, nil
+	for i, line := range strings.Split(string(src), "\n") {
+		if fields := strings.Fields(line); len(fields) > 0 && strings.HasPrefix(fields[0], "replace") {
+			return fmt.Errorf("%s:%d: a replace directive", path, i+1)
+		}
+	}
+	return nil
 }
 
-// TestTheInventoryReachesEveryImportedSource: a package imported from a
-// testdata directory, a hidden directory, through a directory symlink, or by
-// another platform's file alone is in the inventory, as is an ordinary one.
-func TestTheInventoryReachesEveryImportedSource(t *testing.T) {
-	// The go command reports a directory by its resolved path.
-	root, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	write := func(rel, text string) {
+// TestTheInventoryReadsTheWholeTree: every source every review round placed
+// where a narrower inventory missed it is read, whatever the build selects:
+// testdata, hidden and vendor directories, another operating system or
+// architecture, a build tag no build sets. A nested module is left out, and a
+// symlink, a go.work or a replace directive fails the inventory.
+func TestTheInventoryReadsTheWholeTree(t *testing.T) {
+	module := func(t *testing.T) string {
 		t.Helper()
-		path := filepath.Join(root, rel)
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		root := t.TempDir()
+		write(t, root, "go.mod", "module example.com/m\n\ngo 1.21\n")
+		return root
 	}
-	write("go.mod", "module example.com/m\n\ngo 1.21\n")
-	helpers := map[string]string{
-		"plain": "internal/plain", "fixture": "internal/testdata/fixture", "hidden": "internal/.hidden", "linked": "internal/testdata/linked",
+	root := module(t)
+	want := []string{
+		"m.go", "internal/plain/h.go", "internal/testdata/fixture/h.go", "internal/.hidden/h.go",
+		"vendor/example.com/v/h.go", "m_windows.go", "m_amd64.go", "m_arm64.go", "m_linux_riscv64.go", "ignored.go",
 	}
-	for name, dir := range helpers {
-		write(filepath.Join(dir, "h.go"), "package "+name+"\n\nfunc F() {}\n")
+	for _, rel := range want {
+		write(t, root, rel, "//go:build ignore\n\npackage p\n")
 	}
-	if err := os.Symlink("testdata/linked", filepath.Join(root, "internal", "link")); err != nil {
-		t.Skipf("no directory symlink here: %v", err)
-	}
-	write("m.go", "package m\n\nimport (\n\t\"example.com/m/internal/.hidden\"\n\t\"example.com/m/internal/link\"\n\t\"example.com/m/internal/plain\"\n\t\"example.com/m/internal/testdata/fixture\"\n)\n\nfunc G() { plain.F(); fixture.F(); hidden.F(); linked.F() }\n")
-	// A package another platform alone imports.
-	write("internal/testdata/winonly/h.go", "package winonly\n\nfunc F() {}\n")
-	write("m_windows.go", "package m\n\nimport \"example.com/m/internal/testdata/winonly\"\n\nfunc W() { winonly.F() }\n")
+	write(t, root, "internal/plain/h_test.go", "package plain\n")
+	write(t, root, "tools/go.mod", "module example.com/tools\n")
+	write(t, root, "tools/t.go", "package tools\n")
+	write(t, root, ".git/hooks/h.go", "package hooks\n")
 	files, err := ownedSources(root, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"internal/plain/h.go", "internal/testdata/fixture/h.go", "internal/.hidden/h.go", "internal/link/h.go", "internal/testdata/winonly/h.go"} {
-		if !files[filepath.Join(root, want)] {
-			t.Errorf("%s is not in the inventory: %v", want, files)
+	for _, rel := range want {
+		if !files[filepath.Join(root, rel)] {
+			t.Errorf("%s is not in the inventory", rel)
 		}
+	}
+	if len(files) != len(want) {
+		t.Errorf("inventory holds %d files, want %d: %v", len(files), len(want), files)
+	}
+
+	refused := map[string]func(t *testing.T, root string){
+		"a directory symlink": func(t *testing.T, root string) {
+			write(t, root, "elsewhere/h.go", "package h\n")
+			if err := os.Symlink("elsewhere", filepath.Join(root, "internal")); err != nil {
+				t.Skipf("no symlink here: %v", err)
+			}
+		},
+		"a file symlink": func(t *testing.T, root string) {
+			write(t, root, "a.go", "package m\n")
+			if err := os.Symlink("a.go", filepath.Join(root, "b.go")); err != nil {
+				t.Skipf("no symlink here: %v", err)
+			}
+		},
+		"a go.work": func(t *testing.T, root string) { write(t, root, "go.work", "go 1.21\n\nuse .\n") },
+		"a replace": func(t *testing.T, root string) {
+			write(t, root, "go.mod", "module example.com/m\n\nreplace example.com/x => ../x\n")
+		},
+		"a replace block": func(t *testing.T, root string) {
+			write(t, root, "go.mod", "module example.com/m\n\nreplace (\n\texample.com/x v1.0.0 => example.com/y v1.0.0\n)\n")
+		},
+	}
+	for name, arrange := range refused {
+		t.Run(name, func(t *testing.T) {
+			root := module(t)
+			arrange(t, root)
+			if files, err := ownedSources(root, ""); err == nil {
+				t.Errorf("inventory accepted: %v", files)
+			}
+		})
+	}
+}
+
+// write writes text to rel under root, making its directories.
+func write(t *testing.T, root, rel, text string) {
+	t.Helper()
+	path := filepath.Join(root, rel)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
 	}
 }
 
