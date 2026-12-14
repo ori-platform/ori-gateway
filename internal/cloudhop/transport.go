@@ -382,9 +382,10 @@ func addedMembers(kind Kind, members map[string]json.RawMessage, verdict *Verdic
 		if !jsonString(members["time_assertion_b64"], &text) || text == "" {
 			return false
 		}
-		// Strict refuses unpadded, URL-safe and non-canonical text.
+		// Strict decoding skips CR and LF, so only the text that re-encodes
+		// to itself is canonical.
 		document, err := base64.StdEncoding.Strict().DecodeString(text)
-		if err != nil {
+		if err != nil || base64.StdEncoding.EncodeToString(document) != text {
 			return false
 		}
 		verdict.TimeAssertion = document

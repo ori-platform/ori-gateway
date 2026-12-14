@@ -278,3 +278,23 @@ func TestRetryLaterIsJudgedWithoutAddedMembers(t *testing.T) {
 		}
 	}
 }
+
+// TestTimeAssertionB64IsCanonical: only canonical padded Base64 is answered;
+// the line breaks Go's strict decoder skips are refused.
+func TestTimeAssertionB64IsCanonical(t *testing.T) {
+	body := []byte(`{"nonce":"ABEiM0RVZneImaq7zN3u/w==","v":1}`)
+	digest := BodyDigest(body)
+	answer := func(b64 string) Verdict {
+		text, _ := json.Marshal(b64)
+		return Classify(KindTimeAssertion, http.StatusOK, nil,
+			[]byte(`{"body_digest":"`+digest+`","outcome":"answered","reason":"","time_assertion_b64":`+string(text)+`,"v":1}`), digest)
+	}
+	if v := answer("AAEC"); !v.Stored || string(v.TimeAssertion) != "\x00\x01\x02" {
+		t.Fatalf("canonical text: %+v", v)
+	}
+	for _, b64 := range []string{"\r\n", "\n", "AA\nEC", "AAEC\r\n", "\rAAEC", "AAF=", "AAEC=", "AA==AA=="} {
+		if v := answer(b64); v.Stored {
+			t.Errorf("%q answered as %q", b64, v.TimeAssertion)
+		}
+	}
+}

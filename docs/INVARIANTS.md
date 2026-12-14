@@ -1845,5 +1845,6 @@ the backend's clock alone. Verified by `TestTheCorpusTimeAssertionVerifies`,
 `TestTheClockRefusesWhatItCannotTrust`, `TestEachChallengeSendsAFreshNonce`,
 `TestRevocations`, `TestSiteBindingBodyIsTheCorpusBody`,
 `TestSiteBindingIsSentAndItsRevocationsHandedOn`,
-`TestANotStoredBindingHandsNothingOn` and
-`TestRetryLaterIsJudgedWithoutAddedMembers`.
+`TestANotStoredBindingHandsNothingOn`,
+`TestRetryLaterIsJudgedWithoutAddedMembers` and
+`TestTimeAssertionB64IsCanonical`.
