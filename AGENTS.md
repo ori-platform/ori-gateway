@@ -53,7 +53,9 @@ while its heartbeat is not going out.
 
 7. `GW-7` Fleet/cloud forwarding is opt-in. With fleet disabled, and with
 `cloud_hop` disabled, the gateway performs zero HTTP, DNS, auth, credential,
-or background cloud work for it.
+or background cloud work for it. `site_binding` and `time_assertion` are sent
+only while `lan_app` is enabled too, and a time assertion only when pairing
+needs qualified time.
 
 8. `GW-8` Site coordination is LAN-scoped. Cross-device correlation and shared
 GSM are site functions; fleet analytics and billing belong in `ori-cloud`.
@@ -231,7 +233,11 @@ fresh disclosure decision for the presented key (never cached, and never with
 `gateway.auth` off), a reply is relayed, never judged, through a durable
 outbox in `gateway.state_directory`, committed before `queued` and retired only
 at the broker's PUBACK, and every bound is a release constant applied before
-the work it protects.
+the work it protects. Qualified time and the revocation set live in memory in
+`internal/lanpair`: time is unqualified at every start, qualified only by a
+verified time assertion answering the gateway's own fresh nonce within 10 s,
+and lapses after 5 minutes; with no complete revocation set every grant reads
+revoked.
 
 ## Verification
 

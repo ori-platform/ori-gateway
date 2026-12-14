@@ -105,6 +105,7 @@ var reviewedImports = map[string]map[string]string{
 	},
 	"internal/evidence/refusal": {"net/http": "status codes only"},
 	"internal/exportseal":       {"github.com/ori-platform/ori-canonicaljson": "canonical JSON; no I/O"},
+	"internal/lanpair":          {"github.com/ori-platform/ori-canonicaljson": "canonical JSON; no I/O"},
 	"internal/mochitest": {
 		"github.com/mochi-mqtt/server/v2":           "an in-process broker that only tests start",
 		"github.com/mochi-mqtt/server/v2/listeners": "an in-process broker that only tests start",

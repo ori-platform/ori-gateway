@@ -110,6 +110,18 @@ secret*), whether or not the hop is enabled. Verified by
 `TestCloudHopDisabledBuildsNothing`, and by every gateway test, whose
 dependencies fail a run that builds the hop while it is disabled.
 
+The hop's `site_binding` and `time_assertion` kinds have no switch: they are
+sent only while both `cloud_hop` and `lan_app` are enabled. The binding
+reports `lan_app.gateway_id`, the server certificate's SPKI digest and
+`lan_app.device_id` after the start and then every 60 s; a time assertion is
+sent only when lan-app-api/v1 pairing needs qualified time and the gateway
+holds none, at most one at a time and one every 10 s, never on a schedule of
+its own. Verified by `TestCloudHopWithLanAppSendsTheBinding`,
+`TestNoBindingSendsNeitherKind`,
+`TestTimeAssertionIsSentOnDemandAtMostOnceEveryTenSeconds`,
+`TestTimeAssertionBacksOffAndHonoursRetryAfter` and
+`TestOneTimeAssertionAtATime`.
+
 ## GW-8: Site coordination is LAN-scoped
 
 Cross-device correlation and shared GSM are site functions. Fleet analytics and
@@ -1811,3 +1823,27 @@ never replaces the final answer. Verified by `TestLanAppLoadRules`, `TestLanAppA
 `TestAnOlderReconcileNeverFreesANewerRemoval`,
 `TestLanReplyOutboxIsPublishedAtStart` and
 `TestLanReplyOutboxNeedsAuth`.
+
+Pairing admission reads two things the gateway holds in memory only, in
+`internal/lanpair`, and neither confers authority. **Qualified time** starts
+unqualified at every start. It is qualified only by a lan-app-api/v1
+`time-assertion/v1` document answering a fresh 16-byte nonce the gateway made
+and sent once over the cloud hop. The answer must arrive within 10 s on the
+monotonic clock and be judged before its signature (exact members and types,
+`v` 1, the anchor's `signing_key_id`). It must verify under
+`lan_app.time_assertion_key` alone and name the gateway's own site and
+gateway. The estimate is `utc_ms` plus the monotonic time since receipt, and
+names the assertion (its SHA-256) that qualified it. It lapses after 5 minutes
+of monotonic age. Without the anchor or the hop it never qualifies. **The
+revocation set** is the latest stored `site_binding` answer's, replaced
+whole. While no complete set is held, from the start and from an answer with
+`revocations_complete` `false`, every grant reads revoked; otherwise a
+customer's grant issued before its entry's `issued_before_ms` does, compared on
+the backend's clock alone. Verified by `TestTheCorpusTimeAssertionVerifies`,
+`TestTimeAssertionRefusals`,
+`TestTheClockQualifiesOnAnAnsweredChallenge`,
+`TestTheClockRefusesWhatItCannotTrust`, `TestEachChallengeSendsAFreshNonce`,
+`TestRevocations`, `TestSiteBindingBodyIsTheCorpusBody`,
+`TestSiteBindingIsSentAndItsRevocationsHandedOn`,
+`TestANotStoredBindingHandsNothingOn` and
+`TestRetryLaterIsJudgedWithoutAddedMembers`.

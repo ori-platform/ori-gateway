@@ -6,6 +6,7 @@ package cloudhop
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -16,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	canonicaljson "github.com/ori-platform/ori-canonicaljson"
 	"github.com/ori-platform/ori-gateway/internal/transportsec"
 )
 
@@ -31,6 +33,11 @@ const (
 	// TierCInterval is the shortest time between tier_c_decisions sends for
 	// one device.
 	TierCInterval = 900 * time.Second
+	// BindingInterval is site_binding's own schedule.
+	BindingInterval = 60 * time.Second
+	// TimeAssertionInterval is the shortest time between time_assertion
+	// sends.
+	TimeAssertionInterval = 10 * time.Second
 	// backoffFloor is the first back-off; each later one doubles, up to
 	// backoffCeiling.
 	backoffFloor   = time.Second
@@ -62,6 +69,9 @@ type Options struct {
 	// TierC reads a device's rows, for each of Devices.
 	TierC   TierCSource
 	Devices []string
+	// Binding, set only while lan_app is enabled, enables site_binding and
+	// time_assertion.
+	Binding *Binding
 	// HTTPClient replaces the gateway.cloud_hop client; tests only.
 	HTTPClient *http.Client
 	// Now is the wall clock for sent-at, the window and the schedule; nil is
@@ -69,6 +79,25 @@ type Options struct {
 	Now    func() time.Time
 	Logger *slog.Logger
 }
+
+// Binding is lan_app's identity, which site_binding reports, and where its
+// stored answers go.
+type Binding struct {
+	// GatewayID, GatewaySPKISHA256 and DeviceID are lan_app.gateway_id, the
+	// sha256: digest of lan_app.certificate_file's SubjectPublicKeyInfo and
+	// lan_app.device_id.
+	GatewayID         string
+	GatewaySPKISHA256 string
+	DeviceID          string
+	// OnRevocations receives each stored answer's revocations, the site's
+	// whole set, in the answer's order.
+	OnRevocations func(revocations []Revocation, complete bool)
+}
+
+// ErrNoTimeAssertion is a time assertion not answered, or not sent: another
+// is in flight, or the schedule, back-off or an honoured Retry-After does not
+// yet allow one.
+var ErrNoTimeAssertion = errors.New("cloudhop: no time assertion")
 
 // ErrConfig refuses settings the contract does not admit. It names no value.
 var ErrConfig = errors.New("cloudhop: settings refused")
@@ -98,6 +127,12 @@ type Sender struct {
 	report    []byte
 	reportGen uint64
 	reportSig chan struct{}
+
+	binding     []byte
+	onRevoked   func([]Revocation, bool)
+	timeMu      sync.Mutex
+	timeNext    time.Time
+	timeBackoff retry
 }
 
 // NewSender checks the settings and builds the hop's client, which follows no
@@ -139,6 +174,15 @@ func NewSender(opts Options) (*Sender, error) {
 		siteHealth: opts.SiteHealth, weekly: opts.WeeklyReport,
 		slots: make(chan struct{}, MaxRequests), reportSig: make(chan struct{}, 1),
 	}
+	if b := opts.Binding; b != nil {
+		body, err := canonicaljson.Marshal(map[string]any{
+			"v": json.Number("1"), "gateway_id": b.GatewayID, "gateway_spki_sha256": b.GatewaySPKISHA256, "device_id": b.DeviceID,
+		})
+		if err != nil || b.OnRevocations == nil {
+			return nil, fmt.Errorf("%w: the site binding cannot be built", ErrConfig)
+		}
+		s.binding, s.onRevoked = body, b.OnRevocations
+	}
 	if opts.TierC != nil && len(opts.Devices) > 0 {
 		s.tierC = opts.TierC
 		s.devices = append([]string(nil), opts.Devices...)
@@ -176,6 +220,9 @@ func (s *Sender) Run(ctx context.Context) error {
 	if s.tierC != nil {
 		start(s.runTierC)
 	}
+	if s.binding != nil {
+		start(s.runBinding)
+	}
 	<-ctx.Done()
 	wg.Wait()
 	return nil
@@ -202,6 +249,49 @@ func (s *Sender) SubmitWeeklyReport(payload []byte) {
 	case s.reportSig <- struct{}{}:
 	default:
 	}
+}
+
+// runBinding sends the binding after the start and then once every
+// BindingInterval, the same body each time, and hands each stored answer's
+// revocations on.
+func (s *Sender) runBinding(ctx context.Context) {
+	var r retry
+	for {
+		v, sent := s.send(ctx, KindSiteBinding, s.binding)
+		if sent && v.Stored {
+			s.onRevoked(v.Revocations, v.RevocationsComplete)
+		}
+		if !wait(ctx, r.after(v, sent, BindingInterval)) {
+			return
+		}
+	}
+}
+
+// TimeAssertion sends one time_assertion carrying nonce, the canonical padded
+// Base64 of 16 fresh bytes the caller made for it, and returns the answered
+// document's exact bytes, unjudged. It sends at most one at a time and one
+// every TimeAssertionInterval, never on a schedule of its own, with a
+// back-off of its own that an answer resets; otherwise, and on any answer not
+// answered, it returns ErrNoTimeAssertion. A nil Sender, or one without a
+// binding, sends nothing.
+func (s *Sender) TimeAssertion(ctx context.Context, nonce string) ([]byte, error) {
+	if s == nil || s.binding == nil || !s.timeMu.TryLock() {
+		return nil, ErrNoTimeAssertion
+	}
+	defer s.timeMu.Unlock()
+	if s.now().Before(s.timeNext) {
+		return nil, ErrNoTimeAssertion
+	}
+	body, err := canonicaljson.Marshal(map[string]any{"v": json.Number("1"), "nonce": nonce})
+	if err != nil {
+		return nil, ErrNoTimeAssertion
+	}
+	v, sent := s.send(ctx, KindTimeAssertion, body)
+	s.timeNext = s.now().Add(s.timeBackoff.after(v, sent, TimeAssertionInterval))
+	if !sent || !v.Stored {
+		return nil, ErrNoTimeAssertion
+	}
+	return v.TimeAssertion, nil
 }
 
 // retry is one item's back-off state, for this run.
@@ -435,7 +525,7 @@ func (s *Sender) send(ctx context.Context, kind Kind, body []byte) (Verdict, boo
 		}
 		return Verdict{}, false
 	}
-	v := Classify(status, header, response, BodyDigest(body))
+	v := Classify(kind, status, header, response, BodyDigest(body))
 	if !v.Stored {
 		// Only the status, and an outcome and reason a table row names.
 		s.logger.Warn("cloud hop: not stored", "kind", string(kind), "status", v.Status, "outcome", v.Outcome, "reason", v.Reason)
@@ -447,8 +537,8 @@ func (s *Sender) send(ctx context.Context, kind Kind, body []byte) (Verdict, boo
 // or the request reaches a log through it.
 var errTransport = errors.New("cloudhop: exchange failed")
 
-// exchange sends one signed request and reads at most MaxResponseBytes of the
-// answer, all within the deadline. A longer answer is no answer.
+// exchange sends one signed request and reads at most kind.MaxResponse() of
+// the answer, all within the deadline. A longer answer is no answer.
 func (s *Sender) exchange(ctx context.Context, kind Kind, body []byte) (int, http.Header, []byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.deadline)
 	defer cancel()
@@ -472,8 +562,9 @@ func (s *Sender) exchange(ctx context.Context, kind Kind, body []byte) (int, htt
 		return 0, nil, nil, errTransport
 	}
 	defer resp.Body.Close()
-	response, err := io.ReadAll(io.LimitReader(resp.Body, MaxResponseBytes+1))
-	if err != nil || len(response) > MaxResponseBytes {
+	limit := kind.MaxResponse()
+	response, err := io.ReadAll(io.LimitReader(resp.Body, int64(limit)+1))
+	if err != nil || len(response) > limit {
 		return 0, nil, nil, errTransport
 	}
 	return resp.StatusCode, resp.Header, response, nil
