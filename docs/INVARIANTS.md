@@ -392,9 +392,14 @@ strings from leaking. `GatewayView` must not contain target URLs, MQTT URLs, env
 var names, bearer tokens, HMAC secrets, phone numbers, or filesystem paths.
 Consumers depend on the `site.Viewer` interface, not on MQTT or registry internals.
 The one exception is the remote health projection `Registry.DeviceHealth` hands
-to the LAN surface: lan-app-api/v1 has it carried with its members unchanged,
-so its contents are runtime-health/v4's allowlist, the runtime's to keep, and
-the gateway does not judge them, as it does not judge a posture record.
+to the LAN surface, which lan-app-api/v1 has carried with its members
+unchanged. The gateway holds one only when its top-level members are all in
+runtime-health/v4's projection table and it carries none of the members that
+contract says are never projected (`health_socket_path`, `diagnostics`,
+`contract_version`, `by_trigger`, `senders`, the firmware device-ID lists and
+documents, `last_verdict.stage` and `.reason`); otherwise the device reads
+`unknown`. Below that, the gateway relies on the runtime keeping that
+contract's allowlist within each block, and does not check it.
 The optional `site_health` HTTP server (`HealthHandler`) exposes `GET /health`
 on a loopback address (default `127.0.0.1:8765`) and must not appear in the
 JSON output. When `site_health.enabled=false`, no socket is opened and no goroutine
@@ -1692,5 +1697,7 @@ never replaces the final answer. Verified by `TestLanAppLoadRules`, `TestLanAppA
 `TestRemoteProjectionIsHeldOnlyWhenMarkedForTheDevice`,
 `TestSensorHistoryPagesSendsTheExactWindow`,
 `TestLanSiteHealthIsUnavailableWithTheRetainedStore` and
-`TestLanAppAloneFetchesHealthOnHeartbeat`, `TestStopMidTraversalIsABare503`
-and `TestAFailedHealthFetchForgetsTheProjection`.
+`TestLanAppAloneFetchesHealthOnHeartbeat`, `TestStopMidTraversalIsABare503`,
+`TestAFailedHealthFetchForgetsTheProjection`,
+`TestLanSiteHealthIsAnsweredWhileTheStoreIsOnlyUnwritten` and
+`TestEveryProjectionCaseIsHeld`.

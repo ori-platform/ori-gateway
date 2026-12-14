@@ -285,10 +285,11 @@ func (c *MQTTClient) Health(ctx context.Context, req HealthRequest) (HealthSnaps
 }
 
 // remoteProjection encodes item when it is a remote health projection
-// (gateway-api/v2 health, runtime-health/v4) naming deviceID, and is nil
-// otherwise. Numbers keep the text they arrived with.
+// (gateway-api/v2 health, runtime-health/v4) naming deviceID that holds only
+// the projection's members and none it never carries, and is nil otherwise.
+// Numbers keep the text they arrived with.
 func remoteProjection(item map[string]any, deviceID string) json.RawMessage {
-	if item["projection"] != healthProjectionMarker || item["device_id"] != deviceID {
+	if item["projection"] != healthProjectionMarker || item["device_id"] != deviceID || !projectionShaped(item) {
 		return nil
 	}
 	raw, err := json.Marshal(item)
