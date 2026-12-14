@@ -91,6 +91,11 @@ var reviewedImports = map[string]map[string]string{
 		"net/http": "the alert-delivery forwarder, over transportsec.NewHTTPClient or an injected client",
 		"net/url":  "the receiver's origin",
 	},
+	"internal/cloudhop": {
+		"github.com/ori-platform/ori-canonicaljson": "canonical JSON; no I/O",
+		"net/http": "the cloud hop sender, over transportsec.NewHTTP1Client or an injected client",
+		"net/url":  "ori-cloud's origin",
+	},
 	"internal/contracts":        {"github.com/ori-platform/ori-canonicaljson": "canonical JSON; no I/O"},
 	"internal/evidence/custody": {"github.com/ori-platform/ori-canonicaljson": "canonical JSON; no I/O"},
 	"internal/evidence/courier": {
@@ -115,8 +120,8 @@ var reviewedImports = map[string]map[string]string{
 		"net/url":  "provider endpoints",
 	},
 	"internal/reporting": {
-		"net/http": "report generation and delivery, over transportsec.NewHTTPClient or an injected client",
-		"net/url":  "report endpoints",
+		"net/http": "report generation through the Gemini provider, over transportsec.NewHTTPClient or an injected client",
+		"net/url":  "the Gemini endpoint",
 	},
 	"internal/runtimeclient": {"github.com/ori-platform/ori-canonicaljson": "canonical JSON; no I/O"},
 	"internal/lanapp": {
@@ -260,7 +265,7 @@ func checkSyntax(fset *token.FileSet, file *ast.File, dir, rel string) []finding
 				if why, bad := forbiddenHTTP[n.Sel.Name]; bad {
 					report(n, ruleHTTPName, "names net/http.%s: %s", n.Sel.Name, why)
 				} else if n.Sel.Name == "Client" && !pointerType {
-					report(n, ruleHTTPName, "builds an http.Client; transportsec.NewHTTPClient builds every client")
+					report(n, ruleHTTPName, "builds an http.Client; transportsec.NewHTTPClient or NewHTTP1Client builds every client")
 				}
 			}
 		case *ast.AssignStmt:

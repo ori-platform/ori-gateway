@@ -98,6 +98,18 @@ Disabled fleet must perform zero HTTP, DNS, auth, credential, or background
 cloud work. Verified by `TestDisabledFleetNoNetwork` and
 `TestMainDisabledOptionalModulesDoNotFailStartup`.
 
+The same holds for the cloud hop (gateway-cloud-hop/v1, gateway-config/v3
+`cloud_hop`): while `cloud_hop` is disabled the gateway reads none of its
+variables for the hop, builds no sender and no client for it, starts no
+goroutine for it and builds no runtime export client that only it would use.
+The one read is not the hop's: with broker credentials configured, the
+variable a written `cloud_hop.secret_env` names is read at start, only to
+check the broker password differs from it (gateway-config/v3 *Broker
+connection*, rule `password_env_shared` and *Distinct from every other
+secret*), whether or not the hop is enabled. Verified by
+`TestCloudHopDisabledBuildsNothing`, and by every gateway test, whose
+dependencies fail a run that builds the hop while it is disabled.
+
 ## GW-8: Site coordination is LAN-scoped
 
 Cross-device correlation and shared GSM are site functions. Fleet analytics and
@@ -206,8 +218,12 @@ retained-critical store, and the posture store when a posture key is pinned,
 each read once under its lock), the evidence stores (when evidence is
 enabled), the alert-delivery custody store (when alert delivery is enabled,
 its forwarding secret checked first), provider, broker
-connect, optional modules, heartbeat,
-dispatcher, then MQTT subscribe. Failure at any required stage must prevent
+connect, optional modules (with `cloud_hop` enabled, the hop's settings: its
+secret checked against the other credentials and its endpoint and client
+identifier against gateway-cloud-hop/v1, before anything is sent), heartbeat,
+dispatcher, then MQTT subscribe. The cloud hop's sender starts after the
+subscriptions, as a supervised runner whose requests the run's cancellation
+ends. Failure at any required stage must prevent
 later stages from starting. Shutdown must cancel background work and disconnect
 the broker. Long-running app tasks must be supervised through the shared
 `errgroup`-backed supervisor rather than open-coded result channels, so adding a
@@ -1404,9 +1420,9 @@ Verified by `TestRecordVectors`, `TestReceiverSequences`,
 
 ## GW-26: Every gateway TLS client takes the release's transport policy
 
-The gateway's TLS links adopt transport-security/v1 under gateway-config/v2
+The gateway's TLS links adopt transport-security/v1 under gateway-config/v3
 *Transport security*, with the gateway as the client on `gateway.broker`,
-`gateway.evidence_courier`, `gateway.alert_delivery`, `gateway.weekly_report`,
+`gateway.evidence_courier`, `gateway.alert_delivery`, `gateway.cloud_hop`,
 `gateway.cloud_llm`, `gateway.gemini`, `gateway.llama_cpp` and
 `gateway.webhook_forward`. Every class is at generation 1, in offer mode,
 offering the groups X25519MLKEM768, x25519 and secp256r1, in that order, with
@@ -1464,7 +1480,7 @@ Verified by `TestEveryTLSClientTakesThePolicy`,
 `TestTheChannelWithoutABundleMakesTheReleaseOffer`,
 `TestTheReasoningProvidersMakeTheReleaseOffer`,
 `TestTheGeminiReportClientMakesTheReleaseOffer`,
-`TestTheCloudDelivererMakesTheReleaseOffer`,
+`TestTheSenderMakesTheReleaseOffer`,
 `TestTheForwardMakesTheReleaseOffer`,
 `TestAnMQTTSDialWithoutAConfigurationIsRefused`,
 `TestGODEBUGThatCanChangeThePolicyOrTrustIsRefused`,

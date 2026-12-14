@@ -98,6 +98,9 @@ type Config struct {
 	// AlertDelivery is read from the document as written, never decoded,
 	// so no value of it is coerced (gateway-config/v2 alert_delivery).
 	AlertDelivery AlertDeliveryConfig `yaml:"-"`
+	// CloudHop is read from the document as written, never decoded
+	// (gateway-config/v3 cloud_hop).
+	CloudHop CloudHopConfig `yaml:"-"`
 	// LanApp is read from the document as written, never decoded, so no
 	// value of it is coerced (gateway-config/v3 lan_app).
 	LanApp LanAppConfig `yaml:"-"`
@@ -306,24 +309,17 @@ type WeeklyReportConfig struct {
 	Delivery     WeeklyReportDeliveryConfig `yaml:"delivery"`
 }
 
-// WeeklyReportDeliveryConfig configures the output channels for completed weekly reports.
+// WeeklyReportDeliveryConfig configures the output channels for completed
+// weekly reports. gateway-config/v2's cloud channel is removed: the report
+// reaches ori-cloud over cloud_hop (gateway-config/v3).
 type WeeklyReportDeliveryConfig struct {
-	File  WeeklyReportFileDeliveryConfig  `yaml:"file"`
-	Cloud WeeklyReportCloudDeliveryConfig `yaml:"cloud"`
+	File WeeklyReportFileDeliveryConfig `yaml:"file"`
 }
 
 // WeeklyReportFileDeliveryConfig writes a customer-safe JSON artifact to a local directory.
 type WeeklyReportFileDeliveryConfig struct {
 	Enabled bool   `yaml:"enabled"`
 	Path    string `yaml:"path"`
-}
-
-// WeeklyReportCloudDeliveryConfig pushes the customer-safe report payload to ori-cloud
-// for dashboard persistence. AuthEnv names the environment variable holding the API key.
-type WeeklyReportCloudDeliveryConfig struct {
-	Enabled  bool   `yaml:"enabled"`
-	Endpoint string `yaml:"endpoint"`
-	AuthEnv  string `yaml:"auth_env"`
 }
 
 type TierCEnrichmentConfig struct {
@@ -369,9 +365,10 @@ type WebhookBridgeConfig struct {
 }
 
 type fileConfig struct {
-	// alertDeliverySecretEnv is alert_delivery.secret_env as written, for
-	// rule password_env_shared.
+	// alertDeliverySecretEnv and cloudHopSecretEnv are alert_delivery.secret_env
+	// and cloud_hop.secret_env as written, for rule password_env_shared.
 	alertDeliverySecretEnv string
+	cloudHopSecretEnv      string
 	// brokerPosture and brokerPostureErr are gateway.broker_posture judged as
 	// written; the refusal is named only after every earlier load rule holds.
 	brokerPosture    BrokerPosture
@@ -473,6 +470,15 @@ func Load(path string) (Config, error) {
 	if err := checkGatewayDuplicates(&doc); err != nil {
 		return Config{}, fmt.Errorf("parse config %q: %w", path, err)
 	}
+	// A key repeated anywhere is a parse failure, refused before every load
+	// rule; then the removed weekly-report cloud key is refused before any
+	// other load rule (gateway-config/v3 reporting.weekly_report.delivery).
+	if err := checkRepeatedKeys(&doc); err != nil {
+		return Config{}, fmt.Errorf("parse config %q: %w", path, err)
+	}
+	if err := checkWeeklyReportCloudRemoved(&doc); err != nil {
+		return Config{}, fmt.Errorf("validate config %q: %w", path, err)
+	}
 	if err := checkGatewayShape(&doc); err != nil {
 		return Config{}, fmt.Errorf("validate config %q: %w", path, err)
 	}
@@ -488,6 +494,7 @@ func Load(path string) (Config, error) {
 		return Config{}, fmt.Errorf("parse config %q: %w", path, yamlFailure(err))
 	}
 	raw.alertDeliverySecretEnv = alertDeliverySecretEnv(&doc)
+	raw.cloudHopSecretEnv = cloudHopSecretEnv(&doc)
 	raw.brokerPosture, raw.brokerPostureErr = readBrokerPosture(&doc)
 
 	cfg, err := raw.normalize()
@@ -505,6 +512,11 @@ func Load(path string) (Config, error) {
 		return Config{}, fmt.Errorf("validate config %q: %w", path, err)
 	}
 	cfg.AlertDelivery = alertDelivery
+	cloudHop, err := readCloudHop(&doc)
+	if err != nil {
+		return Config{}, fmt.Errorf("validate config %q: %w", path, err)
+	}
+	cfg.CloudHop = cloudHop
 	lanApp, anchors, err := readLanApp(readLanAppNodes(&doc))
 	if err == nil {
 		err = validateLanApp(&lanApp, anchors, cfg)
@@ -586,7 +598,7 @@ func (f *fileConfig) normalize() (Config, error) {
 
 	// The broker connection's load rules come first among the gateway's, so
 	// a refusal names the first of them a configuration breaks.
-	secretKeys := f.brokerSecretNames(f.alertDeliverySecretEnv)
+	secretKeys := f.brokerSecretNames(f.alertDeliverySecretEnv, f.cloudHopSecretEnv)
 	broker, err := validateBrokerConnection(f.Gateway, secretKeys)
 	if err != nil {
 		return Config{}, err
@@ -1215,8 +1227,6 @@ func normalizeReportingStrings(reporting ReportingConfig) ReportingConfig {
 	reporting.WeeklyReport.CustomerName = strings.TrimSpace(reporting.WeeklyReport.CustomerName)
 	reporting.WeeklyReport.SiteName = strings.TrimSpace(reporting.WeeklyReport.SiteName)
 	reporting.WeeklyReport.Delivery.File.Path = strings.TrimSpace(reporting.WeeklyReport.Delivery.File.Path)
-	reporting.WeeklyReport.Delivery.Cloud.Endpoint = strings.TrimSpace(reporting.WeeklyReport.Delivery.Cloud.Endpoint)
-	reporting.WeeklyReport.Delivery.Cloud.AuthEnv = strings.TrimSpace(reporting.WeeklyReport.Delivery.Cloud.AuthEnv)
 	for i := range reporting.WeeklyReport.SensorIDs {
 		reporting.WeeklyReport.SensorIDs[i] = strings.TrimSpace(reporting.WeeklyReport.SensorIDs[i])
 	}
@@ -1292,18 +1302,6 @@ func validateReporting(reporting ReportingConfig) error {
 			}
 			if slices.Contains(strings.Split(path, "/"), "..") {
 				return fmt.Errorf("reporting.weekly_report.delivery.file.path must not contain path traversal segments")
-			}
-		}
-		if reporting.WeeklyReport.Delivery.Cloud.Enabled {
-			if reporting.WeeklyReport.Delivery.Cloud.Endpoint == "" {
-				return fmt.Errorf("reporting.weekly_report.delivery.cloud.endpoint must not be empty when cloud delivery is enabled")
-			}
-			endpoint, err := url.Parse(reporting.WeeklyReport.Delivery.Cloud.Endpoint)
-			if err != nil || endpoint.Scheme != "https" || endpoint.Host == "" {
-				return fmt.Errorf("reporting.weekly_report.delivery.cloud.endpoint must be an absolute https URL")
-			}
-			if err := validateEnvVarName("reporting.weekly_report.delivery.cloud.auth_env", reporting.WeeklyReport.Delivery.Cloud.AuthEnv); err != nil {
-				return err
 			}
 		}
 	}

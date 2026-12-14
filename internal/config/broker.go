@@ -254,7 +254,7 @@ type SecretKey struct {
 // brokerSecretNames gives the name each secret key of rule password_env_shared
 // holds. A key written empty or as whitespace alone is absent; an absent key
 // takes its default, and one with no default names nothing.
-func (f *fileConfig) brokerSecretNames(alertDeliverySecretEnv string) []SecretKey {
+func (f *fileConfig) brokerSecretNames(alertDeliverySecretEnv, cloudHopSecretEnv string) []SecretKey {
 	pick := func(written, fallback string) string {
 		if trimmed := strings.TrimSpace(written); trimmed != "" {
 			return trimmed
@@ -268,7 +268,7 @@ func (f *fileConfig) brokerSecretNames(alertDeliverySecretEnv string) []SecretKe
 		{"evidence.secret_env", pick(f.Evidence.SecretEnv, "")},
 		{"provider.cloud_llm.api_key_env", pick(f.Provider.CloudLLM.APIKeyEnv, "")},
 		{"reporting.gemini.api_key_env", pick(f.Reporting.Gemini.APIKeyEnv, "")},
-		{"reporting.weekly_report.delivery.cloud.auth_env", pick(f.Reporting.WeeklyReport.Delivery.Cloud.AuthEnv, "")},
+		{"cloud_hop.secret_env", pick(cloudHopSecretEnv, "")},
 		{"webhook_bridge.runtime_token_env", pick(f.WebhookBridge.RuntimeTokenEnv, DefaultWebhookBridgeRuntimeTokenEnv)},
 		{"webhook_bridge.hmac_secret_env", pick(f.WebhookBridge.HMACSecretEnv, DefaultWebhookBridgeHMACSecretEnv)},
 		{"alert_delivery.secret_env", pick(alertDeliverySecretEnv, "")},

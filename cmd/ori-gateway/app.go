@@ -27,6 +27,7 @@ import (
 	"github.com/ori-platform/ori-gateway/internal/alertdelivery"
 	"github.com/ori-platform/ori-gateway/internal/asynclog"
 	"github.com/ori-platform/ori-gateway/internal/broker"
+	"github.com/ori-platform/ori-gateway/internal/cloudhop"
 	"github.com/ori-platform/ori-gateway/internal/config"
 	"github.com/ori-platform/ori-gateway/internal/contracts"
 	"github.com/ori-platform/ori-gateway/internal/dispatcher"
@@ -78,6 +79,11 @@ type weeklyReportRunner interface {
 	Run(ctx context.Context) error
 }
 
+type cloudHopSender interface {
+	Run(ctx context.Context) error
+	SubmitWeeklyReport(payload []byte)
+}
+
 type appDependencies struct {
 	loadConfig                 func(path string) (config.Config, error)
 	newProvider                func(cfg config.ProviderConfig) (provider.Provider, error)
@@ -93,7 +99,10 @@ type appDependencies struct {
 	newRuntimeClient      func(b brokerClient, opts ...runtimeclient.MQTTClientOption) (runtimeclient.Client, error)
 	newWeeklyReportRunner func(generator *reporting.WeeklyReportGenerator, req reporting.WeeklyReportRequest, schedule reporting.Schedule, opts reporting.RunnerOptions) (weeklyReportRunner, error)
 	newSiteRegistry       func() *site.Registry
-	newHeartbeat          func(
+	// newCloudHop builds the gateway-cloud-hop/v1 sender. It is called only
+	// while cloud_hop is enabled (GW-7).
+	newCloudHop  func(opts cloudhop.Options) (cloudHopSender, error)
+	newHeartbeat func(
 		publish heartbeat.PublishFunc,
 		prov heartbeat.ProviderStatus,
 		simStatus heartbeat.SIMStatus,
@@ -144,6 +153,9 @@ func defaultDependencies() appDependencies {
 			return reporting.NewWeeklyReportRunner(generator, req, schedule, opts)
 		},
 		newSiteRegistry: site.NewRegistry,
+		newCloudHop: func(opts cloudhop.Options) (cloudHopSender, error) {
+			return cloudhop.NewSender(opts)
+		},
 		newHeartbeat: func(
 			publish heartbeat.PublishFunc,
 			prov heartbeat.ProviderStatus,
@@ -691,8 +703,11 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 	// includes fleet health fields.
 	_ = fleetClient
 
+	// The site-health projection is built for the loopback server and for the
+	// cloud hop's site_health kind, each on its own switch.
+	siteProjection := cfg.SiteHealth.Enabled || cfg.CloudHop.SiteHealth
 	var runtimeExportClient runtimeclient.Client
-	if cfg.Reporting.WeeklyReport.Enabled || cfg.SiteHealth.Enabled {
+	if cfg.Reporting.WeeklyReport.Enabled || siteProjection || cfg.CloudHop.TierCDecisions {
 		runtimeClientOptions, err := runtimeClientOptionsFromSecrets(cfg.Gateway.Encryption, gatewaySecrets, deps.now)
 		if err != nil {
 			return fmt.Errorf("construct runtime export client options: %w", err)
@@ -705,6 +720,47 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 		runtimeExportClient, err = deps.newRuntimeClient(client, runtimeClientOptions...)
 		if err != nil {
 			return fmt.Errorf("construct runtime export client: %w", err)
+		}
+	}
+
+	// The cloud hop's settings are judged here, before anything is sent: a
+	// value gateway-cloud-hop/v1 does not admit refuses the start, naming
+	// none. Disabled, nothing of the hop is read or built (GW-7).
+	var hop cloudHopSender
+	var hopProjection func() ([]byte, error)
+	if cfg.CloudHop.Enabled {
+		if err := checkCloudHopSecret(cfg, lookupEnv); err != nil {
+			return err
+		}
+		opts := cloudhop.Options{
+			Endpoint:     os.Getenv(cfg.CloudHop.EndpointEnv),
+			ClientID:     os.Getenv(cfg.CloudHop.ClientIDEnv),
+			Secret:       os.Getenv(cfg.CloudHop.SecretEnv),
+			WeeklyReport: cfg.CloudHop.WeeklyReport && cfg.Reporting.WeeklyReport.Enabled,
+			Now:          deps.now,
+			Logger:       deps.logger,
+		}
+		if cfg.CloudHop.SiteHealth {
+			// Assigned once the projector is built, before the sender runs.
+			opts.SiteHealth = func() ([]byte, error) { return hopProjection() }
+		}
+		if cfg.CloudHop.TierCDecisions {
+			exports := runtimeExportClient
+			opts.Devices = cfg.Gateway.DeviceIDs
+			opts.TierC = func(ctx context.Context, device string, sinceMS int64, visit func([]map[string]any, bool) bool) error {
+				return exports.TierCDecisionPages(ctx, runtimeclient.TierCDecisionLogRequest{
+					BoundedWindow: runtimeclient.BoundedWindow{DeviceID: device, SinceMS: sinceMS, Limit: runtimeclient.MaxLimit},
+				}, visit)
+			}
+		}
+		if cfg.CloudHop.NodeState {
+			// node-state/v1 receipt is not built in this release, so the kind
+			// has no record to send.
+			deps.logger.Warn("cloud hop: the node_state kind is enabled but this release does not receive node-state records; none is sent")
+		}
+		hop, err = deps.newCloudHop(opts)
+		if err != nil {
+			return fmt.Errorf("cloud hop: %w", err)
 		}
 	}
 
@@ -730,17 +786,10 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 			}
 			deliverers = append(deliverers, fd)
 		}
-		if cfg.Reporting.WeeklyReport.Delivery.Cloud.Enabled {
-			cloudCfg := cfg.Reporting.WeeklyReport.Delivery.Cloud
-			apiKey := strings.TrimSpace(os.Getenv(cloudCfg.AuthEnv))
-			if apiKey == "" {
-				return fmt.Errorf("weekly report cloud deliverer: env var %q is empty or not set", cloudCfg.AuthEnv)
-			}
-			cd, err := reporting.NewCloudDeliverer(cloudCfg.Endpoint, apiKey, reporting.CloudDelivererOptions{})
-			if err != nil {
-				return fmt.Errorf("weekly report cloud deliverer: %w", err)
-			}
-			deliverers = append(deliverers, cd)
+		if hop != nil && cfg.CloudHop.WeeklyReport {
+			// The report reaches ori-cloud only over the cloud hop
+			// (gateway-config/v3 reporting.weekly_report.delivery).
+			deliverers = append(deliverers, cloudHopReport{hop: hop})
 		}
 		weeklyReport, err = deps.newWeeklyReportRunner(
 			weeklyGenerator,
@@ -1086,7 +1135,7 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 				deps.logger.Warn("runtime node heartbeat rejected", "topic", topic, "error", err)
 				return
 			}
-			if runtimeExportClient != nil {
+			if runtimeExportClient != nil && (siteProjection || cfg.Reporting.WeeklyReport.Enabled) {
 				if id, err := contracts.DeviceIDFromRuntimeNodeHeartbeatTopic(topic); err == nil {
 					if postureDebounce.tryStart(id) {
 						go func() {
@@ -1180,7 +1229,7 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 		}
 	}
 
-	if cfg.SiteHealth.Enabled {
+	if siteProjection {
 		siteProjector := site.NewProjector(siteRegistry, site.ProjectOptions{
 			ExpectedDeviceIDs: cfg.Gateway.DeviceIDs,
 			NodeTTL:           site.NodeTTL,
@@ -1210,9 +1259,20 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 				MQTTIngress:      mqttIngressView(ingress),
 			}
 		}
-		runners.start("site health server", site.NewHealthHandler(
-			siteProjector, gatewayViewFn, cfg.SiteHealth.ListenAddr, deps.now,
-		).Run)
+		if cfg.SiteHealth.Enabled {
+			runners.start("site health server", site.NewHealthHandler(
+				siteProjector, gatewayViewFn, cfg.SiteHealth.ListenAddr, deps.now,
+			).Run)
+		}
+		hopProjection = func() ([]byte, error) {
+			return site.EncodeProjection(siteProjector.Project(deps.now(), gatewayViewFn()))
+		}
+	}
+	if hop != nil {
+		// The cloud hop: its requests are cancelled with the run and joined
+		// before runGateway returns. It shares nothing with the evidence or
+		// alert-delivery hops.
+		runners.start("cloud hop sender", hop.Run)
 	}
 
 	select {
@@ -1663,6 +1723,9 @@ func normalizeDependencies(deps appDependencies) appDependencies {
 	if deps.newSiteRegistry == nil {
 		deps.newSiteRegistry = defaults.newSiteRegistry
 	}
+	if deps.newCloudHop == nil {
+		deps.newCloudHop = defaults.newCloudHop
+	}
 	if deps.newHeartbeat == nil {
 		deps.newHeartbeat = defaults.newHeartbeat
 	}
@@ -1974,6 +2037,50 @@ func checkForwardingSecret(cfg config.Config) error {
 			}
 		}
 	}
+	return nil
+}
+
+// checkCloudHopSecret refuses, with the cloud hop enabled, a secret whose
+// value is empty or equal to the value of any variable cloud_hop's rule 5
+// names (gateway-config/v3 cloud_hop): its own endpoint_env and
+// client_id_env, and gateway.auth's two secrets, gateway.custody's,
+// evidence's and alert_delivery's, each whether or not its section is
+// enabled, read as rule 5 reads them, so a key holding no string names
+// nothing. Values are compared raw and trimmed. It names neither value nor
+// variable.
+func checkCloudHopSecret(cfg config.Config, getenv func(string) (string, bool)) error {
+	hop := cfg.CloudHop
+	secret, _ := getenv(hop.SecretEnv)
+	if secret == "" {
+		return fmt.Errorf("cloud_hop.secret_env names an empty value")
+	}
+	others := append([]string{hop.EndpointEnv, hop.ClientIDEnv}, hop.OtherSecretEnvs...)
+	forms := []string{secret, strings.TrimSpace(secret)}
+	for _, other := range others {
+		value, set := getenv(other)
+		if !set || other == "" {
+			continue
+		}
+		for _, form := range forms {
+			if form != "" && (form == value || form == strings.TrimSpace(value)) {
+				return fmt.Errorf("cloud_hop.secret_env holds the value of another credential or hop key")
+			}
+		}
+	}
+	return nil
+}
+
+// cloudHopReport hands each weekly report to the cloud hop as the bytes the
+// file channel writes. Sending is the hop's, latest-wins, so delivery never
+// waits on ori-cloud.
+type cloudHopReport struct{ hop cloudHopSender }
+
+func (d cloudHopReport) Deliver(_ context.Context, artifact reporting.WeeklyReportArtifact) error {
+	payload, err := reporting.MarshalWeeklyReportPayload(artifact)
+	if err != nil {
+		return err
+	}
+	d.hop.SubmitWeeklyReport(payload)
 	return nil
 }
 

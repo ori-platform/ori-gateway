@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -549,6 +550,153 @@ func TestMQTTRuntimeClientTierCDecisionLog(t *testing.T) {
 	}
 	if rows[0].FinalActionResult["relay"] != "open" || rows[0].LaterOutcome["stable"] != true {
 		t.Fatalf("nested maps not preserved: %#v", rows[0])
+	}
+}
+
+// TestMQTTRuntimeClientTierCDecisionPages: the items come back as admitted,
+// numbers as json.Number in their own spelling and every member kept, with
+// the request scoped to the device and window asked for.
+func TestMQTTRuntimeClientTierCDecisionPages(t *testing.T) {
+	b := newFakeBroker()
+	client := newTestMQTTClient(t, b, "tierc-items-1")
+	var asked exportRequest
+	b.publishHook = func(_ string, payload []byte) {
+		if err := json.Unmarshal(payload, &asked); err != nil {
+			t.Fatal(err)
+		}
+		b.respond(asked.DeviceID, asked.RequestID, map[string]any{
+			"export_type": "tier_c_decision_log",
+			"complete":    true,
+			"items": []any{map[string]any{
+				"device_id":                "unknown",
+				"proposal_id":              "",
+				"created_at":               json.Number("4000"),
+				"approval_timeout_seconds": json.Number("300.0"),
+				"action_executed":          nil,
+				"extra":                    "kept",
+			}},
+		})
+	}
+	var items []map[string]any
+	err := client.TierCDecisionPages(context.Background(), TierCDecisionLogRequest{BoundedWindow: BoundedWindow{DeviceID: "edge-1", SinceMS: 7, Limit: 10}},
+		func(page []map[string]any, _ bool) bool { items = append(items, page...); return true })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if asked.ExportType != "tier_c_decision_log" || asked.DeviceID != "edge-1" || asked.SinceMS != 7 || asked.UntilMS != 0 {
+		t.Fatalf("request %+v", asked)
+	}
+	if len(items) != 1 {
+		t.Fatalf("items %#v", items)
+	}
+	item := items[0]
+	if item["created_at"] != json.Number("4000") || item["approval_timeout_seconds"] != json.Number("300.0") ||
+		item["device_id"] != "unknown" || item["extra"] != "kept" {
+		t.Fatalf("item not as admitted: %#v", item)
+	}
+	if v, present := item["action_executed"]; !present || v != nil {
+		t.Fatalf("a null member is not kept as null: %#v", item)
+	}
+}
+
+// tierCPager answers tier_c_decision_log requests with pages of size items
+// each, total in all, numbering items from 0; tokens name the next start.
+func tierCPager(t *testing.T, b *fakeBroker, total, size int, requests *[]exportRequest, refuseFirstToken bool) {
+	t.Helper()
+	refused := false
+	b.publishHook = func(_ string, payload []byte) {
+		var asked exportRequest
+		if err := json.Unmarshal(payload, &asked); err != nil {
+			t.Fatal(err)
+		}
+		*requests = append(*requests, asked)
+		if refuseFirstToken && asked.PageToken != "" && !refused {
+			refused = true
+			b.respond(asked.DeviceID, asked.RequestID, map[string]any{"export_type": "tier_c_decision_log", "complete": false, "items": []any{}, "error": "page_token_invalid"})
+			return
+		}
+		start := 0
+		if asked.PageToken != "" {
+			start, _ = strconv.Atoi(strings.TrimPrefix(asked.PageToken, "t"))
+		}
+		end := min(start+size, total)
+		items := []any{}
+		for i := start; i < end; i++ {
+			items = append(items, map[string]any{"proposal_id": "p" + strconv.Itoa(i)})
+		}
+		resp := map[string]any{"export_type": "tier_c_decision_log", "complete": end == total, "items": items}
+		if end < total {
+			resp["next_page_token"] = "t" + strconv.Itoa(end)
+		}
+		b.respond(asked.DeviceID, asked.RequestID, resp)
+	}
+}
+
+// TestTierCDecisionPagesTakesEveryPage reads an export of more items than
+// MaxLimit across pages: every page is visited, in order, and none is held by
+// the client.
+func TestTierCDecisionPagesTakesEveryPage(t *testing.T) {
+	b := newFakeBroker()
+	client := newTestMQTTClient(t, b, "tierc-pages-1")
+	var requests []exportRequest
+	tierCPager(t, b, 2500, 1000, &requests, false)
+	var seen []string
+	err := client.TierCDecisionPages(context.Background(), TierCDecisionLogRequest{BoundedWindow: BoundedWindow{DeviceID: "edge-1", SinceMS: 1, Limit: 1000}},
+		func(page []map[string]any, restarted bool) bool {
+			if restarted {
+				t.Fatal("no restart was asked for")
+			}
+			for _, item := range page {
+				seen = append(seen, item["proposal_id"].(string))
+			}
+			return true
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(seen) != 2500 || seen[0] != "p0" || seen[2499] != "p2499" || len(requests) != 3 {
+		t.Fatalf("visited %d items over %d requests", len(seen), len(requests))
+	}
+	// The accumulating exports keep their bound.
+	requests = nil
+	if _, err := client.TierCDecisionLog(context.Background(), TierCDecisionLogRequest{BoundedWindow: BoundedWindow{DeviceID: "edge-1", SinceMS: 1, Limit: 1000}}); err == nil || !strings.Contains(err.Error(), "max item limit") {
+		t.Fatalf("TierCDecisionLog over MaxLimit: %v", err)
+	}
+}
+
+// TestTierCDecisionPagesStopsWhenTheVisitorStops requests no page after the
+// visitor declines more.
+func TestTierCDecisionPagesStopsWhenTheVisitorStops(t *testing.T) {
+	b := newFakeBroker()
+	client := newTestMQTTClient(t, b, "tierc-pages-2")
+	var requests []exportRequest
+	tierCPager(t, b, 2500, 1000, &requests, false)
+	err := client.TierCDecisionPages(context.Background(), TierCDecisionLogRequest{BoundedWindow: BoundedWindow{DeviceID: "edge-1", SinceMS: 1, Limit: 1000}},
+		func([]map[string]any, bool) bool { return false })
+	if err != nil || len(requests) != 1 {
+		t.Fatalf("err %v after %d requests", err, len(requests))
+	}
+}
+
+// TestTierCDecisionPagesSignalsARestart: a refused page token begins the
+// traversal again, and the visitor is told, so it can drop what it held.
+func TestTierCDecisionPagesSignalsARestart(t *testing.T) {
+	b := newFakeBroker()
+	client := newTestMQTTClient(t, b, "tierc-pages-3")
+	var requests []exportRequest
+	tierCPager(t, b, 1500, 1000, &requests, true)
+	var restarts, items int
+	err := client.TierCDecisionPages(context.Background(), TierCDecisionLogRequest{BoundedWindow: BoundedWindow{DeviceID: "edge-1", SinceMS: 1, Limit: 1000}},
+		func(page []map[string]any, restarted bool) bool {
+			if restarted {
+				restarts++
+				items = 0
+			}
+			items += len(page)
+			return true
+		})
+	if err != nil || restarts != 1 || items != 1500 {
+		t.Fatalf("err %v, restarts %d, items %d", err, restarts, items)
 	}
 }
 

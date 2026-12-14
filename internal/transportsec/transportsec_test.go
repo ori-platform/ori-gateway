@@ -5,6 +5,7 @@ package transportsec_test
 
 import (
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"go/ast"
@@ -12,6 +13,7 @@ import (
 	"go/token"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -75,6 +77,41 @@ func TestNewHTTPClientLeavesTheLibraryDefaultsAlone(t *testing.T) {
 	}
 }
 
+// TestNewHTTP1ClientSpeaksHTTP1Only: against a receiver that offers HTTP/2,
+// NewHTTP1Client's requests arrive as HTTP/1.1 under the same policy, while
+// NewHTTPClient's arrive as HTTP/2, so the receiver does offer it.
+func TestNewHTTP1ClientSpeaksHTTP1Only(t *testing.T) {
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Proto-Major", strconv.Itoa(r.ProtoMajor))
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	server.EnableHTTP2 = true
+	server.StartTLS()
+	t.Cleanup(server.Close)
+	roots := x509.NewCertPool()
+	roots.AddCert(server.Certificate())
+	for _, c := range []struct {
+		name   string
+		client *http.Client
+		major  string
+	}{
+		{"NewHTTP1Client", transportsec.NewHTTP1Client(5*time.Second, roots), "1"},
+		{"NewHTTPClient", transportsec.NewHTTPClient(5*time.Second, roots), "2"},
+	} {
+		resp, err := c.client.Get(server.URL)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		_ = resp.Body.Close()
+		if got := resp.Header.Get("X-Proto-Major"); got != c.major || strconv.Itoa(resp.ProtoMajor) != c.major {
+			t.Fatalf("%s: the receiver saw HTTP/%s, the client HTTP/%d, want HTTP/%s", c.name, got, resp.ProtoMajor, c.major)
+		}
+		if resp.TLS == nil || !slices.Contains(release, resp.TLS.CurveID) {
+			t.Fatalf("%s: the session is outside the policy", c.name)
+		}
+	}
+}
+
 func TestDialRefusesAMissingConfiguration(t *testing.T) {
 	if _, err := transportsec.Dial(&net.Dialer{Timeout: time.Second}, "127.0.0.1:1", nil); !errors.Is(err, transportsec.ErrNoConfig) {
 		t.Fatalf("Dial(nil config) = %v, want ErrNoConfig", err)
@@ -93,10 +130,10 @@ func dialConnect(ca transportsectest.CA) connectFunc {
 	}
 }
 
-// httpConnect is every HTTPS class's path: one NewHTTPClient, reused across
-// calls as each class reuses its own.
-func httpConnect(ca transportsectest.CA) connectFunc {
-	client := transportsec.NewHTTPClient(5*time.Second, ca.Pool)
+// httpConnect is every HTTPS class's path: one client from newClient,
+// reused across calls as each class reuses its own.
+func httpConnect(ca transportsectest.CA, newClient func(time.Duration, *x509.CertPool) *http.Client) connectFunc {
+	client := newClient(5*time.Second, ca.Pool)
 	return func(t testing.TB, addr string) (tls.ConnectionState, error) {
 		resp, err := client.Get("https://" + addr + "/")
 		if err != nil {
@@ -117,13 +154,13 @@ func TestEveryClassOffersThePolicy(t *testing.T) {
 		connect connectFunc
 	}{
 		{"gateway.broker", dialConnect(ca)},
-		{"gateway.evidence_courier", httpConnect(ca)},
-		{"gateway.alert_delivery", httpConnect(ca)},
-		{"gateway.weekly_report", httpConnect(ca)},
-		{"gateway.cloud_llm", httpConnect(ca)},
-		{"gateway.gemini", httpConnect(ca)},
-		{"gateway.llama_cpp", httpConnect(ca)},
-		{"gateway.webhook_forward", httpConnect(ca)},
+		{"gateway.evidence_courier", httpConnect(ca, transportsec.NewHTTPClient)},
+		{"gateway.alert_delivery", httpConnect(ca, transportsec.NewHTTPClient)},
+		{"gateway.cloud_hop", httpConnect(ca, transportsec.NewHTTP1Client)},
+		{"gateway.cloud_llm", httpConnect(ca, transportsec.NewHTTPClient)},
+		{"gateway.gemini", httpConnect(ca, transportsec.NewHTTPClient)},
+		{"gateway.llama_cpp", httpConnect(ca, transportsec.NewHTTPClient)},
+		{"gateway.webhook_forward", httpConnect(ca, transportsec.NewHTTPClient)},
 	} {
 		t.Run(class.name, func(t *testing.T) {
 			transportsectest.RunOfferProbes(t, ca, release, class.connect)
