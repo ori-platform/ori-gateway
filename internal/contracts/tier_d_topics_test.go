@@ -4,6 +4,7 @@
 package contracts
 
 import (
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -22,7 +23,7 @@ import (
 const tierDLimit = "this forecloses a gateway publish on a firmware command or actuation topic; " +
 	"it does not show that Tier D is independent of gateway availability (the runtime owns that proof); " +
 	"the source guards read string literals and do not trace values, so a topic assembled from pieces " +
-	"none of which starts with \"ori\" is not seen"
+	"none of which starts with \"ori\", or in contracts from one of its constants outside a listed builder, is not seen"
 
 // firmwareInboundPatterns are the topics a firmware node receives on, from
 // firmware-commands/v1 (MQTT Transport Binding: cmd, provision),
@@ -353,8 +354,9 @@ func TestNoSourceNamesAFirmwareTopic(t *testing.T) {
 }
 
 // isParseContext reports whether a literal under parent only compares or
-// strips a topic, so it produces none: an == or != operand, or an argument of
-// strings.CutPrefix, HasPrefix or TrimPrefix.
+// strips a topic, so it produces none: an == or != operand, or the prefix
+// argument of strings.CutPrefix, HasPrefix or TrimPrefix. The first argument
+// of CutPrefix and TrimPrefix is what they return, so it is never one.
 func isParseContext(parent ast.Node, lit ast.Node) bool {
 	switch p := parent.(type) {
 	case *ast.BinaryExpr:
@@ -370,11 +372,7 @@ func isParseContext(parent ast.Node, lit ast.Node) bool {
 		}
 		switch sel.Sel.Name {
 		case "CutPrefix", "HasPrefix", "TrimPrefix":
-			for _, a := range p.Args {
-				if a == lit {
-					return true
-				}
-			}
+			return len(p.Args) == 2 && p.Args[1] == lit
 		}
 	}
 	return false
@@ -396,6 +394,9 @@ func TestParseContextIsNarrow(t *testing.T) {
 		{`strings.Join(p, "ori/")`, false},
 		{`other.HasPrefix(topic, "ori/")`, false},
 		{`topic < "ori/x"`, false},
+		{`strings.TrimPrefix("ori/x", p)`, false},
+		{`strings.CutPrefix("ori/x", p)`, false},
+		{`strings.HasPrefix("ori/x", p)`, false},
 	} {
 		e, err := parser.ParseExpr(c.expr)
 		if err != nil {
@@ -424,12 +425,26 @@ func TestParseContextIsNarrow(t *testing.T) {
 // TestOnlyContractsWritesATopic fails on any string literal in a non-test Go
 // source whose value starts with "ori/" or equals "ori", unless it only
 // parses a topic (isParseContext) or sits in internal/contracts as a constant
-// value or inside a func listed in topicBuilders. Every topic the gateway
-// writes therefore comes from a contracts constant or a listed builder, which
-// the overlap and builder tests cover.
+// value or inside a func listed in topicBuilders. So no hand-written topic
+// literal lies outside what the overlap and builder tests cover; a value
+// assembled from a contracts constant is not traced. A top-level func of
+// contracts defined twice, possible only under build tags, fails, since a
+// listed name would otherwise exempt a variant the builder test never runs.
 func TestOnlyContractsWritesATopic(t *testing.T) {
+	funcs := map[string]string{}
 	walkSources(t, func(rel string, fset *token.FileSet, file *ast.File) {
 		inContracts := filepath.ToSlash(filepath.Dir(rel)) == "internal/contracts"
+		if inContracts {
+			for _, decl := range file.Decls {
+				if d, ok := decl.(*ast.FuncDecl); ok && d.Recv == nil && d.Name.Name != "init" && d.Name.Name != "_" {
+					at := fmt.Sprintf("%s:%d", rel, fset.Position(d.Pos()).Line)
+					if earlier, dup := funcs[d.Name.Name]; dup {
+						t.Errorf("%s: func %s is defined again (first at %s); %s", at, d.Name.Name, earlier, tierDLimit)
+					}
+					funcs[d.Name.Name] = at
+				}
+			}
+		}
 		var stack []ast.Node
 		ast.Inspect(file, func(n ast.Node) bool {
 			if n == nil {
