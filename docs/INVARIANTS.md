@@ -1627,7 +1627,12 @@ body on the proposal path*: a refusal carries exactly `v` and `refusal` at its
 reason's status, under exactly `Content-Type: application/json` and
 `Cache-Control: no-store`; a rate or count bound is a bare 429, an unknown path
 404, an unknown method 405, and a stop or a fault of the gateway's own a bare
-503. Verified by `TestLanAppLoadRules`, `TestLanAppAbsentOrDisabledIsNotValidated`,
+503. A request the HTTP layer rejects for its framing before any endpoint
+admits it (a malformed request line or header field, header fields over 8 KiB,
+an unsupported protocol version, transfer coding or expectation) is answered
+by that layer or closed, outside those rules; an oversize body, a bound, an
+unknown path and an unknown method never are, and an interim 100 Continue
+never replaces the final answer. Verified by `TestLanAppLoadRules`, `TestLanAppAbsentOrDisabledIsNotValidated`,
 `TestLanAppPostureRulesComeFirst`, `TestLanAppRefusalNamesNoValue`,
 `TestLoadIdentityRefusals`, `TestPKCS8Encodings`, `TestHTTPAnswerCorpus`,
 `TestSessionCorpus`,
