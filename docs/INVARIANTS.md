@@ -391,6 +391,10 @@ are represented only as a count (`ActiveTriggerCount int`) to prevent trigger-na
 strings from leaking. `GatewayView` must not contain target URLs, MQTT URLs, env
 var names, bearer tokens, HMAC secrets, phone numbers, or filesystem paths.
 Consumers depend on the `site.Viewer` interface, not on MQTT or registry internals.
+The one exception is the remote health projection `Registry.DeviceHealth` hands
+to the LAN surface: lan-app-api/v1 has it carried with its members unchanged,
+so its contents are runtime-health/v4's allowlist, the runtime's to keep, and
+the gateway does not judge them, as it does not judge a posture record.
 The optional `site_health` HTTP server (`HealthHandler`) exposes `GET /health`
 on a loopback address (default `127.0.0.1:8765`) and must not appear in the
 JSON output. When `site_health.enabled=false`, no socket is opened and no goroutine
@@ -1634,17 +1638,18 @@ contract's order (shape, key proof, binding, live, unused), and a presentation
 uses up the challenge it names when that challenge was issued to its key,
 whatever the outcome. A session is a transport credential only, stored under
 the SHA-256 of its 256-bit identifier with its kind, site, client key and a
-30-minute monotonic deadline. A read is judged in order: the method, a
+30-minute monotonic deadline. A stop cancels a read in flight, which is answered a bare 503. A read is judged in order: the method, a
 client certificate, the query (`malformed`), then a live product session
 under the same key presented as `Authorization: Bearer` (a proposal session
 reads `unauthenticated`) and its request rate. Site health lists each of
-`gateway.device_ids`, sorted, `current` (the last remote health projection
-the device's health export carried, members unchanged, with its wall-clock
-receipt) only while the device is observed with a report that is not stale
+`gateway.device_ids`, sorted, `current` (the remote health projection the
+device's last health export reading carried, members unchanged, with its
+wall-clock receipt; a reading without one, or a failed export, leaves none) only while the device is observed with a report that is not stale
 and the projection is critical whenever its projected severity is; otherwise
 `retained_critical` when that severity is critical and `unknown` when not,
 judged against `site.NodeTTL` like the site-health projection.
-While the retained-critical store is unavailable it is a bare 503. Readings
+While the retained-critical store cannot be read it is a bare 503; a store
+that only failed a write leaves it answered. Readings
 traverse the named device's `sensor_history` export for the query's exact
 window, sending `since_ms` and `until_ms` as given, and answer every row
 unchanged in page order, or `runtime_readings_unavailable` for a failed
@@ -1685,4 +1690,5 @@ never replaces the final answer. Verified by `TestLanAppLoadRules`, `TestLanAppA
 `TestRemoteProjectionIsHeldOnlyWhenMarkedForTheDevice`,
 `TestSensorHistoryPagesSendsTheExactWindow`,
 `TestLanSiteHealthIsUnavailableWithTheRetainedStore` and
-`TestLanAppAloneFetchesHealthOnHeartbeat`.
+`TestLanAppAloneFetchesHealthOnHeartbeat`, `TestStopMidTraversalIsABare503`
+and `TestAFailedHealthFetchForgetsTheProjection`.

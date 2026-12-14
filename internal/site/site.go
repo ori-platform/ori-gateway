@@ -369,11 +369,11 @@ func (r *Registry) UpsertPosture(deviceID string, posture SiteNodePosture) {
 	r.UpsertHealthExport(deviceID, posture, nil)
 }
 
-// UpsertHealthExport is UpsertPosture, and also holds projection, when not
-// nil, as the device's last remote health projection, stamped with the
-// registry's wall clock, under the same lock: a reader never pairs the
-// projection with another export's severity. projection is
-// runtimeclient.HealthSnapshot.Projection.
+// UpsertHealthExport is UpsertPosture, and holds projection as the device's
+// remote health projection, stamped with the registry's wall clock, under the
+// same lock: a reader never pairs the projection with another export's
+// severity. Only the last reading's projection is held: a reading with none
+// forgets the one held. projection is runtimeclient.HealthSnapshot.Projection.
 func (r *Registry) UpsertHealthExport(deviceID string, posture SiteNodePosture, projection json.RawMessage) {
 	r.mu.Lock()
 	before := r.retainedSourcesLocked(deviceID)
@@ -385,6 +385,8 @@ func (r *Registry) UpsertHealthExport(deviceID string, posture SiteNodePosture, 
 	}
 	if projection != nil {
 		r.projections[deviceID] = holdProjection(projection, r.clock.wall().UnixMilli())
+	} else {
+		delete(r.projections, deviceID)
 	}
 	if hb, ok := r.nodes[deviceID]; ok {
 		hb.ExportSeverity = r.exportSeverity[deviceID]
@@ -396,6 +398,14 @@ func (r *Registry) UpsertHealthExport(deviceID string, posture SiteNodePosture, 
 	if changed != nil {
 		changed()
 	}
+}
+
+// ForgetProjection forgets deviceID's held projection: a health export that
+// failed leaves no reading the projection could still stand for.
+func (r *Registry) ForgetProjection(deviceID string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.projections, deviceID)
 }
 
 // EvictStale removes the nodes the gateway has accepted no heartbeat from for

@@ -11,18 +11,21 @@ import (
 	"time"
 )
 
-// The states of a device in lan-app-api/v1 GET /lan/v1/site/health.
+// DeviceState is a device's state in lan-app-api/v1 GET /lan/v1/site/health.
+type DeviceState string
+
+// The three states, the contract's closed set.
 const (
-	DeviceStateCurrent          = "current"
-	DeviceStateRetainedCritical = "retained_critical"
-	DeviceStateUnknown          = "unknown"
+	DeviceStateCurrent          DeviceState = "current"
+	DeviceStateRetainedCritical DeviceState = "retained_critical"
+	DeviceStateUnknown          DeviceState = "unknown"
 )
 
 // DeviceHealth is one configured device's entry in lan-app-api/v1 site
 // health. Projection and ReceivedAtMS are set only for DeviceStateCurrent.
 type DeviceHealth struct {
 	DeviceID     string
-	State        string
+	State        DeviceState
 	Projection   json.RawMessage
 	ReceivedAtMS int64
 }

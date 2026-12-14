@@ -20,8 +20,8 @@ func lanRegistry(c *lanClock) *Registry {
 	return NewRegistryWithClock(func() time.Time { return c.wall }, func() time.Duration { return c.mono })
 }
 
-func stateOf(entries []DeviceHealth) map[string]string {
-	out := map[string]string{}
+func stateOf(entries []DeviceHealth) map[string]DeviceState {
+	out := map[string]DeviceState{}
 	for _, e := range entries {
 		out[e.DeviceID] = e.State
 	}
@@ -44,7 +44,7 @@ func TestDeviceHealthStates(t *testing.T) {
 	if ids := []string{got[0].DeviceID, got[1].DeviceID, got[2].DeviceID}; !reflect.DeepEqual(ids, []string{"edge-01", "edge-02", "edge-03"}) {
 		t.Fatalf("order %v", ids)
 	}
-	if want := map[string]string{"edge-01": DeviceStateUnknown, "edge-02": DeviceStateUnknown, "edge-03": DeviceStateUnknown}; !reflect.DeepEqual(stateOf(got), want) {
+	if want := map[string]DeviceState{"edge-01": DeviceStateUnknown, "edge-02": DeviceStateUnknown, "edge-03": DeviceStateUnknown}; !reflect.DeepEqual(stateOf(got), want) {
 		t.Fatalf("%v", stateOf(got))
 	}
 
@@ -57,12 +57,22 @@ func TestDeviceHealthStates(t *testing.T) {
 		t.Fatalf("%+v", got[0])
 	}
 
-	// An export with no projection keeps the one held.
+	// A reading with no projection forgets the one held, and so does a
+	// failed export; the next projection is held again.
+	r.UpsertHealthExport("edge-01", SiteNodePosture{ExportSeverity: ExportSeverityUnknown}, nil)
+	if got = r.DeviceHealth(devices); got[0].State != DeviceStateUnknown || got[0].Projection != nil {
+		t.Fatalf("a projection outlived the reading that replaced it: %+v", got[0])
+	}
 	clock.wall = clock.wall.Add(time.Second)
-	r.UpsertPosture("edge-01", SiteNodePosture{ExportSeverity: ExportSeverityOK})
-	if got = r.DeviceHealth(devices); got[0].State != DeviceStateCurrent || got[0].ReceivedAtMS != 1_787_000_000_000 {
+	r.UpsertHealthExport("edge-01", SiteNodePosture{ExportSeverity: ExportSeverityOK}, json.RawMessage(okProjection))
+	if got = r.DeviceHealth(devices); got[0].State != DeviceStateCurrent || got[0].ReceivedAtMS != 1_787_000_001_000 {
 		t.Fatalf("%+v", got[0])
 	}
+	r.ForgetProjection("edge-01")
+	if got = r.DeviceHealth(devices); got[0].State != DeviceStateUnknown {
+		t.Fatalf("a failed export left %+v", got[0])
+	}
+	r.UpsertHealthExport("edge-01", SiteNodePosture{ExportSeverity: ExportSeverityOK}, json.RawMessage(okProjection))
 
 	// A stepped wall clock never decides currency; the monotonic one does.
 	clock.wall = clock.wall.Add(-24 * time.Hour)

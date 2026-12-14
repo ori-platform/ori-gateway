@@ -239,3 +239,58 @@ func TestLanAppAloneFetchesHealthOnHeartbeat(t *testing.T) {
 		}
 	}
 }
+
+// TestAFailedHealthFetchForgetsTheProjection holds currency to the last
+// reading: a health export that fails leaves no projection answered current.
+func TestAFailedHealthFetchForgetsTheProjection(t *testing.T) {
+	registry := site.NewRegistry()
+	registry.Upsert(site.NodeHeartbeat{DeviceID: "dev-01", Status: site.NodeStatusHealthy, LastSeenMS: 1})
+	logger := slog.New(slog.DiscardHandler)
+	client := &runtimeclient.FakeClient{HealthSnapshot: runtimeclient.HealthSnapshot{
+		DeviceID: "dev-01", Status: runtimeclient.HealthStatusOK,
+		Projection: json.RawMessage(`{"critical":false,"device_id":"dev-01","projection":"runtime-health/v4/remote","status":"ok"}`),
+	}}
+	fetchAndUpsertPosture(context.Background(), client, registry, "dev-01", logger)
+	if got := registry.DeviceHealth([]string{"dev-01"}); got[0].State != site.DeviceStateCurrent {
+		t.Fatalf("%+v", got[0])
+	}
+	client.HealthErr = os.ErrDeadlineExceeded
+	fetchAndUpsertPosture(context.Background(), client, registry, "dev-01", logger)
+	if got := registry.DeviceHealth([]string{"dev-01"}); got[0].State != site.DeviceStateUnknown {
+		t.Fatalf("a failed fetch left %+v", got[0])
+	}
+}
+
+// unwritableRetained reads empty and refuses every write.
+type unwritableRetained struct{}
+
+func (unwritableRetained) Read() ([]byte, error) { return nil, nil }
+func (unwritableRetained) Write([]byte) error    { return os.ErrPermission }
+
+// TestLanSiteHealthIsAnsweredWhileTheStoreIsOnlyUnwritten holds the 503 to its
+// condition: a store that failed a write leaves the registry whole, so the
+// gateway can still tell retained_critical from unknown and answers.
+func TestLanSiteHealthIsAnsweredWhileTheStoreIsOnlyUnwritten(t *testing.T) {
+	registry := site.NewRegistry()
+	retained, err := site.NewRetainedCritical(site.RetainedCriticalOptions{
+		Registry: registry, Store: unwritableRetained{}, Devices: []string{"dev-01"},
+		Logger: slog.New(slog.DiscardHandler), Now: time.Now,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- retained.Run(ctx) }()
+	defer func() { cancel(); <-done }()
+	registry.Upsert(site.NodeHeartbeat{DeviceID: "dev-01", Status: site.NodeStatusCritical, LastSeenMS: 1})
+	for deadline := time.Now().Add(eventBound); !retained.Unavailable(); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the failed write never left the store unavailable")
+		}
+	}
+	entries, ok := lanSiteHealth(registry, retained, []string{"dev-01"})()
+	if !ok || len(entries) != 1 || entries[0].State != site.DeviceStateRetainedCritical {
+		t.Fatalf("answered %v %v while the store was only unwritten", entries, ok)
+	}
+}

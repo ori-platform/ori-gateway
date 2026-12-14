@@ -1812,11 +1812,11 @@ func (d *postureDebouncer) close() {
 
 // lanSiteHealth answers the LAN surface's site health from the registry:
 // each configured device's entry, or false while the retained-critical store
-// is unavailable, when the gateway cannot tell retained_critical from
-// unknown.
+// cannot be read, when the gateway cannot tell retained_critical from
+// unknown. A store that only failed a write leaves the registry whole.
 func lanSiteHealth(registry *site.Registry, retained *site.RetainedCritical, devices []string) func() ([]site.DeviceHealth, bool) {
 	return func() ([]site.DeviceHealth, bool) {
-		if retained.Unavailable() {
+		if retained.Unreadable() {
 			return nil, false
 		}
 		return registry.DeviceHealth(devices), true
@@ -1827,6 +1827,7 @@ func fetchAndUpsertPosture(ctx context.Context, rc runtimeclient.Client, registr
 	snapshot, err := rc.Health(ctx, runtimeclient.HealthRequest{DeviceID: deviceID})
 	if err != nil {
 		logger.Warn("runtime health fetch failed for posture update", "device_id", deviceID, "error", err)
+		registry.ForgetProjection(deviceID)
 		return
 	}
 	registry.UpsertHealthExport(deviceID, sitePostureFromHealth(snapshot), snapshot.Projection)

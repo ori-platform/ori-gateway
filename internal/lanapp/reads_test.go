@@ -276,7 +276,7 @@ func healthInput(t *testing.T, body json.RawMessage, devices []string) []site.De
 	for _, id := range sorted {
 		entry := site.DeviceHealth{DeviceID: id, State: site.DeviceStateUnknown}
 		if member, ok := stated[id]; ok {
-			var state string
+			var state site.DeviceState
 			_ = json.Unmarshal(member["state"], &state)
 			var received int64
 			receivedOK := json.Unmarshal(member["received_at_ms"], &received) == nil && !bytes.ContainsAny(member["received_at_ms"], ".eE\"")
@@ -292,10 +292,12 @@ func healthInput(t *testing.T, body json.RawMessage, devices []string) []site.De
 	return out
 }
 
-// TestHealthAnswerCorpus holds the site-health answer to every
-// health_answer_cases verdict: the gateway's answer for the entries a valid
-// body states is exactly that body, and its answer for what an invalid body
-// states never is.
+// TestHealthAnswerCorpus holds the site-health encoding to every
+// health_answer_cases verdict: the answer for the entries a valid body states
+// is exactly that body, and the answer for what an invalid body states never
+// is. It judges the encoding of entries alone; their order and the devices
+// listed are site.Registry.DeviceHealth's (TestDeviceHealthStates), and
+// healthInput supplies them here.
 func TestHealthAnswerCorpus(t *testing.T) {
 	corpus := readReadCorpus(t)
 	f := startReads(t, nil)
@@ -476,5 +478,41 @@ func TestReadingsTraversal(t *testing.T) {
 	rows, ok := restarting.traverse(context.Background(), readingsQuery{deviceID: "edge-01", sensorID: "s", bucketMS: 300000})
 	if !ok || len(rows) != 1 || rows[0]["n"] != json.Number("2") {
 		t.Fatalf("%v %v", rows, ok)
+	}
+}
+
+// TestStopMidTraversalIsABare503 holds a readings traversal in flight when
+// the run stops to the stop rule: it is cancelled at once and answered with a
+// bare 503, never a refusal body and never a closed connection.
+func TestStopMidTraversalIsABare503(t *testing.T) {
+	entered := make(chan struct{})
+	r := startServer(t, Options{
+		DeviceIDs: []string{"edge-01"},
+		Readings: func(ctx context.Context, _ runtimeclient.SensorHistoryWindow, _ runtimeclient.PageVisitor) error {
+			close(entered)
+			<-ctx.Done()
+			return ctx.Err()
+		},
+	})
+	f := &readFixture{r: r, app: newApp(t, r, nil)}
+	bearer := f.session(t, SessionProduct)
+	type result struct {
+		status int
+		body   []byte
+	}
+	done := make(chan result, 1)
+	go func() {
+		status, _, raw := f.get(t, PathReadings+"?device_id=edge-01&sensor_id=s&since_ms=0&until_ms=0&bucket_ms=300000", bearer)
+		done <- result{status, raw}
+	}()
+	<-entered
+	started := time.Now()
+	r.stop()
+	got := <-done
+	if got.status != http.StatusServiceUnavailable || len(got.body) != 0 {
+		t.Fatalf("a traversal stopped mid-flight was answered %d %q", got.status, got.body)
+	}
+	if elapsed := time.Since(started); elapsed > 500*time.Millisecond {
+		t.Fatalf("the stop waited %v for the traversal", elapsed)
 	}
 }

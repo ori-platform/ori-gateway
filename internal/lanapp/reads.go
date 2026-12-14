@@ -192,6 +192,11 @@ func (s *Server) readingsRead(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rows, ok := s.traverse(r.Context(), q)
+	if r.Context().Err() != nil {
+		// The run decided to stop: a stopping gateway answers a bare 503.
+		s.refuseUnavailable(w)
+		return
+	}
 	if !ok {
 		s.refuse(w, ReasonRuntimeReadingsUnavailable)
 		return

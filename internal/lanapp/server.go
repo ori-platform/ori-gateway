@@ -161,6 +161,9 @@ func (s *Server) Run(ctx context.Context) error {
 		// The standard library's log of a refused handshake can carry the
 		// peer's address; nothing of the surface is logged through it.
 		ErrorLog: discardLogger,
+		// Requests run under the run's context, so the decision to stop
+		// cancels a traversal in flight at once, and it is answered as a stop.
+		BaseContext: func(net.Listener) context.Context { return ctx },
 	}
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(listener) }()
@@ -431,7 +434,8 @@ func readBody(r *http.Request, limit int64) ([]byte, bool) {
 func writeJSON(w http.ResponseWriter, body map[string]any) {
 	raw, err := json.Marshal(body)
 	if err != nil {
-		w.WriteHeader(http.StatusInternalServerError)
+		// A fault of the gateway's own is a bare 503.
+		w.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")

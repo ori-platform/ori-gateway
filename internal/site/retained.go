@@ -158,6 +158,14 @@ func (r *RetainedCritical) Unavailable() bool {
 	return r.unreadable || r.unwritten
 }
 
+// Unreadable reports whether the store has not yet been read: until it is,
+// the registry may lack a device's retained-critical sources.
+func (r *RetainedCritical) Unreadable() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.unreadable
+}
+
 // Stop stops starting reads and writes. The returned channel closes once no
 // read or write of the store is outstanding.
 func (r *RetainedCritical) Stop() <-chan struct{} {
