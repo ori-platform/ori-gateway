@@ -98,6 +98,9 @@ type Config struct {
 	// AlertDelivery is read from the document as written, never decoded,
 	// so no value of it is coerced (gateway-config/v2 alert_delivery).
 	AlertDelivery AlertDeliveryConfig `yaml:"-"`
+	// LanApp is read from the document as written, never decoded, so no
+	// value of it is coerced (gateway-config/v3 lan_app).
+	LanApp LanAppConfig `yaml:"-"`
 }
 
 // PostureConfig is gateway-config/v2 posture: the key each runtime's posture
@@ -502,6 +505,14 @@ func Load(path string) (Config, error) {
 		return Config{}, fmt.Errorf("validate config %q: %w", path, err)
 	}
 	cfg.AlertDelivery = alertDelivery
+	lanApp, anchors, err := readLanApp(readLanAppNodes(&doc))
+	if err == nil {
+		err = validateLanApp(&lanApp, anchors, cfg)
+	}
+	if err != nil {
+		return Config{}, fmt.Errorf("validate config %q: %w", path, err)
+	}
+	cfg.LanApp = lanApp
 
 	return cfg, nil
 }

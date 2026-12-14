@@ -191,14 +191,14 @@ func TestARefusedGateStillJoinsWhatItAdmitted(t *testing.T) {
 
 // TestTheDecisionToStopRefusesEveryAdmissionInOneStep takes the decision and
 // checks each part of it: the callback gate refuses, the webhook gate
-// refuses, the posture debouncer refuses, signing has stopped, and the run is
+// refuses, the LAN application gate refuses, the posture debouncer refuses, signing has stopped, and the run is
 // cancelled, before anything is joined.
 func TestTheDecisionToStopRefusesEveryAdmissionInOneStep(t *testing.T) {
-	gate, webhook, operator, posture := newCallbackGate(), newCallbackGate(), newCallbackGate(), newPostureDebouncer()
+	gate, webhook, lan, operator, posture := newCallbackGate(), newCallbackGate(), newCallbackGate(), newCallbackGate(), newPostureDebouncer()
 	stopped := false
 	run, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	decision := &stopDecision{callbacks: gate, webhook: webhook, operator: operator, posture: posture, stopSigning: func() { stopped = true }, cancel: cancel}
+	decision := &stopDecision{callbacks: gate, webhook: webhook, lan: lan, operator: operator, posture: posture, stopSigning: func() { stopped = true }, cancel: cancel}
 	if operator.refused() {
 		t.Fatal("the operator socket refused stopping before the decision")
 	}
@@ -211,6 +211,9 @@ func TestTheDecisionToStopRefusesEveryAdmissionInOneStep(t *testing.T) {
 	}
 	if _, admitted := webhook.admit(); admitted {
 		t.Fatal("the webhook gate admitted a request after the decision to stop")
+	}
+	if _, admitted := lan.admit(); admitted {
+		t.Fatal("the LAN application gate admitted a request after the decision to stop")
 	}
 	if posture.tryStart("dev-01") {
 		t.Fatal("a posture fetch started after the decision to stop")

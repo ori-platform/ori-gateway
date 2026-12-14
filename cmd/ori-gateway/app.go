@@ -35,6 +35,7 @@ import (
 	"github.com/ori-platform/ori-gateway/internal/fleet"
 	"github.com/ori-platform/ori-gateway/internal/gatewaystate"
 	"github.com/ori-platform/ori-gateway/internal/heartbeat"
+	"github.com/ori-platform/ori-gateway/internal/lanapp"
 	"github.com/ori-platform/ori-gateway/internal/mqttauth"
 	"github.com/ori-platform/ori-gateway/internal/operatorsocket"
 	"github.com/ori-platform/ori-gateway/internal/posture"
@@ -86,10 +87,13 @@ type appDependencies struct {
 	newSIM                     func(cfg config.SIMConfig, opts sim.Options) (*sim.Client, error)
 	newFleet                   func(cfg config.FleetConfig, opts fleet.Options) (*fleet.Client, error)
 	newWebhookBridge           func(cfg config.WebhookBridgeConfig, opts webhookbridge.Options) (webhookBridgeRunner, error)
-	newRuntimeClient           func(b brokerClient, opts ...runtimeclient.MQTTClientOption) (runtimeclient.Client, error)
-	newWeeklyReportRunner      func(generator *reporting.WeeklyReportGenerator, req reporting.WeeklyReportRequest, schedule reporting.Schedule, opts reporting.RunnerOptions) (weeklyReportRunner, error)
-	newSiteRegistry            func() *site.Registry
-	newHeartbeat               func(
+	// listenLanApp opens the LAN application listener; nil is a TCP listen.
+	// Tests only.
+	listenLanApp          lanapp.ListenFunc
+	newRuntimeClient      func(b brokerClient, opts ...runtimeclient.MQTTClientOption) (runtimeclient.Client, error)
+	newWeeklyReportRunner func(generator *reporting.WeeklyReportGenerator, req reporting.WeeklyReportRequest, schedule reporting.Schedule, opts reporting.RunnerOptions) (weeklyReportRunner, error)
+	newSiteRegistry       func() *site.Registry
+	newHeartbeat          func(
 		publish heartbeat.PublishFunc,
 		prov heartbeat.ProviderStatus,
 		simStatus heartbeat.SIMStatus,
@@ -608,6 +612,30 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 		}
 	}
 
+	// The LAN application surface (gateway-config/v3 lan_app). Disabled, no
+	// file of it is read, no socket opened and no goroutine started. Its
+	// requests are admitted through their own gate, which the decision to
+	// stop refuses.
+	var lanApp *lanapp.Server
+	lanIngress := newCallbackGate()
+	if cfg.LanApp.Enabled {
+		identity, err := lanapp.LoadIdentity(cfg.LanApp)
+		if err != nil {
+			return fmt.Errorf("lan application surface: %w", err)
+		}
+		lanApp, err = lanapp.New(lanapp.Options{
+			ListenAddr: cfg.LanApp.ListenAddr,
+			SiteID:     cfg.LanApp.SiteID,
+			DeviceID:   cfg.LanApp.DeviceID,
+			Identity:   identity,
+			Admit:      lanIngress.admit,
+			Listen:     deps.listenLanApp,
+		})
+		if err != nil {
+			return fmt.Errorf("lan application surface: %w", err)
+		}
+	}
+
 	// Every broker callback runs through one gate. The decision to stop
 	// refuses any later callback at once; shutdown then waits for those
 	// running, before any state they may sign or write is released (GW-15;
@@ -735,13 +763,14 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 	// The operator socket's requests are refused stopping from the decision
 	// on (gateway-operator-socket/v1).
 	operatorRequests := newCallbackGate()
-	decision := &stopDecision{callbacks: callbacks, webhook: webhookIngress, operator: operatorRequests, posture: postureDebounce, stopSigning: stopSigning, cancel: cancel}
+	decision := &stopDecision{callbacks: callbacks, webhook: webhookIngress, lan: lanIngress, operator: operatorRequests, posture: postureDebounce, stopSigning: stopSigning, cancel: cancel}
 	decideStop := decision.decide
 	defer func() {
 		decideStop()
 		cancel()
 		callbacks.close()
 		webhookIngress.close()
+		lanIngress.close()
 		postureDebounce.close()
 		operatorRequests.close()
 	}()
@@ -849,6 +878,9 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 			defer webhookBridgeReady.Store(false)
 			return webhookBridge.Run(ctx)
 		})
+	}
+	if lanApp != nil {
+		runners.start("lan application surface", lanApp.Run)
 	}
 
 	heartbeatAuth := heartbeatAuthFromSecrets(gatewaySecrets)
@@ -1818,6 +1850,7 @@ func mqttIngressView(ingress *broker.IngressStats) map[string]site.MQTTIngressCo
 type stopDecision struct {
 	callbacks   *callbackGate
 	webhook     *callbackGate
+	lan         *callbackGate
 	operator    *callbackGate
 	posture     *postureDebouncer
 	stopSigning func()
@@ -1829,6 +1862,7 @@ type stopDecision struct {
 func (d *stopDecision) decide() {
 	d.callbacks.refuse()
 	d.webhook.refuse()
+	d.lan.refuse()
 	d.operator.refuse()
 	d.posture.refuse()
 	d.stopSigning()

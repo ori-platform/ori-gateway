@@ -1,0 +1,222 @@
+// Copyright 2026 Ori Nexus Systems LTD
+// SPDX-License-Identifier: Apache-2.0
+
+package lanapp
+
+import (
+	"crypto/sha256"
+	"crypto/subtle"
+	"sync"
+	"time"
+)
+
+// Refusal reasons this version returns, from lan-app-api/v1's closed
+// vocabulary.
+const (
+	ReasonMalformed       = "malformed"
+	ReasonUnauthenticated = "unauthenticated"
+	ReasonBindingMismatch = "binding_mismatch"
+	ReasonSessionExpired  = "session_expired"
+	ReasonNonceReused     = "nonce_reused"
+	// Reasons the later endpoints answer; listed here so the status table is
+	// the contract's whole table.
+	ReasonProposalMismatch             = "proposal_mismatch"
+	ReasonRuntimeDisclosureUnavailable = "runtime_disclosure_unavailable"
+	ReasonRelayUnavailable             = "relay_unavailable"
+)
+
+// challengeRecord is one issued proposal challenge, bound to the key it was
+// issued under. Nothing of it is durable: a restart forgets every record, so
+// no challenge is accepted after one (lan-app-api/v1).
+type challengeRecord struct {
+	value    string
+	spki     [sha256.Size]byte
+	issuedAt time.Time
+	used     bool
+}
+
+// challenges holds at most MaxChallenges records, each for at most
+// ChallengeRetention, oldest first.
+type challenges struct {
+	mu      sync.Mutex
+	order   []*challengeRecord
+	byValue map[string]*challengeRecord
+	perKey  map[[sha256.Size]byte]int
+}
+
+func newChallenges() *challenges {
+	return &challenges{byValue: map[string]*challengeRecord{}, perKey: map[[sha256.Size]byte]int{}}
+}
+
+// prune forgets records past their retention and, beyond the cap, the
+// oldest.
+func (c *challenges) prune(now time.Time) {
+	drop := 0
+	for drop < len(c.order) && (now.Sub(c.order[drop].issuedAt) > ChallengeRetention || len(c.order)-drop > MaxChallenges) {
+		record := c.order[drop]
+		delete(c.byValue, record.value)
+		if c.perKey[record.spki]--; c.perKey[record.spki] == 0 {
+			delete(c.perKey, record.spki)
+		}
+		c.order[drop] = nil
+		drop++
+	}
+	c.order = c.order[drop:]
+}
+
+// issue records value as issued under spki at now. It reports false only for
+// a value already held, which 16 random bytes never repeat in practice.
+func (c *challenges) issue(value string, spki [sha256.Size]byte, now time.Time) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, taken := c.byValue[value]; taken {
+		return false
+	}
+	record := &challengeRecord{value: value, spki: spki, issuedAt: now}
+	c.order = append(c.order, record)
+	c.byValue[value] = record
+	c.perKey[spki]++
+	c.prune(now)
+	return true
+}
+
+// presented is what a presentation found of the challenge it names, read and
+// used up in one step under the store's lock.
+type presented struct {
+	// held reports a record of the value; mine, that it was issued to the
+	// presenting key; used, that it was presented before this one.
+	held, mine, used bool
+	issuedAt         time.Time
+	// keyHolds reports that the presenting key holds a record of some
+	// challenge.
+	keyHolds bool
+}
+
+// use reads the record of value for the key spki and, when it was issued to
+// that key, uses it up. A presentation uses up its challenge whatever its
+// outcome (lan-app-api/v1), so this runs before any check is judged, for
+// every presentation whose challenge can be read; a record issued to another
+// key is never touched.
+func (c *challenges) use(value string, spki [sha256.Size]byte, now time.Time) presented {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.prune(now)
+	var p presented
+	record, held := c.byValue[value]
+	p.held = held
+	p.keyHolds = c.perKey[spki] > 0
+	if held && subtle.ConstantTimeCompare(record.spki[:], spki[:]) == 1 {
+		p.mine, p.used, p.issuedAt = true, record.used, record.issuedAt
+		record.used = true
+	}
+	return p
+}
+
+// verdict judges steps 3 to 5 of the proposal-session table: binding (site
+// and device, judged by the caller, and the challenge issued to this key),
+// then live, then unused.
+//
+// A challenge the gateway holds no record of reads binding_mismatch when the
+// key holds a record of another challenge, since the proof names a challenge
+// not issued to it, and session_expired when the key holds none, as after a
+// restart, which forgets every record.
+func (p presented) verdict(bindingOK bool, now time.Time) string {
+	switch {
+	case !bindingOK:
+		return ReasonBindingMismatch
+	case p.held && !p.mine:
+		return ReasonBindingMismatch
+	case !p.held && p.keyHolds:
+		return ReasonBindingMismatch
+	case !p.held:
+		return ReasonSessionExpired
+	case now.Sub(p.issuedAt) > ChallengeLifetime:
+		return ReasonSessionExpired
+	case p.used:
+		return ReasonNonceReused
+	}
+	return ""
+}
+
+// SessionKind is a session's kind under lan-app-api/v1.
+type SessionKind string
+
+const (
+	// SessionProposal is a local proposal session: a transport credential
+	// for proposal reads and replies only.
+	SessionProposal SessionKind = "proposal"
+)
+
+// session is what the gateway stores of a session: its kind, site, client
+// key and monotonic deadline, under the digest of its identifier. The
+// identifier itself is never stored.
+type session struct {
+	kind     SessionKind
+	siteID   string
+	spki     [sha256.Size]byte
+	issuedAt time.Time
+	deadline time.Time
+	requests bucket
+}
+
+// sessions holds at most MaxSessions live sessions. Restart destroys them all.
+type sessions struct {
+	mu   sync.Mutex
+	byID map[[sha256.Size]byte]*session
+}
+
+func newSessions() *sessions {
+	return &sessions{byID: map[[sha256.Size]byte]*session{}}
+}
+
+func (s *sessions) pruneLocked(now time.Time) {
+	for id, held := range s.byID {
+		if !now.Before(held.deadline) {
+			delete(s.byID, id)
+		}
+	}
+}
+
+// open stores a new session under the digest of id. It reports false when
+// MaxSessions are live.
+func (s *sessions) open(id []byte, kind SessionKind, siteID string, spki [sha256.Size]byte, now time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pruneLocked(now)
+	if len(s.byID) >= MaxSessions {
+		return false
+	}
+	s.byID[sha256.Sum256(id)] = &session{
+		kind: kind, siteID: siteID, spki: spki, issuedAt: now, deadline: now.Add(SessionLifetime),
+		requests: newBucket(SessionRequestBurst, now),
+	}
+	return true
+}
+
+// authenticate judges a request's session, then its key: a session ID with no
+// live session reads session_expired; a live session presented under another
+// client key reads unauthenticated. limited reports a live, matching session
+// over its request bound.
+func (s *sessions) authenticate(id []byte, spki [sha256.Size]byte, now time.Time) (kind SessionKind, reason string, limited bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	held, ok := s.byID[sha256.Sum256(id)]
+	if !ok || !now.Before(held.deadline) {
+		return "", ReasonSessionExpired, false
+	}
+	if subtle.ConstantTimeCompare(held.spki[:], spki[:]) != 1 {
+		return "", ReasonUnauthenticated, false
+	}
+	if !held.requests.take(SessionRequestBurst, SessionRequestsPerSecond, now) {
+		return held.kind, "", true
+	}
+	return held.kind, "", false
+}
+
+// live counts live sessions.
+func (s *sessions) live(now time.Time) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pruneLocked(now)
+	return len(s.byID)
+}

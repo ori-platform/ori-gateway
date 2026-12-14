@@ -22,6 +22,7 @@ import (
 var requirementIssues = []struct{ Requirement, Issue string }{
 	{Requirement: "missing_requirement:lan-disclosure", Issue: "https://github.com/ori-platform/ori-gateway/issues/117"},
 	{Requirement: "missing_requirement:lan-reply-relay", Issue: "https://github.com/ori-platform/ori-gateway/issues/119"},
+	{Requirement: "missing_requirement:node-state-receipt", Issue: "https://github.com/ori-platform/ori-gateway/issues/283"},
 }
 
 var (
