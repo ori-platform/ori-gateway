@@ -268,7 +268,9 @@ func TestUnknownPathsAndMethods(t *testing.T) {
 		{http.MethodGet, PathProposalSession, http.StatusMethodNotAllowed},
 		{http.MethodGet, "/lan/v1/pair", http.StatusNotFound},
 		{http.MethodPost, PathProposals, http.StatusMethodNotAllowed},
-		{http.MethodGet, "/lan/v1/proposals/AB12CD34/replies", http.StatusNotFound},
+		{http.MethodGet, "/lan/v1/proposals/AB12CD34/replies", http.StatusMethodNotAllowed},
+		{http.MethodPost, "/lan/v1/proposals/AB12CD34/replies/x", http.StatusNotFound},
+		{http.MethodPost, "/lan/v1/proposals/AB12CD34/reply", http.StatusNotFound},
 		{http.MethodGet, "/health", http.StatusNotFound},
 	} {
 		status, header, _ := app.do(t, r, tc.method, tc.path, nil)

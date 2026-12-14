@@ -467,6 +467,18 @@ func (s *RetainedCriticalStore) Write(data []byte) error {
 	return writeStore(s.dir, retainedCriticalName, "retained-critical store", data)
 }
 
+// lanReplyOutboxName is the LAN reply outbox's directory in the state
+// directory.
+const lanReplyOutboxName = "lan-reply-outbox"
+
+// LanReplyOutboxDirectory opens the run's LAN reply outbox directory in the
+// state directory, under rule 2 of the start requirements, as
+// PrivateDirectory does, and returns its path. The outbox's files are the
+// lanrelay package's; they are written only under the run's exclusive lock.
+func (o *Owner) LanReplyOutboxDirectory() (string, error) {
+	return PrivateDirectory(filepath.Join(o.dir, lanReplyOutboxName), "LAN reply outbox")
+}
+
 // readStore reads a store file under the posture store's storage rules: never
 // through a symbolic link, only a regular file, and at most one byte past the
 // bound. A store that does not exist reads as nil.

@@ -465,8 +465,24 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 		_ = owner.Close()
 		return fmt.Errorf("open retained-critical store: %w", err)
 	}
-	// Deciding to stop stops the clock and the writes of the posture and
-	// retained-critical stores at once, and the quiescence bound runs from
+	// The LAN reply outbox lives in the state directory and is read once
+	// here, under the lock. It is opened only while the LAN surface is
+	// enabled with gateway.auth on: without the runtime-gateway secret no
+	// reply can be relayed, and nothing of it is read or written.
+	var lanOutbox *lanrelay.Outbox
+	if cfg.LanApp.Enabled && gatewaySecrets.Enabled {
+		dir, err := owner.LanReplyOutboxDirectory()
+		if err == nil {
+			lanOutbox, err = lanrelay.OpenOutbox(dir)
+		}
+		if err != nil {
+			signingClock.Stop()
+			_ = owner.Close()
+			return fmt.Errorf("open lan reply outbox: %w", err)
+		}
+	}
+	// Deciding to stop stops the clock and the writes of the posture,
+	// retained-critical and LAN reply outbox stores at once, and the quiescence bound runs from
 	// that decision, once for the whole stop: past it with a write of any of
 	// them outstanding, the process ends even while callbacks are still being
 	// joined.
@@ -485,6 +501,9 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 				idles = append(idles, service.Stop())
 			}
 			idles = append(idles, retained.Stop())
+			if lanOutbox != nil {
+				idles = append(idles, lanOutbox.Stop())
+			}
 			idle := allClosed(idles...)
 			go func() {
 				if awaitQuiescence(deps, idle, decided) {
@@ -646,6 +665,7 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 			return fmt.Errorf("lan application surface: %w", err)
 		}
 		var proposals lanapp.ProposalSource
+		var replies lanapp.ReplyRelay
 		if gatewaySecrets.Enabled {
 			lanRelay, err = lanrelay.New(lanrelay.Options{
 				SiteID: cfg.LanApp.SiteID, DeviceID: cfg.LanApp.DeviceID,
@@ -655,11 +675,12 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 					return lanRelayPublish(ctx, topic, qos, retained, payload)
 				},
 				Dropped: func(length int) { ingress.Drop(contracts.FamilyLanProposal, length) },
+				Outbox:  lanOutbox,
 			})
 			if err != nil {
 				return fmt.Errorf("lan relay: %w", err)
 			}
-			proposals = lanRelay
+			proposals, replies = lanRelay, lanRelay
 		}
 		lanApp, err = lanapp.New(lanapp.Options{
 			ListenAddr: cfg.LanApp.ListenAddr,
@@ -674,6 +695,7 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 				return runtimeExportClient.SensorHistoryPages(ctx, req, visit)
 			},
 			Proposals: proposals,
+			Replies:   replies,
 		})
 		if err != nil {
 			return fmt.Errorf("lan application surface: %w", err)
@@ -962,6 +984,11 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 	}
 	if lanApp != nil {
 		runners.start("lan application surface", lanApp.Run)
+	}
+	if lanRelay != nil {
+		// The outbox's relays are published until each is acknowledged by
+		// the broker; a relay committed in an earlier run is published again.
+		runners.start("lan reply relay", lanRelay.RunReplies)
 	}
 
 	heartbeatAuth := heartbeatAuthFromSecrets(gatewaySecrets)

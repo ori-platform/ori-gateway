@@ -31,6 +31,7 @@ const (
 	LanProposalMessageType             = "lan_proposal"
 	LanDisclosureRequestMessageType    = "lan_disclosure_request"
 	LanDisclosureResponseMessageType   = "lan_disclosure_response"
+	LanCustomerReplyMessageType        = "lan_customer_reply"
 	EvidenceInboundAckMessageType      = "evidence_inbound_ack"
 	HeartbeatAuthScheme                = "hmac-sha256"
 
@@ -264,6 +265,15 @@ func LanDisclosureRequestTopic(deviceID string) (string, error) {
 		return "", err
 	}
 	return fmt.Sprintf("ori/%s/lan/disclosure/request", deviceID), nil
+}
+
+// LanReplyTopic is the device's LAN customer reply topic, on which the
+// gateway relays an application's reply to the runtime.
+func LanReplyTopic(deviceID string) (string, error) {
+	if err := validateMQTTDeviceID(deviceID); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("ori/%s/lan/reply", deviceID), nil
 }
 
 // LanDisclosureResponseTopicFilter subscribes to every disclosure response

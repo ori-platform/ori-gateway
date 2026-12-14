@@ -91,7 +91,7 @@ or inconsistent member reads `unknown`, never `ok`.
 
 15. `GW-15` Gateway process startup and shutdown must be ordered and explicit.
 Startup order is config, the gateway state directory (required in every
-configuration), the evidence stores (with evidence), the alert-delivery store (with
+configuration, with the LAN reply outbox when `lan_app` and auth are on), the evidence stores (with evidence), the alert-delivery store (with
 alert delivery), provider, broker connect, optional
 modules (the cloud hop's settings among them, with the hop), heartbeat,
 dispatcher, then MQTT subscribe; a failed required stage starts nothing later. Long-running tasks run under the shared `errgroup` supervisor.
@@ -99,8 +99,8 @@ The decision to stop is one step: it refuses every later broker callback,
 webhook request, LAN application request, posture fetch and operator-socket
 request, stops the signing clock and the posture
 receiver and cancels the run; admitted work is then joined. The state
-directory is released only once no write of the mark, the posture store or the
-retained-critical store is outstanding; at the 5-second quiescence bound the process
+directory is released only once no write of the mark, the posture store, the
+retained-critical store or the LAN reply outbox is outstanding; at the 5-second quiescence bound the process
 exits with status 1 holding it.
 
 16. `GW-16` Public SMS provider ingress must be signed before it reaches
@@ -228,8 +228,10 @@ the supervisor and the stop decision; disabled, it reads no file and opens no
 socket. Challenges, sessions and proposal projections live in memory only, a
 session is a transport credential, a proposal is listed only on the runtime's
 fresh disclosure decision for the presented key (never cached, and never with
-`gateway.auth` off), and every bound is a release constant applied before the
-work it protects.
+`gateway.auth` off), a reply is relayed, never judged, through a durable
+outbox in `gateway.state_directory`, committed before `queued` and retired only
+at the broker's PUBACK, and every bound is a release constant applied before
+the work it protects.
 
 ## Verification
 

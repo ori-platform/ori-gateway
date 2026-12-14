@@ -3,10 +3,12 @@
 
 // Package lanrelay carries gateway-api/v2's LAN Tier C Reply Relay for the
 // LAN application surface: it holds the runtime's authenticated proposal
-// projections, and runs the per-read disclosure exchange that decides which of
-// them a presented key may see. It decides no eligibility: the runtime alone
-// answers which proposals a key may see, and the gateway never caches that
-// answer. Nothing here is durable.
+// projections, runs the per-read disclosure exchange that decides which of
+// them a presented key may see, and relays an application's reply through a
+// durable outbox. It decides no eligibility and judges no reply: the runtime
+// alone answers which proposals a key may see, and the gateway never caches
+// that answer; a relayed reply is never an approval. Only the reply outbox is
+// durable.
 package lanrelay
 
 import (
@@ -125,6 +127,8 @@ type Options struct {
 	// Dropped counts a projection dropped over MaxProposals; nil counts
 	// nothing.
 	Dropped func(length int)
+	// Outbox holds the replies to relay; nil queues none.
+	Outbox *Outbox
 }
 
 // Relay holds the device's proposal projections and runs disclosure
@@ -144,6 +148,8 @@ type Relay struct {
 	inFlight  chan struct{}
 	// wait is DisclosureWait; tests shorten it.
 	wait time.Duration
+	// retryFirst is ReplyRetryFirst; tests shorten it.
+	retryFirst time.Duration
 }
 
 type pendingDisclosure struct {
@@ -183,7 +189,7 @@ func New(opts Options) (*Relay, error) {
 		opts: opts, now: now, random: random, verifier: verifier, log: queued,
 		proposals: make(map[string]Proposal), pending: make(map[string]*pendingDisclosure),
 		tokens: DisclosureBurst, refilled: now(), inFlight: make(chan struct{}, MaxDisclosuresInFlight),
-		wait: DisclosureWait,
+		wait: DisclosureWait, retryFirst: ReplyRetryFirst,
 	}, nil
 }
 

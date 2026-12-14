@@ -23,6 +23,9 @@ import (
 	"github.com/ori-platform/ori-gateway/internal/broker"
 	"github.com/ori-platform/ori-gateway/internal/config"
 	"github.com/ori-platform/ori-gateway/internal/contracts"
+	"github.com/ori-platform/ori-gateway/internal/gatewaystate"
+	"github.com/ori-platform/ori-gateway/internal/lanrelay"
+	"github.com/ori-platform/ori-gateway/internal/mqttauth"
 	"github.com/ori-platform/ori-gateway/internal/runtimeclient"
 	"github.com/ori-platform/ori-gateway/internal/site"
 )
@@ -292,5 +295,112 @@ func TestLanSiteHealthIsAnsweredWhileTheStoreIsOnlyUnwritten(t *testing.T) {
 	entries, ok := lanSiteHealth(registry, retained, []string{"dev-01"})()
 	if !ok || len(entries) != 1 || entries[0].State != site.DeviceStateRetainedCritical {
 		t.Fatalf("answered %v %v while the store was only unwritten", entries, ok)
+	}
+}
+
+// TestLanReplyOutboxIsPublishedAtStart holds the outbox's wiring: with the
+// LAN surface and gateway.auth on, the outbox opens in the state directory,
+// and a relay an earlier run committed but never saw acknowledged is
+// published at start, signed as lan_customer_reply, then leaves the outbox.
+func TestLanReplyOutboxIsPublishedAtStart(t *testing.T) {
+	t.Setenv("GATEWAY_ENVELOPE", "runtime-gateway-envelope-secret")
+	cfg := validConfig()
+	cfg.Gateway.Auth = config.GatewayAuthConfig{Enabled: true, SharedSecretEnv: "GATEWAY_ENVELOPE"}
+	cfg.Gateway.StateDirectory = filepath.Join(t.TempDir(), "gateway-state")
+	certFile, keyFile := lanAppFiles(t)
+	cfg.LanApp = lanAppConfig(certFile, keyFile)
+	cfg.LanApp.DeviceID = "dev-01"
+
+	// The earlier run: its outbox holds one relay.
+	owner, err := gatewaystate.Acquire(cfg.Gateway.StateDirectory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, err := owner.LanReplyOutboxDirectory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	outbox, err := lanrelay.OpenOutbox(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spki := append([]byte{0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00}, make([]byte, 32)...)
+	body := []byte(`{"v":2,"site_id":"site-a","device_id":"dev-01","identity_epoch":"AAECAwQFBgcICQoLDA0ODw==","proposal_id":"AB12CD34",` +
+		`"authority_snapshot_digest":"sha256:0574c9b61f88caef251ffa6a8ee7a408ab40c34f343b5eb27b18c0c8b45715d1","reply":"no",` +
+		`"client_nonce":"EBESExQVFhcYGRobHB0eHw==","app_signatures":["ed25519:AA=="]}`)
+	unsigned, err := lanrelay.UnsignedReply(body, spki)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := outbox.Commit(unsigned); err != nil {
+		t.Fatal(err)
+	}
+	<-outbox.Stop()
+	if err := owner.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	fb := newFakeBroker()
+	deps := baseDeps(t, cfg, fb, &fakeProvider{healthy: true}, newFakeHeartbeat())
+	deps.listenLanApp = func(string) (net.Listener, error) { return net.Listen("tcp", "127.0.0.1:0") }
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- runGateway(ctx, "gateway.yaml", deps) }()
+	t.Cleanup(func() { cancel(); <-done })
+
+	var relay []byte
+	waitUntil(t, "the earlier run's relay is published", func() bool {
+		fb.mu.Lock()
+		defer fb.mu.Unlock()
+		for _, p := range fb.published {
+			if p.topic == "ori/dev-01/lan/reply" {
+				if p.qos != broker.QoSLan || p.retain {
+					t.Errorf("relay published at QoS %d, retained %v", p.qos, p.retain)
+				}
+				relay = p.payload
+				return true
+			}
+		}
+		return false
+	})
+	verifier, err := mqttauth.NewVerifier(mqttauth.Config{SharedSecret: "runtime-gateway-envelope-secret", Now: deps.now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := verifier.VerifyJSONCorrelatedThenDecide(relay, contracts.LanCustomerReplyMessageType, "dev-01", "proposal_id", "AB12CD34",
+		func(map[string]any) (bool, error) { return true, nil }); err != nil {
+		t.Fatalf("the relay does not verify as the runtime verifies it: %v", err)
+	}
+	waitUntil(t, "the relay leaves the outbox", func() bool {
+		entries, _ := os.ReadDir(dir)
+		return len(entries) == 0
+	})
+}
+
+// TestLanReplyOutboxNeedsAuth: with gateway.auth off, no reply can be
+// relayed, and the outbox directory is never created.
+func TestLanReplyOutboxNeedsAuth(t *testing.T) {
+	cfg := validConfig()
+	cfg.Gateway.StateDirectory = filepath.Join(t.TempDir(), "gateway-state")
+	certFile, keyFile := lanAppFiles(t)
+	cfg.LanApp = lanAppConfig(certFile, keyFile)
+	cfg.LanApp.DeviceID = "dev-01"
+	fb := newFakeBroker()
+	deps := baseDeps(t, cfg, fb, &fakeProvider{healthy: true}, newFakeHeartbeat())
+	deps.listenLanApp = func(string) (net.Listener, error) { return net.Listen("tcp", "127.0.0.1:0") }
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- runGateway(ctx, "gateway.yaml", deps) }()
+	select {
+	case <-fb.subscribed:
+	case <-time.After(eventBound):
+		t.Fatal("gateway did not connect")
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(cfg.Gateway.StateDirectory, "lan-reply-outbox")); !os.IsNotExist(err) {
+		t.Fatalf("the outbox directory exists with auth off: %v", err)
 	}
 }

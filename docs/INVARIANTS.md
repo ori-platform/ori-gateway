@@ -214,7 +214,8 @@ runtime writes as the triggering event's device. Verified by
 
 Startup order is config, the gateway state directory (in every configuration,
 gateway-config/v2 `gateway.state_directory` rule `required`, with the
-retained-critical store, and the posture store when a posture key is pinned,
+retained-critical store, the posture store when a posture key is pinned,
+and the LAN reply outbox when `lan_app` and `gateway.auth` are both enabled,
 each read once under its lock), the evidence stores (when evidence is
 enabled), the alert-delivery custody store (when alert delivery is enabled,
 its forwarding secret checked first), provider, broker
@@ -245,7 +246,8 @@ stops the signing clock, which from then on refuses to sign and starts no
 write of its mark, so a callback still running sends no reply, stops the
 posture receiver, which from then on admits no record and starts no read or
 write of the posture store, stops the retained-critical store, which from
-then on starts no read or write, refuses every later operator-socket request
+then on starts no read or write, stops the LAN reply outbox, which from then on
+starts no commit or removal, refuses every later operator-socket request
 `stopping`, and cancels the run. It is taken where the stop happens: when the supervised runners' context ends, on the
 parent's cancellation or a runner's failure, and in the callback that reaches
 the request failure limit, as well as on every other stop path; it always
@@ -257,7 +259,8 @@ fails, or a caller that cancels before it is noticed, reports the request
 failure escalation, not its own cancellation;
 callbacks, webhook requests and fetches already admitted are joined after
 that. The state directory is released only once no write of the mark, of
-the posture store or of the retained-critical store is outstanding; when one still is at the quiescence bound, 5 seconds measured once
+the posture store, of the retained-critical store or of the LAN reply outbox
+is outstanding; when one still is at the quiescence bound, 5 seconds measured once
 from the decision to stop, the process ends with status 1 without releasing it,
 and no further run begins in that process. A start refused while its first
 write is outstanding ends the same way. Quiescence is awaited for the whole
@@ -1637,7 +1640,8 @@ not exactly one X.509 certificate of that key, or an anchor that is that key
 refuses the start before the broker is constructed, naming no path or key.
 This version serves `GET /lan/v1/proposal-challenge`,
 `POST /lan/v1/proposal-session`, `GET /lan/v1/site/health`,
-`GET /lan/v1/readings` and `GET /lan/v1/proposals`, matched as the request target sends them,
+`GET /lan/v1/readings`, `GET /lan/v1/proposals` and
+`POST /lan/v1/proposals/{proposal_id}/replies`, matched as the request target sends them,
 with nothing cleaned or redirected; every other target is a bare 404. A challenge is
 16 random bytes bound to the presenting client key, accepted at most once,
 within 30 s of issue on the monotonic clock, and never after a restart: no
@@ -1685,10 +1689,47 @@ no later response for it is handed over or records a replay key; any other is
 dropped, records no replay key, and leaves the request waiting. The answer lists the allowed candidates still open once
 the runtime has answered, each with the runtime's epoch; no answer within the
 bound, or a failed publish, is `runtime_disclosure_unavailable`, and a request
-the gateway cannot sign is a bare 503. No decision is cached. The surface's bounds are fixed in the release and
+the gateway cannot sign is a bare 503. No decision is cached. A reply
+is relayed, never judged or approved, under lan-app-api/v1's reply checks in
+order: shape (a body over 8192 bytes, before it is parsed; anything but
+exactly lan-app-api/v2's nine members under the strict member rule, `v` 2 and
+each member but `app_signatures` in its form, so a v1 reply is `malformed`; a
+path `proposal_id` not of its form; or a relay the gateway could not publish,
+over `lan/reply`'s 16384 bytes with the longest `auth` or refused by its
+Payload Member Rule, never truncated), a live session of either kind
+(`session_expired`, no `Authorization` `unauthenticated`), the same client key
+(`unauthenticated`), the signed site, device and `proposal_id` equal to the
+gateway's and the path's (`proposal_mismatch`), then the session's own record
+of the nonce: the same request bytes and path return the stored `queued`
+with no second relay, even after a revocation or with the outbox unavailable,
+and anything else is `nonce_reused`. A new reply is then held to its bounds
+and committed to the outbox, or `relay_unavailable` (also with `gateway.auth`
+off, when there is no outbox); only a committed reply is recorded in the
+session, for the session's life, and answered exactly `status` `queued`,
+`proposal_id` and `client_nonce`. The relay is the body's members as received
+(compacted, nothing re-encoded) with `message_type` `lan_customer_reply` and
+`app_spki_b64`, the client certificate's DER SPKI. The outbox is
+`lan-reply-outbox` in `gateway.state_directory` (gateway-config/v3), one file
+per relay without its `auth`, named by its SHA-256, written, synced, renamed
+and its directory synced before `queued`; a staged file is removed at open and
+a file that does not match its name is left and not relayed. A supervised
+runner publishes the relays oldest first on `lan/reply` at QoS 1, not
+retained, each in an envelope newly signed from the shared signing clock with
+`request_id` its `proposal_id`, and removes one only once the broker
+acknowledges it (PUBACK); a failed publish is retried after 1 s doubling to
+30 s, and a relay held at start is published again. The runtime's
+deduplication on (`proposal_id`, `app_spki_b64`, `client_nonce`) makes a
+republish harmless. The gateway's custody ends at PUBACK, which is never
+runtime admission: a relay acknowledged while the runtime is away is held only
+within the broker's bounded queue and the runtime's session expiry, and past
+them it is lost and the proposal falls to its non-actuating safe default.
+The surface's bounds are fixed in the release and
 applied before the work they protect: connections at accept, before any
 handshake (64 open, per source and in total), challenges per source, 256 live
-sessions, a per-session request rate, a 4096-byte session body, four
+sessions, a per-session request rate, a 4096-byte session body, an
+8192-byte reply body, 32 replies kept per session, new relays per proposal (a
+bucket of 4 gaining one every 5 s, 256 proposals held), 64 relays in the
+outbox (beyond it `relay_unavailable`), four
 readings traversals at once (429 before any export is asked), each within 12
 s, four disclosure exchanges at once and a disclosure request bucket of 10
 gaining 2 a second (each beyond them a bare 429, not queued and not
@@ -1744,5 +1785,16 @@ never replaces the final answer. Verified by `TestLanAppLoadRules`, `TestLanAppA
 `TestAResponseAfterTheBoundIsRefused`,
 `TestSettleTakesADecisionHandedOverBeforeIt`,
 `TestASecondResponseAfterTheDecisionIsTakenAddsNothing`,
-`TestAnUnusableSigningClockIsAFault`, `TestLanProposalsEndToEnd` and
-`TestLanProposalsWithoutAuthSubscribeNothing`.
+`TestAnUnusableSigningClockIsAFault`, `TestLanProposalsEndToEnd`,
+`TestLanProposalsWithoutAuthSubscribeNothing`,
+`TestReplyIsQueuedNeverApproved`, `TestReplyRetries`,
+`TestReplyRefusalsInOrder`, `TestReplyWithoutRelayIsUnavailable`,
+`TestReplyProposalBound`, `TestSessionReplyRecordsAreBounded`,
+`TestReplyQueuedOnlyAfterTheCommit`, `TestRelayCarriesTheCorpusSizes`,
+`TestRelayIsTheReplyAsReceived`, `TestUnsignedReplyKeepsTheBodysOwnEncoding`,
+`TestUnsignedReplyRefusals`, `TestOutboxIsDurable`, `TestOutboxIsBounded`,
+`TestOutboxStopWaitsForItsWrites`,
+`TestRepliesAreRelayedAndRetiredAtTheBrokersAcknowledgement`,
+`TestAFailedPublishIsRetriedInANewEnvelope`, `TestARestartRepublishes`,
+`TestNoOutboxQueuesNothing`, `TestLanReplyOutboxIsPublishedAtStart` and
+`TestLanReplyOutboxNeedsAuth`.

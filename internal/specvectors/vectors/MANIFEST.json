@@ -32,6 +32,7 @@
     "gateway-evidence-carriage/vectors/return-path.json": "0420574447996e6092613d8874fc8aaa0882ea9bf40cf65955661ea83ad042db",
     "gateway-evidence-carriage/vectors/site-health-evidence-delivery.json": "05cbe0d8a7e50f4a6a1be85e82b51eb34c43ef3d733f81913bab73834f28e326",
     "gateway-operator-socket/vectors/incidents-v1.json": "e1188e142432f2d604b69f5d6cce1291e4ec4c7d44e978b8fe4086a864c90dba",
+    "lan-app-api/reply-vectors-v2.json": "2137f635fa2bf52366130a58c75615a5ec4bd1ae4dca29c46cde0dabc6784f23",
     "lan-app-api/vectors/admission.json": "85044ca2eebaf2b0d718bead58ed53f5a37add3f490fcac91911541c4585c472",
     "runtime-health/health-vectors-v4.json": "bfa2c1214553a87ac0692013165d7b5ded26f9a95e2b165fec9e9b611fc75623",
     "runtime-posture/vectors/posture-v1.json": "6c713932379b701ad0cdc4854b60bf10aace3d3e87af3ba3d4d73df989986d2f"

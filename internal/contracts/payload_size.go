@@ -28,10 +28,12 @@ const (
 	// FamilyRuntimeAlertDeliveryAck the gateway's custody acknowledgements.
 	FamilyRuntimeAlertDelivery    = "ori/{device_id}/runtime/alert-delivery"
 	FamilyRuntimeAlertDeliveryAck = "ori/{device_id}/runtime/alert-delivery/ack"
-	// FamilyLanProposal carries the runtime's LAN proposal projections, and
+	// FamilyLanProposal carries the runtime's LAN proposal projections,
+	// FamilyLanReply the application replies the gateway relays, and
 	// FamilyLanDisclosureRequest and FamilyLanDisclosureResponse the
 	// disclosure exchange (gateway-api/v2 LAN Tier C Reply Relay).
 	FamilyLanProposal           = "ori/{device_id}/lan/proposal"
+	FamilyLanReply              = "ori/{device_id}/lan/reply"
 	FamilyLanDisclosureRequest  = "ori/{device_id}/lan/disclosure/request"
 	FamilyLanDisclosureResponse = "ori/{device_id}/lan/disclosure/response/{request_id}"
 )
@@ -56,6 +58,7 @@ var PayloadMaxima = map[string]int{
 	FamilyRuntimeAlertDelivery:    4096,
 	FamilyRuntimeAlertDeliveryAck: 4096,
 	FamilyLanProposal:             16384,
+	FamilyLanReply:                16384,
 	FamilyLanDisclosureRequest:    16384,
 	FamilyLanDisclosureResponse:   16384,
 }
