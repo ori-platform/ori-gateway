@@ -102,7 +102,7 @@ webhook request, LAN application request, posture fetch and operator-socket
 request, stops the signing clock and the posture
 receiver and cancels the run; admitted work is then joined. The state
 directory is released only once no write of the mark, the posture store, the
-retained-critical store or the LAN reply outbox is outstanding; at the 5-second quiescence bound the process
+retained-critical store, the LAN reply outbox or the LAN pairing store is outstanding; at the 5-second quiescence bound the process
 exits with status 1 holding it.
 
 16. `GW-16` Public SMS provider ingress must be signed before it reaches
@@ -237,7 +237,10 @@ the work it protects. Qualified time and the revocation set live in memory in
 `internal/lanpair`: time is unqualified at every start, qualified only by a
 verified time assertion answering the gateway's own fresh nonce within 10 s,
 and lapses after 5 minutes; with no complete revocation set every grant reads
-revoked.
+revoked. Pairing is admitted in the contract's order, its wrong-code counts and
+redemptions written to a pairing store in `gateway.state_directory` before
+they apply, a product session issued only after the redemption commit, and
+each stored revocation set destroys every product session it revokes.
 
 ## Verification
 

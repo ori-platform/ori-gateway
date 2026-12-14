@@ -64,6 +64,18 @@ const (
 	// longer body is malformed.
 	MaxSessionBody = 4096
 
+	// SourcePairBurst and SourcePairsPerSecond bound pairing attempts per
+	// source address, and PairBurst and PairsPerSecond across every source,
+	// before the body is read: each attempt can cost a signature check, a
+	// time challenge and a durable write.
+	SourcePairBurst      = 3
+	SourcePairsPerSecond = 0.2
+	PairBurst            = 10
+	PairsPerSecond       = 1
+	// MaxPairBody is the most bytes of a pairing body read; a longer body is
+	// malformed.
+	MaxPairBody = 4096
+
 	// MaxSessionReplies is the most replies one session may queue in its
 	// life; each is kept for that life to answer a retry, so a reply beyond
 	// it is answered 429.

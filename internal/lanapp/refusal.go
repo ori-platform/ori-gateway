@@ -27,6 +27,15 @@ var refusalStatus = map[string]int{
 	ReasonRuntimeDisclosureUnavailable: http.StatusServiceUnavailable,
 	ReasonRelayUnavailable:             http.StatusServiceUnavailable,
 	ReasonRuntimeReadingsUnavailable:   http.StatusServiceUnavailable,
+	ReasonSignatureInvalid:             http.StatusForbidden,
+	ReasonWrongApplicationKey:          http.StatusForbidden,
+	ReasonNotYetValid:                  http.StatusForbidden,
+	ReasonExpired:                      http.StatusForbidden,
+	ReasonCodeAttemptsExhausted:        http.StatusForbidden,
+	ReasonCodeMismatch:                 http.StatusForbidden,
+	ReasonAlreadyRedeemed:              http.StatusForbidden,
+	ReasonRevoked:                      http.StatusForbidden,
+	ReasonNoTrustedTime:                http.StatusServiceUnavailable,
 }
 
 // refuse writes a refusal: exactly v and refusal, under exactly

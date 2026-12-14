@@ -259,7 +259,8 @@ write of its mark, so a callback still running sends no reply, stops the
 posture receiver, which from then on admits no record and starts no read or
 write of the posture store, stops the retained-critical store, which from
 then on starts no read or write, stops the LAN reply outbox, which from then on
-starts no commit or removal, refuses every later operator-socket request
+starts no commit or removal, stops the LAN pairing store, which from then on
+starts no write, refuses every later operator-socket request
 `stopping`, and cancels the run. It is taken where the stop happens: when the supervised runners' context ends, on the
 parent's cancellation or a runner's failure, and in the callback that reaches
 the request failure limit, as well as on every other stop path; it always
@@ -271,8 +272,8 @@ fails, or a caller that cancels before it is noticed, reports the request
 failure escalation, not its own cancellation;
 callbacks, webhook requests and fetches already admitted are joined after
 that. The state directory is released only once no write of the mark, of
-the posture store, of the retained-critical store or of the LAN reply outbox
-is outstanding; when one still is at the quiescence bound, 5 seconds measured once
+the posture store, of the retained-critical store, of the LAN reply outbox or
+of the LAN pairing store is outstanding; when one still is at the quiescence bound, 5 seconds measured once
 from the decision to stop, the process ends with status 1 without releasing it,
 and no further run begins in that process. A start refused while its first
 write is outstanding ends the same way. Quiescence is awaited for the whole
@@ -1683,7 +1684,7 @@ OneAsymmetricKey (version 0 with no attributes, or version 1 with the seed's
 own public key and no attributes) with nothing after it, a certificate that is
 not exactly one X.509 certificate of that key, or an anchor that is that key
 refuses the start before the broker is constructed, naming no path or key.
-This version serves `GET /lan/v1/proposal-challenge`,
+This version serves `POST /lan/v1/pair`, `GET /lan/v1/proposal-challenge`,
 `POST /lan/v1/proposal-session`, `GET /lan/v1/site/health`,
 `GET /lan/v1/readings`, `GET /lan/v1/proposals` and
 `POST /lan/v1/proposals/{proposal_id}/replies`, matched as the request target sends them,
@@ -1881,3 +1882,54 @@ the backend's clock alone. Verified by `TestTheCorpusTimeAssertionVerifies`,
 `TestANotStoredBindingHandsNothingOn`,
 `TestRetryLaterIsJudgedWithoutAddedMembers` and
 `TestTimeAssertionB64IsCanonical`.
+
+**Pairing** (`POST /lan/v1/pair`) is admitted in lan-app-api/v1's fixed order,
+the first failing step answering: the shape (exactly `grant_b64`, canonical
+padded Base64 of the grant's bytes, and `code`, 12 uppercase Crockford Base32
+characters), then the grant's own shape (its 16 members, each of its type and
+form, `v` 1, a role of the closed vocabulary and a validity interval of at
+most 10 minutes), all `malformed`; the grant's signature under
+`lan_app.pairing_grant_key` alone, naming that anchor's `signing_key_id`
+(`signature_invalid`, always without the anchor); the gateway's own
+`gateway_id`, `site_id`, `lan_app.device_id` and certificate SPKI digest
+(`binding_mismatch`); the client certificate's SPKI digest
+(`wrong_application_key`); qualified time (`no_trusted_time`, 503) and
+`not_before_ms - 30 s <= now <= expires_at_ms + 30 s` (`not_yet_valid`,
+`expired`), judged before any record is read; then, under the pairing store's
+lock, five wrong codes (`code_attempts_exhausted`), the code compared in
+constant time (`code_mismatch`, its count written first), a redeemed grant
+(`already_redeemed`) and the revocation set (`revoked`). Only then is the
+redemption written, naming the time assertion that qualified the decision, and
+only after that write is a product session issued, keeping the grant's
+customer, role and `issued_at_ms`. The revocation set is read again under the
+sessions' lock as the session opens, and each stored `site_binding` answer
+destroys every product session its set revokes (every one while the set is
+incomplete) and no proposal session. A grant is redeemed only while a session
+can follow: its session's slot is reserved, against the 256 live sessions,
+before the redemption is written and given back if the write fails, so the
+session bound never burns one. The corpus case `malformed_time_assertion` is
+pinned: the assertion reaches the gateway over the cloud hop, not in the
+app's request, so pairing answers `no_trusted_time` where the case expects
+`malformed`. The
+pairing store is `.ori-lan-pairing-v1` in `gateway.state_directory`, written
+under the posture store's storage rules: one record per grant, under the
+SHA-256 of its `grant_id`, of its wrong-code count, its redemption and its
+`expires_at_ms`, read at the first pairing and again after a failed read, and
+each change written before it applies; a record is dropped once qualified time
+passes its `expires_at_ms` by a day, at most 1024 are held (a new grant past
+them is a bare 429), and an unreadable or unwritable store, or one stopped by
+the stop decision, is a bare 503. Pairing attempts are bounded before the body
+is read: 3 per source, regaining one every 5 s, and 10 across sources,
+regaining one a second, each beyond them a bare 429; the body is at most 4096
+bytes. A set stored before a later revocation is held until the next stored
+answer, as lan-app-api/v1 states; the gateway sets no age on it. Verified by
+`TestPairingCorpus`, `TestPairingRefusalsByOrder`, `TestPairingOverTLS`,
+`TestRevocationDestroysProductSessions`,
+`TestARevocationAppliedDuringPairingIsNotEscaped`,
+`TestWrongCodesBurnTheGrantDurably`,
+`TestRedemptionIsCommittedBeforeTheSession`,
+`TestTheSessionSlotIsHeldThroughTheRedemptionCommit`,
+`TestAReservedSlotIsCounted`, `TestARefusedPairingRedeemsNothing`,
+`TestPairingAttemptsAreBoundedPerSource`, `TestTheStoreSurvivesARestart`,
+`TestRecordsAreDroppedOnlyADayPastExpiry`, `TestTheStoreIsBounded`,
+`TestAnUnavailableStoreChangesNothing` and `TestStopRefusesLaterWrites`.

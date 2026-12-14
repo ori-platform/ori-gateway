@@ -35,6 +35,10 @@ const (
 	// retainedCriticalName is the retained-critical store (gateway-config/v2
 	// The retained-critical store), bounded as the posture store is.
 	retainedCriticalName = ".ori-retained-critical-v1"
+	// lanPairingName is the LAN pairing store: lan-app-api/v1's durable
+	// wrong-code counts and single redemptions, whose layout is the
+	// lanpair package's (gateway-config/v3 gateway.state_directory).
+	lanPairingName = ".ori-lan-pairing-v1"
 	// PostureMaxBytes is the longest posture store: a longer one is
 	// unavailable, decided by reading at most one byte more, and a write that
 	// would make it longer fails.
@@ -465,6 +469,26 @@ func (s *RetainedCriticalStore) Read() ([]byte, error) {
 // Write durably replaces the store with data, as PostureStore.Write does.
 func (s *RetainedCriticalStore) Write(data []byte) error {
 	return writeStore(s.dir, retainedCriticalName, "retained-critical store", data)
+}
+
+// LanPairingStore is the LAN pairing store file in the state directory. It is
+// read and written under the posture store's storage rules, with its own file
+// and staged files, only under the run's exclusive lock and by one caller at
+// a time; its encoding is the lanpair package's.
+type LanPairingStore struct{ dir string }
+
+// LanPairingStore returns the run's LAN pairing store.
+func (o *Owner) LanPairingStore() *LanPairingStore { return &LanPairingStore{dir: o.dir} }
+
+// Read returns the store's bytes, or nil when it does not exist, under the
+// rules PostureStore.Read follows.
+func (s *LanPairingStore) Read() ([]byte, error) {
+	return readStore(s.dir, lanPairingName, "LAN pairing store")
+}
+
+// Write durably replaces the store with data, as PostureStore.Write does.
+func (s *LanPairingStore) Write(data []byte) error {
+	return writeStore(s.dir, lanPairingName, "LAN pairing store", data)
 }
 
 // lanReplyOutboxName is the LAN reply outbox's directory in the state
