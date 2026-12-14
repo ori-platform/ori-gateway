@@ -28,12 +28,16 @@ type FakeClient struct {
 	TierCDecisionItemRows []map[string]any
 	ReasoningLogRows      []ReasoningLogEntry
 	ReasoningLogErr       error
+	// SensorHistoryItemRows are the raw items SensorHistoryPages hands out,
+	// in pages of MaxLimit; SensorHistoryErr fails it too.
+	SensorHistoryItemRows []map[string]any
 
 	lastHealthRequest           HealthRequest
 	lastSensorHistoryRequest    SensorHistoryRequest
 	lastActionLogRequest        ActionLogRequest
 	lastTierCDecisionLogRequest TierCDecisionLogRequest
 	lastReasoningLogRequest     ReasoningLogRequest
+	lastSensorHistoryWindow     SensorHistoryWindow
 }
 
 func (f *FakeClient) Health(ctx context.Context, req HealthRequest) (HealthSnapshot, error) {
@@ -139,6 +143,49 @@ func (f *FakeClient) TierCDecisionPages(ctx context.Context, req TierCDecisionLo
 		}
 	}
 	return nil
+}
+
+func (f *FakeClient) SensorHistoryPages(ctx context.Context, req SensorHistoryWindow, visit PageVisitor) error {
+	normalized, err := NormalizeSensorHistoryWindow(req)
+	if err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	f.lastSensorHistoryWindow = normalized
+	if f.SensorHistoryErr != nil {
+		f.mu.Unlock()
+		return f.SensorHistoryErr
+	}
+	var pages [][]map[string]any
+	for start := 0; start < len(f.SensorHistoryItemRows); start += MaxLimit {
+		end := min(start+MaxLimit, len(f.SensorHistoryItemRows))
+		page := make([]map[string]any, 0, end-start)
+		for _, item := range f.SensorHistoryItemRows[start:end] {
+			page = append(page, maps.Clone(item))
+		}
+		pages = append(pages, page)
+	}
+	f.mu.Unlock()
+	if len(pages) == 0 {
+		visit(nil, false)
+		return nil
+	}
+	for _, page := range pages {
+		if !visit(page, false) {
+			return nil
+		}
+	}
+	return nil
+}
+
+// LastSensorHistoryWindow is the window SensorHistoryPages last ran.
+func (f *FakeClient) LastSensorHistoryWindow() SensorHistoryWindow {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.lastSensorHistoryWindow
 }
 
 func (f *FakeClient) ReasoningLog(ctx context.Context, req ReasoningLogRequest) ([]ReasoningLogEntry, error) {

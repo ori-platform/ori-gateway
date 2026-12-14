@@ -23,6 +23,8 @@ import (
 
 	canonicaljson "github.com/ori-platform/ori-canonicaljson"
 
+	"github.com/ori-platform/ori-gateway/internal/runtimeclient"
+	"github.com/ori-platform/ori-gateway/internal/site"
 	"github.com/ori-platform/ori-gateway/internal/transportsec"
 )
 
@@ -30,6 +32,8 @@ import (
 const (
 	PathProposalChallenge = "/lan/v1/proposal-challenge"
 	PathProposalSession   = "/lan/v1/proposal-session"
+	PathSiteHealth        = "/lan/v1/site/health"
+	PathReadings          = "/lan/v1/readings"
 )
 
 // sessionProofDomain is the proposal-session proof's signing domain.
@@ -60,6 +64,16 @@ type Options struct {
 	Random io.Reader
 	// Listen opens the listener; nil is a TCP listen. Tests only.
 	Listen ListenFunc
+	// DeviceIDs is gateway.device_ids: the devices a readings query may
+	// name.
+	DeviceIDs []string
+	// SiteHealth returns each configured device's site-health entry, or
+	// false while the gateway cannot tell retained_critical from unknown;
+	// nil reads false.
+	SiteHealth func() ([]site.DeviceHealth, bool)
+	// Readings runs one sensor's sensor_history export, page by page; nil
+	// fails every traversal.
+	Readings func(ctx context.Context, req runtimeclient.SensorHistoryWindow, visit runtimeclient.PageVisitor) error
 }
 
 // Counts are the surface's refusal counters, for the gateway's own health.
@@ -76,6 +90,8 @@ type Server struct {
 	challenges *challenges
 	sessions   *sessions
 	challengeL *sourceLimiter
+	readings   chan struct{}
+	devices    map[string]bool
 	connRef    atomic.Uint64
 	reqRef     atomic.Uint64
 	handler    http.Handler
@@ -86,7 +102,13 @@ func New(opts Options) (*Server, error) {
 	if opts.ListenAddr == "" || opts.SiteID == "" || opts.DeviceID == "" || len(opts.Identity.CertificateDER) == 0 {
 		return nil, errors.New("lan_app: the server needs its listen address, site, device and identity")
 	}
-	s := &Server{opts: opts, now: opts.Now, random: opts.Random, challenges: newChallenges(), sessions: newSessions()}
+	s := &Server{
+		opts: opts, now: opts.Now, random: opts.Random, challenges: newChallenges(), sessions: newSessions(),
+		readings: make(chan struct{}, MaxReadingsInFlight), devices: make(map[string]bool, len(opts.DeviceIDs)),
+	}
+	for _, deviceID := range opts.DeviceIDs {
+		s.devices[deviceID] = true
+	}
 	if s.now == nil {
 		s.now = time.Now
 	}
@@ -139,6 +161,9 @@ func (s *Server) Run(ctx context.Context) error {
 		// The standard library's log of a refused handshake can carry the
 		// peer's address; nothing of the surface is logged through it.
 		ErrorLog: discardLogger,
+		// Requests run under the run's context, so the decision to stop
+		// cancels a traversal in flight at once, and it is answered as a stop.
+		BaseContext: func(net.Listener) context.Context { return ctx },
 	}
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(listener) }()
@@ -205,6 +230,10 @@ func (s *Server) dispatch(w http.ResponseWriter, r *http.Request) {
 		s.proposalChallenge(w, r)
 	case PathProposalSession:
 		s.proposalSession(w, r)
+	case PathSiteHealth:
+		s.siteHealth(w, r)
+	case PathReadings:
+		s.readingsRead(w, r)
 	default:
 		s.reqRef.Add(1)
 		w.WriteHeader(http.StatusNotFound)
@@ -405,7 +434,8 @@ func readBody(r *http.Request, limit int64) ([]byte, bool) {
 func writeJSON(w http.ResponseWriter, body map[string]any) {
 	raw, err := json.Marshal(body)
 	if err != nil {
-		w.WriteHeader(http.StatusInternalServerError)
+		// A fault of the gateway's own is a bare 503.
+		w.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")

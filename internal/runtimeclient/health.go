@@ -22,6 +22,69 @@ const (
 // projection. It is compared whole, never by prefix or after trimming.
 const healthProjectionMarker = "runtime-health/v4/remote"
 
+// projectionMembers are the remote health projection's members, its member
+// table in runtime-health/v4 *Remote Health Projection*, whole.
+var projectionMembers = map[string]bool{
+	"projection": true, "device_id": true, "uptime_s": true, "status": true, "critical": true,
+	"degradation_reasons": true, "capability_posture": true, "sensors": true, "device_policy": true,
+	"alert_outbox": true, "alert_reports": true, "gateway_broker_posture": true,
+	"state_store_encryption": true, "evidence": true, "action_log_records": true, "commissioning": true,
+	"safety_registry": true, "safety_zones": true, "community_skills": true, "config_authority": true,
+	"skill_hooks": true, "telemetry_export": true, "mqtt_ingress": true, "gateway_publication": true,
+	"reasoning": true, "process_supervision": true, "node_state": true, "unknown_critical_blocks": true,
+	"last_alert_timestamps": true, "remote_command_lockout": true, "firmware_liveness": true,
+	"firmware_reading_age": true, "firmware_controller_profiles": true,
+}
+
+// neverProjected are the nested members that contract says are never
+// projected, each a path of member names below a projection member.
+var neverProjected = [][]string{
+	{"last_alert_timestamps", "by_trigger"},
+	{"remote_command_lockout", "senders"},
+	{"firmware_liveness", "expiring_device_ids"},
+	{"firmware_liveness", "undeclared_device_ids"},
+	{"firmware_reading_age", "devices"},
+	{"firmware_controller_profiles", "documents_refused"},
+	{"firmware_controller_profiles", "alarm_channels"},
+	{"commissioning", "last_verdict", "stage"},
+	{"commissioning", "last_verdict", "reason"},
+}
+
+// projectionShaped reports whether item holds only the projection's
+// members and none of those it never carries, so that carrying it unchanged
+// exposes nothing the contract keeps on the runtime.
+func projectionShaped(item map[string]any) bool {
+	for name := range item {
+		if !projectionMembers[name] {
+			return false
+		}
+	}
+	for _, path := range neverProjected {
+		if present(item, path) {
+			return false
+		}
+	}
+	return true
+}
+
+// present reports whether the member at path is present in object, a JSON
+// null included.
+func present(object map[string]any, path []string) bool {
+	for i, name := range path {
+		value, ok := object[name]
+		if !ok {
+			return false
+		}
+		if i == len(path)-1 {
+			return true
+		}
+		if object, ok = value.(map[string]any); !ok {
+			return false
+		}
+	}
+	return false
+}
+
 // projectionOnlyMembers are members no runtime release has sent outside the
 // projection: an unmarked item carrying one is neither shape.
 var projectionOnlyMembers = []string{"projection", "unknown_critical_blocks", "action_log_records", "safety_registry", "skill_hooks"}

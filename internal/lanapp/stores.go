@@ -23,6 +23,9 @@ const (
 	ReasonProposalMismatch             = "proposal_mismatch"
 	ReasonRuntimeDisclosureUnavailable = "runtime_disclosure_unavailable"
 	ReasonRelayUnavailable             = "relay_unavailable"
+	// ReasonRuntimeReadingsUnavailable refuses a readings traversal that
+	// failed or yielded more than MaxReadingsRows rows.
+	ReasonRuntimeReadingsUnavailable = "runtime_readings_unavailable"
 )
 
 // challengeRecord is one issued proposal challenge, bound to the key it was
@@ -145,6 +148,9 @@ const (
 	// SessionProposal is a local proposal session: a transport credential
 	// for proposal reads and replies only.
 	SessionProposal SessionKind = "proposal"
+	// SessionProduct is a product session, which pairing opens. Only it may
+	// read site health and readings.
+	SessionProduct SessionKind = "product"
 )
 
 // session is what the gateway stores of a session: its kind, site, client

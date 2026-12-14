@@ -583,7 +583,7 @@ func TestMQTTRuntimeClientTierCDecisionPages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if asked.ExportType != "tier_c_decision_log" || asked.DeviceID != "edge-1" || asked.SinceMS != 7 || asked.UntilMS != 0 {
+	if asked.ExportType != "tier_c_decision_log" || asked.DeviceID != "edge-1" || asked.SinceMS == nil || *asked.SinceMS != 7 || asked.UntilMS != nil {
 		t.Fatalf("request %+v", asked)
 	}
 	if len(items) != 1 {

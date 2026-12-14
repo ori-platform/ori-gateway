@@ -630,6 +630,9 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 	// stop refuses.
 	var lanApp *lanapp.Server
 	lanIngress := newCallbackGate()
+	// The runtime export client is built below; the surface's readings reach
+	// it through this variable once its run has started.
+	var runtimeExportClient runtimeclient.Client
 	if cfg.LanApp.Enabled {
 		identity, err := lanapp.LoadIdentity(cfg.LanApp)
 		if err != nil {
@@ -642,6 +645,11 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 			Identity:   identity,
 			Admit:      lanIngress.admit,
 			Listen:     deps.listenLanApp,
+			DeviceIDs:  cfg.Gateway.DeviceIDs,
+			SiteHealth: lanSiteHealth(siteRegistry, retained, cfg.Gateway.DeviceIDs),
+			Readings: func(ctx context.Context, req runtimeclient.SensorHistoryWindow, visit runtimeclient.PageVisitor) error {
+				return runtimeExportClient.SensorHistoryPages(ctx, req, visit)
+			},
 		})
 		if err != nil {
 			return fmt.Errorf("lan application surface: %w", err)
@@ -706,8 +714,7 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 	// The site-health projection is built for the loopback server and for the
 	// cloud hop's site_health kind, each on its own switch.
 	siteProjection := cfg.SiteHealth.Enabled || cfg.CloudHop.SiteHealth
-	var runtimeExportClient runtimeclient.Client
-	if cfg.Reporting.WeeklyReport.Enabled || siteProjection || cfg.CloudHop.TierCDecisions {
+	if cfg.Reporting.WeeklyReport.Enabled || siteProjection || cfg.CloudHop.TierCDecisions || cfg.LanApp.Enabled {
 		runtimeClientOptions, err := runtimeClientOptionsFromSecrets(cfg.Gateway.Encryption, gatewaySecrets, deps.now)
 		if err != nil {
 			return fmt.Errorf("construct runtime export client options: %w", err)
@@ -1135,7 +1142,7 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 				deps.logger.Warn("runtime node heartbeat rejected", "topic", topic, "error", err)
 				return
 			}
-			if runtimeExportClient != nil && (siteProjection || cfg.Reporting.WeeklyReport.Enabled) {
+			if runtimeExportClient != nil && (siteProjection || cfg.Reporting.WeeklyReport.Enabled || cfg.LanApp.Enabled) {
 				if id, err := contracts.DeviceIDFromRuntimeNodeHeartbeatTopic(topic); err == nil {
 					if postureDebounce.tryStart(id) {
 						go func() {
@@ -1803,13 +1810,27 @@ func (d *postureDebouncer) close() {
 	d.running.Wait()
 }
 
+// lanSiteHealth answers the LAN surface's site health from the registry:
+// each configured device's entry, or false while the retained-critical store
+// cannot be read, when the gateway cannot tell retained_critical from
+// unknown. A store that only failed a write leaves the registry whole.
+func lanSiteHealth(registry *site.Registry, retained *site.RetainedCritical, devices []string) func() ([]site.DeviceHealth, bool) {
+	return func() ([]site.DeviceHealth, bool) {
+		if retained.Unreadable() {
+			return nil, false
+		}
+		return registry.DeviceHealth(devices), true
+	}
+}
+
 func fetchAndUpsertPosture(ctx context.Context, rc runtimeclient.Client, registry *site.Registry, deviceID string, logger *slog.Logger) {
 	snapshot, err := rc.Health(ctx, runtimeclient.HealthRequest{DeviceID: deviceID})
 	if err != nil {
 		logger.Warn("runtime health fetch failed for posture update", "device_id", deviceID, "error", err)
+		registry.ForgetProjection(deviceID)
 		return
 	}
-	registry.UpsertPosture(deviceID, sitePostureFromHealth(snapshot))
+	registry.UpsertHealthExport(deviceID, sitePostureFromHealth(snapshot), snapshot.Projection)
 }
 
 func sitePostureFromHealth(h runtimeclient.HealthSnapshot) site.SiteNodePosture {

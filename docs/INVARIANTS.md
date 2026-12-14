@@ -391,6 +391,15 @@ are represented only as a count (`ActiveTriggerCount int`) to prevent trigger-na
 strings from leaking. `GatewayView` must not contain target URLs, MQTT URLs, env
 var names, bearer tokens, HMAC secrets, phone numbers, or filesystem paths.
 Consumers depend on the `site.Viewer` interface, not on MQTT or registry internals.
+The one exception is the remote health projection `Registry.DeviceHealth` hands
+to the LAN surface, which lan-app-api/v1 has carried with its members
+unchanged. The gateway holds one only when its top-level members are all in
+runtime-health/v4's projection table and it carries none of the members that
+contract says are never projected (`health_socket_path`, `diagnostics`,
+`contract_version`, `by_trigger`, `senders`, the firmware device-ID lists and
+documents, `last_verdict.stage` and `.reason`); otherwise the device reads
+`unknown`. Below that, the gateway relies on the runtime keeping that
+contract's allowlist within each block, and does not check it.
 The optional `site_health` HTTP server (`HealthHandler`) exposes `GET /health`
 on a loopback address (default `127.0.0.1:8765`) and must not appear in the
 JSON output. When `site_health.enabled=false`, no socket is opened and no goroutine
@@ -1623,8 +1632,9 @@ OneAsymmetricKey (version 0 with no attributes, or version 1 with the seed's
 own public key and no attributes) with nothing after it, a certificate that is
 not exactly one X.509 certificate of that key, or an anchor that is that key
 refuses the start before the broker is constructed, naming no path or key.
-This version serves `GET /lan/v1/proposal-challenge` and
-`POST /lan/v1/proposal-session`, matched as the request target sends them,
+This version serves `GET /lan/v1/proposal-challenge`,
+`POST /lan/v1/proposal-session`, `GET /lan/v1/site/health` and
+`GET /lan/v1/readings`, matched as the request target sends them,
 with nothing cleaned or redirected; every other target is a bare 404. A challenge is
 16 random bytes bound to the presenting client key, accepted at most once,
 within 30 s of issue on the monotonic clock, and never after a restart: no
@@ -1633,13 +1643,31 @@ contract's order (shape, key proof, binding, live, unused), and a presentation
 uses up the challenge it names when that challenge was issued to its key,
 whatever the outcome. A session is a transport credential only, stored under
 the SHA-256 of its 256-bit identifier with its kind, site, client key and a
-30-minute monotonic deadline. The surface's bounds are fixed in the release and
+30-minute monotonic deadline. A stop cancels a read in flight, which is answered a bare 503. A read is judged in order: the method, a
+client certificate, the query's syntax (`malformed`), then a live product
+session under the same key presented as `Authorization: Bearer` (a proposal
+session reads `unauthenticated`) and its request rate, then, for readings,
+`device_id`'s membership of `gateway.device_ids` (`malformed`), so no request
+without a session learns which devices are configured. Site health lists each of
+`gateway.device_ids`, sorted, `current` (the remote health projection the
+device's last health export reading carried, members unchanged, with its
+wall-clock receipt; a reading without one, or a failed export, leaves none) only while the device is observed with a report that is not stale
+and the projection is critical whenever its projected severity is; otherwise
+`retained_critical` when that severity is critical and `unknown` when not,
+judged against `site.NodeTTL` like the site-health projection.
+While the retained-critical store cannot be read it is a bare 503; a store
+that only failed a write leaves it answered. Readings
+traverse the named device's `sensor_history` export for the query's exact
+window, sending `since_ms` and `until_ms` as given, and answer every row
+unchanged in page order, or `runtime_readings_unavailable` for a failed
+traversal or one over 3003 rows; no partial answer is given. The surface's bounds are fixed in the release and
 applied before the work they protect: connections at accept, before any
 handshake (64 open, per source and in total), challenges per source, 256 live
-sessions, a per-session request rate, a 4096-byte session body, and held
-records (1024 sources, 4096 challenges). Every response carries
+sessions, a per-session request rate, a 4096-byte session body, four
+readings traversals at once (429 before any export is asked), each within 12
+s, and held records (1024 sources, 4096 challenges). Every response carries
 `Cache-Control: no-store`. Answers follow lan-app-api/v1 *Status and refusal
-body on the proposal path*: a refusal carries exactly `v` and `refusal` at its
+body*: a refusal carries exactly `v` and `refusal` at its
 reason's status, under exactly `Content-Type: application/json` and
 `Cache-Control: no-store`; a rate or count bound is a bare 429, an unknown path
 404, an unknown method 405, and a stop or a fault of the gateway's own a bare
@@ -1660,5 +1688,16 @@ never replaces the final answer. Verified by `TestLanAppLoadRules`, `TestLanAppA
 `TestSessionsAreBoundedAndExpire`, `TestChallengeRecordsAreBounded`,
 `TestSourceLimiterHoldsBoundedSources`, `TestStopDecisionRefusesRequests`,
 `TestLanAppServesUnderTheRunAndStopsWithIt`,
-`TestLanAppIdentityRefusalStopsTheStartBeforeTheBroker` and
-`TestDisabledLanAppTouchesNothing`.
+`TestLanAppIdentityRefusalStopsTheStartBeforeTheBroker`,
+`TestDisabledLanAppTouchesNothing`, `TestReadingsQueryCorpus`,
+`TestReadingsQueryDecodesPercentOnly`, `TestHealthAnswerCorpus`,
+`TestReadingsAnswerCorpus`, `TestReadsGateOrder`, `TestReadingsTraversal`,
+`TestDeviceHealthStates`, `TestDeviceHealthRestoredCritical`,
+`TestHeldProjectionCritical`,
+`TestRemoteProjectionIsHeldOnlyWhenMarkedForTheDevice`,
+`TestSensorHistoryPagesSendsTheExactWindow`,
+`TestLanSiteHealthIsUnavailableWithTheRetainedStore` and
+`TestLanAppAloneFetchesHealthOnHeartbeat`, `TestStopMidTraversalIsABare503`,
+`TestAFailedHealthFetchForgetsTheProjection`,
+`TestLanSiteHealthIsAnsweredWhileTheStoreIsOnlyUnwritten` and
+`TestEveryProjectionCaseIsHeld`.

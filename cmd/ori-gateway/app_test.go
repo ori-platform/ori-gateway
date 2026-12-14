@@ -2651,6 +2651,9 @@ func (c *blockingHealthClient) TierCDecisionPages(_ context.Context, _ runtimecl
 func (c *blockingHealthClient) ReasoningLog(_ context.Context, _ runtimeclient.ReasoningLogRequest) ([]runtimeclient.ReasoningLogEntry, error) {
 	return nil, nil
 }
+func (c *blockingHealthClient) SensorHistoryPages(_ context.Context, _ runtimeclient.SensorHistoryWindow, _ runtimeclient.PageVisitor) error {
+	return nil
+}
 
 func TestMainTierCEnrichmentUnderGatewayAuthDropsUnsignedAndSignsResponses(t *testing.T) {
 	t.Setenv("GATEWAY_ENVELOPE", "runtime-gateway-envelope-secret")

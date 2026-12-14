@@ -279,7 +279,28 @@ func (c *MQTTClient) Health(ctx context.Context, req HealthRequest) (HealthSnaps
 		c.warn("runtime health export severity unreadable; reported unknown",
 			"device_id", normalized.DeviceID, "fault", fault)
 	}
-	return mapHealthSnapshot(items[0], normalized.DeviceID, reading.severity), nil
+	snapshot := mapHealthSnapshot(items[0], normalized.DeviceID, reading.severity)
+	snapshot.Projection = remoteProjection(items[0], normalized.DeviceID)
+	if snapshot.Projection == nil && items[0]["projection"] == healthProjectionMarker {
+		c.warn("runtime health projection not held; the LAN surface reads the device unknown",
+			"device_id", normalized.DeviceID, "fault", "projection_members")
+	}
+	return snapshot, nil
+}
+
+// remoteProjection encodes item when it is a remote health projection
+// (gateway-api/v2 health, runtime-health/v4) naming deviceID that holds only
+// the projection's members and none it never carries, and is nil otherwise.
+// Numbers keep the text they arrived with.
+func remoteProjection(item map[string]any, deviceID string) json.RawMessage {
+	if item["projection"] != healthProjectionMarker || item["device_id"] != deviceID || !projectionShaped(item) {
+		return nil
+	}
+	raw, err := json.Marshal(item)
+	if err != nil {
+		return nil
+	}
+	return raw
 }
 
 func (c *MQTTClient) SensorHistory(ctx context.Context, req SensorHistoryRequest) ([]SensorAggregate, error) {
@@ -290,8 +311,8 @@ func (c *MQTTClient) SensorHistory(ctx context.Context, req SensorHistoryRequest
 	items, err := c.exportAll(ctx, exportRequest{
 		DeviceID:   normalized.DeviceID,
 		ExportType: exportTypeSensorHistory,
-		SinceMS:    normalized.SinceMS,
-		UntilMS:    normalized.UntilMS,
+		SinceMS:    positiveMS(normalized.SinceMS),
+		UntilMS:    positiveMS(normalized.UntilMS),
 		Limit:      normalized.Limit,
 		Params: map[string]any{
 			"sensor_id": normalized.SensorID,
@@ -320,8 +341,8 @@ func (c *MQTTClient) ActionLog(ctx context.Context, req ActionLogRequest) ([]Act
 	items, err := c.exportAll(ctx, exportRequest{
 		DeviceID:   normalized.DeviceID,
 		ExportType: exportTypeActionLog,
-		SinceMS:    normalized.SinceMS,
-		UntilMS:    normalized.UntilMS,
+		SinceMS:    positiveMS(normalized.SinceMS),
+		UntilMS:    positiveMS(normalized.UntilMS),
 		Limit:      normalized.Limit,
 	})
 	if err != nil {
@@ -343,8 +364,8 @@ func (c *MQTTClient) TierCDecisionLog(ctx context.Context, req TierCDecisionLogR
 	items, err := c.exportAll(ctx, exportRequest{
 		DeviceID:   normalized.DeviceID,
 		ExportType: exportTypeTierCDecisionLog,
-		SinceMS:    normalized.SinceMS,
-		UntilMS:    normalized.UntilMS,
+		SinceMS:    positiveMS(normalized.SinceMS),
+		UntilMS:    positiveMS(normalized.UntilMS),
 		Limit:      normalized.Limit,
 	})
 	if err != nil {
@@ -374,9 +395,30 @@ func (c *MQTTClient) TierCDecisionPages(ctx context.Context, req TierCDecisionLo
 	return c.exportPages(ctx, exportRequest{
 		DeviceID:   normalized.DeviceID,
 		ExportType: exportTypeTierCDecisionLog,
-		SinceMS:    normalized.SinceMS,
-		UntilMS:    normalized.UntilMS,
+		SinceMS:    positiveMS(normalized.SinceMS),
+		UntilMS:    positiveMS(normalized.UntilMS),
 		Limit:      normalized.Limit,
+	}, visit)
+}
+
+// SensorHistoryPages runs one sensor's sensor_history export over req's
+// window, each page of at most MaxLimit items, and hands each page's items to
+// visit as admitted, numbers as json.Number, without holding earlier pages.
+func (c *MQTTClient) SensorHistoryPages(ctx context.Context, req SensorHistoryWindow, visit PageVisitor) error {
+	normalized, err := NormalizeSensorHistoryWindow(req)
+	if err != nil {
+		return err
+	}
+	return c.exportPages(ctx, exportRequest{
+		DeviceID:   normalized.DeviceID,
+		ExportType: exportTypeSensorHistory,
+		SinceMS:    &normalized.SinceMS,
+		UntilMS:    &normalized.UntilMS,
+		Limit:      MaxLimit,
+		Params: map[string]any{
+			"sensor_id": normalized.SensorID,
+			"bucket_ms": normalized.BucketMS,
+		},
 	}, visit)
 }
 
@@ -388,8 +430,8 @@ func (c *MQTTClient) ReasoningLog(ctx context.Context, req ReasoningLogRequest) 
 	items, err := c.exportAll(ctx, exportRequest{
 		DeviceID:   normalized.DeviceID,
 		ExportType: exportTypeReasoningLog,
-		SinceMS:    normalized.SinceMS,
-		UntilMS:    normalized.UntilMS,
+		SinceMS:    positiveMS(normalized.SinceMS),
+		UntilMS:    positiveMS(normalized.UntilMS),
 		Limit:      normalized.Limit,
 		Params:     reasoningLogParams(normalized),
 	})
@@ -921,14 +963,24 @@ type exportResult struct {
 }
 
 type exportRequest struct {
-	RequestID  string         `json:"request_id"`
-	ExportType string         `json:"export_type"`
-	DeviceID   string         `json:"device_id"`
-	SinceMS    int64          `json:"since_ms,omitempty"`
-	UntilMS    int64          `json:"until_ms,omitempty"`
-	Limit      int            `json:"limit,omitempty"`
-	PageToken  string         `json:"page_token,omitempty"`
-	Params     map[string]any `json:"params,omitempty"`
+	RequestID  string `json:"request_id"`
+	ExportType string `json:"export_type"`
+	DeviceID   string `json:"device_id"`
+	// SinceMS and UntilMS are sent when set, zero included.
+	SinceMS   *int64         `json:"since_ms,omitempty"`
+	UntilMS   *int64         `json:"until_ms,omitempty"`
+	Limit     int            `json:"limit,omitempty"`
+	PageToken string         `json:"page_token,omitempty"`
+	Params    map[string]any `json:"params,omitempty"`
+}
+
+// positiveMS is a window bound the bounded-window exports send: a positive
+// instant, or none for zero, which those requests read as unset.
+func positiveMS(ms int64) *int64 {
+	if ms <= 0 {
+		return nil
+	}
+	return &ms
 }
 
 type exportResponse struct {
