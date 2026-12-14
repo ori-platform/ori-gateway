@@ -409,7 +409,7 @@ func TestWrongCodesBurnTheGrantDurably(t *testing.T) {
 	}
 	s := server()
 	grant := signer.grant(t, "grant-1", "customer-a", appDigest, s.opts.Identity.SPKISHA256, nowMS, nil)
-	for i := 0; i < lanpair.MaxCodeAttempts-1; i++ {
+	for i := range lanpair.MaxCodeAttempts - 1 {
 		if got := outcomeName(s.admitPairing(context.Background(), pairBodyFor(grant, "ZZZZZZZZZZZZ"), digest)); got != ReasonCodeMismatch {
 			t.Fatalf("wrong code %d: %s", i+1, got)
 		}
@@ -545,7 +545,7 @@ func TestPairingRefusalsByOrder(t *testing.T) {
 func TestPairingAttemptsAreBoundedPerSource(t *testing.T) {
 	r := startServer(t, Options{GatewayID: "gateway-a"})
 	app := newApp(t, r, nil)
-	for i := 0; i < SourcePairBurst; i++ {
+	for i := range SourcePairBurst {
 		if status, _, _ := app.do(t, r, http.MethodPost, PathPair, []byte("{}")); status != http.StatusBadRequest {
 			t.Fatalf("attempt %d: %d", i+1, status)
 		}
@@ -592,7 +592,7 @@ func TestARefusedPairingRedeemsNothing(t *testing.T) {
 	}
 
 	s = pairingAt(t, signer, nowMS, complete().Revoked)
-	for i := 0; i < MaxSessions; i++ {
+	for i := range MaxSessions {
 		if !s.sessions.open([]byte{byte(i), byte(i >> 8)}, SessionProposal, "site-a", [sha256.Size]byte{}, s.now()) {
 			t.Fatal("filling the sessions")
 		}

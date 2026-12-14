@@ -78,7 +78,7 @@ func TestRecordsAreDroppedOnlyADayPastExpiry(t *testing.T) {
 // ErrStoreFull, and a held grant's record still changes.
 func TestTheStoreIsBounded(t *testing.T) {
 	s := NewStore(&fileBacking{})
-	for i := 0; i < MaxPairingRecords; i++ {
+	for i := range MaxPairingRecords {
 		if err := put(t, s, fmt.Sprint("grant-", i), Record{ExpiresAtMS: 1000}, 0); err != nil {
 			t.Fatal(err)
 		}
