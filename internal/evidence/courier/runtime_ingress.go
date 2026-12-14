@@ -7,11 +7,11 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/ori-platform/ori-gateway/internal/canonb64"
 	"github.com/ori-platform/ori-gateway/internal/evidence/faults"
 	"github.com/ori-platform/ori-gateway/internal/evidence/signingclock"
 	"io"
@@ -137,8 +137,8 @@ func (h *RuntimeIngress) Handle(ctx context.Context, topic string, payload []byt
 	if err := decoder.Decode(&carriage); err != nil || decoder.Decode(&struct{}{}) != io.EOF {
 		return fmt.Errorf("evidence: malformed outbound carriage")
 	}
-	artifactBytes, err := base64.StdEncoding.Strict().DecodeString(carriage.ArtifactB64)
-	if err != nil || len(artifactBytes) == 0 {
+	artifactBytes, ok := canonb64.Std(carriage.ArtifactB64)
+	if !ok || len(artifactBytes) == 0 {
 		return fmt.Errorf("evidence: malformed outbound artifact bytes")
 	}
 	if carriage.DeviceID != deviceID {

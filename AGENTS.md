@@ -245,7 +245,7 @@ Run the gate steps CI runs (`.github/workflows/ci.yml` is authoritative), each
 on its own:
 
 ```bash
-python3 scripts/check_workflows.py && python3 scripts/test_check_workflows.py   # needs PyYAML (.venv)
+python3 scripts/check_workflows.py && python3 scripts/test_check_workflows.py   # needs PyYAML: a venv outside the tree, e.g. ~/Ori-Platform/.venvs/ori-gateway (the Base64 guard refuses a symlink in the tree)
 go mod verify && (cd tools && go mod verify)
 test -z "$(gofmt -l .)"
 go vet ./...

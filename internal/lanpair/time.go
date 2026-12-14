@@ -22,6 +22,7 @@ import (
 
 	canonicaljson "github.com/ori-platform/ori-canonicaljson"
 
+	"github.com/ori-platform/ori-gateway/internal/canonb64"
 	"github.com/ori-platform/ori-gateway/internal/config"
 )
 
@@ -181,8 +182,8 @@ func VerifyTimeAssertion(document []byte, anchor *config.LanAppAnchor, siteID, g
 	if text["signing_key_id"] != anchor.KeyID {
 		return 0, errTimeAssertion
 	}
-	signature, err := base64.StdEncoding.Strict().DecodeString(text["signature"])
-	if err != nil || len(signature) != ed25519.SignatureSize || base64.StdEncoding.EncodeToString(signature) != text["signature"] {
+	signature, ok := canonb64.Std(text["signature"])
+	if !ok || len(signature) != ed25519.SignatureSize {
 		return 0, errTimeAssertion
 	}
 	unsigned := make(map[string]json.RawMessage, len(members)-1)

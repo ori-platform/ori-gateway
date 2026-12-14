@@ -5,10 +5,11 @@ package posture
 
 import (
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"fmt"
 	"strings"
+
+	"github.com/ori-platform/ori-gateway/internal/canonb64"
 )
 
 // Key is a runtime's 32-byte Ed25519 posture key, as gateway-config/v2
@@ -68,8 +69,8 @@ func ParsePin(value string) (Key, string) {
 	if !ok {
 		return key, RuleMalformedKey
 	}
-	raw, err := base64.StdEncoding.Strict().DecodeString(encoded)
-	if err != nil || len(raw) != len(key) || base64.StdEncoding.EncodeToString(raw) != encoded {
+	raw, ok := canonb64.Std(encoded)
+	if !ok || len(raw) != len(key) {
 		return key, RuleMalformedKey
 	}
 	copy(key[:], raw)

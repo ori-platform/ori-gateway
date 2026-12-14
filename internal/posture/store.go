@@ -11,6 +11,8 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+
+	"github.com/ori-platform/ori-gateway/internal/canonb64"
 )
 
 // MaxStoreBytes is the longest posture store gateway-config/v2 allows; a
@@ -104,8 +106,8 @@ func decodeStore(data []byte) (map[entryKey]entry, error) {
 			return nil, errStoreCorrupt
 		}
 		if item.RecordB64 != "" {
-			recordBytes, err := base64.StdEncoding.Strict().DecodeString(item.RecordB64)
-			if err != nil {
+			recordBytes, ok := canonb64.Std(item.RecordB64)
+			if !ok {
 				return nil, errStoreCorrupt
 			}
 			rec, reason := Parse(recordBytes)

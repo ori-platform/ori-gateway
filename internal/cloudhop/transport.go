@@ -18,7 +18,6 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -30,6 +29,8 @@ import (
 	"time"
 
 	canonicaljson "github.com/ori-platform/ori-canonicaljson"
+
+	"github.com/ori-platform/ori-gateway/internal/canonb64"
 )
 
 // Kind is one of the hop's kinds, gateway-cloud-hop/v1 *Kinds*.
@@ -382,10 +383,8 @@ func addedMembers(kind Kind, members map[string]json.RawMessage, verdict *Verdic
 		if !jsonString(members["time_assertion_b64"], &text) || text == "" {
 			return false
 		}
-		// Strict decoding skips CR and LF, so only the text that re-encodes
-		// to itself is canonical.
-		document, err := base64.StdEncoding.Strict().DecodeString(text)
-		if err != nil || base64.StdEncoding.EncodeToString(document) != text {
+		document, ok := canonb64.Std(text)
+		if !ok {
 			return false
 		}
 		verdict.TimeAssertion = document

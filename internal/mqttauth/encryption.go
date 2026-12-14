@@ -9,7 +9,6 @@ import (
 	"crypto/cipher"
 	"crypto/hkdf"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -17,6 +16,7 @@ import (
 	"strings"
 
 	canonicaljson "github.com/ori-platform/ori-canonicaljson"
+	"github.com/ori-platform/ori-gateway/internal/canonb64"
 	"github.com/ori-platform/ori-gateway/internal/contracts"
 )
 
@@ -256,25 +256,14 @@ func namesDestination(payload map[string]any, dest ExportDestination) bool {
 }
 
 // decodeUnpaddedURLBase64 decodes a string in RFC 4648 section 5's alphabet
-// with no padding, refusing any other character (line breaks included), a
-// length that leaves a remainder of 1 when divided by 4, and a last
-// character carrying a non-zero bit beyond the encoded bytes, so each byte
-// string has exactly one encoding.
+// with no padding, in its one canonical text: any other character (line
+// breaks included), a length that leaves a remainder of 1 when divided by 4,
+// and a last character carrying a non-zero bit beyond the encoded bytes are
+// refused.
 func decodeUnpaddedURLBase64(value any) ([]byte, bool) {
 	text, ok := value.(string)
 	if !ok {
 		return nil, false
 	}
-	for i := 0; i < len(text); i++ {
-		c := text[i]
-		if !(c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' || c == '_') {
-			return nil, false
-		}
-	}
-	// The decoder itself refuses a length leaving a remainder of 1.
-	decoded, err := base64.RawURLEncoding.Strict().DecodeString(text)
-	if err != nil {
-		return nil, false
-	}
-	return decoded, true
+	return canonb64.RawURL(text)
 }

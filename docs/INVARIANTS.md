@@ -997,6 +997,32 @@ through `TestInboundRetirementCorpus`, and by `TestUnknownInboundReasonIsHeld`,
 absent, null or of another JSON type is no decision: a null or absent `reason`
 never reads as `applied`'s empty one.
 
+Every `artifact_b64` the courier reads, from the runtime's carriage and in
+the authority's returned artifacts, is RFC 4648 standard Base64 with padding
+in its one canonical text, decoded only by `internal/canonb64`: a line break,
+which Go's strict decoder would skip, refuses the carriage or the response.
+Verified by `TestRuntimeIngressRefusesAnAmbiguousCarriageMember` and
+`TestHTTPChannelRefusesAnAmbiguousResponseMember`, and by
+`TestNoOtherBase64Decode` with `TestTheGuardSeesEverySpelling`. These parse
+every gateway source and admit one shape: outside `internal/canonb64`, under
+every name `encoding/base64` is imported by, a reference to it is admitted only
+when it is one of its Encoding values and the receiver of an encode method
+called at once. Every other reference is refused, including the `Encoding`
+type, every function and constant, and a dot import. The guard reads every
+non-test `.go` file in the module tree, whatever its build constraints, so
+every operating system and architecture: testdata, vendor and hidden
+directories and the directories below `internal/canonb64` included, only
+that package's own files, the root's `.git` and a nested module left out:
+outside the root's `vendor` directory, a directory holding its own `go.mod`
+regular file. It fails on a symlink or a `go.work` anywhere it reads, or a
+`replace` directive in `go.mod`, any of which could build gateway code from
+outside it; `go.work` and `vendor` match in any case, as a case-folding
+filesystem finds them. The inventory is a walk that follows Go's rules as
+written here; it is not proven equal to what the go command compiles (`TestTheInventoryReadsTheWholeTree`). Two things are outside it: what another package does
+inside its own code (`encoding/pem` decodes PEM bodies, a different format),
+and decoding into a `[]byte` by `encoding/json`, whose only such field is the
+courier's own queue record, which is not contract input.
+
 ## GW-20: Contract vectors are vendored, and an unmet case is pinned, never skipped
 
 Every `ori-specs` vector a test reads is vendored in `internal/specvectors`,
@@ -1587,6 +1613,7 @@ moved out; and `unauthenticated_refusals`, the device's sends answered with
 the unauthenticated form under 400 this run, a retry included. Disabled,
 every count is zero and both states read `disabled`.
 Verified by `TestAlertDeliveryConfigVectors`, `TestJudgeRecordVectors`,
+`TestSignatureFormIsCanonical`,
 `TestCarriageSequenceVectors`, `TestCustodySurvivesARestart`,
 `TestAnUnreadableStoreChangesNothing`, `TestAWriteFailureIsStoreUnavailable`,
 `TestTheAcknowledgementIsTheContractsEnvelope`,

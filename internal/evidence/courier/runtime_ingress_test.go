@@ -356,15 +356,19 @@ func TestRuntimeIngressRefusesAMalformedAnchorEpochID(t *testing.T) {
 }
 
 // TestRuntimeIngressRefusesAnAmbiguousCarriageMember holds the carriage
-// wrapper to members named once and spelled exactly: a duplicate or
-// case-variant artifact_type or device_id is a malformed carriage, answered
-// with nothing and queueing nothing.
+// wrapper to members named once and spelled exactly, and artifact_b64 to its
+// one encoding: a duplicate or case-variant artifact_type or device_id, or
+// artifact_b64 with a line break, is a malformed carriage, answered with
+// nothing and queueing nothing.
 func TestRuntimeIngressRefusesAnAmbiguousCarriageMember(t *testing.T) {
 	artifact := base64.StdEncoding.EncodeToString(validEnvelopeBytes(1))
 	for name, carriage := range map[string]string{
 		"artifact_type named twice": `{"device_id":"site-a-edge-01","artifact_type":"checkpoint","artifact_type":"delivery_envelope","artifact_b64":"` + artifact + `"}`,
 		"a case-variant device_id":  `{"Device_ID":"site-a-edge-01","artifact_type":"delivery_envelope","artifact_b64":"` + artifact + `"}`,
 		"device_id named twice":     `{"device_id":"site-b-edge-09","device_id":"site-a-edge-01","artifact_type":"delivery_envelope","artifact_b64":"` + artifact + `"}`,
+		// RFC 4648 standard Base64 admits no line break, which Go's strict
+		// decoder would skip.
+		"artifact_b64 with a line break": `{"device_id":"site-a-edge-01","artifact_type":"delivery_envelope","artifact_b64":"` + artifact[:8] + `\r\n` + artifact[8:] + `"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			courier, q := testCourier(t, 10)

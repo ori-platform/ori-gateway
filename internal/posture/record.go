@@ -13,12 +13,13 @@ package posture
 import (
 	"bytes"
 	"crypto/ed25519"
-	"encoding/base64"
 	"encoding/json"
 	"regexp"
 	"slices"
 
 	canonicaljson "github.com/ori-platform/ori-canonicaljson"
+
+	"github.com/ori-platform/ori-gateway/internal/canonb64"
 )
 
 // Refusal reasons of Receiving checks 3 to 10, and the verdicts of check 11.
@@ -155,8 +156,8 @@ func Parse(payload []byte) (*Record, string) {
 	if !ok {
 		return nil, ReasonMalformed
 	}
-	signature, err := base64.StdEncoding.Strict().DecodeString(encoded)
-	if err != nil || len(signature) != ed25519.SignatureSize || base64.StdEncoding.EncodeToString(signature) != encoded {
+	signature, ok := canonb64.Std(encoded)
+	if !ok || len(signature) != ed25519.SignatureSize {
 		return nil, ReasonMalformed
 	}
 	rec.signature = signature

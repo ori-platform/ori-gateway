@@ -12,12 +12,13 @@ package alertdelivery
 import (
 	"bytes"
 	"crypto/ed25519"
-	"encoding/base64"
 	"encoding/json"
 	"regexp"
 	"slices"
 
 	canonicaljson "github.com/ori-platform/ori-canonicaljson"
+
+	"github.com/ori-platform/ori-gateway/internal/canonb64"
 )
 
 // Reasons of Carriage and custody checks 3 to 7, in their order.
@@ -199,8 +200,6 @@ func signature(raw json.RawMessage) bool {
 	if !ok {
 		return false
 	}
-	decoded, err := base64.StdEncoding.Strict().DecodeString(encoded)
-	// Strict decoding refuses non-zero padding bits, so only the canonical
-	// encoding of 64 bytes decodes.
-	return err == nil && len(decoded) == ed25519.SignatureSize
+	decoded, ok := canonb64.Std(encoded)
+	return ok && len(decoded) == ed25519.SignatureSize
 }
