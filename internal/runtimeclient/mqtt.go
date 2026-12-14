@@ -779,7 +779,8 @@ func (c *MQTTClient) refusedByMemberRule(err error) bool {
 // deliver hands result to the pending request it answers, if that request is
 // still pending, not yet answered and its wait not expired, and reports
 // whether it did. A response refused here answers nothing, so its replay key
-// is never recorded.
+// is never recorded. The handover ends the request's pending state, so a
+// second response, even one read after the first is taken, is refused.
 func (c *MQTTClient) deliver(requestID string, ch chan exportResult, result exportResult) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -792,6 +793,7 @@ func (c *MQTTClient) deliver(requestID string, ch chan exportResult, result expo
 	}
 	select {
 	case ch <- result:
+		delete(c.pending, requestID)
 		return true
 	default:
 		return false

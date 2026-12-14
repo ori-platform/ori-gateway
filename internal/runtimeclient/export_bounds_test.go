@@ -1043,3 +1043,33 @@ func TestALoggerThatEnablesOnlyErrorsIsWrittenNothing(t *testing.T) {
 		t.Fatalf("%d records written to a logger that enables only errors, want none", n)
 	}
 }
+
+// TestASecondResponseAfterTheFirstIsTakenAddsNothing answers an export, then
+// answers it again after the caller took the first response and before its
+// request is released: the second is not handed over and records no replay
+// key.
+func TestASecondResponseAfterTheFirstIsTakenAddsNothing(t *testing.T) {
+	now := time.UnixMilli(1787000003000)
+	b := newFakeBroker()
+	c, err := NewMQTTClient(b, WithMessageAuth("current-secret", "", func() time.Time { return now }),
+		WithLogger(slog.New(slog.DiscardHandler)), WithExportWait(time.Second),
+		WithRequestIDFunc(func() (string, error) { return "twice-1", nil }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.publishHook = func(string, []byte) {
+		b.respondRaw("edge-1", "twice-1", signedExportPayload(t, healthItems("edge-1", "twice-1"), "current-secret", now))
+	}
+	var once sync.Once
+	c.beforeRelease = func() {
+		once.Do(func() {
+			b.respondRaw("edge-1", "twice-1", signedExportPayload(t, healthItems("edge-1", "twice-1"), "current-secret", now.Add(time.Millisecond)))
+		})
+	}
+	if _, err := c.Health(context.Background(), HealthRequest{DeviceID: "edge-1"}); err != nil {
+		t.Fatalf("Health = %v, want the first response", err)
+	}
+	if n := c.verifier.ReplayEntries(); n != 1 {
+		t.Fatalf("%d replay keys recorded, want only the first response's", n)
+	}
+}

@@ -1183,7 +1183,9 @@ starting empty), because the runtime judges arrivals, not sends; pacing is
 bounded like the wait. A response handed over in time completes its request
 whichever the wait sees first, and even when the publish that carried the
 request then reports failure; the request's pending state is released before
-its response is last read, so none is handed over and then discarded. A
+its response is last read, so none is handed over and then discarded, and
+the handover itself ends that state, so no later response for the request is
+handed over or records a replay key. A
 broker `Connect`, `Subscribe` or `Publish` waits for its acknowledgement only
 while its caller's context lasts, and 30 seconds at most without a deadline,
 so ending the run ends a shared subscribe at the transport. The export
@@ -1232,6 +1234,7 @@ more page of the same bounded loop and adds no wait. Verified by
 `TestTheRuntimeExportClientEndsWithTheRun`,
 `TestAResponseHandedOverInTimeSurvivesAFailedPublish`,
 `TestAResponseHandedOverAsItsRequestIsReleasedIsNeverDiscarded`,
+`TestASecondResponseAfterTheFirstIsTakenAddsNothing`,
 `TestATimeoutNeverWaitsOnTheLogger`,
 `TestAResponseRefusedBelowTheFloorNeverHoldsTheCallback`,
 `TestClientLogLinesKeepTheirOrderAndAreBoundedBehindABlockedLogger`,
