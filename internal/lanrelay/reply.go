@@ -135,21 +135,25 @@ const (
 // A slot is counted for exactly as long as its file may exist, across a
 // crash too: held (to be published), aside (a file that cannot be read, never
 // published), unsure (a file removed, its removal not yet durable, so a crash
-// could restore it), or reserved (a commit in progress). A later successful
+// could restore it), or the one commit in progress. A later successful
 // directory sync makes every earlier removal durable and frees the unsure
 // slots. So no storage error leaves a file uncounted, and none holds a slot
-// once its removal is durable.
+// once its removal is durable. Every change to the directory's entries (a
+// commit, a reconcile, a retirement) runs whole, one at a time, so none acts
+// on a file another has since named or removed.
 type Outbox struct {
 	dir string
 	// syncDir syncs the outbox directory; tests replace it.
 	syncDir func(string) error
 
+	// fsMu is held across each whole change to the directory's entries, its
+	// filesystem calls and its bookkeeping both; it is taken before mu.
+	fsMu     sync.Mutex
 	mu       sync.Mutex
 	order    []string
 	held     map[string]bool
 	aside    map[string]bool
 	unsure   map[string]bool
-	reserved map[string]bool
 	writes   int
 	stopping bool
 	idle     chan struct{}
@@ -164,7 +168,7 @@ type Outbox struct {
 // the open.
 func OpenOutbox(dir string) (*Outbox, error) {
 	o := &Outbox{
-		dir: dir, syncDir: durable.SyncDirectory, held: map[string]bool{}, aside: map[string]bool{}, unsure: map[string]bool{}, reserved: map[string]bool{},
+		dir: dir, syncDir: durable.SyncDirectory, held: map[string]bool{}, aside: map[string]bool{}, unsure: map[string]bool{},
 		idle: make(chan struct{}), wake: make(chan struct{}, 1),
 	}
 	entries, err := os.ReadDir(dir)
@@ -256,6 +260,19 @@ func readEntry(path string) ([]byte, error) {
 	return raw, nil
 }
 
+// lockFS takes fsMu, unless the outbox is stopping: a change asked for after
+// Stop is refused at once, never left waiting on one in progress.
+func (o *Outbox) lockFS() bool {
+	o.mu.Lock()
+	stopping := o.stopping
+	o.mu.Unlock()
+	if stopping {
+		return false
+	}
+	o.fsMu.Lock()
+	return true
+}
+
 // beginWriteLocked counts a write outstanding, unless the outbox is stopping.
 func (o *Outbox) beginWriteLocked() bool {
 	if o.stopping {
@@ -284,23 +301,21 @@ func (o *Outbox) endWriteLocked() {
 func (o *Outbox) Commit(unsigned []byte) error {
 	sum := sha256.Sum256(unsigned)
 	digest := hex.EncodeToString(sum[:])
-	o.mu.Lock()
-	unsure := len(o.unsure) > 0
-	o.mu.Unlock()
-	if unsure {
-		// Free the slots of earlier removals, if the disk now syncs.
-		_ = o.reconcile()
+	if !o.lockFS() {
+		return ErrOutboxUnavailable
 	}
+	defer o.fsMu.Unlock()
+	// Free the slots of earlier removals, if the disk now syncs.
+	_ = o.reconcileFS()
 	o.mu.Lock()
 	if o.held[digest] {
 		o.mu.Unlock()
 		return nil
 	}
-	if o.reserved[digest] || o.aside[digest] || o.unsure[digest] || o.countLocked() >= MaxOutboxEntries || !o.beginWriteLocked() {
+	if o.aside[digest] || o.unsure[digest] || o.countLocked() >= MaxOutboxEntries || !o.beginWriteLocked() {
 		o.mu.Unlock()
 		return ErrOutboxUnavailable
 	}
-	o.reserved[digest] = true
 	o.mu.Unlock()
 
 	named, err := o.write(digest, unsigned)
@@ -312,7 +327,6 @@ func (o *Outbox) Commit(unsigned []byte) error {
 	}
 
 	o.mu.Lock()
-	delete(o.reserved, digest)
 	switch {
 	case err == nil:
 		o.held[digest] = true
@@ -370,6 +384,15 @@ func (o *Outbox) write(digest string, payload []byte) (named bool, err error) {
 // is durable, and an unsure slot whose file is gone is freed. An unsure file
 // still present (its removal failed) is removed again first.
 func (o *Outbox) reconcile() error {
+	if !o.lockFS() {
+		return nil
+	}
+	defer o.fsMu.Unlock()
+	return o.reconcileFS()
+}
+
+// reconcileFS is reconcile, with fsMu held.
+func (o *Outbox) reconcileFS() error {
 	o.mu.Lock()
 	if len(o.unsure) == 0 || !o.beginWriteLocked() {
 		o.mu.Unlock()
@@ -404,9 +427,9 @@ func (o *Outbox) unsureLen() int {
 	return len(o.unsure)
 }
 
-// countLocked is the slots in use: held, set aside, unsure and reserved.
+// countLocked is the slots in use: held, set aside and unsure.
 func (o *Outbox) countLocked() int {
-	return len(o.held) + len(o.aside) + len(o.unsure) + len(o.reserved)
+	return len(o.held) + len(o.aside) + len(o.unsure)
 }
 
 // dropLocked takes digest out of the held relays and the publication order.
@@ -453,6 +476,10 @@ var errRetireUnsynced = errors.New("lanrelay: a retired relay's removal is not d
 // outbox is stopping nothing is removed; the relay is then published again
 // after the restart, and the runtime's deduplication makes that harmless.
 func (o *Outbox) retire(digest string) error {
+	if !o.lockFS() {
+		return ErrOutboxUnavailable
+	}
+	defer o.fsMu.Unlock()
 	o.mu.Lock()
 	if !o.held[digest] || !o.beginWriteLocked() {
 		o.mu.Unlock()
@@ -500,7 +527,7 @@ func (o *Outbox) unreadable(digest string, err error) {
 func (o *Outbox) Len() int {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	return len(o.held) + len(o.aside) + len(o.unsure)
+	return o.countLocked()
 }
 
 // Stop refuses every later write and returns a channel closed once no write

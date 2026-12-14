@@ -17,10 +17,12 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/ori-platform/ori-gateway/internal/contracts"
+	"github.com/ori-platform/ori-gateway/internal/evidence/durable"
 	"github.com/ori-platform/ori-gateway/internal/mqttauth"
 	"github.com/ori-platform/ori-gateway/internal/specvectors"
 )
@@ -678,5 +680,62 @@ func TestAnUnsyncedRetirementStaysCountedUntilTheDiskSyncs(t *testing.T) {
 	eventually(t, "the slot is freed once the disk syncs", func() bool { return r.outbox.Len() == 0 })
 	if n := len(r.published()); n != 1 {
 		t.Fatalf("%d publications", n)
+	}
+}
+
+// TestAnOlderReconcileNeverFreesANewerRemoval: a reconcile that took its
+// snapshot before the same relay was named and removed again must not free
+// the newer, unsynced removal, which a crash could still restore.
+func TestAnOlderReconcileNeverFreesANewerRemoval(t *testing.T) {
+	r := newReplyRig(t, t.TempDir())
+	o := r.outbox
+	r.relay.opts.Publish = func(context.Context, string, byte, bool, []byte) error {
+		return errors.New("broker unavailable")
+	}
+	var calls atomic.Int32
+	synced, release := make(chan struct{}), make(chan struct{})
+	o.syncDir = func(dir string) error {
+		switch calls.Add(1) {
+		case 1, 4:
+			return errors.New("directory sync failed")
+		case 2:
+			// The runner's reconcile has removed the file and synced; it
+			// waits here before freeing the slot.
+			if err := durable.SyncDirectory(dir); err != nil {
+				return err
+			}
+			close(synced)
+			<-release
+			return nil
+		default:
+			return durable.SyncDirectory(dir)
+		}
+	}
+	unsigned := unsignedFor(t, testNonce)
+	if err := o.Commit(unsigned); !errors.Is(err, ErrOutboxUnavailable) {
+		t.Fatalf("first commit: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- r.relay.RunReplies(ctx) }()
+	select {
+	case <-synced:
+	case <-time.After(5 * time.Second):
+		cancel()
+		close(release)
+		<-done
+		t.Fatal("the runner never reconciled")
+	}
+	second := make(chan error, 1)
+	go func() { second <- o.Commit(unsigned) }()
+	time.Sleep(50 * time.Millisecond)
+	cancel()
+	close(release)
+	<-done
+	if err := <-second; err != nil && !errors.Is(err, ErrOutboxUnavailable) {
+		t.Fatalf("second commit: %v", err)
+	}
+	if o.Len() != 1 {
+		t.Fatalf("a removal that may not be durable was freed: %d slots, %d unsure, %d syncs", o.Len(), o.unsureLen(), calls.Load())
 	}
 }

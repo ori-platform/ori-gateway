@@ -1718,7 +1718,10 @@ commit whose directory sync then failed is removed again and never published
 or answered `queued`, a published relay whose removal did not sync is not
 published again in the run, and either keeps its slot until a later directory
 sync succeeds; an unreadable file keeps its slot, and one gone when read frees
-it. A supervised
+it. Each change to the outbox's files (a commit, that later sync with its
+removals, a retirement) runs whole and one at a time, so none frees a slot or
+removes a file another has since named or removed; one asked for after the
+stop decision is refused at once. A supervised
 runner publishes the relays oldest first on `lan/reply` at QoS 1, not
 retained, each in an envelope newly signed from the shared signing clock with
 `request_id` its `proposal_id`, and removes one only once the broker
@@ -1805,5 +1808,6 @@ never replaces the final answer. Verified by `TestLanAppLoadRules`, `TestLanAppA
 `TestNoOutboxQueuesNothing`, `TestAFailedCommitIsUndoneOrCounted`,
 `TestAFailedRetirementFreesItsSlot`, `TestAnUnsureRelayIsNotRecommitted`,
 `TestAnUnsyncedRetirementStaysCountedUntilTheDiskSyncs`,
+`TestAnOlderReconcileNeverFreesANewerRemoval`,
 `TestLanReplyOutboxIsPublishedAtStart` and
 `TestLanReplyOutboxNeedsAuth`.
