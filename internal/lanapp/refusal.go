@@ -14,29 +14,34 @@ import (
 // peer's address; the surface logs nothing through it.
 var discardLogger = log.New(io.Discard, "", 0)
 
-// refusalStatus is each reason's HTTP status.
-//
-// lan-app-api/v1 names the reasons but not how a refusal reaches the
-// application; this rendering is the gateway's proposal to ori-specs, and it
-// lives here alone so the contract's answer changes one table. It is not a
-// contract claim until the contract states it.
+// refusalStatus is each reason's HTTP status on the proposal path: the
+// status table of lan-app-api/v1 *Status and refusal body on the proposal
+// path*, whole. No other reason is answered there.
 var refusalStatus = map[string]int{
-	ReasonMalformed:       http.StatusBadRequest,
-	ReasonUnauthenticated: http.StatusUnauthorized,
-	ReasonSessionExpired:  http.StatusUnauthorized,
-	ReasonBindingMismatch: http.StatusForbidden,
-	ReasonNonceReused:     http.StatusConflict,
+	ReasonMalformed:                    http.StatusBadRequest,
+	ReasonUnauthenticated:              http.StatusUnauthorized,
+	ReasonSessionExpired:               http.StatusUnauthorized,
+	ReasonBindingMismatch:              http.StatusForbidden,
+	ReasonProposalMismatch:             http.StatusForbidden,
+	ReasonNonceReused:                  http.StatusConflict,
+	ReasonRuntimeDisclosureUnavailable: http.StatusServiceUnavailable,
+	ReasonRelayUnavailable:             http.StatusServiceUnavailable,
 }
 
-// refuse writes a refusal: exactly v and refusal, nothing else.
+// refuse writes a refusal: exactly v and refusal, under exactly
+// Content-Type: application/json and Cache-Control: no-store, at the
+// reason's status. A reason outside the table is a fault of the gateway's
+// own, answered with a bare 503.
 func (s *Server) refuse(w http.ResponseWriter, reason string) {
-	s.reqRef.Add(1)
 	status, ok := refusalStatus[reason]
 	if !ok {
-		status = http.StatusBadRequest
+		s.refuseUnavailable(w)
+		return
 	}
+	s.reqRef.Add(1)
 	raw, _ := json.Marshal(map[string]any{"v": 1, "refusal": reason})
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	_, _ = w.Write(raw)
 }

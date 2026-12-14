@@ -18,6 +18,11 @@ const (
 	ReasonBindingMismatch = "binding_mismatch"
 	ReasonSessionExpired  = "session_expired"
 	ReasonNonceReused     = "nonce_reused"
+	// Reasons the later endpoints answer; listed here so the status table is
+	// the contract's whole table.
+	ReasonProposalMismatch             = "proposal_mismatch"
+	ReasonRuntimeDisclosureUnavailable = "runtime_disclosure_unavailable"
+	ReasonRelayUnavailable             = "relay_unavailable"
 )
 
 // challengeRecord is one issued proposal challenge, bound to the key it was

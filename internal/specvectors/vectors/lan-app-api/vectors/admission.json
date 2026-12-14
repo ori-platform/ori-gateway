@@ -350,6 +350,417 @@
       "name": "outbox_unavailable"
     }
   ],
+  "http_answer_cases": [
+    {
+      "body": {
+        "refusal": "malformed",
+        "v": 1
+      },
+      "endpoint": "POST /lan/v1/proposal-session",
+      "expect": "valid",
+      "headers": {
+        "Cache-Control": "no-store",
+        "Content-Type": "application/json"
+      },
+      "name": "refusal_malformed_400",
+      "status": 400
+    },
+    {
+      "body": {
+        "refusal": "unauthenticated",
+        "v": 1
+      },
+      "endpoint": "POST /lan/v1/proposal-session",
+      "expect": "valid",
+      "headers": {
+        "Cache-Control": "no-store",
+        "Content-Type": "application/json"
+      },
+      "name": "refusal_unauthenticated_401",
+      "status": 401
+    },
+    {
+      "body": {
+        "refusal": "session_expired",
+        "v": 1
+      },
+      "endpoint": "POST /lan/v1/proposals/{proposal_id}/replies",
+      "expect": "valid",
+      "headers": {
+        "Cache-Control": "no-store",
+        "Content-Type": "application/json"
+      },
+      "name": "refusal_session_expired_401",
+      "status": 401
+    },
+    {
+      "body": {
+        "refusal": "binding_mismatch",
+        "v": 1
+      },
+      "endpoint": "POST /lan/v1/proposal-session",
+      "expect": "valid",
+      "headers": {
+        "Cache-Control": "no-store",
+        "Content-Type": "application/json"
+      },
+      "name": "refusal_binding_mismatch_403",
+      "status": 403
+    },
+    {
+      "body": {
+        "refusal": "proposal_mismatch",
+        "v": 1
+      },
+      "endpoint": "POST /lan/v1/proposals/{proposal_id}/replies",
+      "expect": "valid",
+      "headers": {
+        "Cache-Control": "no-store",
+        "Content-Type": "application/json"
+      },
+      "name": "refusal_proposal_mismatch_403",
+      "status": 403
+    },
+    {
+      "body": {
+        "refusal": "nonce_reused",
+        "v": 1
+      },
+      "endpoint": "POST /lan/v1/proposals/{proposal_id}/replies",
+      "expect": "valid",
+      "headers": {
+        "Cache-Control": "no-store",
+        "Content-Type": "application/json"
+      },
+      "name": "refusal_nonce_reused_409",
+      "status": 409
+    },
+    {
+      "body": {
+        "refusal": "runtime_disclosure_unavailable",
+        "v": 1
+      },
+      "endpoint": "GET /lan/v1/proposals",
+      "expect": "valid",
+      "headers": {
+        "Cache-Control": "no-store",
+        "Content-Type": "application/json"
+      },
+      "name": "refusal_runtime_disclosure_unavailable_503",
+      "status": 503
+    },
+    {
+      "body": {
+        "refusal": "relay_unavailable",
+        "v": 1
+      },
+      "endpoint": "POST /lan/v1/proposals/{proposal_id}/replies",
+      "expect": "valid",
+      "headers": {
+        "Cache-Control": "no-store",
+        "Content-Type": "application/json"
+      },
+      "name": "refusal_relay_unavailable_503",
+      "status": 503
+    },
+    {
+      "body": {
+        "challenge": "MDEyMzQ1Njc4OTo7PD0+Pw==",
+        "device_id": "edge-01",
+        "expires_in_ms": 30000,
+        "site_id": "site-a",
+        "v": 1
+      },
+      "endpoint": "GET /lan/v1/proposal-challenge",
+      "expect": "valid",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "name": "success_challenge_200",
+      "status": 200
+    },
+    {
+      "body": {
+        "expires_in_ms": 1800000,
+        "session_id": "k9/nQ6hNMgfxgr1VWDAq66HxytkIiUjtfm23TeUnV/I="
+      },
+      "endpoint": "POST /lan/v1/proposal-session",
+      "expect": "valid",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "name": "success_session_200",
+      "status": 200
+    },
+    {
+      "body": {
+        "device_id": "edge-01",
+        "proposals": [
+          {
+            "authority_snapshot_digest": "sha256:0574c9b61f88caef251ffa6a8ee7a408ab40c34f343b5eb27b18c0c8b45715d1",
+            "created_at_ms": 1787000000000,
+            "expires_at_ms": 1787000030000,
+            "identity_epoch": "AAECAwQFBgcICQoLDA0ODw==",
+            "proposal_id": "AB12CD34",
+            "summary": "Open protected circuit"
+          }
+        ],
+        "site_id": "site-a",
+        "v": 1
+      },
+      "endpoint": "GET /lan/v1/proposals",
+      "expect": "valid",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "name": "success_proposals_200",
+      "status": 200
+    },
+    {
+      "body": {
+        "client_nonce": "EBESExQVFhcYGRobHB0eHw==",
+        "proposal_id": "AB12CD34",
+        "status": "queued"
+      },
+      "endpoint": "POST /lan/v1/proposals/{proposal_id}/replies",
+      "expect": "valid",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "name": "success_reply_queued_200",
+      "result": "queued",
+      "status": 200
+    },
+    {
+      "body": {
+        "client_nonce": "EBESExQVFhcYGRobHB0eHw==",
+        "proposal_id": "AB12CD34",
+        "status": "queued"
+      },
+      "endpoint": "POST /lan/v1/proposals/{proposal_id}/replies",
+      "expect": "valid",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "name": "stored_relay_200",
+      "result": "stored_relay",
+      "status": 200
+    },
+    {
+      "body": null,
+      "endpoint": "POST /lan/v1/proposals/{proposal_id}/replies",
+      "expect": "valid",
+      "headers": {},
+      "name": "bare_429",
+      "status": 429
+    },
+    {
+      "body": null,
+      "endpoint": "GET /lan/v1/proposals",
+      "expect": "valid",
+      "headers": {},
+      "name": "bare_404",
+      "status": 404
+    },
+    {
+      "body": null,
+      "endpoint": "GET /lan/v1/proposal-challenge",
+      "expect": "valid",
+      "headers": {},
+      "name": "bare_405",
+      "status": 405
+    },
+    {
+      "body": null,
+      "endpoint": "POST /lan/v1/proposals/{proposal_id}/replies",
+      "expect": "valid",
+      "headers": {},
+      "name": "bare_503",
+      "status": 503
+    },
+    {
+      "body": {
+        "refusal": "malformed",
+        "v": 1
+      },
+      "endpoint": "POST /lan/v1/proposal-session",
+      "expect": "invalid",
+      "headers": {
+        "Cache-Control": "no-store",
+        "Content-Type": "application/json"
+      },
+      "name": "listed_reason_at_503",
+      "status": 503
+    },
+    {
+      "body": {
+        "refusal": "session_expired",
+        "v": 1
+      },
+      "endpoint": "POST /lan/v1/proposals/{proposal_id}/replies",
+      "expect": "invalid",
+      "headers": {
+        "Cache-Control": "no-store",
+        "Content-Type": "application/json"
+      },
+      "name": "reason_at_wrong_status",
+      "status": 403
+    },
+    {
+      "body": {
+        "refusal": "credential_unavailable",
+        "v": 1
+      },
+      "endpoint": "POST /lan/v1/proposals/{proposal_id}/replies",
+      "expect": "invalid",
+      "headers": {
+        "Cache-Control": "no-store",
+        "Content-Type": "application/json"
+      },
+      "name": "unlisted_credential_unavailable",
+      "status": 503
+    },
+    {
+      "body": {
+        "refusal": "storage_unavailable",
+        "v": 1
+      },
+      "endpoint": "POST /lan/v1/proposals/{proposal_id}/replies",
+      "expect": "invalid",
+      "headers": {
+        "Cache-Control": "no-store",
+        "Content-Type": "application/json"
+      },
+      "name": "unlisted_storage_unavailable",
+      "status": 503
+    },
+    {
+      "body": {
+        "refusal": "rate_limited",
+        "v": 1
+      },
+      "endpoint": "POST /lan/v1/proposals/{proposal_id}/replies",
+      "expect": "invalid",
+      "headers": {
+        "Cache-Control": "no-store",
+        "Content-Type": "application/json"
+      },
+      "name": "unlisted_rate_limited",
+      "status": 503
+    },
+    {
+      "body": {
+        "detail": "body exceeds maximum",
+        "refusal": "malformed",
+        "v": 1
+      },
+      "endpoint": "POST /lan/v1/proposal-session",
+      "expect": "invalid",
+      "headers": {
+        "Cache-Control": "no-store",
+        "Content-Type": "application/json"
+      },
+      "name": "refusal_extra_detail",
+      "status": 400
+    },
+    {
+      "body": {
+        "refusal": "malformed",
+        "v": true
+      },
+      "endpoint": "POST /lan/v1/proposal-session",
+      "expect": "invalid",
+      "headers": {
+        "Cache-Control": "no-store",
+        "Content-Type": "application/json"
+      },
+      "name": "refusal_v_boolean",
+      "status": 400
+    },
+    {
+      "body": {
+        "refusal": "malformed",
+        "v": 1.0
+      },
+      "endpoint": "POST /lan/v1/proposal-session",
+      "expect": "invalid",
+      "headers": {
+        "Cache-Control": "no-store",
+        "Content-Type": "application/json"
+      },
+      "name": "refusal_v_float",
+      "status": 400
+    },
+    {
+      "body": {
+        "refusal": "malformed",
+        "v": "1"
+      },
+      "endpoint": "POST /lan/v1/proposal-session",
+      "expect": "invalid",
+      "headers": {
+        "Cache-Control": "no-store",
+        "Content-Type": "application/json"
+      },
+      "name": "refusal_v_string",
+      "status": 400
+    },
+    {
+      "body": {
+        "refusal": "nonce_reused",
+        "v": 1
+      },
+      "endpoint": "POST /lan/v1/proposals/{proposal_id}/replies",
+      "expect": "invalid",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "name": "refusal_without_no_store",
+      "status": 409
+    },
+    {
+      "body": {
+        "refusal": "nonce_reused",
+        "v": 1
+      },
+      "endpoint": "POST /lan/v1/proposals/{proposal_id}/replies",
+      "expect": "invalid",
+      "headers": {
+        "Cache-Control": "no-store",
+        "Content-Type": "text/plain"
+      },
+      "name": "refusal_wrong_content_type",
+      "status": 409
+    },
+    {
+      "body": {
+        "refusal": "malformed",
+        "v": 1
+      },
+      "endpoint": "POST /lan/v1/proposals/{proposal_id}/replies",
+      "expect": "invalid",
+      "headers": {
+        "Cache-Control": "no-store",
+        "Content-Type": "application/json"
+      },
+      "name": "body_on_429",
+      "status": 429
+    },
+    {
+      "body": {
+        "refusal": "malformed",
+        "v": 1
+      },
+      "endpoint": "POST /lan/v1/proposals/{proposal_id}/replies",
+      "expect": "invalid",
+      "headers": {
+        "Cache-Control": "no-store",
+        "Content-Type": "application/json"
+      },
+      "name": "oversize_body_413",
+      "status": 413
+    }
+  ],
   "note": "Representability vectors only; no gateway or runtime conformance claim.",
   "pairing_cases": [
     {
@@ -414,10 +825,46 @@
     },
     {
       "context": {
-        "revoked": true
+        "revocations": [
+          {
+            "customer_id": "customer-a",
+            "issued_before_ms": 1787000000001
+          }
+        ]
       },
       "expect": "revoked",
       "name": "revoked"
+    },
+    {
+      "context": {
+        "revocations_complete": false
+      },
+      "expect": "revoked",
+      "name": "revocation_set_incomplete"
+    },
+    {
+      "context": {
+        "revocations": [
+          {
+            "customer_id": "customer-a",
+            "issued_before_ms": 1787000000000
+          }
+        ]
+      },
+      "expect": "accept",
+      "name": "regranted_at_cutoff"
+    },
+    {
+      "context": {
+        "revocations": [
+          {
+            "customer_id": "customer-b",
+            "issued_before_ms": 1787000000001
+          }
+        ]
+      },
+      "expect": "accept",
+      "name": "other_customer_revoked"
     },
     {
       "context": {
@@ -551,7 +998,8 @@
     "gateway_spki_sha256": "sha256:40e6a46fb99314442422bc74820d255982917dd02fd8c1a1674d05b0b68f8ba7",
     "now_ms": 1787000001000,
     "redeemed": false,
-    "revoked": false,
+    "revocations": [],
+    "revocations_complete": true,
     "site_id": "site-a",
     "storage_ok": true,
     "trusted_time": true,
