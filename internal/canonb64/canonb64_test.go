@@ -51,24 +51,23 @@ func TestRawURL(t *testing.T) {
 var (
 	encodings     = map[string]bool{"StdEncoding": true, "URLEncoding": true, "RawStdEncoding": true, "RawURLEncoding": true}
 	encodeMethods = map[string]bool{"EncodeToString": true, "Encode": true, "AppendEncode": true, "EncodedLen": true}
-	// constructors make a decoder or an Encoding of their own.
-	constructors = map[string]bool{"NewDecoder": true, "NewEncoding": true}
 )
 
-// base64Uses returns each use of encoding/base64 in src that could decode.
-// The rule fails closed: under any import name, an Encoding value may appear
-// only as the receiver of an encode method that is called at once, so an
-// Encoding assigned, passed, made Strict, or held as a method value is
-// refused, whatever it is used for later; NewDecoder, NewEncoding and a dot
-// import are refused outright. Type names and constants are not values that
-// decode, and are left alone.
+// base64Uses returns each use of encoding/base64 in src that is not an
+// encode. The rule admits one shape and refuses every other: under every name
+// the package is imported by, a reference to it is admitted only when it is
+// one of the Encoding values and the receiver of an encode method called at
+// once, as in base64.StdEncoding.EncodeToString(b). So decoding, Strict, an
+// Encoding assigned or passed, a method value or expression, the Encoding
+// type (which a value, a generic helper or reflection could decode with),
+// every function and every constant are refused, as is a dot import.
 func base64Uses(filename string, src []byte) ([]string, error) {
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, filename, src, parser.SkipObjectResolution)
 	if err != nil {
 		return nil, err
 	}
-	var name string
+	names := map[string]bool{}
 	var out []string
 	for _, spec := range file.Imports {
 		path, _ := strconv.Unquote(spec.Path.Value)
@@ -77,14 +76,14 @@ func base64Uses(filename string, src []byte) ([]string, error) {
 		}
 		switch {
 		case spec.Name == nil:
-			name = "base64"
+			names["base64"] = true
 		case spec.Name.Name == ".":
 			out = append(out, fmt.Sprintf("%s: a dot import of encoding/base64", fset.Position(spec.Pos())))
 		case spec.Name.Name != "_":
-			name = spec.Name.Name
+			names[spec.Name.Name] = true
 		}
 	}
-	if name == "" {
+	if len(names) == 0 {
 		return out, nil
 	}
 	var stack []ast.Node
@@ -99,15 +98,11 @@ func base64Uses(filename string, src []byte) ([]string, error) {
 			return true
 		}
 		pkg, ok := sel.X.(*ast.Ident)
-		if !ok || pkg.Name != name {
+		if !ok || !names[pkg.Name] {
 			return true
 		}
-		at := fset.Position(sel.Pos())
-		switch {
-		case constructors[sel.Sel.Name]:
-			out = append(out, fmt.Sprintf("%s: %s.%s", at, name, sel.Sel.Name))
-		case encodings[sel.Sel.Name] && !encodeCall(stack):
-			out = append(out, fmt.Sprintf("%s: %s.%s used other than to encode", at, name, sel.Sel.Name))
+		if !encodings[sel.Sel.Name] || !encodeCall(stack) {
+			out = append(out, fmt.Sprintf("%s: %s.%s used other than to encode", fset.Position(sel.Pos()), pkg.Name, sel.Sel.Name))
 		}
 		return true
 	})
@@ -129,9 +124,9 @@ func encodeCall(stack []ast.Node) bool {
 	return ok && call.Fun == method
 }
 
-// TestTheGuardSeesEverySpelling holds base64Uses to the spellings an
-// independent review found a line scan missed, a direct decode, and the
-// encodes the gateway may keep.
+// TestTheGuardSeesEverySpelling holds base64Uses to every spelling two
+// independent review rounds found, a direct decode, and the encodes the
+// gateway may keep. A fixture need not compile: the guard reads syntax only.
 func TestTheGuardSeesEverySpelling(t *testing.T) {
 	file := func(importLine, body string) []byte {
 		return []byte("package p\n\nimport " + importLine + "\n\nfunc f(text string) ([]byte, error) {\n\t" + body + "\n}\n")
@@ -147,6 +142,16 @@ func TestTheGuardSeesEverySpelling(t *testing.T) {
 		"a streaming decoder":      file(`"encoding/base64"`, `return io.ReadAll(base64.NewDecoder(base64.StdEncoding, strings.NewReader(text)))`),
 		"an encoding of its own":   file(`"encoding/base64"`, `return base64.NewEncoding("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/").DecodeString(text)`),
 		"a dot import":             file(`. "encoding/base64"`, `return StdEncoding.DecodeString(text)`),
+		"an earlier of two aliases": file("(\n\ta \"encoding/base64\"\n\tb \"encoding/base64\"\n)",
+			"_ = b.StdEncoding.EncodeToString(nil)\n\treturn a.StdEncoding.Strict().DecodeString(text)"),
+		"a later of two aliases": file("(\n\ta \"encoding/base64\"\n\tb \"encoding/base64\"\n)",
+			"_ = a.StdEncoding.EncodeToString(nil)\n\treturn b.StdEncoding.DecodeString(text)"),
+		"an Encoding variable": file(`"encoding/base64"`, "var e base64.Encoding\n\treturn e.DecodeString(text)"),
+		"a method expression":  file(`"encoding/base64"`, `return (*base64.Encoding).DecodeString(new(base64.Encoding), text)`),
+		"a generic helper":     file(`"encoding/base64"`, `return decodeWith(new(base64.Encoding), text)`),
+		"reflection":           file(`"encoding/base64"`, `return nil, reflect.ValueOf(new(base64.Encoding)).MethodByName("DecodeString").Call(nil)[1].Interface().(error)`),
+		"a constant":           file(`"encoding/base64"`, "_ = base64.StdPadding\n\treturn nil, nil"),
+		"a streaming encoder":  file(`"encoding/base64"`, "_ = base64.NewEncoder\n\treturn nil, nil"),
 	}
 	for name, src := range refused {
 		uses, err := base64Uses(name+".go", src)
@@ -158,12 +163,13 @@ func TestTheGuardSeesEverySpelling(t *testing.T) {
 		}
 	}
 	permitted := map[string][]byte{
-		"EncodeToString":        file(`"encoding/base64"`, `return []byte(base64.StdEncoding.EncodeToString([]byte(text))), nil`),
-		"an aliased encode":     file(`b64 "encoding/base64"`, `return []byte(b64.RawURLEncoding.EncodeToString([]byte(text))), nil`),
-		"AppendEncode":          file(`"encoding/base64"`, `return base64.StdEncoding.AppendEncode(nil, []byte(text)), nil`),
-		"EncodedLen":            file(`"encoding/base64"`, `return make([]byte, base64.StdEncoding.EncodedLen(len(text))), nil`),
-		"a type and a constant": file(`"encoding/base64"`, "var _ *base64.Encoding\n\t_ = base64.StdPadding\n\treturn nil, nil"),
-		"a blank import":        file(`_ "encoding/base64"`, `return nil, nil`),
+		"EncodeToString":    file(`"encoding/base64"`, `return []byte(base64.StdEncoding.EncodeToString([]byte(text))), nil`),
+		"an aliased encode": file(`b64 "encoding/base64"`, `return []byte(b64.RawURLEncoding.EncodeToString([]byte(text))), nil`),
+		"AppendEncode":      file(`"encoding/base64"`, `return base64.StdEncoding.AppendEncode(nil, []byte(text)), nil`),
+		"EncodedLen":        file(`"encoding/base64"`, `return make([]byte, base64.StdEncoding.EncodedLen(len(text))), nil`),
+		"two names, each encoding": file("(\n\ta \"encoding/base64\"\n\tb \"encoding/base64\"\n)",
+			"_ = a.StdEncoding.EncodeToString(nil)\n\treturn []byte(b.RawURLEncoding.EncodeToString(nil)), nil"),
+		"a blank import": file(`_ "encoding/base64"`, `return nil, nil`),
 	}
 	for name, src := range permitted {
 		uses, err := base64Uses(name+".go", src)

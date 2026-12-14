@@ -1004,12 +1004,15 @@ which Go's strict decoder would skip, refuses the carriage or the response.
 Verified by `TestRuntimeIngressRefusesAnAmbiguousCarriageMember` and
 `TestHTTPChannelRefusesAnAmbiguousResponseMember`, and by
 `TestNoOtherBase64Decode` with `TestTheGuardSeesEverySpelling`. These parse
-every gateway source and fail closed: outside `internal/canonb64`, an
-`encoding/base64` Encoding, under any import name, appears only as the
-receiver of an encode method called at once, and `NewDecoder`, `NewEncoding`
-and a dot import are refused. Decoding into a `[]byte` by `encoding/json` is
-outside that guard; the only such field is the courier's own queue record,
-which is not contract input.
+every gateway source and admit one shape: outside `internal/canonb64`, under
+every name `encoding/base64` is imported by, a reference to it is admitted only
+when it is one of its Encoding values and the receiver of an encode method
+called at once. Every other reference is refused, including the `Encoding`
+type, every function and constant, and a dot import. The guard reads the
+gateway's own sources. Two things are outside it: what another package does
+inside its own code (`encoding/pem` decodes PEM bodies, a different format),
+and decoding into a `[]byte` by `encoding/json`, whose only such field is the
+courier's own queue record, which is not contract input.
 
 ## GW-20: Contract vectors are vendored, and an unmet case is pinned, never skipped
 
