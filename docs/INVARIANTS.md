@@ -32,8 +32,21 @@ promote or downgrade physical authority.
 
 Tier D safety fires locally in the [runtime](https://github.com/ori-platform/ori-runtime) rule engine before gateway, cloud, or
 network systems are consulted.
-No direct test currently enforces this; it is enforced by code review and by
-keeping Tier D evaluation and actuation APIs out of this repository.
+No gateway topic may reach a firmware node's inbound command or actuation
+topic (`ori/fw/<device_id>/cmd`, `provision`, `runtime`, `config`). Four tests
+in `internal/contracts/tier_d_topics_test.go` hold this:
+`TestGatewayTopicsNeverOverlapFirmwareInboundTopics` (no Payload Size family or
+topic constant can match one, for any device name),
+`TestEveryTopicBuilderEmitsAFamilyOfTheTable` with
+`TestEveryTopicBuilderIsListed` (every topic builder emits a family of the
+table, and a new builder cannot be left out), and
+`TestNoSourceNamesAFirmwareTopic` (no non-test source holds a string literal
+naming `ori/fw/`). The gateway also keeps Tier D evaluation and actuation APIs
+out of this repository.
+
+The tests foreclose a gateway publish on a firmware command or actuation
+topic. They do not show that Tier D is independent of gateway availability;
+the runtime owns that proof.
 
 ## GW-6: Heartbeat must be reliable
 
