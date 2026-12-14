@@ -44,6 +44,11 @@ func (f *fakeCloudHop) SubmitWeeklyReport(payload []byte) {
 	f.reports = append(f.reports, payload)
 }
 
+// TimeAssertion answers no time assertion, so pairing never qualifies time.
+func (f *fakeCloudHop) TimeAssertion(context.Context, string) ([]byte, error) {
+	return nil, cloudhop.ErrNoTimeAssertion
+}
+
 func cloudHopConfig() config.Config {
 	cfg := validConfig()
 	cfg.CloudHop = config.CloudHopConfig{

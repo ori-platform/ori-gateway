@@ -84,6 +84,9 @@ type weeklyReportRunner interface {
 type cloudHopSender interface {
 	Run(ctx context.Context) error
 	SubmitWeeklyReport(payload []byte)
+	// TimeAssertion is the hop's time_assertion exchange, which pairing's
+	// qualified clock challenges.
+	TimeAssertion(ctx context.Context, nonce string) ([]byte, error)
 }
 
 type appDependencies struct {
@@ -471,6 +474,13 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 	// enabled with gateway.auth on: without the runtime-gateway secret no
 	// reply can be relayed, and nothing of it is read or written.
 	var lanOutbox *lanrelay.Outbox
+	// The LAN pairing store holds lan-app-api/v1's durable wrong-code counts
+	// and redemptions; it is read at the first pairing, not at start, and
+	// its writes are joined before the state directory is released.
+	var lanPairing *lanpair.Store
+	if cfg.LanApp.Enabled {
+		lanPairing = lanpair.NewStore(owner.LanPairingStore())
+	}
 	if cfg.LanApp.Enabled && gatewaySecrets.Enabled {
 		dir, err := owner.LanReplyOutboxDirectory()
 		if err == nil {
@@ -504,6 +514,9 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 			idles = append(idles, retained.Stop())
 			if lanOutbox != nil {
 				idles = append(idles, lanOutbox.Stop())
+			}
+			if lanPairing != nil {
+				idles = append(idles, lanPairing.Stop())
 			}
 			idle := allClosed(idles...)
 			go func() {
@@ -665,6 +678,9 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 	// arrives, and none ever without the hop.
 	var lanIdentity lanapp.Identity
 	lanRevocations := &lanpair.Revocations{}
+	// lanTimeAssertion is the cloud hop's time_assertion exchange, bound once
+	// the hop is built; nil while it is not.
+	var lanTimeAssertion lanpair.Exchange
 	if cfg.LanApp.Enabled {
 		identity, err := lanapp.LoadIdentity(cfg.LanApp)
 		if err != nil {
@@ -701,8 +717,21 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 			Readings: func(ctx context.Context, req runtimeclient.SensorHistoryWindow, visit runtimeclient.PageVisitor) error {
 				return runtimeExportClient.SensorHistoryPages(ctx, req, visit)
 			},
-			Proposals: proposals,
-			Replies:   replies,
+			Proposals:       proposals,
+			Replies:         replies,
+			GatewayID:       cfg.LanApp.GatewayID,
+			PairingGrantKey: cfg.LanApp.PairingGrantKey,
+			// The hop is built below; with it disabled the clock never
+			// qualifies, and no pairing is admitted.
+			Clock: lanpair.NewClock(cfg.LanApp.TimeAssertionKey, cfg.LanApp.SiteID, cfg.LanApp.GatewayID,
+				func(ctx context.Context, nonce string) ([]byte, error) {
+					if lanTimeAssertion == nil {
+						return nil, lanpair.ErrNoTrustedTime
+					}
+					return lanTimeAssertion(ctx, nonce)
+				}),
+			Pairing: lanPairing,
+			Revoked: lanRevocations.Revoked,
 		})
 		if err != nil {
 			return fmt.Errorf("lan application surface: %w", err)
@@ -821,7 +850,14 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 				GatewayID:         cfg.LanApp.GatewayID,
 				GatewaySPKISHA256: lanIdentity.SPKISHA256,
 				DeviceID:          cfg.LanApp.DeviceID,
-				OnRevocations:     lanRevocations.Apply,
+				// Each stored answer replaces the set, then destroys every
+				// product session it revokes.
+				OnRevocations: func(revocations []cloudhop.Revocation, complete bool) {
+					lanRevocations.Apply(revocations, complete)
+					if lanApp != nil {
+						lanApp.DestroyRevokedSessions()
+					}
+				},
 			}
 		}
 		if cfg.CloudHop.NodeState {
@@ -832,6 +868,9 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 		hop, err = deps.newCloudHop(opts)
 		if err != nil {
 			return fmt.Errorf("cloud hop: %w", err)
+		}
+		if cfg.LanApp.Enabled {
+			lanTimeAssertion = hop.TimeAssertion
 		}
 	}
 

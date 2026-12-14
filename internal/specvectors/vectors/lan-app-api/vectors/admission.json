@@ -192,8 +192,8 @@
     },
     "time_assertion": {
       "gateway_id": "gateway-a",
-      "nonce": "00112233445566778899aabbccddeeff",
-      "signature": "ixzsSmnbw2C5d1r9miMy0bmbjlSkfx81qeN15EEenyRhB1kBVD9M8xKF1s/RPTCXnzGPpJbT5GsV+YTMC0wNCQ==",
+      "nonce": "ABEiM0RVZneImaq7zN3u/w==",
+      "signature": "XNb+7wzSLT3tmd2HWwSUAx7UQw55+g+hXECkU90cbTQKGKlmpHO/2AdT5pQZ7O4CQxNlsLegla80bSCRbnHyBg==",
       "signing_key_id": "test-time-key",
       "site_id": "site-a",
       "utc_ms": 1787000001000,
@@ -1609,6 +1609,210 @@
       },
       "name": "unlisted_role_not_permitted_read",
       "status": 403
+    },
+    {
+      "body": {
+        "refusal": "signature_invalid",
+        "v": 1
+      },
+      "endpoint": "POST /lan/v1/pair",
+      "expect": "valid",
+      "headers": {
+        "Cache-Control": "no-store",
+        "Content-Type": "application/json"
+      },
+      "name": "pair_signature_invalid_403",
+      "status": 403
+    },
+    {
+      "body": {
+        "refusal": "wrong_application_key",
+        "v": 1
+      },
+      "endpoint": "POST /lan/v1/pair",
+      "expect": "valid",
+      "headers": {
+        "Cache-Control": "no-store",
+        "Content-Type": "application/json"
+      },
+      "name": "pair_wrong_application_key_403",
+      "status": 403
+    },
+    {
+      "body": {
+        "refusal": "not_yet_valid",
+        "v": 1
+      },
+      "endpoint": "POST /lan/v1/pair",
+      "expect": "valid",
+      "headers": {
+        "Cache-Control": "no-store",
+        "Content-Type": "application/json"
+      },
+      "name": "pair_not_yet_valid_403",
+      "status": 403
+    },
+    {
+      "body": {
+        "refusal": "expired",
+        "v": 1
+      },
+      "endpoint": "POST /lan/v1/pair",
+      "expect": "valid",
+      "headers": {
+        "Cache-Control": "no-store",
+        "Content-Type": "application/json"
+      },
+      "name": "pair_expired_403",
+      "status": 403
+    },
+    {
+      "body": {
+        "refusal": "code_attempts_exhausted",
+        "v": 1
+      },
+      "endpoint": "POST /lan/v1/pair",
+      "expect": "valid",
+      "headers": {
+        "Cache-Control": "no-store",
+        "Content-Type": "application/json"
+      },
+      "name": "pair_code_attempts_exhausted_403",
+      "status": 403
+    },
+    {
+      "body": {
+        "refusal": "code_mismatch",
+        "v": 1
+      },
+      "endpoint": "POST /lan/v1/pair",
+      "expect": "valid",
+      "headers": {
+        "Cache-Control": "no-store",
+        "Content-Type": "application/json"
+      },
+      "name": "pair_code_mismatch_403",
+      "status": 403
+    },
+    {
+      "body": {
+        "refusal": "already_redeemed",
+        "v": 1
+      },
+      "endpoint": "POST /lan/v1/pair",
+      "expect": "valid",
+      "headers": {
+        "Cache-Control": "no-store",
+        "Content-Type": "application/json"
+      },
+      "name": "pair_already_redeemed_403",
+      "status": 403
+    },
+    {
+      "body": {
+        "refusal": "revoked",
+        "v": 1
+      },
+      "endpoint": "POST /lan/v1/pair",
+      "expect": "valid",
+      "headers": {
+        "Cache-Control": "no-store",
+        "Content-Type": "application/json"
+      },
+      "name": "pair_revoked_403",
+      "status": 403
+    },
+    {
+      "body": {
+        "refusal": "binding_mismatch",
+        "v": 1
+      },
+      "endpoint": "POST /lan/v1/pair",
+      "expect": "valid",
+      "headers": {
+        "Cache-Control": "no-store",
+        "Content-Type": "application/json"
+      },
+      "name": "pair_binding_mismatch_403",
+      "status": 403
+    },
+    {
+      "body": {
+        "refusal": "no_trusted_time",
+        "v": 1
+      },
+      "endpoint": "POST /lan/v1/pair",
+      "expect": "valid",
+      "headers": {
+        "Cache-Control": "no-store",
+        "Content-Type": "application/json"
+      },
+      "name": "pair_no_trusted_time_503",
+      "status": 503
+    },
+    {
+      "body": {
+        "refusal": "malformed",
+        "v": 1
+      },
+      "endpoint": "POST /lan/v1/pair",
+      "expect": "valid",
+      "headers": {
+        "Cache-Control": "no-store",
+        "Content-Type": "application/json"
+      },
+      "name": "pair_malformed_400",
+      "status": 400
+    },
+    {
+      "body": null,
+      "endpoint": "POST /lan/v1/pair",
+      "expect": "valid",
+      "headers": {},
+      "name": "pair_bare_503",
+      "status": 503
+    },
+    {
+      "body": {
+        "refusal": "no_trusted_time",
+        "v": 1
+      },
+      "endpoint": "POST /lan/v1/pair",
+      "expect": "invalid",
+      "headers": {
+        "Cache-Control": "no-store",
+        "Content-Type": "application/json"
+      },
+      "name": "pair_no_trusted_time_at_403",
+      "status": 403
+    },
+    {
+      "body": {
+        "refusal": "expired",
+        "v": 1
+      },
+      "endpoint": "POST /lan/v1/pair",
+      "expect": "invalid",
+      "headers": {
+        "Cache-Control": "no-store",
+        "Content-Type": "application/json"
+      },
+      "name": "pair_expired_at_401",
+      "status": 401
+    },
+    {
+      "body": {
+        "refusal": "storage_unavailable",
+        "v": 1
+      },
+      "endpoint": "POST /lan/v1/pair",
+      "expect": "invalid",
+      "headers": {
+        "Cache-Control": "no-store",
+        "Content-Type": "application/json"
+      },
+      "name": "pair_storage_unavailable",
+      "status": 503
     }
   ],
   "note": "Representability vectors only; no gateway or runtime conformance claim.",
@@ -1817,8 +2021,8 @@
       "name": "tampered_time_assertion",
       "time_assertion": {
         "gateway_id": "gateway-a",
-        "nonce": "00112233445566778899aabbccddeeff",
-        "signature": "ihzsSmnbw2C5d1r9miMy0bmbjlSkfx81qeN15EEenyRhB1kBVD9M8xKF1s/RPTCXnzGPpJbT5GsV+YTMC0wNCQ==",
+        "nonce": "ABEiM0RVZneImaq7zN3u/w==",
+        "signature": "Xdb+7wzSLT3tmd2HWwSUAx7UQw55+g+hXECkU90cbTQKGKlmpHO/2AdT5pQZ7O4CQxNlsLegla80bSCRbnHyBg==",
         "signing_key_id": "test-time-key",
         "site_id": "site-a",
         "utc_ms": 1787000001000,
@@ -1830,8 +2034,8 @@
       "name": "malformed_time_assertion",
       "time_assertion": {
         "gateway_id": "gateway-a",
-        "nonce": "00112233445566778899aabbccddeeff",
-        "signature": "ixzsSmnbw2C5d1r9miMy0bmbjlSkfx81qeN15EEenyRhB1kBVD9M8xKF1s/RPTCXnzGPpJbT5GsV+YTMC0wNCQ==",
+        "nonce": "ABEiM0RVZneImaq7zN3u/w==",
+        "signature": "XNb+7wzSLT3tmd2HWwSUAx7UQw55+g+hXECkU90cbTQKGKlmpHO/2AdT5pQZ7O4CQxNlsLegla80bSCRbnHyBg==",
         "signing_key_id": "test-time-key",
         "site_id": "site-a",
         "unexpected": true,

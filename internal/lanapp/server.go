@@ -25,6 +25,8 @@ import (
 	canonicaljson "github.com/ori-platform/ori-canonicaljson"
 
 	"github.com/ori-platform/ori-gateway/internal/canonb64"
+	"github.com/ori-platform/ori-gateway/internal/config"
+	"github.com/ori-platform/ori-gateway/internal/lanpair"
 	"github.com/ori-platform/ori-gateway/internal/runtimeclient"
 	"github.com/ori-platform/ori-gateway/internal/site"
 	"github.com/ori-platform/ori-gateway/internal/transportsec"
@@ -83,6 +85,20 @@ type Options struct {
 	// Replies queues a reply's relay durably; nil, as with gateway.auth off,
 	// queues none, and every new reply is refused relay_unavailable.
 	Replies ReplyRelay
+	// GatewayID is lan_app.gateway_id, the identity a grant must name.
+	GatewayID string
+	// PairingGrantKey is lan_app.pairing_grant_key; nil verifies no grant,
+	// so every well-formed pairing is refused signature_invalid.
+	PairingGrantKey *config.LanAppAnchor
+	// Clock is the gateway's qualified time; nil never qualifies, so every
+	// pairing that reaches the clock is refused no_trusted_time.
+	Clock TrustedClock
+	// Pairing is the durable wrong-code and redemption store; nil is an
+	// unavailable store, and pairing then answers a bare 503.
+	Pairing *lanpair.Store
+	// Revoked reads the site's revocation set (lanpair.Revocations.Revoked);
+	// nil revokes every grant.
+	Revoked func(customerID string, issuedAtMS int64) bool
 }
 
 // Counts are the surface's refusal counters, for the gateway's own health.
@@ -99,6 +115,7 @@ type Server struct {
 	challenges *challenges
 	sessions   *sessions
 	challengeL *sourceLimiter
+	pairL      *sourceLimiter
 	readings   chan struct{}
 	devices    map[string]bool
 	// replyMu makes a reply's lookup, commit and record one step; proposalL
@@ -130,6 +147,7 @@ func New(opts Options) (*Server, error) {
 		s.random = rand.Reader
 	}
 	s.challengeL = newSourceLimiter(SourceChallengeBurst*MaxSources, SourceChallengesPerSecond*MaxSources, SourceChallengeBurst, SourceChallengesPerSecond, s.now)
+	s.pairL = newSourceLimiter(PairBurst, PairsPerSecond, SourcePairBurst, SourcePairsPerSecond, s.now)
 	s.handler = s.admit(http.HandlerFunc(s.dispatch))
 	return s, nil
 }
@@ -240,6 +258,8 @@ func (s *Server) randomBytes(n int) ([]byte, error) {
 func (s *Server) dispatch(w http.ResponseWriter, r *http.Request) {
 	path, _, _ := strings.Cut(r.RequestURI, "?")
 	switch path {
+	case PathPair:
+		s.pair(w, r)
 	case PathProposalChallenge:
 		s.proposalChallenge(w, r)
 	case PathProposalSession:
