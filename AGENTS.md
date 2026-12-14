@@ -38,7 +38,8 @@ physical authority.
 
 5. `GW-5` Gateway is not in the Tier D path. Tier D safety fires locally in the
 runtime rule engine before gateway, cloud, or network systems are consulted;
-keep Tier D evaluation and actuation APIs out of this repository.
+keep Tier D evaluation and actuation APIs out of this repository; a test in `internal/contracts` guards that no gateway topic
+reaches a firmware command topic.
 
 6. `GW-6` Heartbeat must be reliable. If heartbeat publication cannot
 continue, the gateway reports failure or exits rather than silently appearing

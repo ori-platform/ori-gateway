@@ -8,6 +8,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -19,12 +20,15 @@ import (
 // topic. These tests foreclose that by topic shape. They do not show that
 // Tier D is independent of gateway availability; the runtime owns that proof.
 const tierDLimit = "this forecloses a gateway publish on a firmware command or actuation topic; " +
-	"it does not show that Tier D is independent of gateway availability (the runtime owns that proof)"
+	"it does not show that Tier D is independent of gateway availability (the runtime owns that proof); " +
+	"the source guards read string literals and do not trace values, so a topic assembled from pieces " +
+	"none of which starts with \"ori\" is not seen"
 
 // firmwareInboundPatterns are the topics a firmware node receives on, from
 // firmware-commands/v1 (MQTT Transport Binding: cmd, provision),
 // firmware-commands/v2 (runtime liveness: runtime) and device-configuration/v1
-// (config). {device_id} is a wildcard: a gateway topic is checked against
+// (config). The list must follow those specs: TestFirmwareInboundPatternsArePinned
+// holds it at exactly these four. {device_id} is a wildcard: a gateway topic is checked against
 // every firmware device, whatever its name.
 var firmwareInboundPatterns = []string{
 	"ori/fw/{device_id}/cmd",
@@ -57,35 +61,73 @@ func topicsOverlap(a, b string) bool {
 	}
 }
 
-// exportedTopicConsts lists the exported string constants of contracts.go
-// named *Topic or *TopicFilter, with their values.
-func exportedTopicConsts(t *testing.T) map[string]string {
+// contractsFiles parses every non-test Go file of this package.
+func contractsFiles(t *testing.T) (*token.FileSet, map[string]*ast.File) {
 	t.Helper()
-	file, err := parser.ParseFile(token.NewFileSet(), "contracts.go", nil, 0)
+	fset := token.NewFileSet()
+	entries, err := os.ReadDir(".")
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := map[string]string{}
-	for _, decl := range file.Decls {
-		gd, ok := decl.(*ast.GenDecl)
-		if !ok || gd.Tok != token.CONST {
+	out := map[string]*ast.File{}
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
 			continue
 		}
-		for _, spec := range gd.Specs {
-			vs := spec.(*ast.ValueSpec)
-			for i, name := range vs.Names {
-				if !name.IsExported() || !(strings.HasSuffix(name.Name, "Topic") || strings.HasSuffix(name.Name, "TopicFilter")) {
-					continue
+		f, err := parser.ParseFile(fset, name, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out[name] = f
+	}
+	if len(out) == 0 {
+		t.Fatal("no non-test contracts source found")
+	}
+	return fset, out
+}
+
+func isTopicLiteral(n ast.Node) (string, bool) {
+	lit, ok := n.(*ast.BasicLit)
+	if !ok || lit.Kind != token.STRING {
+		return "", false
+	}
+	v, err := strconv.Unquote(lit.Value)
+	if err != nil {
+		return "", false
+	}
+	return v, strings.HasPrefix(v, "ori/")
+}
+
+// topicConsts lists every string constant of every non-test contracts file
+// whose value starts with "ori/", with its value.
+func topicConsts(t *testing.T) map[string]string {
+	t.Helper()
+	_, files := contractsFiles(t)
+	out := map[string]string{}
+	for _, file := range files {
+		for _, decl := range file.Decls {
+			gd, ok := decl.(*ast.GenDecl)
+			if !ok || gd.Tok != token.CONST {
+				continue
+			}
+			for _, spec := range gd.Specs {
+				vs := spec.(*ast.ValueSpec)
+				for i, name := range vs.Names {
+					if i >= len(vs.Values) {
+						continue
+					}
+					if v, ok := isTopicLiteral(vs.Values[i]); ok {
+						out[name.Name] = v
+						continue
+					}
+					ast.Inspect(vs.Values[i], func(n ast.Node) bool {
+						if _, ok := isTopicLiteral(n); ok {
+							t.Fatalf("%s holds a topic literal inside an expression, not as a plain constant; %s", name.Name, tierDLimit)
+						}
+						return true
+					})
 				}
-				lit, ok := vs.Values[i].(*ast.BasicLit)
-				if !ok || lit.Kind != token.STRING {
-					t.Fatalf("%s is not a string literal constant; %s", name.Name, tierDLimit)
-				}
-				v, err := strconv.Unquote(lit.Value)
-				if err != nil {
-					t.Fatal(err)
-				}
-				out[name.Name] = v
 			}
 		}
 	}
@@ -97,9 +139,9 @@ func TestGatewayTopicsNeverOverlapFirmwareInboundTopics(t *testing.T) {
 	for family := range PayloadMaxima {
 		gateway = append(gateway, family)
 	}
-	consts := exportedTopicConsts(t)
+	consts := topicConsts(t)
 	if len(consts) == 0 {
-		t.Fatalf("no exported topic constant found; %s", tierDLimit)
+		t.Fatalf("no topic constant found; %s", tierDLimit)
 	}
 	for _, v := range consts {
 		gateway = append(gateway, v)
@@ -125,9 +167,23 @@ func TestTopicOverlapSeesTheClass(t *testing.T) {
 		{"ori/{device_id}/runtime/heartbeat", "ori/fw/{device_id}/runtime", false},
 		{"ori/{device_id}/x/y/cmd", "ori/fw/{device_id}/cmd", false},
 		{"ori/gateway/health", "ori/fw/{device_id}/cmd", false},
+		{"ori/fw/{device_id}", "ori/fw/{device_id}/cmd", false},
+		{"ori/fw/{device_id}/cmd/x", "ori/fw/{device_id}/cmd", false},
 	} {
 		if got := topicsOverlap(c.a, c.b); got != c.want {
 			t.Errorf("topicsOverlap(%q, %q) = %v, want %v", c.a, c.b, got, c.want)
+		}
+	}
+}
+
+func TestFirmwareInboundPatternsArePinned(t *testing.T) {
+	want := []string{"cmd", "provision", "runtime", "config"}
+	if len(firmwareInboundPatterns) != len(want) {
+		t.Fatalf("firmwareInboundPatterns holds %d topics, want %d", len(firmwareInboundPatterns), len(want))
+	}
+	for i, suffix := range want {
+		if got := firmwareInboundPatterns[i]; got != "ori/fw/{device_id}/"+suffix {
+			t.Errorf("firmwareInboundPatterns[%d] = %q, want the %s topic", i, got, suffix)
 		}
 	}
 }
@@ -182,50 +238,57 @@ func TestEveryTopicBuilderEmitsAFamilyOfTheTable(t *testing.T) {
 	}
 }
 
-// TestEveryTopicBuilderIsListed fails when contracts.go has an exported func
-// that builds a topic from a device id and the call list above omits it, so a
-// new builder cannot skip the checks. A builder is an exported func named
-// *Topic or *TopicFilter, returning (string, error), whose first parameter is
-// deviceID. Funcs that parse a topic (DeviceIDFrom...) take a topic and build
-// nothing.
+// TestEveryTopicBuilderIsListed fails when a non-test contracts file has a
+// func that builds a topic and the call list above omits it, so a new builder
+// cannot skip the checks. A builder is any func holding a string literal that
+// starts with "ori/", or an exported func named *Topic or *TopicFilter,
+// returning (string, error), whose first parameter is deviceID. Funcs that
+// parse a topic (DeviceIDFrom...) hold no such literal and build nothing.
 func TestEveryTopicBuilderIsListed(t *testing.T) {
-	file, err := parser.ParseFile(token.NewFileSet(), "contracts.go", nil, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	fset, files := contractsFiles(t)
 	found := map[string]bool{}
-	for _, decl := range file.Decls {
-		fd, ok := decl.(*ast.FuncDecl)
-		if !ok || fd.Recv != nil || !fd.Name.IsExported() {
-			continue
-		}
-		if !strings.HasSuffix(fd.Name.Name, "Topic") && !strings.HasSuffix(fd.Name.Name, "TopicFilter") {
-			continue
-		}
-		res := fd.Type.Results
-		if res == nil || len(res.List) != 2 {
-			continue
-		}
-		params := fd.Type.Params.List
-		if len(params) == 0 || len(params[0].Names) == 0 || params[0].Names[0].Name != "deviceID" {
-			continue
-		}
-		found[fd.Name.Name] = true
-		if topicBuilders[fd.Name.Name] == nil {
-			t.Errorf("%s builds a topic and is missing from topicBuilders; %s", fd.Name.Name, tierDLimit)
+	for _, file := range files {
+		for _, decl := range file.Decls {
+			fd, ok := decl.(*ast.FuncDecl)
+			if !ok {
+				continue
+			}
+			builds := false
+			ast.Inspect(fd, func(n ast.Node) bool {
+				if _, ok := isTopicLiteral(n); ok {
+					builds = true
+				}
+				return true
+			})
+			if fd.Recv == nil && fd.Name.IsExported() &&
+				(strings.HasSuffix(fd.Name.Name, "Topic") || strings.HasSuffix(fd.Name.Name, "TopicFilter")) {
+				res := fd.Type.Results
+				params := fd.Type.Params.List
+				if res != nil && len(res.List) == 2 && len(params) > 0 && len(params[0].Names) > 0 && params[0].Names[0].Name == "deviceID" {
+					builds = true
+				}
+			}
+			if !builds {
+				continue
+			}
+			found[fd.Name.Name] = true
+			if topicBuilders[fd.Name.Name] == nil {
+				t.Errorf("%s: %s builds a topic and is missing from topicBuilders; %s",
+					fset.Position(fd.Pos()), fd.Name.Name, tierDLimit)
+			}
 		}
 	}
 	for name := range topicBuilders {
 		if !found[name] {
-			t.Errorf("topicBuilders lists %s, which contracts.go no longer declares as a builder", name)
+			t.Errorf("topicBuilders lists %s, which contracts no longer declares as a builder", name)
 		}
 	}
 }
 
-// TestNoSourceNamesAFirmwareTopic fails on any string literal in a non-test Go
-// source of the module that holds "ori/fw/" or ends in "ori/fw", so a topic
-// written by hand outside the builders cannot publish to a firmware node.
-func TestNoSourceNamesAFirmwareTopic(t *testing.T) {
+// walkSources calls visit for every non-test Go source of the module, with
+// its module-relative slash path, and fails if the walk lost the module.
+func walkSources(t *testing.T, visit func(rel string, fset *token.FileSet, file *ast.File)) {
+	t.Helper()
 	root, err := filepath.Abs("../..")
 	if err != nil {
 		t.Fatal(err)
@@ -254,6 +317,24 @@ func TestNoSourceNamesAFirmwareTopic(t *testing.T) {
 			return err
 		}
 		scanned++
+		rel, _ := filepath.Rel(root, path)
+		visit(filepath.ToSlash(rel), fset, file)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if scanned < 50 {
+		t.Fatalf("scanned only %d sources; the walk lost the module", scanned)
+	}
+}
+
+// TestNoSourceNamesAFirmwareTopic fails on any string literal in a non-test Go
+// source of the module that holds "ori/fw/" or ends in "ori/fw". It catches a
+// literal naming the firmware topic space, not every hand-written topic;
+// TestOnlyContractsWritesATopic closes the wider class.
+func TestNoSourceNamesAFirmwareTopic(t *testing.T) {
+	walkSources(t, func(rel string, fset *token.FileSet, file *ast.File) {
 		ast.Inspect(file, func(n ast.Node) bool {
 			lit, ok := n.(*ast.BasicLit)
 			if !ok || lit.Kind != token.STRING {
@@ -264,17 +345,126 @@ func TestNoSourceNamesAFirmwareTopic(t *testing.T) {
 				return true
 			}
 			if strings.Contains(v, "ori/fw/") || strings.HasSuffix(v, "ori/fw") {
-				rel, _ := filepath.Rel(root, path)
 				t.Errorf("%s:%d: string literal %q names a firmware topic; %s", rel, fset.Position(lit.Pos()).Line, v, tierDLimit)
 			}
 			return true
 		})
-		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
+}
+
+// isParseContext reports whether a literal under parent only compares or
+// strips a topic, so it produces none: an == or != operand, or an argument of
+// strings.CutPrefix, HasPrefix or TrimPrefix.
+func isParseContext(parent ast.Node, lit ast.Node) bool {
+	switch p := parent.(type) {
+	case *ast.BinaryExpr:
+		return p.Op == token.EQL || p.Op == token.NEQ
+	case *ast.CallExpr:
+		sel, ok := p.Fun.(*ast.SelectorExpr)
+		if !ok {
+			return false
+		}
+		pkg, ok := sel.X.(*ast.Ident)
+		if !ok || pkg.Name != "strings" {
+			return false
+		}
+		switch sel.Sel.Name {
+		case "CutPrefix", "HasPrefix", "TrimPrefix":
+			for _, a := range p.Args {
+				if a == lit {
+					return true
+				}
+			}
+		}
 	}
-	if scanned < 50 {
-		t.Fatalf("scanned only %d sources; the walk lost the module", scanned)
+	return false
+}
+
+// TestParseContextIsNarrow holds isParseContext to the contexts it names.
+func TestParseContextIsNarrow(t *testing.T) {
+	for _, c := range []struct {
+		expr string
+		want bool
+	}{
+		{`topic == "ori/x"`, true},
+		{`topic != "ori"`, true},
+		{`strings.HasPrefix(topic, "ori/x")`, true},
+		{`strings.CutPrefix(topic, "ori/")`, true},
+		{`strings.TrimPrefix(topic, "ori/")`, true},
+		{`fmt.Sprintf("ori/%s", d)`, false},
+		{`"ori/" + d`, false},
+		{`strings.Join(p, "ori/")`, false},
+		{`other.HasPrefix(topic, "ori/")`, false},
+		{`topic < "ori/x"`, false},
+	} {
+		e, err := parser.ParseExpr(c.expr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var lit ast.Node
+		var parent ast.Node
+		var stack []ast.Node
+		ast.Inspect(e, func(n ast.Node) bool {
+			if n == nil {
+				stack = stack[:len(stack)-1]
+				return true
+			}
+			stack = append(stack, n)
+			if b, ok := n.(*ast.BasicLit); ok && b.Kind == token.STRING && strings.HasPrefix(b.Value, `"ori`) {
+				lit, parent = n, stack[len(stack)-2]
+			}
+			return true
+		})
+		if got := isParseContext(parent, lit); got != c.want {
+			t.Errorf("isParseContext for %s = %v, want %v", c.expr, got, c.want)
+		}
 	}
+}
+
+// TestOnlyContractsWritesATopic fails on any string literal in a non-test Go
+// source whose value starts with "ori/" or equals "ori", unless it only
+// parses a topic (isParseContext) or sits in internal/contracts as a constant
+// value or inside a func listed in topicBuilders. Every topic the gateway
+// writes therefore comes from a contracts constant or a listed builder, which
+// the overlap and builder tests cover.
+func TestOnlyContractsWritesATopic(t *testing.T) {
+	walkSources(t, func(rel string, fset *token.FileSet, file *ast.File) {
+		inContracts := filepath.ToSlash(filepath.Dir(rel)) == "internal/contracts"
+		var stack []ast.Node
+		ast.Inspect(file, func(n ast.Node) bool {
+			if n == nil {
+				stack = stack[:len(stack)-1]
+				return true
+			}
+			stack = append(stack, n)
+			lit, ok := n.(*ast.BasicLit)
+			if !ok || lit.Kind != token.STRING {
+				return true
+			}
+			v, err := strconv.Unquote(lit.Value)
+			if err != nil || !(strings.HasPrefix(v, "ori/") || v == "ori") {
+				return true
+			}
+			if len(stack) >= 2 && isParseContext(stack[len(stack)-2], lit) {
+				return true
+			}
+			if inContracts {
+				for _, anc := range stack {
+					switch d := anc.(type) {
+					case *ast.GenDecl:
+						if d.Tok == token.CONST {
+							return true
+						}
+					case *ast.FuncDecl:
+						if d.Recv == nil && topicBuilders[d.Name.Name] != nil {
+							return true
+						}
+					}
+				}
+			}
+			t.Errorf("%s:%d: string literal %q writes a topic outside a contracts constant or listed builder; %s",
+				rel, fset.Position(lit.Pos()).Line, v, tierDLimit)
+			return true
+		})
+	})
 }

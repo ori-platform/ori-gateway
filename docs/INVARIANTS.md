@@ -33,20 +33,27 @@ promote or downgrade physical authority.
 Tier D safety fires locally in the [runtime](https://github.com/ori-platform/ori-runtime) rule engine before gateway, cloud, or
 network systems are consulted.
 No gateway topic may reach a firmware node's inbound command or actuation
-topic (`ori/fw/<device_id>/cmd`, `provision`, `runtime`, `config`). Four tests
+topic (`ori/fw/<device_id>/cmd`, `provision`, `runtime`, `config`). These tests
 in `internal/contracts/tier_d_topics_test.go` hold this:
 `TestGatewayTopicsNeverOverlapFirmwareInboundTopics` (no Payload Size family or
-topic constant can match one, for any device name),
+`ori/` constant of any contracts file can match one, for any device name),
 `TestEveryTopicBuilderEmitsAFamilyOfTheTable` with
 `TestEveryTopicBuilderIsListed` (every topic builder emits a family of the
-table, and a new builder cannot be left out), and
-`TestNoSourceNamesAFirmwareTopic` (no non-test source holds a string literal
-naming `ori/fw/`). The gateway also keeps Tier D evaluation and actuation APIs
-out of this repository.
+table, and a new builder cannot be left out),
+`TestFirmwareInboundPatternsArePinned` (the firmware list is the four topics
+the cited specs name), `TestNoSourceNamesAFirmwareTopic` (no non-test source
+holds a string literal naming `ori/fw/`) and `TestOnlyContractsWritesATopic`
+(in a non-test source, a literal starting with `ori/` or equal to `ori` appears
+only to parse or compare a topic, or in `internal/contracts` as a constant or
+inside a listed builder, so every topic the gateway writes comes from there).
+The gateway also keeps Tier D evaluation and actuation APIs out of this
+repository.
 
 The tests foreclose a gateway publish on a firmware command or actuation
-topic. They do not show that Tier D is independent of gateway availability;
-the runtime owns that proof.
+topic. The source guards read string literals and do not trace values, so a
+topic assembled from pieces none of which starts with `ori` (for example
+`"or" + "i/"`) is not seen. They do not show that Tier D is independent of
+gateway availability; the runtime owns that proof.
 
 ## GW-6: Heartbeat must be reliable
 
