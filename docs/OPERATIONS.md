@@ -1439,6 +1439,21 @@ before any source changes is restored from it.
   failed health check, reads `unknown` (or `critical`, if it reports critical)
   until then; restart the gateway once the rollback is intended.
 
+## SMS webhook bridge forward target and source addresses
+
+`webhook_bridge.target_url` is refused at load when it uses plain `http` to a
+host that is not loopback (`localhost`, `127.x.x.x` written in full, or
+`[::1]`), or when it carries a user name or password. Use `https` to reach a
+runtime on another host; that forward is TLS link class
+`gateway.webhook_forward`. The refusal names the key, never the URL.
+
+The bridge itself listens in plain HTTP, so public provider traffic reaches it
+through a TLS terminator. The source-address check (`provider_source_cidrs`,
+or loopback only when none is set) then sees the terminator's address, not the
+provider's: behind a terminator it no longer tells the provider from any other
+caller. Until the bridge verifies a provider's own signature, the HMAC it adds
+attests only that the request passed the bridge.
+
 ## SMS webhook bridge refuses requests with 429
 
 The SMS webhook bridge bounds how many provider requests it signs and forwards

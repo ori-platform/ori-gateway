@@ -1702,3 +1702,61 @@ evidence:
 		})
 	}
 }
+
+// TestWebhookBridgeForwardTarget: plain http reaches only a loopback host,
+// read strictly; https reaches any host, under gateway.webhook_forward; a
+// target carrying userinfo is refused under either scheme. Each refusal names
+// the key.
+func TestWebhookBridgeForwardTarget(t *testing.T) {
+	config := func(target string) string {
+		return `
+gateway:
+  broker_url: "tcp://localhost:1883"
+  state_directory: "/var/lib/ori-gateway/state"
+  device_ids: ["dev-01"]
+provider:
+  name: echo
+webhook_bridge:
+  enabled: true
+  target_url: "` + target + `"
+`
+	}
+	for _, tc := range []struct {
+		target string
+		ok     bool
+	}{
+		{"http://127.0.0.1:8080/webhooks/sms", true},
+		{"http://127.9.9.9:8080/webhooks/sms", true},
+		{"http://localhost:8080/webhooks/sms", true},
+		{"http://LOCALHOST:8080/webhooks/sms", true},
+		{"http://[::1]:8080/webhooks/sms", true},
+		{"https://127.0.0.1:8443/webhooks/sms", true},
+		{"https://runtime-b.site.lan:8443/webhooks/sms", true},
+		{"https://192.168.1.20/webhooks/sms", true},
+		{"http://192.168.1.20:8080/webhooks/sms", false},
+		{"http://runtime-b.site.lan:8080/webhooks/sms", false},
+		{"http://localhost.:8080/webhooks/sms", false},
+		{"http://127.1:8080/webhooks/sms", false},
+		{"http://0x7f.0.0.1:8080/webhooks/sms", false},
+		{"http://2130706433:8080/webhooks/sms", false},
+		{"http://[::ffff:127.0.0.1]:8080/webhooks/sms", false},
+		{"http://[::2]:8080/webhooks/sms", false},
+		{"http://localhost.evil.example:8080/webhooks/sms", false},
+		{"http://127.0.0.1.evil.example:8080/webhooks/sms", false},
+		{"http://user@127.0.0.1:8080/webhooks/sms", false},
+		{"https://user:pass@runtime-b.site.lan/webhooks/sms", false},
+		{"http://127.0.0.1:8080@evil.example/webhooks/sms", false},
+	} {
+		t.Run(tc.target, func(t *testing.T) {
+			_, err := Load(writeConfig(t, config(tc.target)))
+			switch {
+			case tc.ok && err != nil:
+				t.Fatalf("refused: %v", err)
+			case !tc.ok && err == nil:
+				t.Fatal("accepted")
+			case !tc.ok && !strings.Contains(err.Error(), "webhook_bridge.target_url"):
+				t.Fatalf("the refusal does not name the key: %v", err)
+			}
+		})
+	}
+}
