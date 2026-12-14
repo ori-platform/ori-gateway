@@ -1003,8 +1003,13 @@ in its one canonical text, decoded only by `internal/canonb64`: a line break,
 which Go's strict decoder would skip, refuses the carriage or the response.
 Verified by `TestRuntimeIngressRefusesAnAmbiguousCarriageMember` and
 `TestHTTPChannelRefusesAnAmbiguousResponseMember`, and by
-`TestNoOtherBase64Decode`, which refuses a Base64 decode anywhere else in the
-gateway.
+`TestNoOtherBase64Decode` with `TestTheGuardSeesEverySpelling`. These parse
+every gateway source and fail closed: outside `internal/canonb64`, an
+`encoding/base64` Encoding, under any import name, appears only as the
+receiver of an encode method called at once, and `NewDecoder`, `NewEncoding`
+and a dot import are refused. Decoding into a `[]byte` by `encoding/json` is
+outside that guard; the only such field is the courier's own queue record,
+which is not contract input.
 
 ## GW-20: Contract vectors are vendored, and an unmet case is pinned, never skipped
 
