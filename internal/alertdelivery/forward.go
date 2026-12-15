@@ -358,12 +358,15 @@ func (f *Forwarder) backoff(e Entry, cause string, status int, ceiling, wait tim
 		delay = min(wait, longBackoffCeiling)
 	}
 	a.next = f.now().Add(delay)
-	key := []slog.Attr{slog.String("device_id", e.Device), slog.String("cause", cause)}
+	// The key is the device and the cause, each from a closed set. The
+	// status is detail: under some classes it is whatever the receiver sent,
+	// and a key it chose would let it unpace the log.
+	detail := []slog.Attr{slog.String("record_digest", e.Digest), slog.Duration("retry_in", delay)}
 	if status != 0 {
-		key = append(key, slog.Int("status", status))
+		detail = append(detail, slog.Int("status", status))
 	}
-	f.lines.Log(slog.LevelInfo, "alert delivery: forward backed off", key,
-		slog.String("record_digest", e.Digest), slog.Duration("retry_in", delay))
+	f.lines.Log(slog.LevelInfo, "alert delivery: forward backed off",
+		[]slog.Attr{slog.String("device_id", e.Device), slog.String("cause", cause)}, detail...)
 }
 
 // retryAfter reads a Retry-After of delta seconds; any other form, or none,

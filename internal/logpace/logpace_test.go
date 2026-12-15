@@ -5,6 +5,7 @@ package logpace
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"log/slog"
 	"strings"
@@ -135,4 +136,37 @@ func TestKeysArePacedApart(t *testing.T) {
 func TestANilPacerLogsNothing(t *testing.T) {
 	var p *Pacer
 	p.Log(slog.LevelInfo, "m", nil)
+}
+
+type blockingHandler struct{ release chan struct{} }
+
+func (h blockingHandler) Enabled(context.Context, slog.Level) bool { return true }
+func (h blockingHandler) Handle(context.Context, slog.Record) error {
+	<-h.release
+	return nil
+}
+func (h blockingHandler) WithAttrs([]slog.Attr) slog.Handler { return h }
+func (h blockingHandler) WithGroup(string) slog.Handler      { return h }
+
+// TestALoggerThatBlocksNeverHoldsTheCaller: Log and the interval's count line
+// return while the destination accepts nothing (GW-6).
+func TestALoggerThatBlocksNeverHoldsTheCaller(t *testing.T) {
+	release := make(chan struct{})
+	defer close(release)
+	c := &clock{now: time.Unix(1_700_000_000, 0)}
+	p := New(slog.New(blockingHandler{release: release}), "test lines dropped")
+	p.now, p.after = c.Now, c.After
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := range 2000 {
+			p.Log(slog.LevelInfo, "m", []slog.Attr{slog.Int("k", i%3)})
+		}
+		c.fire(Interval)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Log waited on a destination that blocks")
+	}
 }

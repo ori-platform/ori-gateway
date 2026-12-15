@@ -1816,7 +1816,8 @@ directory, and keep it.
 **What the log shows.** Each step of a record's delivery writes a line:
 
 - `alert delivery: record acknowledged`, INFO, with `device_id`, `outcome`
-  (`queued` or `refused`), the `reason` of a refusal and `record_digest`;
+  (`queued` or `refused`), the `reason` of a refusal, `record_digest`, and
+  `ack_published`, false when the acknowledgement could not be published;
 - `alert delivery: forward stored`, INFO, with the receiver's `outcome` and
   `status`;
 - `alert delivery: forward rejected into the rejected store`, WARN, with
@@ -1828,12 +1829,14 @@ directory, and keep it.
   there was one, and `retry_in`.
 
 The cloud hop writes `cloud hop: stored`, INFO, with `kind`, `status` and
-`outcome`, for each stored send. Lines are paced: one per message, device
-(or kind) and outcome every 10 seconds. The first is written at once, with
-the record's digest. The rest within the 10 seconds are counted, and written
-as one line with `count` when they end. A backlog therefore writes a bounded
-number of lines. No line carries the endpoint, client identifier, secret or
-any record or body content.
+`outcome`, for each stored send. Lines are paced: at most one every 10
+seconds for each message and its members above, the record digest,
+`retry_in`, `ack_published` and a back-off's `status` aside. The first is
+written at once, with those details. The rest within the 10 seconds are
+counted, and written as one line with `count` and no details when they end;
+a count still pending when the gateway stops is not written. A backlog
+therefore writes a bounded number of lines. No line carries the endpoint,
+client identifier, secret or any record or body content.
 
 ## The gateway refuses its broker configuration
 

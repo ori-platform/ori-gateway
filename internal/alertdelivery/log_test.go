@@ -7,10 +7,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -145,11 +149,11 @@ func TestAForwardOutcomeWritesOneLine(t *testing.T) {
 		want   map[string]any
 	}{
 		{"stored", func(w http.ResponseWriter, d string) { answerJSON(w, 200, "stored", "", d) },
-			"alert delivery: forward stored", map[string]any{"outcome": "stored", "status": float64(200)}},
+			"alert delivery: forward stored", map[string]any{"level": "INFO", "outcome": "stored", "status": float64(200)}},
 		{"rejected", func(w http.ResponseWriter, d string) { answerJSON(w, 422, "refused", "signature_invalid", d) },
-			"alert delivery: forward rejected into the rejected store", map[string]any{"status": float64(422), "reason": "signature_invalid"}},
+			"alert delivery: forward rejected into the rejected store", map[string]any{"level": "WARN", "status": float64(422), "reason": "signature_invalid"}},
 		{"backed off", func(w http.ResponseWriter, _ string) { w.WriteHeader(http.StatusServiceUnavailable) },
-			"alert delivery: forward backed off", map[string]any{"status": float64(503)}},
+			"alert delivery: forward backed off", map[string]any{"level": "INFO", "cause": "unparsable", "status": float64(503)}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -187,10 +191,96 @@ func TestAHoldThatEndsWritesOneLine(t *testing.T) {
 	h.clock.set(start.Add(HoldBound))
 	h.fwd.forward(context.Background(), e)
 	got := sink.lines(t, "alert delivery: hold ended, record rejected")
-	if len(got) != 1 || got[0]["reason"] != "key_not_enrolled" || got[0]["device_id"] != e.Device {
+	if len(got) != 1 || got[0]["level"] != "WARN" || got[0]["reason"] != "key_not_enrolled" || got[0]["device_id"] != e.Device {
 		t.Fatalf("lines = %v", got)
 	}
 	assertNoLeak(t, sink.text(), h, records[0])
+}
+
+// TestAHoldThatEndsOnTheAnswerWritesOneLine: a hold that the receiver's
+// answer itself carries past its bound is rejected with the same line.
+func TestAHoldThatEndsOnTheAnswerWritesOneLine(t *testing.T) {
+	records := testRecords(t)
+	var h *forwardHarness
+	var start time.Time
+	var hits sync.Map
+	h = newForwardHarness(t, 8, func(w http.ResponseWriter, _ *http.Request, digest string) {
+		// The second answer arrives once the hold's bound has passed.
+		if _, again := hits.LoadOrStore(digest, true); again {
+			h.clock.set(start.Add(HoldBound))
+		}
+		answerJSON(w, 202, "retry_later", "key_not_enrolled", digest)
+	})
+	logger, sink := newLogSink()
+	h.withLogger(t, logger)
+	start = h.clock.now()
+	e := h.commit(t, "", records[0])
+	h.fwd.forward(context.Background(), e)
+	h.fwd.forward(context.Background(), e)
+	got := sink.lines(t, "alert delivery: hold ended, record rejected")
+	if len(got) != 1 || got[0]["level"] != "WARN" || got[0]["reason"] != "key_not_enrolled" {
+		t.Fatalf("lines = %v", got)
+	}
+	if len(h.store.Entries()) != 0 {
+		t.Fatal("the record is still in custody")
+	}
+}
+
+// TestALocalBackOffNamesItsCause: a failed exchange and an unreadable record
+// each back off under their own cause, with no status.
+func TestALocalBackOffNamesItsCause(t *testing.T) {
+	records := testRecords(t)
+	t.Run("exchange failed", func(t *testing.T) {
+		h := newForwardHarness(t, 8, func(w http.ResponseWriter, _ *http.Request, digest string) {
+			answerJSON(w, 200, "stored", "", digest)
+		})
+		logger, sink := newLogSink()
+		h.withLogger(t, logger)
+		e := h.commit(t, "", records[0])
+		h.server.Close()
+		h.fwd.forward(context.Background(), e)
+		got := sink.lines(t, "alert delivery: forward backed off")
+		if len(got) != 1 || got[0]["cause"] != "exchange_failed" || got[0]["status"] != nil {
+			t.Fatalf("lines = %v", got)
+		}
+		assertNoLeak(t, sink.text(), h, records[0])
+	})
+	t.Run("store unavailable", func(t *testing.T) {
+		h := newForwardHarness(t, 8, func(w http.ResponseWriter, _ *http.Request, digest string) {
+			answerJSON(w, 200, "stored", "", digest)
+		})
+		logger, sink := newLogSink()
+		h.withLogger(t, logger)
+		e := h.commit(t, "", records[0])
+		if err := os.Remove(filepath.Join(h.dir, e.Digest+recordSuffix)); err != nil {
+			t.Fatal(err)
+		}
+		h.fwd.forward(context.Background(), e)
+		got := sink.lines(t, "alert delivery: forward backed off")
+		if len(got) != 1 || got[0]["cause"] != "store_unavailable" || got[0]["status"] != nil {
+			t.Fatalf("lines = %v", got)
+		}
+	})
+}
+
+// TestAReceiverChosenStatusDoesNotUnpaceTheLog: back-offs answered with many
+// distinct statuses are one key, so one line is written at once.
+func TestAReceiverChosenStatusDoesNotUnpaceTheLog(t *testing.T) {
+	records := testRecords(t)
+	var next atomic.Int64
+	next.Store(600)
+	h := newForwardHarness(t, 8, func(w http.ResponseWriter, _ *http.Request, _ string) {
+		w.WriteHeader(int(next.Add(1)))
+	})
+	logger, sink := newLogSink()
+	h.withLogger(t, logger)
+	e := h.commit(t, "", records[0])
+	for range 20 {
+		h.fwd.forward(context.Background(), e)
+	}
+	if got := sink.lines(t, "alert delivery: forward backed off"); len(got) != 1 {
+		t.Fatalf("20 back-offs under distinct statuses wrote %d lines, want 1", len(got))
+	}
 }
 
 // TestABacklogWritesABoundedNumberOfLines: a run of back-offs for one device
@@ -228,6 +318,9 @@ func TestAnAcknowledgementWritesOneLine(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := sink.lines(t, "alert delivery: record acknowledged")
+	if len(got) == 1 && got[0]["ack_published"] != true {
+		t.Fatalf("ack_published = %v", got[0]["ack_published"])
+	}
 	want := c.CarriageSequences[0].Events[0].ExpectedAck
 	if len(got) != 1 || got[0]["device_id"] != "site-a-edge-01" || got[0]["outcome"] != want.Outcome || got[0]["record_digest"] != want.RecordDigest {
 		t.Fatalf("lines = %v, want outcome %s digest %s", got, want.Outcome, want.RecordDigest)
@@ -237,5 +330,28 @@ func TestAnAcknowledgementWritesOneLine(t *testing.T) {
 		if f != want.RecordDigest && strings.Contains(text, f) {
 			t.Fatalf("the log carries %q", f)
 		}
+	}
+}
+
+// TestAnUnpublishedAcknowledgementIsStillLogged: a record whose answer cannot
+// be published still writes its line, saying so.
+func TestAnUnpublishedAcknowledgementIsStillLogged(t *testing.T) {
+	c := loadCorpus(t)
+	logger, sink := newLogSink()
+	store := openStore(t, t.TempDir()+"/q", 4)
+	rec := &recorder{err: errors.New("broker gone")}
+	r, err := NewReceiver(store, []string{"site-a-edge-01"}, rec.publish, mqttauth.NewSigningClock(time.Now, nil), testSecret, time.Now, logger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Handle(context.Background(), topic, []byte(c.CarriageSequences[0].Events[0].Message)); err == nil {
+		t.Fatal("a failed publish was not reported")
+	}
+	got := sink.lines(t, "alert delivery: record acknowledged")
+	if len(got) != 1 || got[0]["ack_published"] != false || got[0]["outcome"] != "queued" {
+		t.Fatalf("lines = %v", got)
+	}
+	if strings.Contains(sink.text(), "broker gone") {
+		t.Fatal("the log carries the publish error")
 	}
 }

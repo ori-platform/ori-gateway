@@ -101,16 +101,20 @@ func (r *Receiver) Handle(ctx context.Context, topic string, payload []byte) err
 	if err != nil {
 		return err
 	}
-	if err := r.publish(ctx, ackTopic, 1, false, encoded); err != nil {
-		return fmt.Errorf("alertdelivery: publish acknowledgement: %w", err)
-	}
-	// One paced line per device, outcome and reason: every value is the
-	// acknowledgement's own, so nothing of the record body is logged.
+	published := r.publish(ctx, ackTopic, 1, false, encoded)
+	// One paced line per device, outcome and reason, whether or not the
+	// acknowledgement went out: a record committed to custody is logged even
+	// when its answer is not. Every value is the acknowledgement's own, so
+	// nothing of the record body is logged.
 	key := []slog.Attr{slog.String("device_id", device), slog.String("outcome", decision.Outcome)}
 	if decision.Reason != "" {
 		key = append(key, slog.String("reason", decision.Reason))
 	}
-	r.lines.Log(slog.LevelInfo, "alert delivery: record acknowledged", key, slog.String("record_digest", decision.RecordDigest))
+	r.lines.Log(slog.LevelInfo, "alert delivery: record acknowledged", key,
+		slog.String("record_digest", decision.RecordDigest), slog.Bool("ack_published", published == nil))
+	if published != nil {
+		return fmt.Errorf("alertdelivery: publish acknowledgement: %w", published)
+	}
 	return nil
 }
 
