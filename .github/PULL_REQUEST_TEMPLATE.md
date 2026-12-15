@@ -4,12 +4,12 @@
 
 ## Type of change
 
-- [ ] `feat` - new gateway package, provider, dispatcher, broker, SIM/fleet, or site feature
+- [ ] `feat` - new gateway package, provider, dispatcher, broker, cloud hop, or site feature
 - [ ] `fix` - bug fix or contract correction
 - [ ] `docs` - documentation only
 - [ ] `test` - tests only
 - [ ] `refactor` - no behavior change
-- [ ] `security` - touches secrets, provider auth, SIM, fleet, or request authority
+- [ ] `security` - touches secrets, provider auth, the cloud hop, or request authority
 - [ ] `contract-change` - changes MQTT topics, payloads, or SDK/runtime-facing contracts
 
 ## Required checklist
@@ -28,12 +28,11 @@
 - [ ] Every reasoning response preserves the original `request_id`
 - [ ] Provider timeout/error paths return an error response; they do not leave requests unanswered
 - [ ] Heartbeat publication cannot fail silently
-- [ ] `sim.enabled=false` performs zero modem initialization or serial probing
-- [ ] `fleet.enabled=false` performs zero HTTP, DNS, or auth work
+- [ ] `cloud_hop.enabled=false` performs zero HTTP, DNS, or auth work
 
 ## Provider or network checklist
 
-Complete if this PR touches MQTT, providers, HTTP, SIM, or fleet.
+Complete if this PR touches MQTT, providers, HTTP, or the cloud hop.
 
 - [ ] Context cancellation/timeouts are tested
 - [ ] Secrets and API keys never appear in logs or errors

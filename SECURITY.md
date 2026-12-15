@@ -39,7 +39,7 @@ Please include:
 - Gateway availability falsely reported as healthy
 - Provider failures that leave [runtime](https://github.com/ori-platform/ori-runtime) requests unanswered
 - Any code path that attempts to control or block Tier D behavior
-- Unintended cloud calls when fleet mode is disabled
+- Unintended cloud calls when the cloud hop is disabled
 - Secrets exposure in config, logs, fixtures, or CI
 
 ## Response Targets

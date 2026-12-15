@@ -130,16 +130,10 @@ intervals. Verified by `TestALoggerThatBlocksNeverKeepsTheHeartbeatFromItsExit`,
 `TestALoggerThatBlocksNeverHoldsTheClientsDelivery` and the
 `internal/asynclog` tests.
 
-## GW-7: Fleet/cloud forwarding is opt-in
+## GW-7: Cloud forwarding is opt-in
 
-With fleet disabled, gateway must not call the cloud receiver, resolve cloud hosts, or
-attempt authentication.
-Disabled fleet must perform zero HTTP, DNS, auth, credential, or background
-cloud work. Verified by `TestDisabledFleetNoNetwork` and
-`TestMainDisabledOptionalModulesDoNotFailStartup`.
-
-The same holds for the cloud hop (gateway-cloud-hop/v1, gateway-config/v3
-`cloud_hop`): while `cloud_hop` is disabled the gateway reads none of its
+The cloud hop (gateway-cloud-hop/v1, gateway-config/v3 `cloud_hop`) is the
+gateway's one northbound path. While `cloud_hop` is disabled the gateway reads none of its
 variables for the hop, builds no sender and no client for it, starts no
 goroutine for it and builds no runtime export client that only it would use.
 The one read is not the hop's: with broker credentials configured, the
@@ -164,7 +158,7 @@ its own. Verified by `TestCloudHopWithLanAppSendsTheBinding`,
 
 ## GW-8: Site coordination is LAN-scoped
 
-Cross-device correlation and shared GSM are site functions. Fleet analytics and
+Cross-device correlation is a site function. Fleet analytics and
 billing belong in the fleet backend.
 
 ## GW-9: Gateway must not persist reasoning results
@@ -218,11 +212,14 @@ running toolchain's table. Verified by
 `TestEveryCryptoSettingOfTheToolchainIsRefused` and
 `TestAGODEBUGThatCanChangeThePolicyStopsTheStart`.
 
-## GW-13: SIM access is opt-in
+## GW-13: Retired
 
-With SIM disabled, gateway must not initialise, open, probe, or otherwise touch
-modem or serial hardware. Verified by `TestDisabledSIMNoSerialProbe` and
-`TestMainDisabledOptionalModulesDoNotFailStartup`.
+The SIM and fleet stubs are removed, and the number is not reused. The gateway
+has no SIM module and touches no modem or serial hardware. gateway-config/v3
+*Removed sections* refuses a configuration carrying `sim` or `fleet`, under
+`sim_removed` or `fleet_removed`, before any other load rule. The heartbeat
+keeps gateway-api/v2's `sim_available`, always false. Verified by
+`TestRemovedSectionsAreRefused` and `TestHeartbeatCarriesSIMAvailableFalse`.
 
 ## GW-14: Gateway data access goes through runtime-owned interfaces
 
