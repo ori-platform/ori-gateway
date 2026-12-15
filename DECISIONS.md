@@ -480,9 +480,10 @@ Rules:
 - The `weeklyReportFilePayload` DTO may carry `customer_name` and `site_name`
   as display labels in cloud-delivered payloads. They are advisory strings for
   rendering, not authoritative identifiers.
-- The `fleet` module is the eventual channel for receiving canonical site profile
-  data from the fleet backend (site_id, customer_id, display names). Until that sync
-  exists, static config is acceptable for local/file delivery.
+- No gateway channel receives canonical site profile data from the fleet backend
+  (site_id, customer_id, display names); the `fleet` stub once reserved for it
+  is removed (gateway-config/v3). Until such a sync exists, static config is
+  acceptable for local/file delivery.
 
 Rationale:
 

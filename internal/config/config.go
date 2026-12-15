@@ -90,8 +90,6 @@ type Config struct {
 	Provider      ProviderConfig      `yaml:"provider"`
 	Reporting     ReportingConfig     `yaml:"reporting"`
 	WebhookBridge WebhookBridgeConfig `yaml:"webhook_bridge"`
-	SIM           SIMConfig           `yaml:"sim"`
-	Fleet         FleetConfig         `yaml:"fleet"`
 	SiteHealth    SiteHealthConfig    `yaml:"site_health"`
 	Evidence      EvidenceConfig      `yaml:"evidence"`
 	Posture       PostureConfig       `yaml:"posture"`
@@ -326,16 +324,6 @@ type TierCEnrichmentConfig struct {
 	Enabled bool `yaml:"enabled"`
 }
 
-type SIMConfig struct {
-	Enabled   bool   `yaml:"enabled"`
-	ModemPath string `yaml:"modem_path"`
-}
-
-type FleetConfig struct {
-	Enabled  bool   `yaml:"enabled"`
-	CloudURL string `yaml:"cloud_url"`
-}
-
 // SiteHealthConfig configures the optional site health HTTP export server.
 type SiteHealthConfig struct {
 	Enabled    bool   `yaml:"enabled"`
@@ -377,8 +365,6 @@ type fileConfig struct {
 	Provider      fileProviderConfig      `yaml:"provider"`
 	Reporting     ReportingConfig         `yaml:"reporting"`
 	WebhookBridge fileWebhookBridgeConfig `yaml:"webhook_bridge"`
-	SIM           SIMConfig               `yaml:"sim"`
-	Fleet         FleetConfig             `yaml:"fleet"`
 	SiteHealth    SiteHealthConfig        `yaml:"site_health"`
 	Evidence      fileEvidenceConfig      `yaml:"evidence"`
 	Posture       filePostureConfig       `yaml:"posture"`
@@ -470,12 +456,16 @@ func Load(path string) (Config, error) {
 		return Config{}, fmt.Errorf("parse config %q: %w", path, err)
 	}
 	// A key repeated anywhere is a parse failure, refused before every load
-	// rule; then the removed weekly-report cloud key is refused before any
-	// other load rule (gateway-config/v3 reporting.weekly_report.delivery).
+	// rule; then the removed weekly-report cloud key and the removed sim and
+	// fleet sections are refused before any other load rule (gateway-config/v3
+	// reporting.weekly_report.delivery and Removed sections).
 	if err := checkRepeatedKeys(&doc); err != nil {
 		return Config{}, fmt.Errorf("parse config %q: %w", path, err)
 	}
 	if err := checkWeeklyReportCloudRemoved(&doc); err != nil {
+		return Config{}, fmt.Errorf("validate config %q: %w", path, err)
+	}
+	if err := checkRemovedSections(&doc); err != nil {
 		return Config{}, fmt.Errorf("validate config %q: %w", path, err)
 	}
 	if err := checkGatewayShape(&doc); err != nil {
@@ -598,8 +588,6 @@ func (f *fileConfig) normalize() (Config, error) {
 		}),
 		Reporting:     normalizeReportingStrings(f.Reporting),
 		WebhookBridge: normalizeWebhookBridge(f.WebhookBridge),
-		SIM:           f.SIM,
-		Fleet:         f.Fleet,
 		SiteHealth:    normalizeSiteHealth(f.SiteHealth),
 		Evidence:      normalizeEvidence(f.Evidence, len(normalizeGatewayDeviceIDs(f.Gateway.DeviceIDs))),
 	}
@@ -720,14 +708,6 @@ func (f *fileConfig) normalize() (Config, error) {
 
 	if err := validateWebhookBridge(cfg.WebhookBridge); err != nil {
 		return Config{}, err
-	}
-
-	if cfg.SIM.Enabled && strings.TrimSpace(cfg.SIM.ModemPath) == "" {
-		return Config{}, fmt.Errorf("sim.modem_path must not be empty when sim.enabled is true")
-	}
-
-	if cfg.Fleet.Enabled && strings.TrimSpace(cfg.Fleet.CloudURL) == "" {
-		return Config{}, fmt.Errorf("fleet.cloud_url must not be empty when fleet.enabled is true")
 	}
 
 	if err := validateSiteHealth(cfg.SiteHealth); err != nil {

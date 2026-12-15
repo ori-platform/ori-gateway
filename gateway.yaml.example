@@ -84,7 +84,7 @@ gateway:
 
 evidence:
   enabled: false
-  # Separate durable directories. Never point either at fleet/report storage.
+  # Separate durable directories. Never point either at report storage.
   queue_directory: "/var/lib/ori-gateway/evidence-outbound"
   return_queue_directory: "/var/lib/ori-gateway/evidence-return"
   # Shared equally across gateway.device_ids: each device may hold at most
@@ -120,7 +120,7 @@ evidence:
   # stopped_device_max_items: 2500
   # stopped_device_max_bytes: 67108864
   # Names only. The endpoint and credential values are provisioned outside this
-  # operator-readable file and must be distinct from fleet, MQTT, and custody.
+  # operator-readable file and must be distinct from the cloud hop, MQTT, and custody.
   endpoint_env: "ORI_EVIDENCE_ENDPOINT"
   client_id_env: "ORI_EVIDENCE_CLIENT_ID"
   secret_env: "ORI_EVIDENCE_INGEST_SECRET"
@@ -211,14 +211,6 @@ webhook_bridge:
   global_per_minute: 120
   global_burst: 20
   max_senders: 4096 # senders tracked; the least recently seen is evicted
-
-sim:
-  enabled: false
-  modem_path: "/dev/ttyUSB0"
-
-fleet:
-  enabled: false
-  cloud_url: ""
 
 site_health:
   enabled: false

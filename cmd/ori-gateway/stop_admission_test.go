@@ -68,7 +68,7 @@ func TestNoCallbackIsAdmittedAfterTheDecisionToStop(t *testing.T) {
 	registry := site.NewRegistry()
 	g.deps.newSiteRegistry = func() *site.Registry { return registry }
 	held := &stopHeldRunner{stopping: make(chan struct{}), release: make(chan struct{})}
-	g.deps.newHeartbeat = func(_ heartbeat.PublishFunc, _ heartbeat.ProviderStatus, _ heartbeat.SIMStatus, opts heartbeat.Options) (heartbeatRunner, error) {
+	g.deps.newHeartbeat = func(_ heartbeat.PublishFunc, _ heartbeat.ProviderStatus, opts heartbeat.Options) (heartbeatRunner, error) {
 		g.signers <- opts.SigningClock
 		return held, nil
 	}
@@ -245,7 +245,7 @@ func TestARunnerFailureDecidesTheStopBeforeTheRunnersAreJoined(t *testing.T) {
 		return held, nil
 	}
 	fail := make(chan struct{})
-	g.deps.newHeartbeat = func(_ heartbeat.PublishFunc, _ heartbeat.ProviderStatus, _ heartbeat.SIMStatus, opts heartbeat.Options) (heartbeatRunner, error) {
+	g.deps.newHeartbeat = func(_ heartbeat.PublishFunc, _ heartbeat.ProviderStatus, opts heartbeat.Options) (heartbeatRunner, error) {
 		g.signers <- opts.SigningClock
 		return heartbeatRunnerFunc(func(ctx context.Context) error {
 			select {

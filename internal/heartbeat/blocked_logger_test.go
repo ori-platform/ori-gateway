@@ -40,7 +40,7 @@ func TestALoggerThatBlocksNeverKeepsTheHeartbeatFromItsExit(t *testing.T) {
 	fatal := make(chan struct{})
 	publisher, err := NewPublisher(func(context.Context, []byte) error {
 		return errors.New("publish failed")
-	}, stubProvider{name: "echo", healthy: true}, SIMStatus{}, Options{
+	}, stubProvider{name: "echo", healthy: true}, Options{
 		Interval:     time.Millisecond,
 		FailureLimit: 3,
 		Fatal: func(int) {
@@ -82,7 +82,7 @@ func TestPublishingFollowsTheLatestAttempt(t *testing.T) {
 			return errors.New("publish failed")
 		}
 		return nil
-	}, stubProvider{name: "echo", healthy: true}, SIMStatus{}, Options{
+	}, stubProvider{name: "echo", healthy: true}, Options{
 		Interval: interval, FailureLimit: 1000, Fatal: func(int) {},
 		Logger: slog.New(slog.DiscardHandler),
 	})
@@ -154,7 +154,7 @@ func exitLineWrittenBeforeExit(t *testing.T, queued bool) {
 	written := make(chan bool, 1)
 	publisher, err := NewPublisher(func(context.Context, []byte) error {
 		return errors.New("publish failed")
-	}, stubProvider{name: "echo", healthy: true}, SIMStatus{}, Options{
+	}, stubProvider{name: "echo", healthy: true}, Options{
 		Interval: time.Millisecond, FailureLimit: 2,
 		Fatal: func(int) {
 			mu.Lock()

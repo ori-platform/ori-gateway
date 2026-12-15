@@ -33,7 +33,6 @@ import (
 	"github.com/ori-platform/ori-gateway/internal/dispatcher"
 	"github.com/ori-platform/ori-gateway/internal/enrichment"
 	"github.com/ori-platform/ori-gateway/internal/evidence/courier"
-	"github.com/ori-platform/ori-gateway/internal/fleet"
 	"github.com/ori-platform/ori-gateway/internal/gatewaystate"
 	"github.com/ori-platform/ori-gateway/internal/heartbeat"
 	"github.com/ori-platform/ori-gateway/internal/lanapp"
@@ -45,7 +44,6 @@ import (
 	"github.com/ori-platform/ori-gateway/internal/provider"
 	"github.com/ori-platform/ori-gateway/internal/reporting"
 	"github.com/ori-platform/ori-gateway/internal/runtimeclient"
-	"github.com/ori-platform/ori-gateway/internal/sim"
 	"github.com/ori-platform/ori-gateway/internal/site"
 	"github.com/ori-platform/ori-gateway/internal/transportsec"
 	"github.com/ori-platform/ori-gateway/internal/webhookbridge"
@@ -95,8 +93,6 @@ type appDependencies struct {
 	newTierCEnrichmentProvider func(cfg config.ReportingConfig) (enrichment.Provider, error)
 	newReportingProvider       func(cfg config.ReportingConfig) (reporting.Provider, error)
 	newBroker                  func(opts broker.Options) (brokerClient, error)
-	newSIM                     func(cfg config.SIMConfig, opts sim.Options) (*sim.Client, error)
-	newFleet                   func(cfg config.FleetConfig, opts fleet.Options) (*fleet.Client, error)
 	newWebhookBridge           func(cfg config.WebhookBridgeConfig, opts webhookbridge.Options) (webhookBridgeRunner, error)
 	// listenLanApp opens the LAN application listener; nil is a TCP listen.
 	// Tests only.
@@ -110,7 +106,6 @@ type appDependencies struct {
 	newHeartbeat func(
 		publish heartbeat.PublishFunc,
 		prov heartbeat.ProviderStatus,
-		simStatus heartbeat.SIMStatus,
 		opts heartbeat.Options,
 	) (heartbeatRunner, error)
 	// authorityTrustOwner is the one user besides root trusted to own a CA
@@ -146,8 +141,6 @@ func defaultDependencies() appDependencies {
 		newBroker: func(opts broker.Options) (brokerClient, error) {
 			return broker.New(opts)
 		},
-		newSIM:   sim.New,
-		newFleet: fleet.New,
 		newWebhookBridge: func(cfg config.WebhookBridgeConfig, opts webhookbridge.Options) (webhookBridgeRunner, error) {
 			return webhookbridge.New(cfg, opts)
 		},
@@ -164,10 +157,9 @@ func defaultDependencies() appDependencies {
 		newHeartbeat: func(
 			publish heartbeat.PublishFunc,
 			prov heartbeat.ProviderStatus,
-			simStatus heartbeat.SIMStatus,
 			opts heartbeat.Options,
 		) (heartbeatRunner, error) {
-			return heartbeat.NewPublisher(publish, prov, simStatus, opts)
+			return heartbeat.NewPublisher(publish, prov, opts)
 		},
 		stateQuiescenceBound: defaultStateQuiescenceBound,
 		exitProcess:          os.Exit,
@@ -781,19 +773,6 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 		defer func() { _ = evidenceBroker.Disconnect(context.Background()) }()
 	}
 
-	simClient, err := deps.newSIM(cfg.SIM, sim.Options{})
-	if err != nil {
-		return fmt.Errorf("construct sim: %w", err)
-	}
-	fleetClient, err := deps.newFleet(cfg.Fleet, fleet.Options{})
-	if err != nil {
-		return fmt.Errorf("construct fleet: %w", err)
-	}
-	// Fleet status is constructed here so startup validates the optional-module
-	// boundary. It is intentionally not published until the heartbeat contract
-	// includes fleet health fields.
-	_ = fleetClient
-
 	// The site-health projection is built for the loopback server and for the
 	// cloud hop's site_health kind, each on its own switch.
 	siteProjection := cfg.SiteHealth.Enabled || cfg.CloudHop.SiteHealth
@@ -1060,12 +1039,6 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 			return client.Publish(ctx, contracts.GatewayHealthTopic, broker.QoSHeartbeat, false, payload)
 		},
 		providerStatus,
-		heartbeat.SIMStatus{
-			Enabled: cfg.SIM.Enabled,
-			Probe: func() bool {
-				return simClient.Available(runCtx)
-			},
-		},
 		heartbeat.Options{
 			Interval:                         time.Duration(cfg.Gateway.HeartbeatIntervalS) * time.Second,
 			StartedAt:                        deps.now(),
@@ -1835,12 +1808,6 @@ func normalizeDependencies(deps appDependencies) appDependencies {
 	}
 	if deps.newBroker == nil {
 		deps.newBroker = defaults.newBroker
-	}
-	if deps.newSIM == nil {
-		deps.newSIM = defaults.newSIM
-	}
-	if deps.newFleet == nil {
-		deps.newFleet = defaults.newFleet
 	}
 	if deps.newWebhookBridge == nil {
 		deps.newWebhookBridge = defaults.newWebhookBridge

@@ -22,9 +22,8 @@ signal, not a public internet probe.
 
 3. Site coordination
 
-The gateway aggregates multiple Edge Node heartbeats, supports cross-device
-anomaly correlation, and can eventually provide shared site resources such as a
-single GSM modem for outbound SMS.
+The gateway aggregates multiple Edge Node heartbeats and supports cross-device
+anomaly correlation.
 
 4. Durable evidence courier
 
@@ -80,7 +79,6 @@ Implemented in this repository:
 - Durable outbound evidence and authority-return queues, authenticated custody,
   an isolated persistent evidence MQTT session, and the independent authority
   HTTPS channel defined by `evidence-transport/v2`
-- SIM and fleet optional-module stubs with disabled-path safety guarantees
 - CI, repository invariants, and contribution guardrails
 
 Consumed by `ori-runtime` (implemented there):
@@ -91,8 +89,6 @@ Consumed by `ori-runtime` (implemented there):
 
 Deferred implementation:
 
-- Full SIM modem integration for shared outbound SMS
-- Fleet forwarding and control-plane integration through the fleet backend
 - Production integration of weekly report delivery with the live cloud
   report receiver — the log, file, and HTTPS cloud deliverers exist; wiring to
   the production service is pending

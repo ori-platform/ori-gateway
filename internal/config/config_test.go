@@ -31,10 +31,6 @@ gateway:
 provider:
   name: echo
   timeout_ms: 10000
-sim:
-  enabled: false
-fleet:
-  enabled: false
 `)
 
 	cfg, err := Load(path)
@@ -543,86 +539,6 @@ provider:
 		t.Fatal("expected validation error")
 	}
 	if !strings.Contains(err.Error(), "timeout_ms") {
-		t.Fatalf("unexpected error: %v", err)
-	}
-}
-
-func TestSIMDisabledNoModemRequired(t *testing.T) {
-	path := writeConfig(t, `
-gateway:
-  broker_url: "tcp://localhost:1883"
-  state_directory: "/var/lib/ori-gateway/state"
-  device_ids: ["dev-01"]
-provider:
-  name: echo
-sim:
-  enabled: false
-  modem_path: ""
-`)
-
-	if _, err := Load(path); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestFleetDisabledNoCloudURL(t *testing.T) {
-	path := writeConfig(t, `
-gateway:
-  broker_url: "tcp://localhost:1883"
-  state_directory: "/var/lib/ori-gateway/state"
-  device_ids: ["dev-01"]
-provider:
-  name: echo
-fleet:
-  enabled: false
-  cloud_url: ""
-`)
-
-	if _, err := Load(path); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestSIMEnabledRequiresModemPath(t *testing.T) {
-	path := writeConfig(t, `
-gateway:
-  broker_url: "tcp://localhost:1883"
-  state_directory: "/var/lib/ori-gateway/state"
-  device_ids: ["dev-01"]
-provider:
-  name: echo
-sim:
-  enabled: true
-  modem_path: ""
-`)
-
-	_, err := Load(path)
-	if err == nil {
-		t.Fatal("expected error for enabled SIM without modem_path")
-	}
-	if !strings.Contains(err.Error(), "modem_path") {
-		t.Fatalf("unexpected error: %v", err)
-	}
-}
-
-func TestFleetEnabledRequiresCloudURL(t *testing.T) {
-	path := writeConfig(t, `
-gateway:
-  broker_url: "tcp://localhost:1883"
-  state_directory: "/var/lib/ori-gateway/state"
-  device_ids: ["dev-01"]
-provider:
-  name: echo
-fleet:
-  enabled: true
-  cloud_url: ""
-`)
-
-	_, err := Load(path)
-	if err == nil {
-		t.Fatal("expected error for enabled fleet without cloud_url")
-	}
-	if !strings.Contains(err.Error(), "cloud_url") {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }

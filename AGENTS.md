@@ -54,14 +54,13 @@ one `internal/asynclog` queue, and exit lines get a bounded flush
 (`asynclog.ExitFlushBound`, 1 s). Site health reports the gateway `degraded`
 while its heartbeat is not going out.
 
-7. `GW-7` Fleet/cloud forwarding is opt-in. With fleet disabled, and with
-`cloud_hop` disabled, the gateway performs zero HTTP, DNS, auth, credential,
-or background cloud work for it. `site_binding` and `time_assertion` are sent
-only while `lan_app` is enabled too, and a time assertion only when pairing
-needs qualified time.
+7. `GW-7` Cloud forwarding is opt-in. With `cloud_hop` disabled, the gateway
+performs zero HTTP, DNS, auth, credential, or background cloud work for it.
+`site_binding` and `time_assertion` are sent only while `lan_app` is enabled
+too, and a time assertion only when pairing needs qualified time.
 
-8. `GW-8` Site coordination is LAN-scoped. Cross-device correlation and shared
-GSM are site functions; fleet analytics and billing belong in the fleet backend.
+8. `GW-8` Site coordination is LAN-scoped. Cross-device correlation is a site
+function; fleet analytics and billing belong in the fleet backend.
 
 9. `GW-9` Gateway must not persist reasoning results. Stateful learning and
 causal memory belong in runtime or cloud-defined stores, never in the gateway
@@ -83,8 +82,8 @@ environment variable names appear in gateway config; secret values are never
 committed, and runtime config examples stay provider-neutral. A GODEBUG holding
 `http2debug`, or `netdns` at a debug level, stops the start.
 
-13. `GW-13` SIM access is opt-in. With SIM disabled, the gateway never
-initialises, opens, probes, or otherwise touches modem or serial hardware.
+13. `GW-13` Retired. The gateway has no SIM module and touches no modem or
+serial hardware; gateway-config/v3 refuses a `sim` or `fleet` section.
 
 14. `GW-14` Gateway data access goes through runtime-owned interfaces. The
 gateway never reads runtime SQLite files; runtime data, posture fields

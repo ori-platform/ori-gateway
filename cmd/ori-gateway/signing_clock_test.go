@@ -56,7 +56,7 @@ func TestASignedAtNeverRepeatsAcrossARestart(t *testing.T) {
 		deps.newBroker = func(broker.Options) (brokerClient, error) { return newFakeBroker(), nil }
 		signers := make(chan *mqttauth.SigningClock, 1)
 		hb := newFakeHeartbeat()
-		deps.newHeartbeat = func(_ heartbeat.PublishFunc, _ heartbeat.ProviderStatus, _ heartbeat.SIMStatus, opts heartbeat.Options) (heartbeatRunner, error) {
+		deps.newHeartbeat = func(_ heartbeat.PublishFunc, _ heartbeat.ProviderStatus, opts heartbeat.Options) (heartbeatRunner, error) {
 			signers <- opts.SigningClock
 			return hb, nil
 		}
@@ -124,7 +124,7 @@ func TestAMarkInTheEvidenceQueueDirectoryIsNeverRead(t *testing.T) {
 				deps.now = func() time.Time { return wall }
 				deps.newBroker = func(broker.Options) (brokerClient, error) { return newFakeBroker(), nil }
 				signers := make(chan *mqttauth.SigningClock, 1)
-				deps.newHeartbeat = func(_ heartbeat.PublishFunc, _ heartbeat.ProviderStatus, _ heartbeat.SIMStatus, opts heartbeat.Options) (heartbeatRunner, error) {
+				deps.newHeartbeat = func(_ heartbeat.PublishFunc, _ heartbeat.ProviderStatus, opts heartbeat.Options) (heartbeatRunner, error) {
 					signers <- opts.SigningClock
 					return newFakeHeartbeat(), nil
 				}
@@ -230,7 +230,7 @@ func TestEverySignerSharesTheGatewaysSigningClock(t *testing.T) {
 	}
 	signers := make(chan *mqttauth.SigningClock, 1)
 	hb := newFakeHeartbeat()
-	deps.newHeartbeat = func(_ heartbeat.PublishFunc, _ heartbeat.ProviderStatus, _ heartbeat.SIMStatus, opts heartbeat.Options) (heartbeatRunner, error) {
+	deps.newHeartbeat = func(_ heartbeat.PublishFunc, _ heartbeat.ProviderStatus, opts heartbeat.Options) (heartbeatRunner, error) {
 		signers <- opts.SigningClock
 		return hb, nil
 	}
@@ -657,7 +657,7 @@ func TestShutdownWaitsForTheGatewaysOwnExtension(t *testing.T) {
 		return paused
 	}
 	signers := make(chan *mqttauth.SigningClock, 1)
-	deps.newHeartbeat = func(_ heartbeat.PublishFunc, _ heartbeat.ProviderStatus, _ heartbeat.SIMStatus, opts heartbeat.Options) (heartbeatRunner, error) {
+	deps.newHeartbeat = func(_ heartbeat.PublishFunc, _ heartbeat.ProviderStatus, opts heartbeat.Options) (heartbeatRunner, error) {
 		signers <- opts.SigningClock
 		return newFakeHeartbeat(), nil
 	}

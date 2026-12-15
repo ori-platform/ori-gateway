@@ -36,7 +36,6 @@ type ProviderStatus interface {
 type Publisher struct {
 	publish      PublishFunc
 	provider     ProviderStatus
-	sim          SIMStatus
 	interval     time.Duration
 	failureLimit int
 	startedAt    time.Time
@@ -92,7 +91,7 @@ type Options struct {
 }
 
 // NewPublisher constructs a supervised heartbeat publisher.
-func NewPublisher(publish PublishFunc, prov ProviderStatus, sim SIMStatus, opts Options) (*Publisher, error) {
+func NewPublisher(publish PublishFunc, prov ProviderStatus, opts Options) (*Publisher, error) {
 	if publish == nil {
 		return nil, fmt.Errorf("heartbeat: publish func must not be nil")
 	}
@@ -139,7 +138,6 @@ func NewPublisher(publish PublishFunc, prov ProviderStatus, sim SIMStatus, opts 
 	return &Publisher{
 		publish:      publish,
 		provider:     prov,
-		sim:          sim,
 		interval:     opts.Interval,
 		failureLimit: failureLimit,
 		startedAt:    startedAt,
@@ -296,10 +294,12 @@ func (p *Publisher) buildPayload(ctx context.Context) ([]byte, error) {
 	status := p.status(ctx)
 
 	beat := contracts.Heartbeat{
-		Status:        status,
-		UptimeS:       uptimeS,
-		Provider:      p.provider.Name(),
-		SIMAvailable:  p.sim.Available(),
+		Status:   status,
+		UptimeS:  uptimeS,
+		Provider: p.provider.Name(),
+		// gateway-api/v2 freezes sim_available; gateway-config/v3 configures
+		// no probe, so it is always false until gateway-api/v3 drops it.
+		SIMAvailable:  false,
 		TimestampMS:   timestampMS,
 		WebhookBridge: p.webhookPosture(),
 	}
