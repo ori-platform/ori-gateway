@@ -577,14 +577,17 @@ Verified by `TestProjectSiteHealthAllNodesHealthy`,
 `TestGatewaySiteHealthConstructsRuntimeClientForPosture`, and
 `TestGatewaySiteHealthPostureFetchedAfterHeartbeat`.
 
-## GW-19: The gateway is a durable evidence courier that holds no authority
+## GW-19: The gateway is a durable evidence courier that holds no signing key
 
 The gateway can read every artifact it holds: the bytes are kept in plaintext in
-`gateway.state_directory`, and it parses their routing members (below). What
-it does not hold is authority. On the evidence path it signs nothing and holds
-no authority key, and it never verifies a device-signed artifact's signature.
-It does verify the HMACs on an authority response's stop projection and
-retention.
+`evidence.queue_directory` and `evidence.return_queue_directory`, and it
+parses their routing members (below). It holds no device or authority signing
+key: it signs no artifact and verifies no device or authority signature. The
+only secrets it holds on this path are shared HMAC secrets (the custody
+secret, the evidence channel secret and the gateway auth secret). With them it
+authenticates its own messages, the custody acknowledgement and the envelopes
+it publishes, and verifies the HMACs on an authority response's stop
+projection and retention.
 
 Outbound evidence artifacts must be queued byte-for-byte before custody is
 acknowledged, and queue exhaustion must be an explicit retriable refusal.

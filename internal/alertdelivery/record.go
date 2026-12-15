@@ -3,7 +3,7 @@
 
 // Package alertdelivery is the gateway's custody of runtime alert-delivery
 // records (alert-delivery/v1 Carriage and custody). The gateway holds no
-// authority key and reads every member: it judges a record's form (a signature
+// signing key and reads every member: it judges a record's form (a signature
 // only for its length and encoding), never the signature itself, its outcome
 // or its order;
 // it holds each record's exact bytes durably, keyed by their digest; and its

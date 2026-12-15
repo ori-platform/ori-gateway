@@ -260,7 +260,8 @@ const (
 )
 
 // AuthorityArtifact is an authority-signed artifact returned by the evidence
-// channel. Payload remains opaque to the gateway and is forwarded unchanged;
+// channel. Payload is forwarded unchanged in value, as canonical bytes; the
+// gateway reads only its routing projection;
 // DeviceID is routing metadata parsed from those bytes, not authenticated or
 // rewritten by the gateway.
 type AuthorityArtifact struct {

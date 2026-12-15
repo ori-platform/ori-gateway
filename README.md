@@ -30,11 +30,11 @@ single GSM modem for outbound SMS.
 
 The gateway durably accepts exact runtime evidence bytes, issues a dedicated
 custody acknowledgement only after that commit, and carries the bytes over an
-independently authenticated HTTPS channel. It never holds evidence-device or
-authority signing keys, never verifies or re-signs a device-signed artifact,
-and never treats custody as an authority receipt. It can read the bytes it
-holds, which sit in plaintext in `gateway.state_directory`, and the routing
-members it parses.
+independently authenticated HTTPS channel. It holds no device or authority
+signing key, never verifies or re-signs a device-signed artifact, and never
+treats custody as an authority receipt. It can read the bytes it holds, which
+sit in plaintext in the evidence queue directories, and the routing members it
+parses.
 
 ## Runtime Contract
 
