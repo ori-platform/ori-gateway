@@ -120,8 +120,10 @@ func New(publisher Publisher, reasoningProvider provider.Provider, opts Options)
 		return nil, fmt.Errorf("dispatcher: publish timeout must not be negative")
 	}
 	signingSecret := strings.TrimSpace(opts.SigningSecret)
-	if (opts.AuthVerifier == nil) != (signingSecret == "") {
-		return nil, fmt.Errorf("dispatcher: auth verifier and signing secret must be configured together")
+	// Every request is verified and every response signed (gateway-config/v3
+	// gateway.auth).
+	if opts.AuthVerifier == nil || signingSecret == "" {
+		return nil, fmt.Errorf("dispatcher: auth verifier and signing secret are required")
 	}
 	now := opts.Now
 	if now == nil {
@@ -164,10 +166,8 @@ func (d *Dispatcher) HandleRequest(ctx context.Context, topic string, payload []
 	// Verification precedes every side effect: the provider is never invoked
 	// and nothing is published for a request the runtime did not sign. The
 	// topic-device check above and this check each hold on their own.
-	if d.verifier != nil {
-		if _, err := d.verifier.VerifyJSON(payload, contracts.ReasoningRequestMessageType, req.DeviceID, req.RequestID); err != nil {
-			return fmt.Errorf("dispatcher: %w: %v", errUnauthenticated, err)
-		}
+	if _, err := d.verifier.VerifyJSON(payload, contracts.ReasoningRequestMessageType, req.DeviceID, req.RequestID); err != nil {
+		return fmt.Errorf("dispatcher: %w: %v", errUnauthenticated, err)
 	}
 	req.Auth = nil
 	key := inFlightKey{deviceID: req.DeviceID, requestID: req.RequestID}
@@ -293,17 +293,15 @@ func (d *Dispatcher) encodeResponse(req contracts.ReasoningRequest, resp contrac
 	}
 	resp.Confidence = math.Round(resp.Confidence*confidenceDecimals) / confidenceDecimals
 	resp.Auth = nil
-	if d.signingSecret != "" {
-		signedAt, err := d.signingClock.Next()
-		if err != nil {
-			return nil, fmt.Errorf("dispatcher: sign response: %w", err)
-		}
-		auth, err := mqttauth.Sign(resp, contracts.ReasoningResponseMessageType, req.DeviceID, req.RequestID, signedAt, d.signingSecret)
-		if err != nil {
-			return nil, fmt.Errorf("dispatcher: sign response: %w", err)
-		}
-		resp.Auth = &auth
+	signedAt, err := d.signingClock.Next()
+	if err != nil {
+		return nil, fmt.Errorf("dispatcher: sign response: %w", err)
 	}
+	auth, err := mqttauth.Sign(resp, contracts.ReasoningResponseMessageType, req.DeviceID, req.RequestID, signedAt, d.signingSecret)
+	if err != nil {
+		return nil, fmt.Errorf("dispatcher: sign response: %w", err)
+	}
+	resp.Auth = &auth
 	payload, err := json.Marshal(resp)
 	if err != nil {
 		return nil, fmt.Errorf("dispatcher: encode response: %w", err)

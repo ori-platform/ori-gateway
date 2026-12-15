@@ -18,7 +18,6 @@ const (
 
 // AuthConfig configures optional HMAC signing for gateway heartbeat payloads.
 type AuthConfig struct {
-	Enabled      bool
 	SharedSecret string
 }
 

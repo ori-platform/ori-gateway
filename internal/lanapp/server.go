@@ -80,10 +80,9 @@ type Options struct {
 	// fails every traversal.
 	Readings func(ctx context.Context, req runtimeclient.SensorHistoryWindow, visit runtimeclient.PageVisitor) error
 	// Proposals holds the runtime's proposal projections and runs the
-	// disclosure exchange; nil, as with gateway.auth off, discloses nothing.
+	// disclosure exchange. Required.
 	Proposals ProposalSource
-	// Replies queues a reply's relay durably; nil, as with gateway.auth off,
-	// queues none, and every new reply is refused relay_unavailable.
+	// Replies queues a reply's relay durably. Required.
 	Replies ReplyRelay
 	// GatewayID is lan_app.gateway_id, the identity a grant must name.
 	GatewayID string
@@ -131,6 +130,9 @@ type Server struct {
 func New(opts Options) (*Server, error) {
 	if opts.ListenAddr == "" || opts.SiteID == "" || opts.DeviceID == "" || len(opts.Identity.CertificateDER) == 0 {
 		return nil, errors.New("lan_app: the server needs its listen address, site, device and identity")
+	}
+	if opts.Proposals == nil || opts.Replies == nil {
+		return nil, errors.New("lan_app: the server needs its proposal source and reply relay")
 	}
 	s := &Server{
 		opts: opts, now: opts.Now, random: opts.Random, challenges: newChallenges(), sessions: newSessions(),

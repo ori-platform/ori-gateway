@@ -33,6 +33,9 @@ const (
 	RuleCAWithoutTLS           = "ca_without_tls"
 	RuleMalformedCAPath        = "malformed_ca_path"
 	RuleMalformedBrokerPosture = "malformed_broker_posture"
+	// RuleAuthDisabled refuses gateway.auth.enabled: false (gateway-config/v3
+	// gateway.auth): no deployment runs with authentication disabled.
+	RuleAuthDisabled = "auth_disabled"
 )
 
 // MaxBrokerCredentialBytes is the MQTT limit on a CONNECT user name and
@@ -154,6 +157,28 @@ func checkGatewayShape(doc *yaml.Node) error {
 				return err
 			}
 		}
+	}
+	return checkAuthEnabled(mappingValue(gateway, "auth"))
+}
+
+// checkAuthEnabled applies gateway-config/v3 gateway.auth: enabled, where
+// written, is a boolean (wrong_type, null included) and is not false
+// (auth_disabled). Absent, its default true applies. auth is a mapping or
+// absent, as checkGatewayShape has already judged.
+func checkAuthEnabled(auth *yaml.Node) error {
+	enabled := resolveAlias(mappingValue(auth, "enabled"))
+	if enabled == nil {
+		return nil
+	}
+	if enabled.Kind != yaml.ScalarNode || enabled.ShortTag() != "!!bool" {
+		return brokerRefusal(RuleWrongType, "gateway.auth.enabled must be a boolean")
+	}
+	var value bool
+	if err := enabled.Decode(&value); err != nil {
+		return brokerRefusal(RuleWrongType, "gateway.auth.enabled must be a boolean")
+	}
+	if !value {
+		return brokerRefusal(RuleAuthDisabled, "gateway.auth.enabled is false; the gateway never runs with authentication disabled")
 	}
 	return nil
 }

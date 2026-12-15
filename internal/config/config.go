@@ -138,8 +138,10 @@ type GatewayConfig struct {
 	BrokerPosture BrokerPosture `yaml:"-"`
 }
 
+// GatewayAuthConfig is gateway-config/v3 gateway.auth. Authentication is
+// always on: enabled is judged as written at load (checkAuthEnabled), and a
+// configuration that disables it never loads, so no field records it.
 type GatewayAuthConfig struct {
-	Enabled                 bool   `yaml:"enabled"`
 	SharedSecretEnv         string `yaml:"shared_secret_env"`
 	PreviousSharedSecretEnv string `yaml:"previous_shared_secret_env"`
 }
@@ -571,7 +573,6 @@ func (f *fileConfig) normalize() (Config, error) {
 		Gateway: GatewayConfig{
 			DeviceIDs: normalizeGatewayDeviceIDs(f.Gateway.DeviceIDs),
 			Auth: GatewayAuthConfig{
-				Enabled:                 f.Gateway.Auth.Enabled,
 				SharedSecretEnv:         strings.TrimSpace(f.Gateway.Auth.SharedSecretEnv),
 				PreviousSharedSecretEnv: strings.TrimSpace(f.Gateway.Auth.PreviousSharedSecretEnv),
 			},
@@ -641,22 +642,11 @@ func (f *fileConfig) normalize() (Config, error) {
 			return Config{}, fmt.Errorf("gateway.custody.secret_env must differ from gateway.auth.previous_shared_secret_env")
 		}
 	}
-	if cfg.Gateway.Encryption.Enabled && !cfg.Gateway.Auth.Enabled {
-		return Config{}, fmt.Errorf("gateway.encryption.enabled requires gateway.auth.enabled")
-	}
-	// A gateway that signs keeps its signing clock durable, so a restart never
-	// repeats a signing time (gateway-api/v2 Envelope Freshness and Replay).
-	if cfg.Gateway.Auth.Enabled && cfg.Gateway.StateDirectory == "" {
-		return Config{}, fmt.Errorf("gateway.state_directory is required when gateway.auth.enabled is true")
-	}
-	// The posture store lives in the state directory (gateway-config/v2
-	// gateway.state_directory, required_under_posture).
-	if len(f.Posture.RuntimeKeys) > 0 && cfg.Gateway.StateDirectory == "" {
-		return Config{}, fmt.Errorf("gateway.state_directory is required when posture.runtime_keys has an entry")
-	}
-	// Every gateway serves at least one device, and the retained-critical
-	// store lives in the state directory (gateway-config/v2
-	// gateway.state_directory, required).
+	// Every gateway signs, keeping its signing clock durable, and holds its
+	// retained-critical and posture stores in the state directory
+	// (gateway-config/v2 gateway.state_directory: required_under_auth,
+	// required_under_posture and required, one refusal while authentication
+	// is always on).
 	if cfg.Gateway.StateDirectory == "" {
 		return Config{}, fmt.Errorf("gateway.state_directory is required in every configuration")
 	}

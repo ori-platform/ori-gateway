@@ -96,8 +96,10 @@ func NewHandler(publisher Publisher, provider Provider, opts Options) (*Handler,
 		logger = slog.Default()
 	}
 	signingSecret := strings.TrimSpace(opts.SigningSecret)
-	if (opts.AuthVerifier == nil) != (signingSecret == "") {
-		return nil, fmt.Errorf("enrichment: auth verifier and signing secret must be configured together")
+	// Every request is verified and every response signed (gateway-config/v3
+	// gateway.auth).
+	if opts.AuthVerifier == nil || signingSecret == "" {
+		return nil, fmt.Errorf("enrichment: auth verifier and signing secret are required")
 	}
 	now := opts.Now
 	if now == nil {
@@ -137,11 +139,9 @@ func (h *Handler) HandleRequest(ctx context.Context, topic string, payload []byt
 	if req.DeviceID != deviceID {
 		return fmt.Errorf("enrichment: request topic %q does not match device_id %q", topic, req.DeviceID)
 	}
-	if h.verifier != nil {
-		if _, err := h.verifier.VerifyJSON(payload, contracts.TierCEnrichmentRequestMessageType, deviceID, req.RequestID); err != nil {
-			h.logger.Warn("tier c enrichment request refused", "device_id", deviceID, "error", err)
-			return fmt.Errorf("enrichment: %w: %v", errUnauthenticated, err)
-		}
+	if _, err := h.verifier.VerifyJSON(payload, contracts.TierCEnrichmentRequestMessageType, deviceID, req.RequestID); err != nil {
+		h.logger.Warn("tier c enrichment request refused", "device_id", deviceID, "error", err)
+		return fmt.Errorf("enrichment: %w: %v", errUnauthenticated, err)
 	}
 	req.Auth = nil
 	// An error response echoes the correlation members, so it is sent only
@@ -226,24 +226,22 @@ func (h *Handler) encodeResponse(req contracts.TierCEnrichmentRequest, resp cont
 		resp = contracts.NewTierCEnrichmentErrorResponse(req.RequestID, req.ProposalID, req.DeviceID, *resp.Error)
 	}
 	resp.Auth = nil
-	if h.signingSecret != "" {
-		signedAt, err := h.signingClock.Next()
-		if err != nil {
-			return nil, fmt.Errorf("enrichment: sign response: %w", err)
-		}
-		auth, err := mqttauth.Sign(
-			resp,
-			contracts.TierCEnrichmentResponseMessageType,
-			req.DeviceID,
-			req.RequestID,
-			signedAt,
-			h.signingSecret,
-		)
-		if err != nil {
-			return nil, fmt.Errorf("enrichment: sign response: %w", err)
-		}
-		resp.Auth = &auth
+	signedAt, err := h.signingClock.Next()
+	if err != nil {
+		return nil, fmt.Errorf("enrichment: sign response: %w", err)
 	}
+	auth, err := mqttauth.Sign(
+		resp,
+		contracts.TierCEnrichmentResponseMessageType,
+		req.DeviceID,
+		req.RequestID,
+		signedAt,
+		h.signingSecret,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("enrichment: sign response: %w", err)
+	}
+	resp.Auth = &auth
 	payload, err := json.Marshal(resp)
 	if err != nil {
 		return nil, fmt.Errorf("enrichment: encode response: %w", err)
