@@ -378,7 +378,8 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 	// counts its overflow here too.
 	ingress := broker.NewIngressStats(deps.logger)
 
-	signingClock := mqttauth.NewSigningClock(deps.now, deps.logger)
+	// The shared signing clock, opened from its durable mark below.
+	var signingClock *mqttauth.SigningClock
 	stopSigning := func() {}
 	// The posture receiver serves every configured device. With no key
 	// pinned it holds no state and reads no store: every device is
@@ -1225,9 +1226,7 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 	// the order they arrived.
 	var alertReceiver *alertdelivery.Receiver
 	if alertStore != nil {
-		var alertSecret string
-		alertSecret = gatewaySecrets.CurrentSecret
-		alertReceiver, err = alertdelivery.NewReceiver(alertStore, cfg.Gateway.DeviceIDs, client.Publish, signingClock, alertSecret, deps.now, deps.logger)
+		alertReceiver, err = alertdelivery.NewReceiver(alertStore, cfg.Gateway.DeviceIDs, client.Publish, signingClock, gatewaySecrets.CurrentSecret, deps.now, deps.logger)
 		if err != nil {
 			shutdownRunners()
 			return fmt.Errorf("construct alert-delivery receiver: %w", err)

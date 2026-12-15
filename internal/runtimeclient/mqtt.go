@@ -867,16 +867,6 @@ func exportResponseTopicRouting(topic string) (deviceID, requestID string, ok bo
 	return parts[1], parts[4], true
 }
 
-func decodePayloadMap(payload []byte) (map[string]any, string, error) {
-	var raw map[string]any
-	decoder := json.NewDecoder(bytes.NewReader(payload))
-	decoder.UseNumber()
-	if err := decoder.Decode(&raw); err != nil {
-		return nil, "", err
-	}
-	return raw, fmt.Sprint(raw["request_id"]), nil
-}
-
 func mapFromValue(value any) (map[string]any, error) {
 	encoded, err := json.Marshal(value)
 	if err != nil {
