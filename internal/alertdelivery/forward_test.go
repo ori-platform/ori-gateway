@@ -541,22 +541,22 @@ func TestRetryAfterReadsDeltaSecondsOnly(t *testing.T) {
 func TestTheBackOffDoublesToItsCeiling(t *testing.T) {
 	h := newForwardHarness(t, 1, func(http.ResponseWriter, *http.Request, string) {})
 	for i, want := range []time.Duration{1, 2, 4, 8, 16, 32, 64, 128, 256, 300, 300} {
-		h.fwd.backoff("d", backoffCeiling, 0)
+		h.fwd.backoff(Entry{Digest: "d"}, causeExchangeFailed, 0, backoffCeiling, 0)
 		if got := h.fwd.pending["d"].next.Sub(h.clock.now()); got != want*time.Second {
 			t.Fatalf("step %d: %v, want %v", i, got, want*time.Second)
 		}
 	}
 	for range 20 {
-		h.fwd.backoff("l", longBackoffCeiling, 0)
+		h.fwd.backoff(Entry{Digest: "l"}, causeExchangeFailed, 0, longBackoffCeiling, 0)
 	}
 	if got := h.fwd.pending["l"].next.Sub(h.clock.now()); got != longBackoffCeiling {
 		t.Fatalf("long ceiling %v", got)
 	}
-	h.fwd.backoff("r", backoffCeiling, 90*time.Second)
+	h.fwd.backoff(Entry{Digest: "r"}, causeExchangeFailed, 0, backoffCeiling, 90*time.Second)
 	if got := h.fwd.pending["r"].next.Sub(h.clock.now()); got != 90*time.Second {
 		t.Fatalf("retry-after %v", got)
 	}
-	h.fwd.backoff("r", backoffCeiling, 10*time.Hour)
+	h.fwd.backoff(Entry{Digest: "r"}, causeExchangeFailed, 0, backoffCeiling, 10*time.Hour)
 	if got := h.fwd.pending["r"].next.Sub(h.clock.now()); got != longBackoffCeiling {
 		t.Fatalf("retry-after bound %v", got)
 	}

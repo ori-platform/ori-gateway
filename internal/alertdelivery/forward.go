@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -16,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ori-platform/ori-gateway/internal/logpace"
 	"github.com/ori-platform/ori-gateway/internal/transportsec"
 )
 
@@ -50,6 +52,8 @@ type ForwarderOptions struct {
 	HTTPClient *http.Client
 	// Now is the wall clock for sent-at and the back-off; nil is time.Now.
 	Now func() time.Time
+	// Logger receives the paced outcome lines; nil is slog.Default.
+	Logger *slog.Logger
 }
 
 // Forwarder sends each record in custody to the receiver, and retires,
@@ -66,6 +70,8 @@ type Forwarder struct {
 	now      func() time.Time
 	// deadline bounds one exchange; tests shorten it.
 	deadline time.Duration
+	// lines writes one paced line per outcome.
+	lines *logpace.Pacer
 
 	mu       sync.Mutex
 	pending  map[string]*attempt
@@ -116,6 +122,7 @@ func NewForwarder(opts ForwarderOptions) (*Forwarder, error) {
 	return &Forwarder{
 		url: origin + ForwardPath, clientID: opts.ClientID, keyID: keyID, secret: opts.Secret,
 		store: opts.Store, client: &clientCopy, now: now, deadline: ForwardDeadline,
+		lines:   logpace.New(opts.Logger, "alert-delivery log lines dropped behind a logger that blocked"),
 		pending: map[string]*attempt{}, inFlight: map[string]bool{}, unauth: map[string]int64{},
 	}, nil
 }
@@ -205,36 +212,49 @@ func (f *Forwarder) dispatch(ctx context.Context, wg *sync.WaitGroup) {
 
 // forward sends one record and acts on the answer. Nothing but a retire
 // answer, a reject answer or a hold that has ended moves it out of custody.
+// Each outcome writes one paced line: the device, the outcome, and the status
+// and reason a table row names, never the endpoint, client identifier,
+// secret, record body or transport error.
 func (f *Forwarder) forward(ctx context.Context, e Entry) {
 	// A hold whose deadline has passed ends at the deadline, whether or not
 	// the receiver answers again.
 	if ended, reason := f.store.HoldEnded(e.Digest); ended {
 		if f.store.Reject(e.Digest, reason, 0) != nil {
-			f.backoff(e.Digest, backoffCeiling, 0)
+			f.backoff(e, causeStoreUnavailable, 0, backoffCeiling, 0)
+			return
 		}
+		f.expired(e, reason)
 		return
 	}
 	payload, err := f.store.Payload(e.Digest)
 	if err != nil {
-		f.backoff(e.Digest, backoffCeiling, 0)
+		f.backoff(e, causeStoreUnavailable, 0, backoffCeiling, 0)
 		return
 	}
 	status, header, body, err := f.exchange(ctx, payload)
 	if err != nil {
-		f.backoff(e.Digest, backoffCeiling, 0)
+		f.backoff(e, causeExchangeFailed, 0, backoffCeiling, 0)
 		return
 	}
 	verdict := ClassifyForwardResponse(status, body, RecordDigest(payload))
 	switch verdict.Action {
 	case ForwardRetire:
 		if f.store.Retire(e.Digest) != nil {
-			f.backoff(e.Digest, backoffCeiling, 0)
+			f.backoff(e, causeStoreUnavailable, status, backoffCeiling, 0)
+			return
 		}
+		f.lines.Log(slog.LevelInfo, "alert delivery: forward stored",
+			[]slog.Attr{slog.String("device_id", e.Device), slog.String("outcome", verdict.Outcome)},
+			slog.String("record_digest", e.Digest), slog.Int("status", status))
 		return
 	case ForwardReject:
 		if f.store.Reject(e.Digest, verdict.Reason, status) != nil {
-			f.backoff(e.Digest, backoffCeiling, 0)
+			f.backoff(e, causeStoreUnavailable, status, backoffCeiling, 0)
+			return
 		}
+		f.lines.Log(slog.LevelWarn, "alert delivery: forward rejected into the rejected store",
+			[]slog.Attr{slog.String("device_id", e.Device), slog.Int("status", status), slog.String("reason", verdict.Reason)},
+			slog.String("record_digest", e.Digest))
 		return
 	}
 	switch verdict.Class {
@@ -242,24 +262,38 @@ func (f *Forwarder) forward(ctx context.Context, e Entry) {
 		ended, err := f.store.Hold(e.Digest, verdict.Reason)
 		if err == nil && ended {
 			if f.store.Reject(e.Digest, verdict.Reason, status) == nil {
+				f.expired(e, verdict.Reason)
 				return
 			}
 		}
-		f.backoff(e.Digest, longBackoffCeiling, 0)
+		f.backoff(e, string(verdict.Class), status, longBackoffCeiling, 0)
 	case ClassRetryLater:
-		f.backoff(e.Digest, longBackoffCeiling, 0)
+		f.backoff(e, string(verdict.Class), status, longBackoffCeiling, 0)
 	case ClassBackpressure:
-		f.backoff(e.Digest, backoffCeiling, retryAfter(header.Get("Retry-After")))
+		f.backoff(e, string(verdict.Class), status, backoffCeiling, retryAfter(header.Get("Retry-After")))
 	case ClassUnauthenticated:
 		if status == http.StatusBadRequest {
 			f.mu.Lock()
 			f.unauth[e.Device]++
 			f.mu.Unlock()
 		}
-		f.backoff(e.Digest, backoffCeiling, 0)
+		f.backoff(e, string(verdict.Class), status, backoffCeiling, 0)
 	default:
-		f.backoff(e.Digest, backoffCeiling, 0)
+		f.backoff(e, string(verdict.Class), status, backoffCeiling, 0)
 	}
+}
+
+// Back-off causes outside the response classes.
+const (
+	causeStoreUnavailable = "store_unavailable"
+	causeExchangeFailed   = "exchange_failed"
+)
+
+// expired logs a record rejected at the end of its 7-day hold.
+func (f *Forwarder) expired(e Entry, reason string) {
+	f.lines.Log(slog.LevelWarn, "alert delivery: hold ended, record rejected",
+		[]slog.Attr{slog.String("device_id", e.Device), slog.String("reason", reason)},
+		slog.String("record_digest", e.Digest))
 }
 
 // exchange sends one signed request and reads at most
@@ -302,13 +336,16 @@ var errForwardTransport = errors.New("alertdelivery: forwarding exchange failed"
 // backoff schedules digest's next send: after wait when it is positive,
 // within the long ceiling; otherwise after its back-off, which doubles from
 // one second up to ceiling.
-func (f *Forwarder) backoff(digest string, ceiling, wait time.Duration) {
+//
+// cause is a response class or a closed local cause; status is the response's,
+// or 0 when there was none.
+func (f *Forwarder) backoff(e Entry, cause string, status int, ceiling, wait time.Duration) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	a := f.pending[digest]
+	a := f.pending[e.Digest]
 	if a == nil {
 		a = &attempt{}
-		f.pending[digest] = a
+		f.pending[e.Digest] = a
 	}
 	switch {
 	case a.backoff == 0:
@@ -321,6 +358,15 @@ func (f *Forwarder) backoff(digest string, ceiling, wait time.Duration) {
 		delay = min(wait, longBackoffCeiling)
 	}
 	a.next = f.now().Add(delay)
+	// The key is the device and the cause, each from a closed set. The
+	// status is detail: under some classes it is whatever the receiver sent,
+	// and a key it chose would let it unpace the log.
+	detail := []slog.Attr{slog.String("record_digest", e.Digest), slog.Duration("retry_in", delay)}
+	if status != 0 {
+		detail = append(detail, slog.Int("status", status))
+	}
+	f.lines.Log(slog.LevelInfo, "alert delivery: forward backed off",
+		[]slog.Attr{slog.String("device_id", e.Device), slog.String("cause", cause)}, detail...)
 }
 
 // retryAfter reads a Retry-After of delta seconds; any other form, or none,

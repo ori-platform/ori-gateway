@@ -1813,6 +1813,31 @@ acknowledged `queued` is no longer held by the runtime. Fix the directory's
 permissions or disk, or move a file that is not a record out of the
 directory, and keep it.
 
+**What the log shows.** Each step of a record's delivery writes a line:
+
+- `alert delivery: record acknowledged`, INFO, with `device_id`, `outcome`
+  (`queued` or `refused`), the `reason` of a refusal, `record_digest`, and
+  `ack_published`, false when the acknowledgement could not be published;
+- `alert delivery: forward stored`, INFO, with the receiver's `outcome` and
+  `status`;
+- `alert delivery: forward rejected into the rejected store`, WARN, with
+  `status` and `reason`;
+- `alert delivery: hold ended, record rejected`, WARN, with the hold's
+  `reason`;
+- `alert delivery: forward backed off`, INFO, with its `cause` (a response
+  class, `exchange_failed` or `store_unavailable`), the answer's `status` when
+  there was one, and `retry_in`.
+
+The cloud hop writes `cloud hop: stored`, INFO, with `kind`, `status` and
+`outcome`, for each stored send. Lines are paced: at most one every 10
+seconds for each message and its members above, the record digest,
+`retry_in`, `ack_published` and a back-off's `status` aside. The first is
+written at once, with those details. The rest within the 10 seconds are
+counted, and written as one line with `count` and no details when they end;
+a count still pending when the gateway stops is not written. A backlog
+therefore writes a bounded number of lines. No line carries the endpoint,
+client identifier, secret or any record or body content.
+
 ## The gateway refuses its broker configuration
 
 The broker connection follows gateway-config/v2 *Broker connection*. A

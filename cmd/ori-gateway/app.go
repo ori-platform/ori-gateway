@@ -619,6 +619,7 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 				Secret:   os.Getenv(cfg.AlertDelivery.SecretEnv),
 				Store:    alertStore,
 				Now:      deps.now,
+				Logger:   deps.logger,
 			})
 			if err != nil {
 				return fmt.Errorf("alert-delivery forwarding: %w", err)
@@ -1248,7 +1249,7 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 		if gatewaySecrets.Enabled {
 			alertSecret = gatewaySecrets.CurrentSecret
 		}
-		alertReceiver, err = alertdelivery.NewReceiver(alertStore, cfg.Gateway.DeviceIDs, client.Publish, signingClock, alertSecret, deps.now)
+		alertReceiver, err = alertdelivery.NewReceiver(alertStore, cfg.Gateway.DeviceIDs, client.Publish, signingClock, alertSecret, deps.now, deps.logger)
 		if err != nil {
 			shutdownRunners()
 			return fmt.Errorf("construct alert-delivery receiver: %w", err)

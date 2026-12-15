@@ -18,6 +18,7 @@ import (
 	"time"
 
 	canonicaljson "github.com/ori-platform/ori-canonicaljson"
+	"github.com/ori-platform/ori-gateway/internal/logpace"
 	"github.com/ori-platform/ori-gateway/internal/transportsec"
 )
 
@@ -112,6 +113,8 @@ type Sender struct {
 	client   *http.Client
 	now      func() time.Time
 	logger   *slog.Logger
+	// stored writes one paced line per kind and outcome stored.
+	stored   *logpace.Pacer
 	deadline time.Duration
 
 	siteHealth func() ([]byte, error)
@@ -171,6 +174,7 @@ func NewSender(opts Options) (*Sender, error) {
 	s := &Sender{
 		origin: origin, clientID: opts.ClientID, keyID: keyID, secret: opts.Secret,
 		client: &clientCopy, now: now, logger: logger, deadline: Deadline,
+		stored:     logpace.New(logger, "cloud hop log lines dropped behind a logger that blocked"),
 		siteHealth: opts.SiteHealth, weekly: opts.WeeklyReport,
 		slots: make(chan struct{}, MaxRequests), reportSig: make(chan struct{}, 1),
 	}
@@ -529,7 +533,12 @@ func (s *Sender) send(ctx context.Context, kind Kind, body []byte) (Verdict, boo
 	if !v.Stored {
 		// Only the status, and an outcome and reason a table row names.
 		s.logger.Warn("cloud hop: not stored", "kind", string(kind), "status", v.Status, "outcome", v.Outcome, "reason", v.Reason)
+		return v, true
 	}
+	// A stored send writes one paced line per kind and outcome: the same
+	// members as the line above, never the endpoint, client or body.
+	s.stored.Log(slog.LevelInfo, "cloud hop: stored",
+		[]slog.Attr{slog.String("kind", string(kind)), slog.Int("status", v.Status), slog.String("outcome", v.Outcome)})
 	return v, true
 }
 

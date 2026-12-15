@@ -21,6 +21,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/ori-platform/ori-gateway/internal/asynclog"
 )
 
 const (
@@ -723,3 +725,47 @@ func TestRunWithNoActiveKindWaitsForItsContext(t *testing.T) {
 		t.Fatal("Run did not return after its context ended")
 	}
 }
+
+// TestAStoredSendWritesOnePacedLine: a stored send writes one INFO line naming
+// its kind, status and outcome, and nothing of the body, endpoint, client or
+// secret; a burst of stored sends of one kind writes one line at once.
+func TestAStoredSendWritesOnePacedLine(t *testing.T) {
+	rc := newReceiver(t, storedAnswer)
+	var mu sync.Mutex
+	var logs bytes.Buffer
+	sink := writerFunc(func(p []byte) (int, error) { mu.Lock(); defer mu.Unlock(); return logs.Write(p) })
+	logger, queue := asynclog.New(slog.NewTextHandler(sink, nil), "test log lines dropped")
+	s, err := NewSender(Options{
+		Endpoint: rc.server.URL, ClientID: testClientID, Secret: testSecret, HTTPClient: rc.server.Client(),
+		WeeklyReport: true, Logger: logger,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 5 {
+		if v, ok := s.send(context.Background(), KindWeeklyReport, []byte(`{"secret-body":1}`)); !ok || !v.Stored {
+			t.Fatalf("send = %+v, %t", v, ok)
+		}
+	}
+	if !queue.Flush(time.Second) {
+		t.Fatal("the log queue did not drain")
+	}
+	mu.Lock()
+	out := logs.String()
+	mu.Unlock()
+	if n := strings.Count(out, `msg="cloud hop: stored"`); n != 1 {
+		t.Fatalf("5 stored sends wrote %d lines, want 1:\n%s", n, out)
+	}
+	if !strings.Contains(out, "level=INFO") || !strings.Contains(out, "kind=weekly_report") || !strings.Contains(out, "status=200") || !strings.Contains(out, "outcome=stored") {
+		t.Fatalf("log %q", out)
+	}
+	for _, f := range []string{"secret-body", testSecret, testClientID, rc.server.URL} {
+		if strings.Contains(out, f) {
+			t.Fatalf("the log carries %q: %s", f, out)
+		}
+	}
+}
+
+type writerFunc func([]byte) (int, error)
+
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
