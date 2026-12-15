@@ -1712,7 +1712,7 @@ minute as `INFO posture record counts since start`.
 With `alert_delivery.enabled`, the gateway takes custody of each configured
 device's alert-delivery/v1 records on `ori/{device_id}/runtime/alert-delivery`
 and answers each with a signed acknowledgement on
-`ori/{device_id}/runtime/alert-delivery/ack`. It holds no signing key and
+`ori/{device_id}/runtime/alert-delivery/ack`. It holds no device or authority signing key and
 never verifies a record's signature or judges its outcome. It does read each
 record: it judges the form of every member (alert-delivery/v1 checks 3 to 7),
 and holds the bytes in plaintext in the queue directory. `queued` says only

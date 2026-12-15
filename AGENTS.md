@@ -146,8 +146,8 @@ The optional `site_health` server exposes `GET /health` on a loopback address
 (default `127.0.0.1:8765`); when `site_health.enabled=false`, no socket is
 opened and no goroutine is started.
 
-19. `GW-19` The gateway is a durable evidence courier that holds no signing
-key. It reads the artifact bytes it holds, kept in plaintext in the evidence
+19. `GW-19` The gateway is a durable evidence courier that holds no device or
+authority signing key. It reads the artifact bytes it holds, kept in plaintext in the evidence
 queue directories, and their routing members. It signs no artifact and
 verifies no device or authority signature; its only secrets on this path are
 shared HMAC secrets, for its own messages and the authority's stop and

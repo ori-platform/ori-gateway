@@ -3,7 +3,8 @@
 
 // Package courier implements the gateway's role in evidence-exchange/v1.
 //
-// The gateway is a durable courier that holds no signing key. It reads the
+// The gateway is a durable courier that holds no device or authority signing
+// key. It reads the
 // bytes it holds and their routing members. It signs no artifact and verifies
 // no device or authority signature: outbound artifacts arrive already signed by
 // the runtime's device key and leave unchanged, and inbound authority artifacts

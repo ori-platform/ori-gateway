@@ -577,7 +577,7 @@ Verified by `TestProjectSiteHealthAllNodesHealthy`,
 `TestGatewaySiteHealthConstructsRuntimeClientForPosture`, and
 `TestGatewaySiteHealthPostureFetchedAfterHeartbeat`.
 
-## GW-19: The gateway is a durable evidence courier that holds no signing key
+## GW-19: The gateway is a durable evidence courier that holds no device or authority signing key
 
 The gateway can read every artifact it holds: the bytes are kept in plaintext in
 `evidence.queue_directory` and `evidence.return_queue_directory`, and it
