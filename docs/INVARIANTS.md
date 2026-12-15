@@ -737,8 +737,9 @@ version support. Verified by `TestAVersionTheCourierDoesNotKnowIsAdmittedAndDeli
 
 Stopped custody follows `evidence-transport/v2` *Stopped scopes* and
 `gateway-evidence-carriage/v1`. An evidence disposition the authority returns
-is staged and carried to the runtime byte for byte like any authority
-artifact; the gateway reads only its routing projection. Only a verified stop projection moves custody: one
+is staged and carried to the runtime with every value unchanged, like any
+authority artifact; the gateway reads only its routing projection (its
+`device_id`). Only a verified stop projection moves custody: one
 carrying exactly its members, `v` 1, scope `epoch` or `identity`, a MAC under
 the request's ingest secret that verifies in constant time, `device_id`,
 `artifact_digest` and `key_id` equal to the request's, and a
