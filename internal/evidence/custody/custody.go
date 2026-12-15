@@ -4,8 +4,8 @@
 // Package custody authenticates the gateway's custody acknowledgement
 // (evidence-exchange/v1).
 //
-// The custody acknowledgement is the one artifact the gateway authenticates on
-// the evidence path, and it is not a signature. It is an HMAC under a dedicated
+// The custody acknowledgement is the one artifact the gateway authors on the
+// evidence path, and it is not a signature. It is an HMAC under a dedicated
 // custody secret -- never the runtime-gateway envelope secret -- asserting only
 // that the courier holds an envelope durably. Both are symmetric secrets between
 // the same two parties, which is exactly why they must not be the same bytes:
