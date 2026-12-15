@@ -355,6 +355,7 @@ func TestSendersTheBridgeCannotReadShareOneLimitedBucket(t *testing.T) {
 		{form, "from=%D9%A1%D9%A2%D9%A4&text=x"},
 		{form, "from=%2B254712345678%D9%A1&text=x"},
 		{form, "from=&from_number=%EF%BC%91%EF%BC%92&text=x"},
+		{form, "from=%2B254712345678%FF&text=x"},
 		{jsonType, `{"from":"\u0661\u0662\u0663","text":"x"}`},
 		{jsonType, `{"from":"+254 712 345 678\u00a0","text":"x"}`},
 		{jsonType, `{"from":"","from_number":"\u06f1\u06f2","text":"x"}`},
