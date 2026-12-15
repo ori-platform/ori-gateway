@@ -32,8 +32,35 @@ promote or downgrade physical authority.
 
 Tier D safety fires locally in the [runtime](https://github.com/ori-platform/ori-runtime) rule engine before gateway, cloud, or
 network systems are consulted.
-No direct test currently enforces this; it is enforced by code review and by
-keeping Tier D evaluation and actuation APIs out of this repository.
+No gateway topic may reach a firmware node's inbound command or actuation
+topic (`ori/fw/<device_id>/cmd`, `provision`, `runtime`, `config`). These tests
+in `internal/contracts/tier_d_topics_test.go` hold this:
+`TestGatewayTopicsNeverOverlapFirmwareInboundTopics` (no Payload Size family or
+`ori/` constant of any contracts file can match one, for any device name),
+`TestEveryTopicBuilderEmitsAFamilyOfTheTable` with
+`TestEveryTopicBuilderIsListed` (every topic builder emits a family of the
+table, and a new builder cannot be left out),
+`TestFirmwareInboundPatternsArePinned` (the firmware list is the four topics
+the cited specs name), `TestNoSourceNamesAFirmwareTopic` (no non-test source
+holds a string literal naming `ori/fw/`) and `TestOnlyContractsWritesATopic`
+(in a non-test source, a literal starting with `ori/` or equal to `ori` appears
+only to compare a topic or as the prefix stripped from one, or in
+`internal/contracts` as a whole topic, read as written with each `%s` as one
+segment, that can match no firmware inbound topic; and no top-level name of `internal/contracts` is declared twice, as only build
+constraints allow: tags or `_GOOS`/`_GOARCH` file names).
+The gateway also keeps Tier D evaluation and actuation APIs out of this
+repository.
+
+The tests check the gateway's topic table, builders and whole topic literals
+against the firmware command and actuation topics; they do not prove that the
+gateway cannot publish there. The source guards read whole string literals and
+do not trace values: inside `internal/contracts` a topic assembled at run time
+is not seen, whether from a prefix literal (`"ori/"` with `path.Join`, `+=`,
+`fmt.Sprint` or a local variable), from one of its constants, from a `%s`
+inside a segment or spanning segments, or from pieces none of which starts
+with `ori` (for example `"or" + "i/"`). Topic assembly in `internal/contracts`
+is left to review. They do not show that Tier D is independent of gateway
+availability; the runtime owns that proof.
 
 ## GW-6: Heartbeat must be reliable
 
