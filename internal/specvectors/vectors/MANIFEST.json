@@ -1,6 +1,6 @@
 {
   "source_repository": "ori-platform/ori-specs",
-  "source_commit": "c832a25107af345a8ea05467969acdbd14889541",
+  "source_commit": "d124a8f73ab72e2124c7959b0e10b90e1b4c0677",
   "note": "Vendored copies of the ori-specs vectors the gateway's tests read, in whole or in part, each at its path in the source repository. Digests detect a local edit; the source commit is the provenance trail. Re-vendor from the source commit rather than editing a copy.",
   "files": {
     "alert-delivery-transport/vectors/alert-delivery-transport-v1.json": "126ad3f7ae37a13ecc16719721ece598120c81d7855bb8b5b4c79f03e6555781",
@@ -33,7 +33,7 @@
     "gateway-evidence-carriage/vectors/site-health-evidence-delivery.json": "05cbe0d8a7e50f4a6a1be85e82b51eb34c43ef3d733f81913bab73834f28e326",
     "gateway-operator-socket/vectors/incidents-v1.json": "e1188e142432f2d604b69f5d6cce1291e4ec4c7d44e978b8fe4086a864c90dba",
     "lan-app-api/reply-vectors-v2.json": "2137f635fa2bf52366130a58c75615a5ec4bd1ae4dca29c46cde0dabc6784f23",
-    "lan-app-api/vectors/admission.json": "ab4dea43047a87739bbe5a50dfee6510d1b748ca86c1cfda8cfae938c0a8d7e1",
+    "lan-app-api/vectors/admission.json": "c79b50da431e1c9327b81be319896080734c634d7e83e6e374c7fb6a073e7f23",
     "runtime-health/health-vectors-v4.json": "bfa2c1214553a87ac0692013165d7b5ded26f9a95e2b165fec9e9b611fc75623",
     "runtime-posture/vectors/posture-v1.json": "6c713932379b701ad0cdc4854b60bf10aace3d3e87af3ba3d4d73df989986d2f"
   }

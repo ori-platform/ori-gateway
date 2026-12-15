@@ -145,22 +145,6 @@ func outcomeName(o pairOutcome) string {
 	return "accept"
 }
 
-// pairingCasePin records a pairing case the gateway does not meet: its
-// missing requirement, the issue that owns it, and the exact deviation.
-type pairingCasePin struct {
-	Requirement string
-	Issue       string
-	Observed    string
-}
-
-// pairingCasePins are the pairing cases the gateway does not meet, by name.
-// A malformed time assertion reaches the gateway over the cloud hop, never in
-// the app's request, so pairing answers no_trusted_time where the case expects
-// malformed.
-var pairingCasePins = map[string]pairingCasePin{
-	"malformed_time_assertion": {Requirement: "missing_requirement:pairing-time-assertion-verdict", Issue: "https://github.com/ori-platform/ori-gateway/issues/307", Observed: "no_trusted_time, want malformed"},
-}
-
 // TestPairingCorpus runs every pairing case of the admission corpus through
 // the gateway's admission order, each in its context: the gateway's
 // identities, the presented client key and code, qualified time, the grant's
@@ -169,8 +153,7 @@ var pairingCasePins = map[string]pairingCasePin{
 // The two time-assertion cases judge the document qualified time rests on.
 // It never arrives in a pairing request: the gateway asks the backend for it
 // over the cloud hop. So VerifyTimeAssertion must refuse the document, and the
-// pairing then runs on a clock whose only assertion is that document. A case
-// the gateway does not meet is pinned in pairingCasePins.
+// pairing then runs on a clock whose only assertion is that document.
 func TestPairingCorpus(t *testing.T) {
 	corpus := readPairingCorpus(t)
 	grantAnchor := corpusAnchor(t, corpus, "grant", "test-grant-key")
@@ -181,9 +164,7 @@ func TestPairingCorpus(t *testing.T) {
 	} else {
 		fixture = g
 	}
-	ran := map[string]bool{}
 	for _, c := range corpus.Cases {
-		ran[c.Name] = true
 		t.Run(c.Name, func(t *testing.T) {
 			ctx := maps.Clone(corpus.Context)
 			maps.Copy(ctx, c.Context)
@@ -231,21 +212,10 @@ func TestPairingCorpus(t *testing.T) {
 				grant = c.Grant
 			}
 			got := outcomeName(s.admitPairing(context.Background(), pairBodyFor(grant, ctx["code"].(string)), digestBytes(t, ctx["app_spki_sha256"].(string))))
-			if pin, ok := pairingCasePins[c.Name]; ok {
-				if observed := got + ", want " + c.Expect; observed != pin.Observed {
-					t.Fatalf("pinned under %s: observed %q, pinned %q (a case that now conforms fails until its pin is removed)", pin.Requirement, observed, pin.Observed)
-				}
-				return
-			}
 			if got != c.Expect {
 				t.Fatalf("got %s, want %s", got, c.Expect)
 			}
 		})
-	}
-	for name := range pairingCasePins {
-		if !ran[name] {
-			t.Errorf("pin %s names no case of the corpus", name)
-		}
 	}
 }
 
