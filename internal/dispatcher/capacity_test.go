@@ -95,19 +95,20 @@ func (r replies) all(t *testing.T) map[string]contracts.ReasoningResponse {
 func capacityDispatcher(t *testing.T, prov *gateProvider, active, waiting int) (*Dispatcher, *fakePublisher) {
 	t.Helper()
 	pub := &fakePublisher{}
-	d, err := New(pub, prov, Options{ProviderTimeoutMS: 10000})
-	if err != nil {
-		t.Fatal(err)
-	}
+	d := newTestDispatcher(t, pub, prov, Options{ProviderTimeoutMS: 10000})
 	d.limiter = providercap.New(contracts.FamilyReasoningRequest, active, waiting, nil)
 	return d, pub
 }
 
 func handleFor(d *Dispatcher, ctx context.Context, device string, timeoutMS int) error {
-	payload, _ := json.Marshal(contracts.ReasoningRequest{
+	req := contracts.ReasoningRequest{
 		RequestID: "req-" + device, DeviceID: device, SensorType: "current_clamp", TriggerName: "overcurrent",
 		Prompt: "Explain.", ActionTierHint: contracts.ActionTierC, TimeoutMS: timeoutMS,
-	})
+	}
+	payload, err := signJSONErr(currentSecret, req, req.DeviceID, req.RequestID)
+	if err != nil {
+		return err
+	}
 	return d.HandleRequest(ctx, "ori/"+device+"/reasoning/request", payload)
 }
 

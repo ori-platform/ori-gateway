@@ -247,14 +247,13 @@ func NewMQTTClient(b mqttBroker, opts ...MQTTClientOption) (*MQTTClient, error) 
 	if client.optionErr != nil {
 		return nil, fmt.Errorf("runtimeclient: %w", client.optionErr)
 	}
-	if client.authRequested && client.verifier == nil {
-		return nil, fmt.Errorf("runtimeclient: invalid message auth configuration")
+	// Every export request is signed and every response verified
+	// (gateway-config/v3 gateway.auth).
+	if client.verifier == nil {
+		return nil, fmt.Errorf("runtimeclient: message auth is required")
 	}
 	if client.encryptionRequested && client.opener == nil {
 		return nil, fmt.Errorf("runtimeclient: invalid message encryption configuration")
-	}
-	if client.opener != nil && client.verifier == nil {
-		return nil, fmt.Errorf("runtimeclient: message encryption requires message auth")
 	}
 	return client, nil
 }
@@ -726,17 +725,6 @@ func (c *MQTTClient) handleResponseMessage(topic string, payload []byte) {
 		return
 	}
 
-	if c.verifier == nil {
-		raw, _, err := decodePayloadMap(payload)
-		if err != nil {
-			return
-		}
-		resp, err := c.decodeResponsePayload(raw, pending.req)
-		if !c.refusedByMemberRule(err) {
-			c.deliver(requestID, pending.ch, exportResult{resp: resp, err: err})
-		}
-		return
-	}
 	// The response is correlated with its pending request under the replay
 	// lock, and its replay key recorded only when it is delivered to that
 	// request: a response whose request is gone, even one cancelled while it
@@ -801,9 +789,6 @@ func (c *MQTTClient) deliver(requestID string, ch chan exportResult, result expo
 }
 
 func (c *MQTTClient) encodeRequest(req exportRequest) ([]byte, error) {
-	if c.verifier == nil {
-		return json.Marshal(req)
-	}
 	payload, err := mapFromValue(req)
 	if err != nil {
 		return nil, err
@@ -880,16 +865,6 @@ func exportResponseTopicRouting(topic string) (deviceID, requestID string, ok bo
 		return "", "", false
 	}
 	return parts[1], parts[4], true
-}
-
-func decodePayloadMap(payload []byte) (map[string]any, string, error) {
-	var raw map[string]any
-	decoder := json.NewDecoder(bytes.NewReader(payload))
-	decoder.UseNumber()
-	if err := decoder.Decode(&raw); err != nil {
-		return nil, "", err
-	}
-	return raw, fmt.Sprint(raw["request_id"]), nil
 }
 
 func mapFromValue(value any) (map[string]any, error) {

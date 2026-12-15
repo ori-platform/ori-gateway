@@ -36,10 +36,10 @@ func mustJSON(t *testing.T, v any) []byte {
 	return b
 }
 
-func newHandler(t *testing.T, now time.Time) (*RuntimeHeartbeatHandler, *Registry) {
+func newHandler(t *testing.T, now time.Time) (*signingHandler, *Registry) {
 	t.Helper()
 	reg := NewRegistry()
-	h, err := NewRuntimeHeartbeatHandler(reg, RuntimeHeartbeatHandlerOptions{})
+	h, err := newSigningHandler(t, reg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +161,6 @@ func TestDegradationClassificationPrecedesTypedDecode(t *testing.T) {
 		{"invalid status pre-empts every reason", func(m map[string]any) { m["status"] = "not_a_status" }, VerdictRuntimeStatusInvalid},
 		{"status of wrong type pre-empts every reason", func(m map[string]any) { m["status"] = 42 }, VerdictRuntimeStatusInvalid},
 		{"invalid last_seen_ms does not pre-empt", func(m map[string]any) { m["last_seen_ms"] = 0 }, VerdictDegradationReasonUnknown},
-		{"device mismatch does not pre-empt", func(m map[string]any) { m["device_id"] = "someone-else" }, VerdictDegradationReasonUnknown},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

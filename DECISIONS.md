@@ -98,7 +98,7 @@ at configuration, so two consecutive heartbeats can be lost before a runtime at
 the 90-second floor reads the gateway as unreachable. Tier D and trigger-authoritative action tier rules remain
 independent of this signal.
 
-When `gateway.auth.enabled: true`, heartbeat payloads are signed with the same
+Heartbeat payloads are signed with the same
 HMAC envelope shape as other runtime-gateway MQTT messages, but with the
 broadcast trust model:
 
@@ -114,9 +114,7 @@ The topic is site-wide, not device-scoped, so adding `device_id` binding to the
 heartbeat signature would break the LAN broadcast contract. Replay protection is
 handled by the runtime using `message_type + signed_at_ms + signature`.
 
-When `gateway.auth.enabled: false`, existing unsigned heartbeat behavior is
-preserved for initial LAN setup, but production deployments should enable HMAC
-and broker ACLs.
+Production deployments should also set broker ACLs.
 
 ---
 
@@ -133,7 +131,7 @@ heartbeat is gateway infrastructure, not sensor data, so it is consumed by a
 site registry handler directly and does not pass through any sensor/event bus or
 the reasoning dispatcher.
 
-When `gateway.auth.enabled: true`, runtime node heartbeat payloads must verify
+Runtime node heartbeat payloads must verify
 with the dedicated runtime-gateway HMAC secret using:
 
 ```text
@@ -227,8 +225,8 @@ Status: Accepted
 > as well as verifies, and never signs. The rule is GW-17 in
 > `docs/INVARIANTS.md`.
 
-The gateway runtime export client signs `export_request` payloads when
-`gateway.auth.enabled` is true and verifies `export_response` payloads before
+The gateway runtime export client signs `export_request` payloads
+and verifies `export_response` payloads before
 mapping them into reporting data. Sensitive runtime exports are decrypted when
 `gateway.encryption.enabled` is true, using the same gateway shared secret,
 HKDF-SHA256 domain label, AES-256-GCM scheme, and authenticated metadata used
@@ -241,7 +239,6 @@ Rules:
   rotation.
 - Sensitive export responses must be HMAC-verified before AES-GCM decryption.
 - Health exports may remain plaintext operational posture.
-- Gateway encryption cannot be enabled unless gateway auth is enabled.
 
 Rationale:
 

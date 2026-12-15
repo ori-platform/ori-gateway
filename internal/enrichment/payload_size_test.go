@@ -56,7 +56,7 @@ func TestAnOversizeEnrichmentResponseIsReplacedByResponseTooLarge(t *testing.T) 
 	prov := &fakeEnrichmentProvider{response: contracts.TierCEnrichmentResponse{
 		Explanation: strings.Repeat("x", contracts.PayloadMaxima[contracts.FamilyEnrichmentResponse]), Provider: "fake",
 	}}
-	h, err := NewHandler(pub, prov, Options{})
+	h, err := NewHandler(pub, prov, authOptions(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func TestACorrelationOutsideItsFormIsRefusedUnanswered(t *testing.T) {
 		func(r *contracts.TierCEnrichmentRequest) { r.RequestID = "req 1" },
 	} {
 		pub, prov := &fakePublisher{}, &fakeEnrichmentProvider{}
-		h, err := NewHandler(pub, prov, Options{})
+		h, err := NewHandler(pub, prov, authOptions(t))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -131,7 +131,7 @@ func TestAProviderReturnedErrorIsSentAsTheBoundedErrorResponse(t *testing.T) {
 		prov := &fakeEnrichmentProvider{response: contracts.TierCEnrichmentResponse{
 			Error: &message, Explanation: "retained text", Model: "retained model", Provider: "fake",
 		}}
-		h, err := NewHandler(pub, prov, Options{})
+		h, err := NewHandler(pub, prov, authOptions(t))
 		if err != nil {
 			t.Fatal(err)
 		}

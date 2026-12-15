@@ -57,10 +57,10 @@ func TestTheRequestEscalationEndsTheGatewayBehindALoggerThatBlocks(t *testing.T)
 	}
 	handler := fb.currentHandler()
 	for i := range defaultRequestFailureLimit {
-		handler("ori/site-a/reasoning/request", mustJSON(t, contracts.ReasoningRequest{
+		handler("ori/site-a/reasoning/request", mustJSON(t, signReasoningRequest(t, contracts.ReasoningRequest{
 			RequestID: fmt.Sprintf("req-%d", i), DeviceID: "site-a", SensorType: "current_clamp",
 			TriggerName: "overcurrent", Prompt: "Explain anomaly.", ActionTierHint: contracts.ActionTierC, TimeoutMS: 1000,
-		}))
+		})))
 	}
 	select {
 	case err := <-done:
@@ -152,7 +152,7 @@ func TestABlockedDefaultLoggerNeverHoldsAVerifierOrAStop(t *testing.T) {
 
 	t.Setenv("CUSTOM_GATEWAY_SECRET", "site-local-secret")
 	cfg := validConfig()
-	cfg.Gateway.Auth = config.GatewayAuthConfig{Enabled: true, SharedSecretEnv: "CUSTOM_GATEWAY_SECRET"}
+	cfg.Gateway.Auth = config.GatewayAuthConfig{SharedSecretEnv: "CUSTOM_GATEWAY_SECRET"}
 	cfg.Gateway.StateDirectory = filepath.Join(t.TempDir(), "gateway-state")
 	fb := newFakeBroker()
 	deps := baseDeps(t, cfg, fb, &fakeProvider{healthy: true}, newFakeHeartbeat())
@@ -217,10 +217,10 @@ func TestTheRequestEscalationEndsTheProcessBehindABlockedLoggerAndStderr(t *test
 	}
 	handler := fb.currentHandler()
 	for i := range defaultRequestFailureLimit {
-		handler("ori/site-a/reasoning/request", mustJSON(t, contracts.ReasoningRequest{
+		handler("ori/site-a/reasoning/request", mustJSON(t, signReasoningRequest(t, contracts.ReasoningRequest{
 			RequestID: fmt.Sprintf("req-%d", i), DeviceID: "site-a", SensorType: "current_clamp",
 			TriggerName: "overcurrent", Prompt: "Explain anomaly.", ActionTierHint: contracts.ActionTierC, TimeoutMS: 1000,
-		}))
+		})))
 	}
 	select {
 	case got := <-code:

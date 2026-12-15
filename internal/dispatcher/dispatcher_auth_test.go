@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -41,18 +42,49 @@ func newAuthenticatedDispatcher(t *testing.T, pub *fakePublisher, prov *fakeProv
 	})
 }
 
-func signedPayload(t *testing.T, secret string, mutate func(*contracts.ReasoningRequest)) []byte {
-	t.Helper()
-	var req contracts.ReasoningRequest
-	if err := json.Unmarshal(validPayload(t, mutate), &req); err != nil {
-		t.Fatal(err)
+var signSeq atomic.Int64
+
+// signJSONErr signs value as a request from deviceID under secret. Each call
+// takes a later signing time than the one before, inside the verifier's skew
+// window around fixedNow, so a payload built twice is never a replay.
+func signJSONErr(secret string, value any, deviceID, requestID string) ([]byte, error) {
+	auth, err := mqttauth.Sign(value, contracts.ReasoningRequestMessageType, deviceID, requestID, fixedNow().UnixMilli()+signSeq.Add(1), secret)
+	if err != nil {
+		return nil, err
 	}
-	auth, err := mqttauth.Sign(req, contracts.ReasoningRequestMessageType, req.DeviceID, req.RequestID, fixedNow().UnixMilli(), secret)
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return nil, err
+	}
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &members); err != nil {
+		return nil, err
+	}
+	if members["auth"], err = json.Marshal(auth); err != nil {
+		return nil, err
+	}
+	return json.Marshal(members)
+}
+
+func signJSON(t *testing.T, secret string, value any, deviceID, requestID string) []byte {
+	t.Helper()
+	payload, err := signJSONErr(secret, value, deviceID, requestID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.Auth = &auth
-	payload, err := json.Marshal(req)
+	return payload
+}
+
+func signedPayload(t *testing.T, secret string, mutate func(*contracts.ReasoningRequest)) []byte {
+	t.Helper()
+	req := validRequest(mutate)
+	return signJSON(t, secret, req, req.DeviceID, req.RequestID)
+}
+
+// unsignedPayload is a valid reasoning request carrying no auth envelope.
+func unsignedPayload(t *testing.T) []byte {
+	t.Helper()
+	payload, err := json.Marshal(validRequest(nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,15 +114,16 @@ func assertDropped(t *testing.T, err error, pub *fakePublisher, prov *fakeProvid
 	}
 }
 
-func TestNewRequiresVerifierAndSigningSecretTogether(t *testing.T) {
+func TestNewRequiresVerifierAndSigningSecret(t *testing.T) {
 	verifier := newVerifier(t, currentSecret, "")
 	for name, opts := range map[string]Options{
+		"neither":       {},
 		"verifier only": {AuthVerifier: verifier},
 		"secret only":   {SigningSecret: currentSecret},
 		"blank secret":  {AuthVerifier: verifier, SigningSecret: "  "},
 	} {
 		if _, err := New(&fakePublisher{}, &fakeProvider{}, opts); err == nil {
-			t.Fatalf("%s: New accepted a half-configured envelope", name)
+			t.Fatalf("%s: New accepted an envelope without both a verifier and a secret", name)
 		}
 	}
 }
@@ -150,7 +183,7 @@ func TestDispatcherUnsignedRequestIsDroppedWhenAuthEnabled(t *testing.T) {
 	pub := &fakePublisher{}
 	prov := &fakeProvider{}
 	d := newAuthenticatedDispatcher(t, pub, prov)
-	assertDropped(t, d.HandleRequest(context.Background(), "ori/site-a/reasoning/request", validPayload(t, nil)), pub, prov)
+	assertDropped(t, d.HandleRequest(context.Background(), "ori/site-a/reasoning/request", unsignedPayload(t)), pub, prov)
 }
 
 func TestDispatcherTamperedRequestIsDropped(t *testing.T) {
@@ -219,22 +252,6 @@ func TestDispatcherPreviousSecretVerifiesRequestButSignsResponseWithCurrent(t *t
 	}
 	if _, err := newVerifier(t, previousSecret, "").VerifyJSON(payload, contracts.ReasoningResponseMessageType, "site-a", "req-1"); err == nil {
 		t.Fatal("response must not be signed with the previous secret")
-	}
-}
-
-func TestDispatcherWithoutAuthAnswersUnsignedAndBindsTheDevice(t *testing.T) {
-	pub := &fakePublisher{}
-	prov := &fakeProvider{}
-	d := newTestDispatcher(t, pub, prov, Options{ProviderTimeoutMS: 1000})
-	if err := d.HandleRequest(context.Background(), "ori/site-a/reasoning/request", signedPayload(t, currentSecret, nil)); err != nil {
-		t.Fatal(err)
-	}
-	resp := pub.publishedResponse(t)
-	if resp.Auth != nil {
-		t.Fatalf("auth-disabled dispatcher signed a response: %+v", resp.Auth)
-	}
-	if resp.DeviceID != "site-a" {
-		t.Fatalf("response device_id = %q", resp.DeviceID)
 	}
 }
 

@@ -114,7 +114,7 @@ func TestEveryAcceptedEvidenceConfigRuns(t *testing.T) {
 			if err != nil {
 				t.Fatalf("the corpus accepts this configuration and the loader refused it: %v", err)
 			}
-			cfg.Gateway.Auth = config.GatewayAuthConfig{Enabled: true, SharedSecretEnv: "GATEWAY_ENVELOPE"}
+			cfg.Gateway.Auth = config.GatewayAuthConfig{SharedSecretEnv: "GATEWAY_ENVELOPE"}
 			cfg.Gateway.Custody = config.GatewayCustodyConfig{SecretEnv: "GATEWAY_CUSTODY"}
 
 			mainBroker := newFakeBroker()

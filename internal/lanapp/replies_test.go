@@ -255,16 +255,6 @@ func TestReplyRefusalsInOrder(t *testing.T) {
 	}
 }
 
-// TestReplyWithoutRelayIsUnavailable: with no relay, as with gateway.auth
-// off, every new reply is relay_unavailable.
-func TestReplyWithoutRelayIsUnavailable(t *testing.T) {
-	f := startReplies(t, nil)
-	bearer := f.session(t, SessionProposal)
-	if status, _, raw := f.post(t, f.app, "AB12CD34", bearer, replyBody(t, nil)); status != 503 || refusalOf(raw) != ReasonRelayUnavailable {
-		t.Fatalf("%d %s", status, raw)
-	}
-}
-
 // TestReplyProposalBound: new relays for one proposal are bounded across
 // sessions, answered a bare 429; an exact retry is not a new relay.
 func TestReplyProposalBound(t *testing.T) {

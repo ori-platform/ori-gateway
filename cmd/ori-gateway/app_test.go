@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -332,6 +333,10 @@ func (b *fakeWebhookBridge) Run(ctx context.Context) error {
 	return ctx.Err()
 }
 
+// defaultTestGatewaySecret is the shared secret baseDeps provides under the
+// default variable.
+const defaultTestGatewaySecret = "default-test-gateway-secret-0123456789"
+
 func validConfig() config.Config {
 	return config.Config{
 		Gateway: config.GatewayConfig{
@@ -347,9 +352,14 @@ func validConfig() config.Config {
 	}
 }
 
+// defaultTestNow is the clock baseDeps gives the gateway.
+var defaultTestNow = time.Unix(1_700_000_000, 0)
+
+// validRequestPayload is a reasoning request signed under the secret and the
+// clock baseDeps provides.
 func validRequestPayload(t *testing.T) []byte {
 	t.Helper()
-	payload, err := json.Marshal(contracts.ReasoningRequest{
+	req := contracts.ReasoningRequest{
 		RequestID:      "req-1",
 		DeviceID:       "site-a",
 		SensorType:     "current_clamp",
@@ -357,7 +367,13 @@ func validRequestPayload(t *testing.T) []byte {
 		Prompt:         "Explain anomaly.",
 		ActionTierHint: contracts.ActionTierC,
 		TimeoutMS:      1000,
-	})
+	}
+	auth, err := mqttauth.Sign(req, contracts.ReasoningRequestMessageType, req.DeviceID, req.RequestID, defaultTestNow.UnixMilli(), defaultTestGatewaySecret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Auth = &auth
+	payload, err := json.Marshal(req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -366,6 +382,11 @@ func validRequestPayload(t *testing.T) []byte {
 
 func baseDeps(t *testing.T, cfg config.Config, fb *fakeBroker, fp *fakeProvider, hb *fakeHeartbeat) appDependencies {
 	t.Helper()
+	// The gateway never runs unsigned (gateway-config/v3 gateway.auth): a test
+	// that sets the secret itself keeps its own.
+	if strings.TrimSpace(os.Getenv(config.DefaultGatewayAuthSecretEnv)) == "" {
+		t.Setenv(config.DefaultGatewayAuthSecretEnv, defaultTestGatewaySecret)
+	}
 	// Every gateway keeps a state directory (gateway-config/v2
 	// gateway.state_directory, required); a test that names none gets its own.
 	if cfg.Gateway.StateDirectory == "" {
@@ -417,7 +438,7 @@ func baseDeps(t *testing.T, cfg config.Config, fb *fakeBroker, fp *fakeProvider,
 		exitProcess: func(code int) { t.Errorf("the gateway ended the process with status %d", code) },
 		logger:      slog.Default(),
 		now: func() time.Time {
-			return time.Unix(1_700_000_000, 0)
+			return defaultTestNow
 		},
 	}
 }
@@ -426,13 +447,12 @@ func TestHeartbeatAuthFromConfigReadsEnvSecret(t *testing.T) {
 	t.Setenv("CUSTOM_GATEWAY_SECRET", "site-local-secret")
 
 	auth, err := heartbeatAuthFromConfig(config.GatewayAuthConfig{
-		Enabled:         true,
 		SharedSecretEnv: "CUSTOM_GATEWAY_SECRET",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !auth.Enabled || auth.SharedSecret != "site-local-secret" {
+	if auth.SharedSecret != "site-local-secret" {
 		t.Fatalf("unexpected auth config: %#v", auth)
 	}
 }
@@ -441,7 +461,6 @@ func TestHeartbeatAuthFromConfigFailsWhenEnvSecretMissing(t *testing.T) {
 	t.Setenv("MISSING_GATEWAY_SECRET", "")
 
 	_, err := heartbeatAuthFromConfig(config.GatewayAuthConfig{
-		Enabled:         true,
 		SharedSecretEnv: "MISSING_GATEWAY_SECRET",
 	})
 	if err == nil {
@@ -456,7 +475,6 @@ func TestGatewayAuthSecretPassesToHeartbeatOptions(t *testing.T) {
 	t.Setenv("CUSTOM_GATEWAY_SECRET", "site-local-secret")
 	cfg := validConfig()
 	cfg.Gateway.Auth = config.GatewayAuthConfig{
-		Enabled:         true,
 		SharedSecretEnv: "CUSTOM_GATEWAY_SECRET",
 	}
 	cfg.Gateway.StateDirectory = filepath.Join(t.TempDir(), "gateway-state")
@@ -491,7 +509,7 @@ func TestGatewayAuthSecretPassesToHeartbeatOptions(t *testing.T) {
 	case <-time.After(eventBound):
 		t.Fatal("gateway did not stop")
 	}
-	if !captured.Enabled || captured.SharedSecret != "site-local-secret" {
+	if captured.SharedSecret != "site-local-secret" {
 		t.Fatalf("heartbeat auth = %#v", captured)
 	}
 }
@@ -500,7 +518,6 @@ func TestGatewayAuthMissingSecretStopsBeforeHeartbeat(t *testing.T) {
 	t.Setenv("CUSTOM_GATEWAY_SECRET", "")
 	cfg := validConfig()
 	cfg.Gateway.Auth = config.GatewayAuthConfig{
-		Enabled:         true,
 		SharedSecretEnv: "CUSTOM_GATEWAY_SECRET",
 	}
 	cfg.Gateway.StateDirectory = filepath.Join(t.TempDir(), "gateway-state")
@@ -527,6 +544,61 @@ func TestGatewayAuthMissingSecretStopsBeforeHeartbeat(t *testing.T) {
 	}
 }
 
+// TestTheGatewayRefusesToStartWithoutItsSharedSecret: the gateway never runs
+// unsigned (gateway-config/v3 gateway.auth). A variable that is unset, empty
+// or holds only whitespace, the default one or the one shared_secret_env
+// names, refuses the start before the broker client is built; the error
+// names the variable and never a value.
+func TestTheGatewayRefusesToStartWithoutItsSharedSecret(t *testing.T) {
+	const custom = "SITE_SHARED_SECRET_FOR_TEST"
+	cases := []struct {
+		name   string
+		env    string
+		value  string
+		unset  bool
+		custom bool
+	}{
+		{name: "default unset", env: config.DefaultGatewayAuthSecretEnv, unset: true},
+		{name: "default empty", env: config.DefaultGatewayAuthSecretEnv, value: ""},
+		{name: "default whitespace", env: config.DefaultGatewayAuthSecretEnv, value: " \t\n "},
+		{name: "custom unset", env: custom, unset: true, custom: true},
+		{name: "custom empty", env: custom, value: "", custom: true},
+		{name: "custom whitespace", env: custom, value: "   ", custom: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := validConfig()
+			if tc.custom {
+				cfg.Gateway.Auth = config.GatewayAuthConfig{SharedSecretEnv: custom}
+				// The default variable is set, so only the named one can refuse.
+				t.Setenv(config.DefaultGatewayAuthSecretEnv, defaultTestGatewaySecret)
+			}
+			deps := baseDeps(t, cfg, newFakeBroker(), &fakeProvider{healthy: true}, newFakeHeartbeat())
+			t.Setenv(tc.env, tc.value)
+			if tc.unset {
+				if err := os.Unsetenv(tc.env); err != nil {
+					t.Fatal(err)
+				}
+			}
+			brokerBuilt := false
+			deps.newBroker = func(broker.Options) (brokerClient, error) {
+				brokerBuilt = true
+				return nil, errors.New("the broker client must not be built")
+			}
+			err := runGateway(context.Background(), "gateway.yaml", deps)
+			if err == nil || !strings.Contains(err.Error(), tc.env) {
+				t.Fatalf("runGateway = %v, want a refusal naming %s", err, tc.env)
+			}
+			if strings.Contains(err.Error(), defaultTestGatewaySecret) {
+				t.Fatalf("the refusal carries a secret value: %v", err)
+			}
+			if brokerBuilt {
+				t.Fatal("the broker client was built after the secret was refused")
+			}
+		})
+	}
+}
+
 func TestMainStartupMissingConfig(t *testing.T) {
 	providerCalled := false
 	err := runGateway(context.Background(), "missing.yaml", appDependencies{
@@ -547,6 +619,7 @@ func TestMainStartupMissingConfig(t *testing.T) {
 }
 
 func TestGatewayStartupProviderFailureStopsBeforeBroker(t *testing.T) {
+	t.Setenv(config.DefaultGatewayAuthSecretEnv, defaultTestGatewaySecret)
 	brokerCalled := false
 	cfg := validConfig()
 	cfg.Gateway.StateDirectory = filepath.Join(t.TempDir(), "state")
@@ -748,7 +821,7 @@ func TestMainEscalatesRepeatedRequestHandlerFailures(t *testing.T) {
 			RequestID: fmt.Sprintf("req-%d", i), DeviceID: "site-a", SensorType: "current_clamp",
 			TriggerName: "overcurrent", Prompt: "Explain anomaly.", ActionTierHint: contracts.ActionTierC, TimeoutMS: 1000,
 		}
-		handler("ori/site-a/reasoning/request", mustJSON(t, req))
+		handler("ori/site-a/reasoning/request", mustJSON(t, signReasoningRequest(t, req)))
 	}
 
 	select {
@@ -833,7 +906,7 @@ func TestEvidenceUsesDedicatedPersistentBrokerSession(t *testing.T) {
 	t.Setenv("EVIDENCE_CLIENT", "site-gateway-a")
 	t.Setenv("EVIDENCE_SECRET", "evidence-ingest-secret-with-at-least-32-bytes")
 	cfg := validConfig()
-	cfg.Gateway.Auth = config.GatewayAuthConfig{Enabled: true, SharedSecretEnv: "GATEWAY_ENVELOPE"}
+	cfg.Gateway.Auth = config.GatewayAuthConfig{SharedSecretEnv: "GATEWAY_ENVELOPE"}
 	cfg.Gateway.StateDirectory = filepath.Join(t.TempDir(), "gateway-state")
 	cfg.Gateway.Custody = config.GatewayCustodyConfig{SecretEnv: "GATEWAY_CUSTODY"}
 	cfg.Evidence = config.EvidenceConfig{
@@ -984,15 +1057,12 @@ func TestMainRuntimeHeartbeatUpdatesInjectedRegistry(t *testing.T) {
 	if handler == nil {
 		t.Fatalf("missing runtime heartbeat handler, got topics %v", fb.subscribeTopics)
 	}
-	payload, err := json.Marshal(contracts.RuntimeNodeHeartbeat{
+	payload := signedHeartbeat(t, contracts.RuntimeNodeHeartbeat{
 		DeviceID:       "dev-01",
 		Status:         site.NodeStatusHealthy,
 		LastSeenMS:     1234567890000,
 		ActiveTriggers: []string{"grid_low"},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	handler("ori/dev-01/runtime/heartbeat", payload)
 
 	snapshot := registry.Snapshot()
@@ -1018,7 +1088,6 @@ func TestMainRuntimeHeartbeatVerifiesSignedPayloadWhenGatewayAuthEnabled(t *test
 	t.Setenv("CUSTOM_GATEWAY_SECRET", "site-local-secret")
 	cfg := validConfig()
 	cfg.Gateway.Auth = config.GatewayAuthConfig{
-		Enabled:         true,
 		SharedSecretEnv: "CUSTOM_GATEWAY_SECRET",
 	}
 	cfg.Gateway.StateDirectory = filepath.Join(t.TempDir(), "gateway-state")
@@ -1230,7 +1299,7 @@ func TestEvictStaleRuntimeNodesJudgesCriticalSilenceOnGatewayReceipt(t *testing.
 
 func validTierCEnrichmentRequestPayload(t *testing.T) []byte {
 	t.Helper()
-	payload, err := json.Marshal(contracts.TierCEnrichmentRequest{
+	req := contracts.TierCEnrichmentRequest{
 		RequestID:         "enrich-1",
 		ProposalID:        "proposal-1",
 		DeviceID:          "dev-01",
@@ -1244,7 +1313,13 @@ func validTierCEnrichmentRequestPayload(t *testing.T) []byte {
 		SafeDefaultAction: "alert_operator",
 		OperatorMessage:   "Approve HVAC scale-back?",
 		TimeoutMS:         1000,
-	})
+	}
+	auth, err := mqttauth.Sign(req, contracts.TierCEnrichmentRequestMessageType, req.DeviceID, req.RequestID, defaultTestNow.UnixMilli(), defaultTestGatewaySecret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Auth = &auth
+	payload, err := json.Marshal(req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1640,14 +1715,13 @@ func TestGatewayAuthSecretsFromConfigReadsPreviousSecret(t *testing.T) {
 	t.Setenv("GATEWAY_SECRET_PREVIOUS", "previous-secret")
 
 	secrets, err := gatewayAuthSecretsFromConfig(config.GatewayAuthConfig{
-		Enabled:                 true,
 		SharedSecretEnv:         "GATEWAY_SECRET_CURRENT",
 		PreviousSharedSecretEnv: "GATEWAY_SECRET_PREVIOUS",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !secrets.Enabled || secrets.CurrentSecret != "current-secret" || secrets.PreviousSecret != "previous-secret" {
+	if secrets.CurrentSecret != "current-secret" || secrets.PreviousSecret != "previous-secret" {
 		t.Fatalf("unexpected secrets: %#v", secrets)
 	}
 }
@@ -1657,7 +1731,6 @@ func TestGatewayAuthSecretsFromConfigRejectsMissingPreviousSecret(t *testing.T) 
 	t.Setenv("GATEWAY_SECRET_PREVIOUS", "")
 
 	_, err := gatewayAuthSecretsFromConfig(config.GatewayAuthConfig{
-		Enabled:                 true,
 		SharedSecretEnv:         "GATEWAY_SECRET_CURRENT",
 		PreviousSharedSecretEnv: "GATEWAY_SECRET_PREVIOUS",
 	})
@@ -1671,7 +1744,6 @@ func TestGatewayAuthSecretsFromConfigRejectsMatchingPreviousSecret(t *testing.T)
 	t.Setenv("GATEWAY_SECRET_PREVIOUS", "same-secret")
 
 	_, err := gatewayAuthSecretsFromConfig(config.GatewayAuthConfig{
-		Enabled:                 true,
 		SharedSecretEnv:         "GATEWAY_SECRET_CURRENT",
 		PreviousSharedSecretEnv: "GATEWAY_SECRET_PREVIOUS",
 	})
@@ -1681,7 +1753,7 @@ func TestGatewayAuthSecretsFromConfigRejectsMatchingPreviousSecret(t *testing.T)
 }
 
 func TestRuntimeClientOptionsFromSecretsBuildsSecureOptions(t *testing.T) {
-	secrets := gatewayAuthSecrets{Enabled: true, CurrentSecret: "current-secret", PreviousSecret: "previous-secret"}
+	secrets := gatewayAuthSecrets{CurrentSecret: "current-secret", PreviousSecret: "previous-secret"}
 	encryption := config.GatewayEncryptionConfig{Enabled: true}
 
 	opts, err := runtimeClientOptionsFromSecrets(encryption, secrets, func() time.Time { return time.UnixMilli(1234567890000) })
@@ -1723,7 +1795,7 @@ func TestGatewayConstructsSecureRuntimeClientForWeeklyReports(t *testing.T) {
 	t.Setenv("GATEWAY_SECRET_CURRENT", "weekly-report-current-secret-0123456789")
 	t.Setenv("GEMINI_API_KEY", "gemini-key")
 	cfg := validConfig()
-	cfg.Gateway.Auth = config.GatewayAuthConfig{Enabled: true, SharedSecretEnv: "GATEWAY_SECRET_CURRENT"}
+	cfg.Gateway.Auth = config.GatewayAuthConfig{SharedSecretEnv: "GATEWAY_SECRET_CURRENT"}
 	cfg.Gateway.StateDirectory = filepath.Join(t.TempDir(), "gateway-state")
 	cfg.Gateway.Encryption.Enabled = true
 	cfg.Reporting = config.ReportingConfig{
@@ -2097,15 +2169,12 @@ func TestSiteHealthJudgesNodesOnTheNinetySecondTTLWhateverTheHeartbeatInterval(t
 			if handler == nil {
 				t.Fatalf("missing runtime heartbeat handler, got topics %v", fb.subscribeTopics)
 			}
-			payload, err := json.Marshal(contracts.RuntimeNodeHeartbeat{
+			payload := signedHeartbeat(t, contracts.RuntimeNodeHeartbeat{
 				DeviceID:       "dev-01",
 				Status:         site.NodeStatusHealthy,
 				LastSeenMS:     deps.now().UnixMilli(),
 				ActiveTriggers: []string{},
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
 			handler("ori/dev-01/runtime/heartbeat", payload)
 
 			stale := func() bool {
@@ -2221,7 +2290,7 @@ func TestGatewaySiteHealthIncludesEnabledEvidenceDelivery(t *testing.T) {
 
 	cfg := validConfig()
 	cfg.SiteHealth = config.SiteHealthConfig{Enabled: true, ListenAddr: addr}
-	cfg.Gateway.Auth = config.GatewayAuthConfig{Enabled: true, SharedSecretEnv: "GATEWAY_ENVELOPE"}
+	cfg.Gateway.Auth = config.GatewayAuthConfig{SharedSecretEnv: "GATEWAY_ENVELOPE"}
 	cfg.Gateway.StateDirectory = filepath.Join(t.TempDir(), "gateway-state")
 	cfg.Gateway.Custody = config.GatewayCustodyConfig{SecretEnv: "GATEWAY_CUSTODY"}
 	cfg.Evidence = config.EvidenceConfig{
@@ -2417,15 +2486,12 @@ func TestGatewaySiteHealthPostureFetchedAfterHeartbeat(t *testing.T) {
 		t.Fatalf("missing runtime heartbeat handler, got topics %v", fb.subscribeTopics)
 	}
 
-	payload, err := json.Marshal(contracts.RuntimeNodeHeartbeat{
+	payload := signedHeartbeat(t, contracts.RuntimeNodeHeartbeat{
 		DeviceID:       "dev-01",
 		Status:         site.NodeStatusHealthy,
 		LastSeenMS:     1_700_000_000_000,
 		ActiveTriggers: []string{},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	handler("ori/dev-01/runtime/heartbeat", payload)
 
 	deadline = time.Now().Add(eventBound)
@@ -2536,13 +2602,10 @@ func TestPostureDebouncerLimitsToOneGoroutinePerDevice(t *testing.T) {
 		t.Fatalf("missing heartbeat handler")
 	}
 
-	payload, err := json.Marshal(contracts.RuntimeNodeHeartbeat{
+	payload := signedHeartbeat(t, contracts.RuntimeNodeHeartbeat{
 		DeviceID: "dev-01", Status: site.NodeStatusHealthy,
 		LastSeenMS: 1_700_000_000_000, ActiveTriggers: []string{},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 
 	// The first heartbeat starts a fetch; wait until it is inside Health(),
 	// so the next two arrive while it is in flight.
@@ -2629,7 +2692,7 @@ func (c *blockingHealthClient) SensorHistoryPages(_ context.Context, _ runtimecl
 func TestMainTierCEnrichmentUnderGatewayAuthDropsUnsignedAndSignsResponses(t *testing.T) {
 	t.Setenv("GATEWAY_ENVELOPE", "runtime-gateway-envelope-secret")
 	cfg := validConfig()
-	cfg.Gateway.Auth = config.GatewayAuthConfig{Enabled: true, SharedSecretEnv: "GATEWAY_ENVELOPE"}
+	cfg.Gateway.Auth = config.GatewayAuthConfig{SharedSecretEnv: "GATEWAY_ENVELOPE"}
 	cfg.Gateway.StateDirectory = filepath.Join(t.TempDir(), "gateway-state")
 	cfg.Reporting = config.ReportingConfig{
 		Provider:        config.ReportingProviderGemini,
@@ -2739,7 +2802,7 @@ func TestMainTierCEnrichmentUnderGatewayAuthDropsUnsignedAndSignsResponses(t *te
 func TestMainReasoningUnderGatewayAuthDropsUnsignedAndSignsResponses(t *testing.T) {
 	t.Setenv("GATEWAY_ENVELOPE", "runtime-gateway-envelope-secret")
 	cfg := validConfig()
-	cfg.Gateway.Auth = config.GatewayAuthConfig{Enabled: true, SharedSecretEnv: "GATEWAY_ENVELOPE"}
+	cfg.Gateway.Auth = config.GatewayAuthConfig{SharedSecretEnv: "GATEWAY_ENVELOPE"}
 	cfg.Gateway.StateDirectory = filepath.Join(t.TempDir(), "gateway-state")
 	fb := newFakeBroker()
 	fp := &fakeProvider{healthy: true}

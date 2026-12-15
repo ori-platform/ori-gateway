@@ -171,7 +171,7 @@ func TestRegistrySnapshotClonesEvidence(t *testing.T) {
 
 func TestRuntimeHeartbeatHandlerAcceptsAndValidatesEvidence(t *testing.T) {
 	reg := NewRegistry()
-	handler, err := NewRuntimeHeartbeatHandler(reg, RuntimeHeartbeatHandlerOptions{})
+	handler, err := newSigningHandler(t, reg)
 	if err != nil {
 		t.Fatal(err)
 	}

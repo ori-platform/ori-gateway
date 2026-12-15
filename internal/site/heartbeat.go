@@ -4,7 +4,6 @@
 package site
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -39,6 +38,11 @@ type RuntimeHeartbeatHandlerOptions struct {
 func NewRuntimeHeartbeatHandler(registry *Registry, opts RuntimeHeartbeatHandlerOptions) (*RuntimeHeartbeatHandler, error) {
 	if registry == nil {
 		return nil, fmt.Errorf("site registry must not be nil")
+	}
+	// Every runtime node heartbeat is verified (gateway-config/v3
+	// gateway.auth).
+	if opts.AuthVerifier == nil {
+		return nil, fmt.Errorf("site: runtime heartbeat verifier must not be nil")
 	}
 	maxActiveTriggers := opts.MaxActiveTriggers
 	if maxActiveTriggers <= 0 {
@@ -123,20 +127,10 @@ func parseRuntimeHeartbeat(unsignedPayload []byte) (contracts.RuntimeNodeHeartbe
 }
 
 func (h *RuntimeHeartbeatHandler) unsignedPayload(deviceID string, payload []byte) ([]byte, error) {
-	if h.authVerifier != nil {
-		unsigned, err := h.authVerifier.VerifyJSON(payload, contracts.RuntimeHeartbeatMessageType, deviceID, "")
-		if err != nil {
-			return nil, err
-		}
-		return json.Marshal(unsigned)
+	unsigned, err := h.authVerifier.VerifyJSON(payload, contracts.RuntimeHeartbeatMessageType, deviceID, "")
+	if err != nil {
+		return nil, err
 	}
-	var unsigned map[string]any
-	dec := json.NewDecoder(bytes.NewReader(payload))
-	dec.UseNumber()
-	if err := dec.Decode(&unsigned); err != nil {
-		return nil, fmt.Errorf("decode runtime node heartbeat: %w", err)
-	}
-	delete(unsigned, "auth")
 	return json.Marshal(unsigned)
 }
 

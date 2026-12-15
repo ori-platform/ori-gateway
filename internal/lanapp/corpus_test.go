@@ -65,7 +65,7 @@ func sessionBody(t *testing.T, proof map[string]any) []byte {
 
 func testServer(t *testing.T, now *time.Time) *Server {
 	t.Helper()
-	s, err := New(Options{
+	s, err := newServer(Options{
 		ListenAddr: "127.0.0.1:0", SiteID: "site-a", DeviceID: "edge-01",
 		Identity: testIdentity(t), Now: func() time.Time { return *now },
 	})

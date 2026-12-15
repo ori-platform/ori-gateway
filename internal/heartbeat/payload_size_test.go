@@ -25,7 +25,7 @@ func TestRequiredRepliesFitTheFloor(t *testing.T) {
 	publisher, err := NewPublisher(func(context.Context, []byte) error { return nil },
 		stubProvider{name: "llama_cpp", healthy: true}, Options{
 			Interval: time.Second, StartedAt: now.Add(-1_000_000 * time.Hour), Now: func() time.Time { return now },
-			Auth: AuthConfig{Enabled: true, SharedSecret: "site-local-secret"},
+			Auth: AuthConfig{SharedSecret: "site-local-secret"},
 			WebhookBridge: func() *contracts.WebhookBridgePosture {
 				return &contracts.WebhookBridgePosture{
 					ProviderCIDRCount: topInt, BodyLimitBytes: topInt, RequestTimeoutMS: topInt,
@@ -80,7 +80,7 @@ func TestHeartbeatsNeverShareASigningTime(t *testing.T) {
 	publisher, err := NewPublisher(func(context.Context, []byte) error { return nil },
 		stubProvider{name: "echo", healthy: true}, Options{
 			Interval: time.Second, StartedAt: frozen, Now: func() time.Time { return frozen },
-			Auth: AuthConfig{Enabled: true, SharedSecret: "site-local-secret"},
+			Auth: AuthConfig{SharedSecret: "site-local-secret"},
 		})
 	if err != nil {
 		t.Fatal(err)

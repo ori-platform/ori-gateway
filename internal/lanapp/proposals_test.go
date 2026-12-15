@@ -259,17 +259,6 @@ func TestProposalsGateOrder(t *testing.T) {
 	}
 }
 
-// TestProposalsWithoutARelayDiscloseNothing holds the read with no relay,
-// as with gateway.auth off: it is refused runtime_disclosure_unavailable,
-// never answered as an empty list.
-func TestProposalsWithoutARelayDiscloseNothing(t *testing.T) {
-	f := startProposals(t, nil)
-	status, _, raw := f.get(t, PathProposals, f.session(t, SessionProposal))
-	if status != http.StatusServiceUnavailable || !sameJSON(t, raw, json.RawMessage(`{"v":1,"refusal":"runtime_disclosure_unavailable"}`)) {
-		t.Fatalf("%d %s", status, raw)
-	}
-}
-
 // TestStopDuringDisclosureIsABare503 holds that a read the stop decision
 // cancels mid-exchange answers a bare 503.
 func TestStopDuringDisclosureIsABare503(t *testing.T) {

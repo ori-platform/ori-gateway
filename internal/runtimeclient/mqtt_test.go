@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -27,6 +28,7 @@ type fakeBroker struct {
 	subscribeCounts map[string]int
 	publishes       []publishedMessage
 	publishHook     func(topic string, payload []byte)
+	signSeq         atomic.Int64
 }
 
 type publishedMessage struct {
@@ -39,6 +41,19 @@ type publishedMessage struct {
 // exportCurrentSecret is a shared secret long enough to key export
 // encryption (gateway-api/v2 Export Encryption, Secret length).
 const exportCurrentSecret = "export-test-current-secret-0123456789abcdef"
+
+// exportTestNow is the clock of every client newClient builds. Each response
+// fakeBroker.respond signs takes a later millisecond, so no two are a replay.
+var exportTestNow = time.UnixMilli(1787000003000)
+
+func exportTestClock() time.Time { return exportTestNow }
+
+// newClient builds an MQTTClient that verifies export responses under
+// exportCurrentSecret at exportTestNow, the way fakeBroker.respond signs them,
+// unless an option of its own names another secret or clock.
+func newClient(b mqttBroker, opts ...MQTTClientOption) (*MQTTClient, error) {
+	return NewMQTTClient(b, append([]MQTTClientOption{WithMessageAuth(exportCurrentSecret, "", exportTestClock)}, opts...)...)
+}
 
 func newFakeBroker() *fakeBroker {
 	return &fakeBroker{
@@ -90,6 +105,11 @@ func (f *fakeBroker) respond(deviceID string, requestID string, payload map[stri
 	if _, ok := payload["device_id"]; !ok {
 		payload["device_id"] = deviceID
 	}
+	auth, err := mqttauth.Sign(payload, contracts.ExportResponseMessageType, fmt.Sprint(payload["device_id"]), requestID, exportTestNow.UnixMilli()+f.signSeq.Add(1), exportCurrentSecret)
+	if err != nil {
+		panic(err)
+	}
+	payload["auth"] = auth
 	encoded, err := json.Marshal(payload)
 	if err != nil {
 		panic(err)
@@ -149,7 +169,7 @@ func newTestMQTTClient(t *testing.T, b *fakeBroker, ids ...string) *MQTTClient {
 	t.Helper()
 	var mu sync.Mutex
 	idx := 0
-	client, err := NewMQTTClient(b, WithRequestIDFunc(func() (string, error) {
+	client, err := newClient(b, WithRequestIDFunc(func() (string, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		if idx >= len(ids) {
@@ -1121,11 +1141,14 @@ func TestMQTTRuntimeClientRejectsPlainSensitiveExportWhenEncryptionEnabled(t *te
 	}
 }
 
-func TestMQTTRuntimeClientEncryptionRequiresAuth(t *testing.T) {
-	b := newFakeBroker()
-	_, err := NewMQTTClient(b, WithMessageEncryption(exportCurrentSecret, ""))
-	if err == nil || !strings.Contains(err.Error(), "encryption requires message auth") {
-		t.Fatalf("unexpected error: %v", err)
+func TestMQTTRuntimeClientRequiresMessageAuth(t *testing.T) {
+	for name, opts := range map[string][]MQTTClientOption{
+		"no options":      nil,
+		"encryption only": {WithMessageEncryption(exportCurrentSecret, "")},
+	} {
+		if _, err := NewMQTTClient(newFakeBroker(), opts...); err == nil || !strings.Contains(err.Error(), "message auth is required") {
+			t.Fatalf("%s: unexpected error: %v", name, err)
+		}
 	}
 }
 

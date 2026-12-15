@@ -45,7 +45,7 @@ func TestOutboundHandoffWakesTheCarriageDevicesLane(t *testing.T) {
 	cfg := validConfig()
 	cfg.Gateway.DeviceIDs = []string{"dev-01", "dev-02"}
 	cfg.SiteHealth = config.SiteHealthConfig{Enabled: true, ListenAddr: addr}
-	cfg.Gateway.Auth = config.GatewayAuthConfig{Enabled: true, SharedSecretEnv: "GATEWAY_ENVELOPE"}
+	cfg.Gateway.Auth = config.GatewayAuthConfig{SharedSecretEnv: "GATEWAY_ENVELOPE"}
 	cfg.Gateway.StateDirectory = filepath.Join(t.TempDir(), "gateway-state")
 	cfg.Gateway.Custody = config.GatewayCustodyConfig{SecretEnv: "GATEWAY_CUSTODY"}
 	cfg.Evidence = config.EvidenceConfig{
@@ -152,7 +152,7 @@ func TestRunningGatewayReservesARegistrationSlotPerDevice(t *testing.T) {
 
 	cfg := validConfig()
 	cfg.Gateway.DeviceIDs = []string{"dev-01", "dev-02"}
-	cfg.Gateway.Auth = config.GatewayAuthConfig{Enabled: true, SharedSecretEnv: "GATEWAY_ENVELOPE"}
+	cfg.Gateway.Auth = config.GatewayAuthConfig{SharedSecretEnv: "GATEWAY_ENVELOPE"}
 	cfg.Gateway.StateDirectory = filepath.Join(t.TempDir(), "gateway-state")
 	cfg.Gateway.Custody = config.GatewayCustodyConfig{SecretEnv: "GATEWAY_CUSTODY"}
 	cfg.Evidence = config.EvidenceConfig{

@@ -359,9 +359,6 @@ provider:
 	if cfg.Provider.TimeoutMS != DefaultProviderTimeoutMS {
 		t.Fatalf("timeout default: got %d want %d", cfg.Provider.TimeoutMS, DefaultProviderTimeoutMS)
 	}
-	if cfg.Gateway.Auth.Enabled {
-		t.Fatal("gateway auth should default disabled")
-	}
 	if cfg.Gateway.Auth.SharedSecretEnv != DefaultGatewayAuthSecretEnv {
 		t.Fatalf("auth env default: got %q want %q", cfg.Gateway.Auth.SharedSecretEnv, DefaultGatewayAuthSecretEnv)
 	}
@@ -405,9 +402,6 @@ provider:
 	cfg, err := Load(path)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if !cfg.Gateway.Auth.Enabled {
-		t.Fatal("expected gateway auth enabled")
 	}
 	if cfg.Gateway.Auth.SharedSecretEnv != "CUSTOM_GATEWAY_SECRET" {
 		t.Fatalf("unexpected shared_secret_env: %q", cfg.Gateway.Auth.SharedSecretEnv)
@@ -1435,7 +1429,7 @@ provider:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !cfg.Gateway.Auth.Enabled || cfg.Gateway.Auth.SharedSecretEnv != "GATEWAY_SECRET_CURRENT" {
+	if cfg.Gateway.Auth.SharedSecretEnv != "GATEWAY_SECRET_CURRENT" {
 		t.Fatalf("unexpected auth config: %#v", cfg.Gateway.Auth)
 	}
 	if cfg.Gateway.Auth.PreviousSharedSecretEnv != "GATEWAY_SECRET_PREVIOUS" {
@@ -1446,7 +1440,10 @@ provider:
 	}
 }
 
-func TestGatewayEncryptionRequiresAuth(t *testing.T) {
+// TestGatewayEncryptionLoadsUnderTheDefaultAuth: with gateway.auth absent,
+// authentication is on by default (gateway-config/v3 gateway.auth), so export
+// encryption loads.
+func TestGatewayEncryptionLoadsUnderTheDefaultAuth(t *testing.T) {
 	path := writeConfig(t, `
 gateway:
   broker_url: "tcp://localhost:1883"
@@ -1458,9 +1455,12 @@ provider:
   name: echo
 `)
 
-	_, err := Load(path)
-	if err == nil || !strings.Contains(err.Error(), "gateway.encryption.enabled requires gateway.auth.enabled") {
-		t.Fatalf("unexpected error: %v", err)
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Gateway.Encryption.Enabled {
+		t.Fatal("expected gateway encryption enabled")
 	}
 }
 
@@ -1593,7 +1593,7 @@ evidence:
 	for _, c := range []struct {
 		name, state, extra, wantErr string
 	}{
-		{"required when signing", "", "", "gateway.state_directory is required when gateway.auth.enabled is true"},
+		{"required when signing", "", "", "gateway.state_directory is required in every configuration"},
 		{"absolute", `state_directory: "state"`, "", "must be an absolute path"},
 		{"the outbound queue itself", `state_directory: "/var/lib/ori-gateway/evidence-outbound"`, evidence, "separate from the evidence queue"},
 		{"inside the return queue", `state_directory: "/var/lib/ori-gateway/evidence-returned/state"`, evidence, "separate from the evidence queue"},

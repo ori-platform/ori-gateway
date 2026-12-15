@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -32,8 +33,8 @@ type Receiver struct {
 	store      *Store
 	configured map[string]bool
 	publish    PublishFunc
-	// clock and secret sign each acknowledgement while gateway.auth is on;
-	// with it off, secret is empty and acknowledgements go unsigned.
+	// clock and secret sign every acknowledgement (gateway-config/v3
+	// gateway.auth).
 	clock  *mqttauth.SigningClock
 	secret string
 	now    func() time.Time
@@ -44,11 +45,11 @@ type Receiver struct {
 	refused map[string]map[string]int64
 }
 
-// NewReceiver returns a receiver for devices. A non-empty secret needs clock.
-// It logs through logger; nil is slog.Default.
+// NewReceiver returns a receiver for devices. It logs through logger; nil is
+// slog.Default.
 func NewReceiver(store *Store, devices []string, publish PublishFunc, clock *mqttauth.SigningClock, secret string, now func() time.Time, logger *slog.Logger) (*Receiver, error) {
-	if store == nil || publish == nil || (secret != "" && clock == nil) {
-		return nil, fmt.Errorf("alertdelivery: receiver requires a store, a publisher and, with auth on, the signing clock")
+	if store == nil || publish == nil || clock == nil || strings.TrimSpace(secret) == "" {
+		return nil, fmt.Errorf("alertdelivery: receiver requires a store, a publisher, the signing clock and the shared secret")
 	}
 	if now == nil {
 		now = time.Now
@@ -118,11 +119,8 @@ func (r *Receiver) Handle(ctx context.Context, topic string, payload []byte) err
 	return nil
 }
 
-// encode signs ack, with auth on, at the shared signing clock's next value.
+// encode signs ack at the shared signing clock's next value.
 func (r *Receiver) encode(ack acknowledgement) ([]byte, error) {
-	if r.secret == "" {
-		return json.Marshal(ack)
-	}
 	signedAt, err := r.clock.Next()
 	if err != nil {
 		return nil, fmt.Errorf("alertdelivery: sign acknowledgement: %w", err)

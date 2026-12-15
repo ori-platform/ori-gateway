@@ -300,7 +300,7 @@ func getHealthWithGateway(t *testing.T, reg *Registry, devices []string, now tim
 func TestCriticalHeartbeatKeptThroughGetHealth(t *testing.T) {
 	now := time.UnixMilli(1234567890000)
 	reg := NewRegistry()
-	h, err := NewRuntimeHeartbeatHandler(reg, RuntimeHeartbeatHandlerOptions{})
+	h, err := newSigningHandler(t, reg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -423,7 +423,7 @@ func TestProjectedSeverityUnknownIsDegraded(t *testing.T) {
 type silenceHarness struct {
 	t     *testing.T
 	clock *fakeReceiptClock
-	h     *RuntimeHeartbeatHandler
+	h     *signingHandler
 	reg   *Registry
 }
 
@@ -433,7 +433,7 @@ func newSilenceHarness(t *testing.T) *silenceHarness {
 	t.Helper()
 	clock := newFakeReceiptClock(1234567890000)
 	s := &silenceHarness{t: t, clock: clock, reg: clock.registry()}
-	h, err := NewRuntimeHeartbeatHandler(s.reg, RuntimeHeartbeatHandlerOptions{})
+	h, err := newSigningHandler(t, s.reg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -739,24 +739,17 @@ func TestHeartbeatMemberNamesAreExact(t *testing.T) {
 				now := time.UnixMilli(1234567890000)
 				clock := newFakeReceiptClock(now.UnixMilli())
 				reg := clock.registry()
-				opts := RuntimeHeartbeatHandlerOptions{}
-				if signed {
-					verifier, err := mqttauth.NewVerifier(mqttauth.Config{SharedSecret: secret, Now: func() time.Time { return now }})
-					if err != nil {
-						t.Fatal(err)
-					}
-					opts.AuthVerifier = verifier
+				verifier, err := mqttauth.NewVerifier(mqttauth.Config{SharedSecret: secret, Now: func() time.Time { return now }})
+				if err != nil {
+					t.Fatal(err)
 				}
-				h, err := NewRuntimeHeartbeatHandler(reg, opts)
+				h, err := NewRuntimeHeartbeatHandler(reg, RuntimeHeartbeatHandlerOptions{AuthVerifier: verifier})
 				if err != nil {
 					t.Fatal(err)
 				}
 				critical := heartbeatMap(NodeStatusCritical, now.UnixMilli())
 				critical["degradation_reasons"] = []any{"decision_record_lost"}
-				body := mustJSON(t, critical)
-				if signed {
-					body = signBody(t, string(body), now, secret)
-				}
+				body := signBody(t, string(mustJSON(t, critical)), now, secret)
 				if err := h.Handle(testTopic, body); err != nil {
 					t.Fatal(err)
 				}
@@ -792,7 +785,7 @@ func TestHeartbeatExactMembersAndUnknownMembersAccepted(t *testing.T) {
 	body := `{"device_id":"dev-01","last_seen_ms":1234567890000,"gateway_seen_ms":0,"active_triggers":["t"],` +
 		`"status":"critical","degradation_reasons":["decision_record_lost"],` +
 		`"evidence":{"chain_head_hash":"","attestation_gap_count":2,"available":true,"action_event_type":"X","Extra":1},` +
-		`"Some_Future_Field":1,"some_future_field":2}`
+		`"Some_Future_Field":1}`
 	if err := h.Handle(testTopic, []byte(body)); err != nil {
 		t.Fatal(err)
 	}

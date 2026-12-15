@@ -41,6 +41,7 @@ func TestALoggerThatBlocksNeverKeepsTheHeartbeatFromItsExit(t *testing.T) {
 	publisher, err := NewPublisher(func(context.Context, []byte) error {
 		return errors.New("publish failed")
 	}, stubProvider{name: "echo", healthy: true}, Options{
+		Auth:         AuthConfig{SharedSecret: "site-local-secret"},
 		Interval:     time.Millisecond,
 		FailureLimit: 3,
 		Fatal: func(int) {
@@ -83,6 +84,7 @@ func TestPublishingFollowsTheLatestAttempt(t *testing.T) {
 		}
 		return nil
 	}, stubProvider{name: "echo", healthy: true}, Options{
+		Auth:     AuthConfig{SharedSecret: "site-local-secret"},
 		Interval: interval, FailureLimit: 1000, Fatal: func(int) {},
 		Logger: slog.New(slog.DiscardHandler),
 	})
@@ -155,6 +157,7 @@ func exitLineWrittenBeforeExit(t *testing.T, queued bool) {
 	publisher, err := NewPublisher(func(context.Context, []byte) error {
 		return errors.New("publish failed")
 	}, stubProvider{name: "echo", healthy: true}, Options{
+		Auth:     AuthConfig{SharedSecret: "site-local-secret"},
 		Interval: time.Millisecond, FailureLimit: 2,
 		Fatal: func(int) {
 			mu.Lock()

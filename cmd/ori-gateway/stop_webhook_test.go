@@ -396,14 +396,12 @@ func reasoningRequest(t *testing.T, i int, sign bool, signedAtMS int64) []byte {
 	return raw
 }
 
-// TestAReplyFailingAfterTheCallerCancelsIsNotCounted runs without
-// gateway.auth, so no signing clock is involved, with every reply failing:
-// one short of the limit, then a held request whose reply fails only after
+// TestAReplyFailingAfterTheCallerCancelsIsNotCounted runs with every reply
+// failing: one short of the limit, then a held request whose reply fails only after
 // the caller has cancelled the run. That failure is the run's own stop, not
 // a delivery failure, and the clean stop returns nil.
 func TestAReplyFailingAfterTheCallerCancelsIsNotCounted(t *testing.T) {
 	g := newStallingGateway(t, filepath.Join(t.TempDir(), "gateway-state"), false)
-	g.cfg.Gateway.Auth = config.GatewayAuthConfig{}
 	g.deps.loadConfig = func(string) (config.Config, error) { return g.cfg, nil }
 	fp := &cancelAwareProvider{fakeProvider: fakeProvider{healthy: true}, hold: make(chan struct{}), held: make(chan struct{})}
 	g.deps.newProvider = func(config.ProviderConfig) (provider.Provider, error) { return fp, nil }
@@ -418,12 +416,12 @@ func TestAReplyFailingAfterTheCallerCancelsIsNotCounted(t *testing.T) {
 	waitUntil(t, "every subscription", func() bool { return b.handlerFor("ori/dev-01/runtime/heartbeat") != nil })
 	handler := b.handlerFor(contracts.GatewayReasoningRequestTopicFilter)
 	for i := range defaultRequestFailureLimit - 1 {
-		handler("ori/dev-01/reasoning/request", reasoningRequest(t, i, false, 0))
+		handler("ori/dev-01/reasoning/request", reasoningRequest(t, i, true, g.wallMS.Load()))
 	}
 	close(fp.hold)
 	go func() {
 		defer close(handled)
-		handler("ori/dev-01/reasoning/request", reasoningRequest(t, defaultRequestFailureLimit, false, 0))
+		handler("ori/dev-01/reasoning/request", reasoningRequest(t, defaultRequestFailureLimit, true, g.wallMS.Load()))
 	}()
 	<-fp.held
 	cancel()

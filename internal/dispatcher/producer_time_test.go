@@ -16,7 +16,7 @@ import (
 // the raw JSON given, so a vector's number text reaches the decoder as written.
 func requestWithContext(t *testing.T, contextJSON json.RawMessage) []byte {
 	t.Helper()
-	payload, err := json.Marshal(map[string]any{
+	request := map[string]any{
 		"request_id":       "req-1",
 		"device_id":        "site-a",
 		"sensor_type":      "current_clamp",
@@ -25,11 +25,8 @@ func requestWithContext(t *testing.T, contextJSON json.RawMessage) []byte {
 		"action_tier_hint": "C",
 		"timeout_ms":       1000,
 		"context":          contextJSON,
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
-	return payload
+	return signJSON(t, currentSecret, request, "site-a", "req-1")
 }
 
 // TestReasoningRequestReadingsFollowTheExportRowsVectors runs every readings

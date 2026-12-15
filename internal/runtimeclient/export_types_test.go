@@ -118,7 +118,7 @@ func typedPage(t *testing.T, now time.Time, fields map[string]any, want string, 
 	if encrypted {
 		opts = append(opts, WithRequestIDFunc(func() (string, error) { return "r", nil }), WithMessageEncryption(exportCurrentSecret, ""))
 	}
-	c, err := NewMQTTClient(b, opts...)
+	c, err := newClient(b, opts...)
 	if err != nil {
 		t.Fatal(err)
 	}

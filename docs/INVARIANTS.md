@@ -265,7 +265,7 @@ runtime writes as the triggering event's device. Verified by
 Startup order is config, the gateway state directory (in every configuration,
 gateway-config/v2 `gateway.state_directory` rule `required`, with the
 retained-critical store, the posture store when a posture key is pinned,
-and the LAN reply outbox when `lan_app` and `gateway.auth` are both enabled,
+and the LAN reply outbox when `lan_app` is enabled,
 each read once under its lock), the evidence stores (when evidence is
 enabled), the alert-delivery custody store (when alert delivery is enabled,
 its forwarding secret checked first), provider, broker
@@ -404,8 +404,17 @@ Verified by
 
 ## GW-17: Runtime export clients must match runtime MQTT security posture
 
-When `gateway.auth.enabled=true`, export requests must be HMAC-signed and
-export responses must be verified with current-or-previous gateway secrets.
+Authentication is always on (gateway-config/v3 `gateway.auth`): a
+configuration with `gateway.auth.enabled: false` is refused at load under
+`auth_disabled`, and a value that is not a boolean under `wrong_type`. The
+gateway refuses to start when the variable `shared_secret_env` names, or its
+default, is unset or empty once trimmed, and never signs or verifies with an
+empty secret. Verified by `TestDisabledAuthIsRefused`,
+`TestAuthEnabledThatIsNotABooleanIsRefused` and
+`TestTheGatewayRefusesToStartWithoutItsSharedSecret`.
+
+Export requests must be HMAC-signed and export responses must be verified
+with current-or-previous gateway secrets.
 When `gateway.encryption.enabled=true`, sensitive runtime export responses
 (`sensor_history`, `action_log`, `reasoning_log`, `tier_c_decision_log`) are
 opened after HMAC verification, in gateway-api/v2 Export Encryption's format
@@ -1269,7 +1278,7 @@ Verified by `TestDefinedMembersMatchTheCorpus`,
 
 ## GW-23: An export exchange ends only on a verified response or its bound
 
-With `gateway.auth.enabled`, `runtimeclient.MQTTClient` verifies an export
+`runtimeclient.MQTTClient` verifies an export
 response under the device_id and request_id of the request waiting for it,
 correlated by the response topic, before delivering anything. A response that
 is not verified is dropped and logged, records no replay key, and leaves the
@@ -1377,11 +1386,10 @@ evidence families from their own durable clocks, and every envelope signed
 under the runtime–gateway HMAC outside the evidence path (today the heartbeat,
 reasoning and enrichment responses and export requests) from one shared
 `mqttauth.SigningClock`, the message clock. A signer added later on that path,
-such as a LAN one, uses it too. Within a process no clock repeats a value. A
-gateway that signs keeps the message clock's mark in `gateway.state_directory`
-under gateway-config/v2, which is required when `gateway.auth.enabled` or a
-posture key is pinned (GW-25 keeps the posture store there) and is
-owned by `internal/gatewaystate` alone: private (0700, the gateway's user,
+such as a LAN one, uses it too. Within a process no clock repeats a value.
+The gateway keeps the message clock's mark in `gateway.state_directory` under
+gateway-config/v2, which is required in every configuration (GW-25 keeps the
+posture store there) and is owned by `internal/gatewaystate` alone: private (0700, the gateway's user,
 never a symlink), the path to it synced on every open (its parent, and
 each parent above while the one below is a real directory the gateway's user
 owns, judged on the path as written; a mount root, a directory on another
@@ -1405,11 +1413,7 @@ most 64 bytes: a longer one is corrupt, decided by reading at most 65. A run hol
 lock taken once the marker is in place and before the mark is read, released
 by the OS if the process dies), so a second gateway on the same directory is
 refused and two clocks never share a mark. The mark is read nowhere else: no
-evidence queue directory is consulted. A gateway with authentication off
-that holds the directory only for its posture store takes it with
-`gatewaystate.AcquireUnsigned`, which validates and locks it but never reads
-the mark, so an unusable mark never refuses a start that does not sign
-(`TestAPostureOnlyGatewayNeverReadsTheSigningMark`). A mark that is not a regular file, not
+evidence queue directory is consulted. A mark that is not a regular file, not
 the contract's decimal grammar, or at or above the ceiling
 (`mqttauth.SigningCeiling`, 2^63 − 1 − 2,001) refuses the start. Each value is
 the latest of the wall clock, one past the last value issued and one past the
@@ -1631,7 +1635,7 @@ without waiting on a commit (a node's custody counts are read under the
 store's lock, and wait on a commit in progress). Each
 commit, replay or refusal at checks 3 to 7 for a configured device is answered
 on `.../alert-delivery/ack`, QoS 1, not retained, signed from the shared
-signing clock with auth on; an unconfigured device is neither admitted nor
+signing clock; an unconfigured device is neither admitted nor
 answered. A forwarding secret whose value is empty or another
 credential's or forwarding key's refuses the start. Disabled, nothing
 subscribes and no store is opened.
@@ -1776,10 +1780,8 @@ window, sending `since_ms` and `until_ms` as given, and answer every row
 unchanged in page order, or `runtime_readings_unavailable` for a failed
 traversal or one over 3003 rows; no partial answer is given. Proposals
 (gateway-api/v2 LAN Tier C Reply Relay, in `internal/lanrelay`) need the
-runtime-gateway secret on every envelope: with `gateway.auth` off no LAN topic
-is subscribed and the read is `runtime_disclosure_unavailable`, never an empty
-list. With it on, `lan_app.device_id`'s `lan/proposal` and
-`lan/disclosure/response/+` are subscribed at QoS 1. A projection is verified
+runtime-gateway secret on every envelope. `lan_app.device_id`'s
+`lan/proposal` and `lan/disclosure/response/+` are subscribed at QoS 1. A projection is verified
 under its `proposal_id` before any authority-bearing member is read, and held
 in memory only while its site, device, `v`, operation, times, 256-byte summary
 and digest hold and its `expires_at_ms` is ahead of the wall clock; a `close`
@@ -1810,9 +1812,8 @@ gateway's and the path's (`proposal_mismatch`), then the session's own record
 of the nonce: the same request bytes and path return the stored `queued`
 with no second relay, even after a revocation or with the outbox unavailable,
 and anything else is `nonce_reused`. A new reply is then held to its bounds
-and committed to the outbox, or `relay_unavailable` (also with `gateway.auth`
-off, when there is no outbox); only a committed reply is recorded in the
-session, for the session's life, and answered exactly `status` `queued`,
+and committed to the outbox, or `relay_unavailable`; only a committed reply is
+recorded in the session, for the session's life, and answered exactly `status` `queued`,
 `proposal_id` and `client_nonce`. The relay is the body's members as received
 (compacted, nothing re-encoded) with `message_type` `lan_customer_reply` and
 `app_spki_b64`, the client certificate's DER SPKI. The outbox is
@@ -1887,7 +1888,7 @@ never replaces the final answer. Verified by `TestLanAppLoadRules`, `TestLanAppA
 `TestAFailedHealthFetchForgetsTheProjection`,
 `TestLanSiteHealthIsAnsweredWhileTheStoreIsOnlyUnwritten`,
 `TestEveryProjectionCaseIsHeld`, `TestProposalResponseCorpus`,
-`TestProposalsGateOrder`, `TestProposalsWithoutARelayDiscloseNothing`,
+`TestProposalsGateOrder`, `TestNewRequiresAProposalSourceAndAReplyRelay`,
 `TestStopDuringDisclosureIsABare503`,
 `TestStopDuringACandidateReadIsABare503`,
 `TestStopDuringTheSiteHealthReadIsABare503`,
@@ -1902,9 +1903,8 @@ never replaces the final answer. Verified by `TestLanAppLoadRules`, `TestLanAppA
 `TestSettleTakesADecisionHandedOverBeforeIt`,
 `TestASecondResponseAfterTheDecisionIsTakenAddsNothing`,
 `TestAnUnusableSigningClockIsAFault`, `TestLanProposalsEndToEnd`,
-`TestLanProposalsWithoutAuthSubscribeNothing`,
 `TestReplyIsQueuedNeverApproved`, `TestReplyRetries`,
-`TestReplyRefusalsInOrder`, `TestReplyWithoutRelayIsUnavailable`,
+`TestReplyRefusalsInOrder`,
 `TestReplyProposalBound`, `TestSessionReplyRecordsAreBounded`,
 `TestReplyQueuedOnlyAfterTheCommit`, `TestRelayCarriesTheCorpusSizes`,
 `TestRelayIsTheReplyAsReceived`, `TestUnsignedReplyKeepsTheBodysOwnEncoding`,
@@ -1916,8 +1916,7 @@ never replaces the final answer. Verified by `TestLanAppLoadRules`, `TestLanAppA
 `TestAFailedRetirementFreesItsSlot`, `TestAnUnsureRelayIsNotRecommitted`,
 `TestAnUnsyncedRetirementStaysCountedUntilTheDiskSyncs`,
 `TestAnOlderReconcileNeverFreesANewerRemoval`,
-`TestLanReplyOutboxIsPublishedAtStart` and
-`TestLanReplyOutboxNeedsAuth`.
+and `TestLanReplyOutboxIsPublishedAtStart`.
 
 Pairing admission reads two things the gateway holds in memory only, in
 `internal/lanpair`, and neither confers authority. **Qualified time** starts

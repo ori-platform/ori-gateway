@@ -50,7 +50,10 @@ gateway:
   # evidence queue directory.
   state_directory: "/var/lib/ori-gateway/state"
   auth:
-    enabled: false
+    # Always on: enabled defaults to true and false is refused at load. The
+    # gateway refuses to start when the variable named below is unset or
+    # empty.
+    enabled: true
     shared_secret_env: "GATEWAY_SHARED_SECRET"
     previous_shared_secret_env: "" # optional verify-only previous secret during rotation
   custody:
@@ -76,10 +79,10 @@ gateway:
     secret_env: "" # env var name only; never put the secret in gateway.yaml
   encryption:
     # Opens sensitive runtime export responses sealed in gateway-api/v2's
-    # ori.gateway_export.v1 format under the auth secrets; requires
-    # auth.enabled. While enabled, the current and any previous secret must
-    # each hold at least 32 bytes once surrounding white space is removed,
-    # and none of U+001C to U+001F, or the gateway refuses to start.
+    # ori.gateway_export.v1 format under the auth secrets. While enabled, the
+    # current and any previous secret must each hold at least 32 bytes once
+    # surrounding white space is removed, and none of U+001C to U+001F, or the
+    # gateway refuses to start.
     enabled: false
 
 evidence:
@@ -171,7 +174,7 @@ reporting:
         enabled: false
         path: ""  # absolute path to write weekly-{slug}-{date}.json files
   tier_c_enrichment:
-    enabled: false # advisory only; with gateway.auth.enabled the requests are verified and responses signed
+    enabled: false # advisory only; requests are verified and responses signed
 
 cloud_hop:
   # Sends site state to the cloud receiver under gateway-cloud-hop/v1. Disabled, the

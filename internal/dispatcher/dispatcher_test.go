@@ -14,6 +14,7 @@ import (
 
 	"github.com/ori-platform/ori-gateway/internal/broker"
 	"github.com/ori-platform/ori-gateway/internal/contracts"
+	"github.com/ori-platform/ori-gateway/internal/provider"
 )
 
 type publishedMessage struct {
@@ -151,8 +152,14 @@ func (p *fakeProvider) providerDeadline() (time.Time, bool) {
 	return p.seenCtx.Deadline()
 }
 
+// validPayload is a valid reasoning request signed under currentSecret at
+// fixedNow, as the dispatcher built by newTestDispatcher verifies it.
 func validPayload(t *testing.T, mutate func(*contracts.ReasoningRequest)) []byte {
 	t.Helper()
+	return signedPayload(t, currentSecret, mutate)
+}
+
+func validRequest(mutate func(*contracts.ReasoningRequest)) contracts.ReasoningRequest {
 	req := contracts.ReasoningRequest{
 		RequestID:      "req-1",
 		DeviceID:       "site-a",
@@ -165,15 +172,20 @@ func validPayload(t *testing.T, mutate func(*contracts.ReasoningRequest)) []byte
 	if mutate != nil {
 		mutate(&req)
 	}
-	payload, err := json.Marshal(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return payload
+	return req
 }
 
-func newTestDispatcher(t *testing.T, pub *fakePublisher, prov *fakeProvider, opts Options) *Dispatcher {
+// newTestDispatcher builds a dispatcher that verifies requests and signs
+// responses under currentSecret unless opts names its own verifier and secret.
+func newTestDispatcher(t *testing.T, pub *fakePublisher, prov provider.Provider, opts Options) *Dispatcher {
 	t.Helper()
+	if opts.AuthVerifier == nil && opts.SigningSecret == "" {
+		opts.AuthVerifier = newVerifier(t, currentSecret, previousSecret)
+		opts.SigningSecret = currentSecret
+	}
+	if opts.Now == nil {
+		opts.Now = fixedNow
+	}
 	d, err := New(pub, prov, opts)
 	if err != nil {
 		t.Fatal(err)
@@ -394,18 +406,18 @@ func TestDispatcherConcurrentDuplicateRequestIDPublishesOnce(t *testing.T) {
 	block := make(chan struct{})
 	prov := &fakeProvider{block: block}
 	d := newTestDispatcher(t, pub, prov, Options{ProviderTimeoutMS: 1000})
-	payload := validPayload(t, nil)
 
 	done := make(chan error, 2)
 	go func() {
-		done <- d.HandleRequest(context.Background(), "ori/site-a/reasoning/request", payload)
+		done <- d.HandleRequest(context.Background(), "ori/site-a/reasoning/request", validPayload(t, nil))
 	}()
 	for prov.callCount() == 0 {
 		time.Sleep(time.Millisecond)
 	}
 
+	repeat := validPayload(t, nil)
 	go func() {
-		done <- d.HandleRequest(context.Background(), "ori/site-a/reasoning/request", payload)
+		done <- d.HandleRequest(context.Background(), "ori/site-a/reasoning/request", repeat)
 	}()
 	time.Sleep(5 * time.Millisecond)
 	close(block)
@@ -435,12 +447,11 @@ func TestDispatcherSequentialDuplicateRequestIDResponsesAreCorrelated(t *testing
 	pub := &fakePublisher{}
 	prov := &fakeProvider{}
 	d := newTestDispatcher(t, pub, prov, Options{ProviderTimeoutMS: 1000})
-	payload := validPayload(t, nil)
 
-	if err := d.HandleRequest(context.Background(), "ori/site-a/reasoning/request", payload); err != nil {
+	if err := d.HandleRequest(context.Background(), "ori/site-a/reasoning/request", validPayload(t, nil)); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.HandleRequest(context.Background(), "ori/site-a/reasoning/request", payload); err != nil {
+	if err := d.HandleRequest(context.Background(), "ori/site-a/reasoning/request", validPayload(t, nil)); err != nil {
 		t.Fatal(err)
 	}
 	if prov.callCount() != 2 || pub.callCount() != 2 {

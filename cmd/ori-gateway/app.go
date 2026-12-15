@@ -378,7 +378,8 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 	// counts its overflow here too.
 	ingress := broker.NewIngressStats(deps.logger)
 
-	signingClock := mqttauth.NewSigningClock(deps.now, deps.logger)
+	// The shared signing clock, opened from its durable mark below.
+	var signingClock *mqttauth.SigningClock
 	stopSigning := func() {}
 	// The posture receiver serves every configured device. With no key
 	// pinned it holds no state and reads no store: every device is
@@ -398,36 +399,29 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 	}
 	siteRegistry := deps.newSiteRegistry()
 	var retained *site.RetainedCritical
-	// A gateway that signs reads its mark under the lock; one that only
-	// keeps posture state never reads it (gateway-config/v2: the mark's
-	// rules bind only with authentication enabled).
-	acquire := gatewaystate.AcquireUnsigned
-	if cfg.Gateway.Auth.Enabled {
-		acquire = gatewaystate.Acquire
-	}
-	owner, err := acquire(cfg.Gateway.StateDirectory)
+	// The gateway signs, so its mark is read under the lock (gateway-config/v2
+	// gateway.state_directory).
+	owner, err := gatewaystate.Acquire(cfg.Gateway.StateDirectory)
 	if err != nil {
 		return fmt.Errorf("open gateway state directory: %w", err)
 	}
-	if cfg.Gateway.Auth.Enabled {
-		var mark mqttauth.DurableMark = owner.Mark()
-		if deps.signingMark != nil {
-			mark = deps.signingMark(mark)
+	var mark mqttauth.DurableMark = owner.Mark()
+	if deps.signingMark != nil {
+		mark = deps.signingMark(mark)
+	}
+	signingClock, err = mqttauth.NewDurableSigningClock(deps.now, mark, deps.logger)
+	var stalled *mqttauth.StartWriteError
+	switch {
+	case errors.As(err, &stalled):
+		// The bound runs from the decision to refuse.
+		if !awaitQuiescence(deps, stalled.Done(), time.Now()) {
+			return abandonStateDirectory(deps, owner, err)
 		}
-		signingClock, err = mqttauth.NewDurableSigningClock(deps.now, mark, deps.logger)
-		var stalled *mqttauth.StartWriteError
-		switch {
-		case errors.As(err, &stalled):
-			// The bound runs from the decision to refuse.
-			if !awaitQuiescence(deps, stalled.Done(), time.Now()) {
-				return abandonStateDirectory(deps, owner, err)
-			}
-			_ = owner.Close()
-			return fmt.Errorf("open gateway signing clock: %w", err)
-		case err != nil:
-			_ = owner.Close()
-			return fmt.Errorf("open gateway signing clock: %w", err)
-		}
+		_ = owner.Close()
+		return fmt.Errorf("open gateway signing clock: %w", err)
+	case err != nil:
+		_ = owner.Close()
+		return fmt.Errorf("open gateway signing clock: %w", err)
 	}
 	if len(cfg.Posture.RuntimeKeys) > 0 {
 		// The posture store is read once here, under the lock; one that
@@ -463,8 +457,7 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 	}
 	// The LAN reply outbox lives in the state directory and is read once
 	// here, under the lock. It is opened only while the LAN surface is
-	// enabled with gateway.auth on: without the runtime-gateway secret no
-	// reply can be relayed, and nothing of it is read or written.
+	// enabled; otherwise nothing of it is read or written.
 	var lanOutbox *lanrelay.Outbox
 	// The LAN pairing store holds lan-app-api/v1's durable wrong-code counts
 	// and redemptions; it is read at the first pairing, not at start, and
@@ -473,7 +466,7 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 	if cfg.LanApp.Enabled {
 		lanPairing = lanpair.NewStore(owner.LanPairingStore())
 	}
-	if cfg.LanApp.Enabled && gatewaySecrets.Enabled {
+	if cfg.LanApp.Enabled {
 		dir, err := owner.LanReplyOutboxDirectory()
 		if err == nil {
 			lanOutbox, err = lanrelay.OpenOutbox(dir)
@@ -491,15 +484,12 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 	// joined.
 	quiescent := make(chan error, 1)
 	var stopOnce sync.Once
-	auth := cfg.Gateway.Auth.Enabled
 	service := postureService
 	stopSigning = func() {
 		stopOnce.Do(func() {
 			decided := time.Now()
 			var idles []<-chan struct{}
-			if auth {
-				idles = append(idles, signingClock.Stop())
-			}
+			idles = append(idles, signingClock.Stop())
 			if service != nil {
 				idles = append(idles, service.Stop())
 			}
@@ -541,8 +531,8 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 	var evidenceWorker *courier.DeliveryWorker
 	var authoritySink *courier.DurableAuthoritySink
 	if cfg.Evidence.Enabled {
-		if !gatewaySecrets.Enabled || custodySigner == nil {
-			return fmt.Errorf("evidence courier requires gateway auth and dedicated custody configuration")
+		if custodySigner == nil {
+			return fmt.Errorf("evidence courier requires dedicated custody configuration")
 		}
 		channelConfig, err := resolveEvidenceChannel(cfg.Evidence, gatewaySecrets, custodySecret)
 		if err != nil {
@@ -660,10 +650,9 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 	// The runtime export client is built below; the surface's readings reach
 	// it through this variable once its run has started.
 	var runtimeExportClient runtimeclient.Client
-	// The LAN relay (gateway-api/v2 LAN Tier C Reply Relay) needs the
-	// runtime-gateway secret on every envelope: with gateway.auth off there is
-	// none, no LAN topic is subscribed, and the proposals read discloses
-	// nothing. Its publisher is the broker client, bound once it is built.
+	// The LAN relay (gateway-api/v2 LAN Tier C Reply Relay) signs every
+	// envelope with the runtime-gateway secret. Its publisher is the broker
+	// client, bound once it is built.
 	var lanRelay *lanrelay.Relay
 	var lanRelayPublish lanrelay.PublishFunc
 	// lanRevocations is the site's revocation set of lan-app-api/v1, from the
@@ -680,23 +669,18 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 			return fmt.Errorf("lan application surface: %w", err)
 		}
 		lanIdentity = identity
-		var proposals lanapp.ProposalSource
-		var replies lanapp.ReplyRelay
-		if gatewaySecrets.Enabled {
-			lanRelay, err = lanrelay.New(lanrelay.Options{
-				SiteID: cfg.LanApp.SiteID, DeviceID: cfg.LanApp.DeviceID,
-				Secret: gatewaySecrets.CurrentSecret, PreviousSecret: gatewaySecrets.PreviousSecret,
-				Clock: signingClock, QoS: broker.QoSLan, Now: deps.now, Logger: deps.logger,
-				Publish: func(ctx context.Context, topic string, qos byte, retained bool, payload []byte) error {
-					return lanRelayPublish(ctx, topic, qos, retained, payload)
-				},
-				Dropped: func(length int) { ingress.Drop(contracts.FamilyLanProposal, length) },
-				Outbox:  lanOutbox,
-			})
-			if err != nil {
-				return fmt.Errorf("lan relay: %w", err)
-			}
-			proposals, replies = lanRelay, lanRelay
+		lanRelay, err = lanrelay.New(lanrelay.Options{
+			SiteID: cfg.LanApp.SiteID, DeviceID: cfg.LanApp.DeviceID,
+			Secret: gatewaySecrets.CurrentSecret, PreviousSecret: gatewaySecrets.PreviousSecret,
+			Clock: signingClock, QoS: broker.QoSLan, Now: deps.now, Logger: deps.logger,
+			Publish: func(ctx context.Context, topic string, qos byte, retained bool, payload []byte) error {
+				return lanRelayPublish(ctx, topic, qos, retained, payload)
+			},
+			Dropped: func(length int) { ingress.Drop(contracts.FamilyLanProposal, length) },
+			Outbox:  lanOutbox,
+		})
+		if err != nil {
+			return fmt.Errorf("lan relay: %w", err)
 		}
 		lanApp, err = lanapp.New(lanapp.Options{
 			ListenAddr: cfg.LanApp.ListenAddr,
@@ -710,8 +694,8 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 			Readings: func(ctx context.Context, req runtimeclient.SensorHistoryWindow, visit runtimeclient.PageVisitor) error {
 				return runtimeExportClient.SensorHistoryPages(ctx, req, visit)
 			},
-			Proposals:       proposals,
-			Replies:         replies,
+			Proposals:       lanRelay,
+			Replies:         lanRelay,
 			GatewayID:       cfg.LanApp.GatewayID,
 			PairingGrantKey: cfg.LanApp.PairingGrantKey,
 			// The hop is built below; with it disabled the clock never
@@ -1070,22 +1054,18 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 	})
 
 	dispatcherOptions := dispatcher.Options{ProviderTimeoutMS: cfg.Provider.TimeoutMS, Now: deps.now, SigningClock: signingClock, Logger: deps.logger}
-	if gatewaySecrets.Enabled {
-		verifier, err := mqttauth.NewVerifier(mqttauth.Config{
-			SharedSecret:         gatewaySecrets.CurrentSecret,
-			PreviousSharedSecret: gatewaySecrets.PreviousSecret,
-			Now:                  deps.now,
-			Logger:               deps.logger,
-		})
-		if err != nil {
-			shutdownRunners()
-			return fmt.Errorf("construct reasoning verifier: %w", err)
-		}
-		dispatcherOptions.AuthVerifier = verifier
-		dispatcherOptions.SigningSecret = gatewaySecrets.CurrentSecret
-	} else {
-		deps.logger.Warn("reasoning is served without gateway.auth; requests are unverified and responses unsigned (development only)")
+	verifier, err := mqttauth.NewVerifier(mqttauth.Config{
+		SharedSecret:         gatewaySecrets.CurrentSecret,
+		PreviousSharedSecret: gatewaySecrets.PreviousSecret,
+		Now:                  deps.now,
+		Logger:               deps.logger,
+	})
+	if err != nil {
+		shutdownRunners()
+		return fmt.Errorf("construct reasoning verifier: %w", err)
 	}
+	dispatcherOptions.AuthVerifier = verifier
+	dispatcherOptions.SigningSecret = gatewaySecrets.CurrentSecret
 	reasoningDispatcher, err := dispatcher.New(client, reasoningProvider, dispatcherOptions)
 	if err != nil {
 		shutdownRunners()
@@ -1245,11 +1225,7 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 	// the order they arrived.
 	var alertReceiver *alertdelivery.Receiver
 	if alertStore != nil {
-		var alertSecret string
-		if gatewaySecrets.Enabled {
-			alertSecret = gatewaySecrets.CurrentSecret
-		}
-		alertReceiver, err = alertdelivery.NewReceiver(alertStore, cfg.Gateway.DeviceIDs, client.Publish, signingClock, alertSecret, deps.now, deps.logger)
+		alertReceiver, err = alertdelivery.NewReceiver(alertStore, cfg.Gateway.DeviceIDs, client.Publish, signingClock, gatewaySecrets.CurrentSecret, deps.now, deps.logger)
 		if err != nil {
 			shutdownRunners()
 			return fmt.Errorf("construct alert-delivery receiver: %w", err)
@@ -1301,22 +1277,18 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 			return fmt.Errorf("construct tier c enrichment provider: %w", err)
 		}
 		enrichmentOptions := enrichment.Options{Logger: deps.logger, Now: deps.now, SigningClock: signingClock}
-		if gatewaySecrets.Enabled {
-			verifier, err := mqttauth.NewVerifier(mqttauth.Config{
-				SharedSecret:         gatewaySecrets.CurrentSecret,
-				PreviousSharedSecret: gatewaySecrets.PreviousSecret,
-				Now:                  deps.now,
-				Logger:               deps.logger,
-			})
-			if err != nil {
-				shutdownRunners()
-				return fmt.Errorf("construct tier c enrichment verifier: %w", err)
-			}
-			enrichmentOptions.AuthVerifier = verifier
-			enrichmentOptions.SigningSecret = gatewaySecrets.CurrentSecret
-		} else {
-			deps.logger.Warn("tier c enrichment is enabled without gateway.auth; requests are unverified and responses unsigned (development only)")
+		verifier, err := mqttauth.NewVerifier(mqttauth.Config{
+			SharedSecret:         gatewaySecrets.CurrentSecret,
+			PreviousSharedSecret: gatewaySecrets.PreviousSecret,
+			Now:                  deps.now,
+			Logger:               deps.logger,
+		})
+		if err != nil {
+			shutdownRunners()
+			return fmt.Errorf("construct tier c enrichment verifier: %w", err)
 		}
+		enrichmentOptions.AuthVerifier = verifier
+		enrichmentOptions.SigningSecret = gatewaySecrets.CurrentSecret
 		enrichmentHandler, err := enrichment.NewHandler(client, enrichmentProvider, enrichmentOptions)
 		if err != nil {
 			shutdownRunners()
@@ -1615,7 +1587,6 @@ func weeklyReportRequestFromConfig(cfg config.WeeklyReportConfig) reporting.Week
 }
 
 type gatewayAuthSecrets struct {
-	Enabled        bool
 	CurrentSecret  string
 	PreviousSecret string
 }
@@ -1629,23 +1600,21 @@ func heartbeatAuthFromConfig(auth config.GatewayAuthConfig) (heartbeat.AuthConfi
 }
 
 func heartbeatAuthFromSecrets(secrets gatewayAuthSecrets) heartbeat.AuthConfig {
-	if !secrets.Enabled {
-		return heartbeat.AuthConfig{}
-	}
-	return heartbeat.AuthConfig{Enabled: true, SharedSecret: secrets.CurrentSecret}
+	return heartbeat.AuthConfig{SharedSecret: secrets.CurrentSecret}
 }
 
+// gatewayAuthSecretsFromConfig reads the shared secrets. The gateway refuses
+// to start when the current secret's variable, or its default, is unset or
+// holds nothing once trimmed, and never signs or verifies with an empty
+// secret (gateway-config/v3 gateway.auth, Startup).
 func gatewayAuthSecretsFromConfig(auth config.GatewayAuthConfig) (gatewayAuthSecrets, error) {
-	if !auth.Enabled {
-		return gatewayAuthSecrets{}, nil
-	}
 	envName := strings.TrimSpace(auth.SharedSecretEnv)
 	if envName == "" {
 		envName = config.DefaultGatewayAuthSecretEnv
 	}
 	secret := strings.TrimSpace(os.Getenv(envName))
 	if secret == "" {
-		return gatewayAuthSecrets{}, fmt.Errorf("gateway.auth.enabled is true but environment variable %q is empty", envName)
+		return gatewayAuthSecrets{}, fmt.Errorf("gateway.auth: environment variable %q is unset or empty", envName)
 	}
 	previousSecret := ""
 	previousEnv := strings.TrimSpace(auth.PreviousSharedSecretEnv)
@@ -1658,14 +1627,14 @@ func gatewayAuthSecretsFromConfig(auth config.GatewayAuthConfig) (gatewayAuthSec
 			return gatewayAuthSecrets{}, fmt.Errorf("gateway.auth.previous_shared_secret_env must reference a secret different from gateway.auth.shared_secret_env")
 		}
 	}
-	return gatewayAuthSecrets{Enabled: true, CurrentSecret: secret, PreviousSecret: previousSecret}, nil
+	return gatewayAuthSecrets{CurrentSecret: secret, PreviousSecret: previousSecret}, nil
 }
 
 // checkExportEncryptionSecrets refuses to start, while gateway.encryption is
 // enabled, on a current or previous shared secret that cannot key export
 // encryption. Its error names the variable, never the value.
 func checkExportEncryptionSecrets(encryption config.GatewayEncryptionConfig, auth config.GatewayAuthConfig, secrets gatewayAuthSecrets) error {
-	if !encryption.Enabled || !secrets.Enabled {
+	if !encryption.Enabled {
 		return nil
 	}
 	currentEnv := strings.TrimSpace(auth.SharedSecretEnv)
@@ -1754,12 +1723,6 @@ func runtimeClientOptionsFromSecrets(
 	secrets gatewayAuthSecrets,
 	now func() time.Time,
 ) ([]runtimeclient.MQTTClientOption, error) {
-	if !secrets.Enabled {
-		if encryption.Enabled {
-			return nil, fmt.Errorf("gateway.encryption.enabled requires gateway.auth.enabled")
-		}
-		return nil, nil
-	}
 	options := []runtimeclient.MQTTClientOption{
 		runtimeclient.WithMessageAuth(secrets.CurrentSecret, secrets.PreviousSecret, now),
 	}
@@ -1776,17 +1739,15 @@ func runtimeHeartbeatHandlerFromSecrets(
 	logger *slog.Logger,
 ) (*site.RuntimeHeartbeatHandler, error) {
 	var verifier *mqttauth.Verifier
-	if secrets.Enabled {
-		var err error
-		verifier, err = mqttauth.NewVerifier(mqttauth.Config{
-			SharedSecret:         secrets.CurrentSecret,
-			PreviousSharedSecret: secrets.PreviousSecret,
-			Now:                  now,
-			Logger:               logger,
-		})
-		if err != nil {
-			return nil, err
-		}
+	var err error
+	verifier, err = mqttauth.NewVerifier(mqttauth.Config{
+		SharedSecret:         secrets.CurrentSecret,
+		PreviousSharedSecret: secrets.PreviousSecret,
+		Now:                  now,
+		Logger:               logger,
+	})
+	if err != nil {
+		return nil, err
 	}
 	return site.NewRuntimeHeartbeatHandler(registry, site.RuntimeHeartbeatHandlerOptions{
 		AuthVerifier: verifier,

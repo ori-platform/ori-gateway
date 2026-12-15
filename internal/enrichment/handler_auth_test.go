@@ -47,12 +47,12 @@ func newAuthenticatedHandler(t *testing.T, pub *fakePublisher, provider *fakeEnr
 func signedRequestPayload(t *testing.T, req contracts.TierCEnrichmentRequest, secret string) []byte {
 	t.Helper()
 	req.Auth = nil
-	auth, err := mqttauth.Sign(req, contracts.TierCEnrichmentRequestMessageType, req.DeviceID, req.RequestID, fixedNow().UnixMilli(), secret)
+	auth, err := mqttauth.Sign(req, contracts.TierCEnrichmentRequestMessageType, req.DeviceID, req.RequestID, signedAtNext(), secret)
 	if err != nil {
 		t.Fatal(err)
 	}
 	req.Auth = &auth
-	return requestPayload(t, req)
+	return plainPayload(t, req)
 }
 
 func (p *fakePublisher) onlyResponsePayload(t *testing.T) []byte {
@@ -90,15 +90,16 @@ func assertDropped(t *testing.T, err error, pub *fakePublisher, provider *fakeEn
 	}
 }
 
-func TestNewHandlerRequiresVerifierAndSigningSecretTogether(t *testing.T) {
+func TestNewHandlerRequiresVerifierAndSigningSecret(t *testing.T) {
 	verifier := newVerifier(t, currentSecret, "")
 	for name, opts := range map[string]Options{
+		"neither":       {},
 		"verifier only": {AuthVerifier: verifier},
 		"secret only":   {SigningSecret: currentSecret},
 		"blank secret":  {AuthVerifier: verifier, SigningSecret: "   "},
 	} {
 		if _, err := NewHandler(&fakePublisher{}, &fakeEnrichmentProvider{}, opts); err == nil {
-			t.Fatalf("%s: NewHandler accepted a half-configured envelope", name)
+			t.Fatalf("%s: NewHandler accepted an envelope without both a verifier and a secret", name)
 		}
 	}
 }
@@ -161,7 +162,7 @@ func TestHandlerUnsignedRequestIsDroppedWhenAuthEnabled(t *testing.T) {
 	provider := &fakeEnrichmentProvider{}
 	handler := newAuthenticatedHandler(t, pub, provider)
 
-	err := handler.HandleRequest(context.Background(), "ori/dev-01/tier_c/enrichment/request", requestPayload(t, validRequest()))
+	err := handler.HandleRequest(context.Background(), "ori/dev-01/tier_c/enrichment/request", plainPayload(t, validRequest()))
 	assertDropped(t, err, pub, provider)
 }
 
@@ -172,7 +173,7 @@ func TestHandlerUnsignedInvalidRequestGetsNoErrorResponse(t *testing.T) {
 
 	req := validRequest()
 	req.ProposalID = ""
-	err := handler.HandleRequest(context.Background(), "ori/dev-01/tier_c/enrichment/request", requestPayload(t, req))
+	err := handler.HandleRequest(context.Background(), "ori/dev-01/tier_c/enrichment/request", plainPayload(t, req))
 	assertDropped(t, err, pub, provider)
 }
 
@@ -248,21 +249,6 @@ func TestHandlerPreviousSecretVerifiesRequestButSignsResponseWithCurrent(t *test
 	}
 	if _, err := newVerifier(t, previousSecret, "").VerifyJSON(payload, contracts.TierCEnrichmentResponseMessageType, "dev-01", "req-1"); err == nil {
 		t.Fatal("response must not be signed with the previous secret")
-	}
-}
-
-func TestHandlerWithoutAuthAcceptsSignedRequestsAndAnswersUnsigned(t *testing.T) {
-	pub := &fakePublisher{}
-	provider := &fakeEnrichmentProvider{}
-	handler, err := NewHandler(pub, provider, Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := handler.HandleRequest(context.Background(), "ori/dev-01/tier_c/enrichment/request", signedRequestPayload(t, validRequest(), currentSecret)); err != nil {
-		t.Fatal(err)
-	}
-	if resp := pub.onlyResponse(t); resp.Auth != nil {
-		t.Fatalf("auth-disabled handler signed a response: %+v", resp.Auth)
 	}
 }
 

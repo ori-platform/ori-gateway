@@ -364,7 +364,7 @@ func TestEveryRuleEightVariableIsCompared(t *testing.T) {
 func TestTheAcknowledgementIsSignedWithAuthOn(t *testing.T) {
 	t.Setenv("GATEWAY_ENVELOPE", "runtime-gateway-envelope-secret")
 	cfg := alertConfig(t, true)
-	cfg.Gateway.Auth = config.GatewayAuthConfig{Enabled: true, SharedSecretEnv: "GATEWAY_ENVELOPE"}
+	cfg.Gateway.Auth = config.GatewayAuthConfig{SharedSecretEnv: "GATEWAY_ENVELOPE"}
 	fb := runAlertGateway(t, cfg)
 	const topic = "ori/" + alertDevice + "/runtime/alert-delivery"
 	waitUntil(t, "the alert-delivery subscription", func() bool { return fb.handlerFor(topic) != nil })

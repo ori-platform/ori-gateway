@@ -121,7 +121,7 @@ func TestLanProposalsEndToEnd(t *testing.T) {
 	t.Setenv("GATEWAY_ENVELOPE", lanTestSecret)
 	cfg := validConfig()
 	cfg.Gateway.DeviceIDs = []string{"dev-01"}
-	cfg.Gateway.Auth = config.GatewayAuthConfig{Enabled: true, SharedSecretEnv: "GATEWAY_ENVELOPE"}
+	cfg.Gateway.Auth = config.GatewayAuthConfig{SharedSecretEnv: "GATEWAY_ENVELOPE"}
 	certFile, keyFile := lanAppFiles(t)
 	cfg.LanApp = lanAppConfig(certFile, keyFile)
 	cfg.LanApp.DeviceID = "dev-01"
@@ -238,60 +238,5 @@ func TestLanProposalsEndToEnd(t *testing.T) {
 	status, body = app.call(t, http.MethodGet, "/lan/v1/proposals", bearer, nil)
 	if status != http.StatusServiceUnavailable || body["refusal"] != "runtime_disclosure_unavailable" {
 		t.Fatalf("an unanswered read: %d %v", status, body)
-	}
-}
-
-// TestLanProposalsWithoutAuthSubscribeNothing holds that with gateway.auth
-// off no LAN topic is subscribed, and the read discloses nothing.
-func TestLanProposalsWithoutAuthSubscribeNothing(t *testing.T) {
-	cfg := validConfig()
-	certFile, keyFile := lanAppFiles(t)
-	cfg.LanApp = lanAppConfig(certFile, keyFile)
-	cfg.LanApp.DeviceID = "dev-01"
-	// Tier C enrichment subscribes after the LAN topics would be, so its
-	// subscription marks the whole set made.
-	cfg.Reporting = config.ReportingConfig{
-		Provider:        config.ReportingProviderGemini,
-		Gemini:          config.ReportingGeminiConfig{APIKeyEnv: "GEMINI_API_KEY", Model: "gemini-2.5-flash"},
-		TierCEnrichment: config.TierCEnrichmentConfig{Enabled: true},
-	}
-	fb := newFakeBroker()
-	deps := baseDeps(t, cfg, fb, &fakeProvider{healthy: true}, newFakeHeartbeat())
-	// Envelopes are signed on the real clock, and judged fresh against it.
-	deps.now = time.Now
-	listener := make(chan net.Listener, 1)
-	deps.listenLanApp = func(string) (net.Listener, error) {
-		ln, err := net.Listen("tcp", "127.0.0.1:0")
-		if err == nil {
-			listener <- ln
-		}
-		return ln, err
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- runGateway(ctx, "gateway.yaml", deps) }()
-	defer func() { cancel(); <-done }()
-	var ln net.Listener
-	select {
-	case ln = <-listener:
-	case <-time.After(eventBound):
-		t.Fatal("the surface did not start")
-	}
-	for deadline := time.Now().Add(eventBound); fb.handlerFor("ori/dev-01/tier_c/enrichment/request") == nil; time.Sleep(10 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("the subscriptions were not all made")
-		}
-	}
-	app := newLanTestApp(t, ln.Addr().String())
-	status, body := app.call(t, http.MethodGet, "/lan/v1/proposals", app.proposalSession(t), nil)
-	if status != http.StatusServiceUnavailable || body["refusal"] != "runtime_disclosure_unavailable" {
-		t.Fatalf("%d %v", status, body)
-	}
-	fb.mu.Lock()
-	defer fb.mu.Unlock()
-	for _, topic := range fb.subscribeTopics {
-		if topic == "ori/dev-01/lan/proposal" || topic == "ori/dev-01/lan/disclosure/response/+" {
-			t.Fatalf("subscribed %s with gateway.auth off", topic)
-		}
 	}
 }

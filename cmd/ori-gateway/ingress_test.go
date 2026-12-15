@@ -73,7 +73,7 @@ func TestEverySubscriptionHasAPayloadMaximum(t *testing.T) {
 
 	cfg := validConfig()
 	cfg.Gateway.DeviceIDs = []string{"dev-01", "dev-02"}
-	cfg.Gateway.Auth = config.GatewayAuthConfig{Enabled: true, SharedSecretEnv: "GATEWAY_ENVELOPE"}
+	cfg.Gateway.Auth = config.GatewayAuthConfig{SharedSecretEnv: "GATEWAY_ENVELOPE"}
 	cfg.Gateway.StateDirectory = filepath.Join(t.TempDir(), "gateway-state")
 	cfg.Gateway.Custody = config.GatewayCustodyConfig{SecretEnv: "GATEWAY_CUSTODY"}
 	cfg.Evidence = config.EvidenceConfig{
@@ -240,20 +240,49 @@ func reasoningRequestOfLength(t *testing.T, requestID string, length int) []byte
 	return reasoningRequestFrom(t, "dev-01", requestID, length)
 }
 
+// signReasoningRequest signs req under the secret and clock baseDeps provides.
+func signReasoningRequest(t *testing.T, req contracts.ReasoningRequest) contracts.ReasoningRequest {
+	t.Helper()
+	return signReasoningRequestAt(t, req, defaultTestNow.UnixMilli())
+}
+
+// signReasoningRequestAt signs req at signedAtMS under the secret baseDeps
+// provides.
+func signReasoningRequestAt(t *testing.T, req contracts.ReasoningRequest, signedAtMS int64) contracts.ReasoningRequest {
+	t.Helper()
+	auth, err := mqttauth.Sign(req, contracts.ReasoningRequestMessageType, req.DeviceID, req.RequestID, signedAtMS, defaultTestGatewaySecret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Auth = &auth
+	return req
+}
+
+// signedHeartbeat is a runtime node heartbeat signed under the secret and
+// clock baseDeps provides.
+func signedHeartbeat(t *testing.T, beat contracts.RuntimeNodeHeartbeat) []byte {
+	t.Helper()
+	auth, err := mqttauth.Sign(beat, contracts.RuntimeHeartbeatMessageType, beat.DeviceID, "", defaultTestNow.UnixMilli(), defaultTestGatewaySecret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	beat.Auth = &auth
+	return mustJSON(t, beat)
+}
+
+// reasoningRequestFrom is a signed reasoning request exactly length bytes
+// long, its prompt padded.
 func reasoningRequestFrom(t *testing.T, deviceID, requestID string, length int) []byte {
 	t.Helper()
 	req := contracts.ReasoningRequest{
 		RequestID: requestID, DeviceID: deviceID, SensorType: "current_clamp", TriggerName: "overcurrent",
 		Prompt: "p", ActionTierHint: contracts.ActionTierC, TimeoutMS: 1000,
 	}
-	base, err := json.Marshal(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	base := mustJSON(t, signReasoningRequest(t, req))
 	req.Prompt += strings.Repeat("p", length-len(base))
-	payload, err := json.Marshal(req)
-	if err != nil || len(payload) != length {
-		t.Fatalf("built %d bytes, want %d: %v", len(payload), length, err)
+	payload := mustJSON(t, signReasoningRequest(t, req))
+	if len(payload) != length {
+		t.Fatalf("built %d bytes, want %d", len(payload), length)
 	}
 	return payload
 }

@@ -101,7 +101,8 @@ func NewPublisher(publish PublishFunc, prov ProviderStatus, opts Options) (*Publ
 	if opts.Interval <= 0 {
 		return nil, fmt.Errorf("heartbeat: interval must be positive")
 	}
-	if opts.Auth.Enabled && strings.TrimSpace(opts.Auth.SharedSecret) == "" {
+	// Every heartbeat is signed (gateway-config/v3 gateway.auth).
+	if strings.TrimSpace(opts.Auth.SharedSecret) == "" {
 		return nil, fmt.Errorf("heartbeat: auth shared secret must not be empty")
 	}
 
@@ -303,14 +304,11 @@ func (p *Publisher) buildPayload(ctx context.Context) ([]byte, error) {
 		TimestampMS:   timestampMS,
 		WebhookBridge: p.webhookPosture(),
 	}
-	if p.auth.Enabled {
-		signed, err := SignHeartbeat(beat, p.auth.SharedSecret)
-		if err != nil {
-			return nil, err
-		}
-		beat = signed
+	signed, err := SignHeartbeat(beat, p.auth.SharedSecret)
+	if err != nil {
+		return nil, err
 	}
-	return json.Marshal(beat)
+	return json.Marshal(signed)
 }
 
 func (p *Publisher) status(ctx context.Context) string {

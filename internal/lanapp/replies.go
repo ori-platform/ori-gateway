@@ -186,7 +186,7 @@ func (s *Server) proposalReply(w http.ResponseWriter, r *http.Request, pathID st
 	}
 	// Check 7, http_outbox: committed durably before queued, or
 	// relay_unavailable.
-	if s.opts.Replies == nil || s.opts.Replies.CommitReply(unsigned) != nil {
+	if s.opts.Replies.CommitReply(unsigned) != nil {
 		s.refuse(w, ReasonRelayUnavailable)
 		return
 	}

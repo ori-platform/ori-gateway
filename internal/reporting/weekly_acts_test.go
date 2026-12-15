@@ -8,11 +8,13 @@ import (
 	"encoding/json"
 	"reflect"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/ori-platform/ori-gateway/internal/broker"
 	"github.com/ori-platform/ori-gateway/internal/contracts"
+	"github.com/ori-platform/ori-gateway/internal/mqttauth"
 	"github.com/ori-platform/ori-gateway/internal/runtimeclient"
 )
 
@@ -26,6 +28,20 @@ type exportBroker struct {
 	// clock, when set, is read as each request is published, into sent.
 	clock func() time.Time
 	sent  []time.Time
+	// signSeq gives each response a signing time of its own, so none is a replay.
+	signSeq atomic.Int64
+}
+
+// exportTestSecret and exportTestNow are what exportBroker signs its
+// responses under and what newExportClient verifies them with.
+const exportTestSecret = "weekly-report-export-test-secret-0123456789"
+
+var exportTestNow = time.UnixMilli(1_787_000_003_000)
+
+func newExportClient(b *exportBroker, opts ...runtimeclient.MQTTClientOption) (*runtimeclient.MQTTClient, error) {
+	return runtimeclient.NewMQTTClient(b, append([]runtimeclient.MQTTClientOption{
+		runtimeclient.WithMessageAuth(exportTestSecret, "", func() time.Time { return exportTestNow }),
+	}, opts...)...)
 }
 
 func (b *exportBroker) Subscribe(_ context.Context, topic string, _ byte, handler broker.MessageHandler) error {
@@ -54,7 +70,7 @@ func (b *exportBroker) Publish(_ context.Context, _ string, _ byte, _ bool, payl
 			items = b.actionLog
 		}
 	}
-	encoded, err := json.Marshal(map[string]any{
+	response := map[string]any{
 		"request_id":      req.RequestID,
 		"device_id":       req.DeviceID,
 		"export_type":     req.ExportType,
@@ -62,7 +78,13 @@ func (b *exportBroker) Publish(_ context.Context, _ string, _ byte, _ bool, payl
 		"next_page_token": "",
 		"complete":        true,
 		"error":           nil,
-	})
+	}
+	auth, err := mqttauth.Sign(response, contracts.ExportResponseMessageType, req.DeviceID, req.RequestID, exportTestNow.UnixMilli()+b.signSeq.Add(1), exportTestSecret)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	response["auth"] = auth
+	encoded, err := json.Marshal(response)
 	if err != nil {
 		b.t.Fatal(err)
 	}
@@ -87,7 +109,7 @@ func (b *exportBroker) Publish(_ context.Context, _ string, _ byte, _ bool, payl
 func generateFromActionLogExport(t *testing.T, actionLog []any) (WeeklyReportArtifact, *fakeProvider) {
 	t.Helper()
 	b := &exportBroker{t: t, handlers: map[string]broker.MessageHandler{}, actionLog: actionLog, exportSeen: map[string]int{}}
-	client, err := runtimeclient.NewMQTTClient(b, runtimeclient.WithExportPacingClock(instantPacingClock()))
+	client, err := newExportClient(b, runtimeclient.WithExportPacingClock(instantPacingClock()))
 	if err != nil {
 		t.Fatal(err)
 	}

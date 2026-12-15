@@ -87,18 +87,15 @@ func TestAForgedExportResponseLeavesTheExchangePending(t *testing.T) {
 }
 
 // TestASilentRuntimeEndsTheExportAtItsBound waits on a runtime that never
-// answers, with authentication enabled and disabled: the request ends as
+// answers: the request ends as
 // failed at its bound, is logged, and releases its pending state, though the
 // caller's own context never ends.
 func TestASilentRuntimeEndsTheExportAtItsBound(t *testing.T) {
-	for _, auth := range []bool{true, false} {
-		t.Run(fmt.Sprintf("auth=%v", auth), func(t *testing.T) {
+	{
+		t.Run("signed", func(t *testing.T) {
 			logs := &lockedBuffer{}
-			opts := []MQTTClientOption{WithExportWait(testExportWait), WithLogger(slog.New(slog.NewTextHandler(logs, nil)))}
-			if auth {
-				opts = append(opts, WithMessageAuth("current-secret", "", time.Now))
-			}
-			c, err := NewMQTTClient(newFakeBroker(), opts...)
+			c, err := newClient(newFakeBroker(), WithExportWait(testExportWait), WithLogger(slog.New(slog.NewTextHandler(logs, nil))),
+				WithMessageAuth("current-secret", "", time.Now))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -158,7 +155,7 @@ func TestAStalledSubscribeOrPublishEndsAtTheBound(t *testing.T) {
 		t.Run(stall, func(t *testing.T) {
 			b := &stallingBroker{fakeBroker: newFakeBroker(), stallSubscribe: stall == "subscribe", stallPublish: stall == "publish"}
 			logs := &lockedBuffer{}
-			c, err := NewMQTTClient(b, WithExportWait(testExportWait), WithLogger(slog.New(slog.NewTextHandler(logs, nil))))
+			c, err := newClient(b, WithExportWait(testExportWait), WithLogger(slog.New(slog.NewTextHandler(logs, nil))))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -234,7 +231,7 @@ func TestRepeatedForgeriesNeverExtendTheBound(t *testing.T) {
 // request's wait bounded the export as a whole is bounded.
 func TestAnExportRequestsABoundedNumberOfPages(t *testing.T) {
 	b := newFakeBroker()
-	c, err := NewMQTTClient(b, WithExportWait(testExportWait), WithLogger(slog.New(slog.DiscardHandler)), instantPacing())
+	c, err := newClient(b, WithExportWait(testExportWait), WithLogger(slog.New(slog.DiscardHandler)), instantPacing())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -258,20 +255,16 @@ func TestAnExportRequestsABoundedNumberOfPages(t *testing.T) {
 }
 
 // TestAResponseOnAnotherDevicesTopicNeverAnswers delivers a response for the
-// pending request on another device's response topic, with authentication
-// enabled and disabled: it never answers the request, which ends at its
-// bound.
+// pending request on another device's response topic: it never answers the
+// request, which ends at its bound.
 func TestAResponseOnAnotherDevicesTopicNeverAnswers(t *testing.T) {
-	for _, auth := range []bool{true, false} {
-		t.Run(fmt.Sprintf("auth=%v", auth), func(t *testing.T) {
+	{
+		t.Run("signed", func(t *testing.T) {
 			now := time.Now()
 			b := newFakeBroker()
-			opts := []MQTTClientOption{WithRequestIDFunc(func() (string, error) { return "rq", nil }),
-				WithExportWait(testExportWait), WithLogger(slog.New(slog.DiscardHandler))}
-			if auth {
-				opts = append(opts, WithMessageAuth("current-secret", "", func() time.Time { return now }))
-			}
-			c, err := NewMQTTClient(b, opts...)
+			c, err := newClient(b, WithRequestIDFunc(func() (string, error) { return "rq", nil }),
+				WithExportWait(testExportWait), WithLogger(slog.New(slog.DiscardHandler)),
+				WithMessageAuth("current-secret", "", func() time.Time { return now }))
 			if err != nil {
 				t.Fatal(err)
 			}

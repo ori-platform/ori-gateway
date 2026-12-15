@@ -24,7 +24,7 @@ func TestAWeeklyReportForManySensorsStaysWithinTheRuntimeExportRate(t *testing.T
 	at := time.Unix(1_787_000_000, 0)
 	now := func() time.Time { mu.Lock(); defer mu.Unlock(); return at }
 	b := &exportBroker{t: t, handlers: map[string]broker.MessageHandler{}, exportSeen: map[string]int{}, clock: now}
-	client, err := runtimeclient.NewMQTTClient(b, runtimeclient.WithExportPacingClock(now,
+	client, err := newExportClient(b, runtimeclient.WithExportPacingClock(now,
 		func(_ context.Context, d time.Duration) error { mu.Lock(); at = at.Add(d); mu.Unlock(); return nil }))
 	if err != nil {
 		t.Fatal(err)

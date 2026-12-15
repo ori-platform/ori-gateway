@@ -9,6 +9,7 @@ import (
 	"errors"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -122,7 +123,8 @@ func validRequest() contracts.TierCEnrichmentRequest {
 	}
 }
 
-func requestPayload(t *testing.T, req contracts.TierCEnrichmentRequest) []byte {
+// plainPayload is req as sent, carrying whatever auth envelope it holds.
+func plainPayload(t *testing.T, req contracts.TierCEnrichmentRequest) []byte {
 	t.Helper()
 	payload, err := json.Marshal(req)
 	if err != nil {
@@ -131,10 +133,30 @@ func requestPayload(t *testing.T, req contracts.TierCEnrichmentRequest) []byte {
 	return payload
 }
 
+var signSeq atomic.Int64
+
+// signedAtNext is a signing time later than any this test run used before,
+// inside the verifier's skew window around fixedNow, so no payload built
+// twice is a replay.
+func signedAtNext() int64 { return fixedNow().UnixMilli() + signSeq.Add(1) }
+
+// requestPayload is req signed under currentSecret, as the handler built from
+// authOptions verifies it.
+func requestPayload(t *testing.T, req contracts.TierCEnrichmentRequest) []byte {
+	t.Helper()
+	return signedRequestPayload(t, req, currentSecret)
+}
+
+// authOptions verifies requests and signs responses under currentSecret.
+func authOptions(t *testing.T) Options {
+	t.Helper()
+	return Options{AuthVerifier: newVerifier(t, currentSecret, previousSecret), SigningSecret: currentSecret, Now: fixedNow}
+}
+
 func TestHandlerPublishesAdvisoryResponse(t *testing.T) {
 	pub := &fakePublisher{}
 	prov := &fakeEnrichmentProvider{}
-	h, err := NewHandler(pub, prov, Options{})
+	h, err := NewHandler(pub, prov, authOptions(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +179,7 @@ func TestHandlerPublishesAdvisoryResponse(t *testing.T) {
 func TestHandlerProviderFailurePublishesErrorResponse(t *testing.T) {
 	pub := &fakePublisher{}
 	prov := &fakeEnrichmentProvider{err: errors.New("secret provider detail")}
-	h, err := NewHandler(pub, prov, Options{})
+	h, err := NewHandler(pub, prov, authOptions(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +196,7 @@ func TestHandlerProviderFailurePublishesErrorResponse(t *testing.T) {
 func TestHandlerTimeoutPublishesTimeoutErrorResponse(t *testing.T) {
 	pub := &fakePublisher{}
 	prov := &fakeEnrichmentProvider{sleep: 50 * time.Millisecond}
-	h, err := NewHandler(pub, prov, Options{})
+	h, err := NewHandler(pub, prov, authOptions(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +214,7 @@ func TestHandlerTimeoutPublishesTimeoutErrorResponse(t *testing.T) {
 func TestHandlerProviderPanicPublishesErrorResponse(t *testing.T) {
 	pub := &fakePublisher{}
 	prov := &fakeEnrichmentProvider{panicSet: true}
-	h, err := NewHandler(pub, prov, Options{})
+	h, err := NewHandler(pub, prov, authOptions(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +231,7 @@ func TestHandlerProviderPanicPublishesErrorResponse(t *testing.T) {
 func TestHandlerMalformedJSONDoesNotPublish(t *testing.T) {
 	pub := &fakePublisher{}
 	prov := &fakeEnrichmentProvider{}
-	h, err := NewHandler(pub, prov, Options{})
+	h, err := NewHandler(pub, prov, authOptions(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -225,7 +247,7 @@ func TestHandlerMalformedJSONDoesNotPublish(t *testing.T) {
 func TestHandlerValidationFailurePublishesErrorResponse(t *testing.T) {
 	pub := &fakePublisher{}
 	prov := &fakeEnrichmentProvider{}
-	h, err := NewHandler(pub, prov, Options{})
+	h, err := NewHandler(pub, prov, authOptions(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,7 +273,7 @@ func TestHandlerValidationFailurePublishesErrorResponse(t *testing.T) {
 func TestHandlerRejectsTopicDeviceMismatchWithoutPublishing(t *testing.T) {
 	pub := &fakePublisher{}
 	prov := &fakeEnrichmentProvider{}
-	h, err := NewHandler(pub, prov, Options{})
+	h, err := NewHandler(pub, prov, authOptions(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,7 +289,7 @@ func TestHandlerRejectsTopicDeviceMismatchWithoutPublishing(t *testing.T) {
 func TestHandlerProviderInvalidResponsePublishesErrorResponse(t *testing.T) {
 	pub := &fakePublisher{}
 	prov := &fakeEnrichmentProvider{response: contracts.TierCEnrichmentResponse{Provider: "fake"}}
-	h, err := NewHandler(pub, prov, Options{})
+	h, err := NewHandler(pub, prov, authOptions(t))
 	if err != nil {
 		t.Fatal(err)
 	}

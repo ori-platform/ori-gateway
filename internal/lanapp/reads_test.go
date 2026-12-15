@@ -189,7 +189,7 @@ func numbered(t *testing.T, raw []byte) map[string]any {
 func TestReadingsQueryCorpus(t *testing.T) {
 	for _, c := range readReadCorpus(t).Queries {
 		t.Run(c.Name, func(t *testing.T) {
-			s, err := New(Options{ListenAddr: "127.0.0.1:0", SiteID: "site-a", DeviceID: "edge-01", Identity: testIdentity(t), DeviceIDs: c.Context.DeviceIDs})
+			s, err := newServer(Options{ListenAddr: "127.0.0.1:0", SiteID: "site-a", DeviceID: "edge-01", Identity: testIdentity(t), DeviceIDs: c.Context.DeviceIDs})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -226,7 +226,7 @@ func TestReadingsQueryCorpus(t *testing.T) {
 // alone: a literal + is a plus sign, never a space, and an encoded name
 // counts as its decoded name.
 func TestReadingsQueryDecodesPercentOnly(t *testing.T) {
-	s, err := New(Options{ListenAddr: "127.0.0.1:0", SiteID: "site-a", DeviceID: "edge-01", Identity: testIdentity(t), DeviceIDs: []string{"edge-01"}})
+	s, err := newServer(Options{ListenAddr: "127.0.0.1:0", SiteID: "site-a", DeviceID: "edge-01", Identity: testIdentity(t), DeviceIDs: []string{"edge-01"}})
 	if err != nil {
 		t.Fatal(err)
 	}

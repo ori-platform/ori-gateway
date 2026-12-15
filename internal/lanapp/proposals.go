@@ -31,10 +31,6 @@ func (s *Server) proposalsRead(w http.ResponseWriter, r *http.Request) {
 		s.refuse(w, ReasonUnauthenticated)
 		return
 	}
-	if s.opts.Proposals == nil {
-		s.refuse(w, ReasonRuntimeDisclosureUnavailable)
-		return
-	}
 	candidates := s.opts.Proposals.Candidates()
 	if r.Context().Err() != nil {
 		// The run decided to stop during the read: a bare 503.
