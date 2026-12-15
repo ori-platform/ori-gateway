@@ -613,7 +613,7 @@ func TestARestartRepublishes(t *testing.T) {
 	}
 }
 
-// TestNoOutboxQueuesNothing: with no outbox, as with gateway.auth off, a
+// TestNoOutboxQueuesNothing: with no outbox a
 // commit is refused and nothing runs.
 func TestNoOutboxQueuesNothing(t *testing.T) {
 	r := newRig(t)
