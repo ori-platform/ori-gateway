@@ -586,8 +586,8 @@ key: it signs no artifact and verifies no device or authority signature. The
 only secrets it holds on this path are shared HMAC secrets (the custody
 secret, the evidence channel secret and the gateway auth secret). With them it
 authenticates its own messages, the custody acknowledgement and the envelopes
-it publishes, and verifies the HMACs on an authority response's stop
-projection and retention.
+it publishes, and verifies the HMACs on the runtime's envelopes and on an
+authority response's stop projection and retention.
 
 Outbound evidence artifacts must be queued byte-for-byte before custody is
 acknowledged, and queue exhaustion must be an explicit retriable refusal.
@@ -738,7 +738,7 @@ version support. Verified by `TestAVersionTheCourierDoesNotKnowIsAdmittedAndDeli
 Stopped custody follows `evidence-transport/v2` *Stopped scopes* and
 `gateway-evidence-carriage/v1`. An evidence disposition the authority returns
 is staged and carried to the runtime byte for byte like any authority
-artifact, and never read. Only a verified stop projection moves custody: one
+artifact; the gateway reads only its routing projection. Only a verified stop projection moves custody: one
 carrying exactly its members, `v` 1, scope `epoch` or `identity`, a MAC under
 the request's ingest secret that verifies in constant time, `device_id`,
 `artifact_digest` and `key_id` equal to the request's, and a

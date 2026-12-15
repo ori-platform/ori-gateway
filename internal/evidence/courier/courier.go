@@ -109,8 +109,8 @@ func NewCourier(queue *DurableQueue, signer *custody.Signer) (*Courier, error) {
 }
 
 // Admit stores payload byte-for-byte before returning custody. It deliberately
-// performs no signature verification: the gateway holds no evidence-device or
-// authority key and must not acquire either merely to be a courier.
+// performs no signature verification: the gateway holds no device or
+// authority signing key and must not acquire either merely to be a courier.
 func (c *Courier) Admit(kind ArtifactType, payload []byte) (Admission, error) {
 	if c == nil || c.queue == nil {
 		return Admission{}, fmt.Errorf("evidence: courier is not configured")
@@ -248,7 +248,7 @@ type AuthorityArtifactType string
 const (
 	AuthorityDeliveryReceipt   AuthorityArtifactType = "delivery_receipt"
 	AuthorityEpochConfirmation AuthorityArtifactType = "epoch_confirmation"
-	// AuthorityEvidenceDisposition is carried, never read: the courier stages
+	// AuthorityEvidenceDisposition is carried unchanged: the courier stages
 	// and forwards its exact bytes and reads only its routing projection
 	// (gateway-evidence-carriage/v1). Only a verified stop projection moves
 	// custody, never a disposition.

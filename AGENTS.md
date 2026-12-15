@@ -150,8 +150,8 @@ opened and no goroutine is started.
 authority signing key. It reads the artifact bytes it holds, kept in plaintext in the evidence
 queue directories, and their routing members. It signs no artifact and
 verifies no device or authority signature; its only secrets on this path are
-shared HMAC secrets, for its own messages and the authority's stop and
-retention. Evidence is
+shared HMAC secrets, for its own messages, the runtime's envelopes and the
+authority's stop and retention. Evidence is
 queued byte-for-byte before custody is acknowledged; custody is never an
 authority receipt; device-signed artifacts are never verified, rewritten or
 re-signed; and evidence is never discarded: the gateway releases a refused

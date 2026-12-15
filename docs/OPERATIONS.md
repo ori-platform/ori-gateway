@@ -403,7 +403,8 @@ restaged.
 
 The evidence authority can stop a device: it returns an evidence disposition
 with a stop projection, MACed under the gateway's ingest secret. The gateway
-carries the disposition to the runtime byte for byte and never reads it. Only
+carries the disposition to the runtime byte for byte and reads only its
+`device_id`. Only
 when the stop verifies, binds the request it answers and names a disposition
 the same response carries does the gateway move custody; anything else is an
 unrecognised outcome, logged as a stalled head, and moves nothing. A
