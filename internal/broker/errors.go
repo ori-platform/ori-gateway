@@ -11,7 +11,10 @@ var (
 	ErrSubscriptionExists = errors.New("broker: subscription already exists with a different handler")
 	ErrInvalidQoS         = errors.New("broker: qos must be 0, 1, or 2")
 	ErrEmptyTopic         = errors.New("broker: topic must not be empty")
-	ErrEmptyClientID      = errors.New("broker: client id must not be empty")
-	ErrEmptyBrokerURL     = errors.New("broker: broker url must not be empty")
-	ErrNoPayloadMaximum   = errors.New("broker: topic has no payload maximum")
+	// ErrFirmwareTopic refuses a publish on a firmware node's inbound topic:
+	// the gateway holds no Tier D path (GW-5).
+	ErrFirmwareTopic    = errors.New("broker: topic is a firmware node's inbound topic")
+	ErrEmptyClientID    = errors.New("broker: client id must not be empty")
+	ErrEmptyBrokerURL   = errors.New("broker: broker url must not be empty")
+	ErrNoPayloadMaximum = errors.New("broker: topic has no payload maximum")
 )

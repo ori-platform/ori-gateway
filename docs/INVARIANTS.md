@@ -52,8 +52,9 @@ The gateway also keeps Tier D evaluation and actuation APIs out of this
 repository.
 
 The tests check the gateway's topic table, builders and whole topic literals
-against the firmware command and actuation topics; they do not prove that the
-gateway cannot publish there. The source guards read whole string literals and
+against the firmware command and actuation topics; by themselves they do not
+prove that the gateway cannot publish there, which the refusal below does. The
+source guards read whole string literals and
 do not trace values: inside `internal/contracts` a topic assembled at run time
 is not seen, whether from a prefix literal (`"ori/"` with `path.Join`, `+=`,
 `fmt.Sprint` or a local variable), from one of its constants, from a `%s`
@@ -61,6 +62,18 @@ inside a segment or spanning segments, or from pieces none of which starts
 with `ori` (for example `"or" + "i/"`). Topic assembly in `internal/contracts`
 is left to review. They do not show that Tier D is independent of gateway
 availability; the runtime owns that proof.
+
+The gateway never publishes on a firmware node's inbound topic, however the
+topic was assembled:
+`broker.Client.Publish`, the one place the gateway publishes, refuses
+`ori/fw/<device_id>/cmd`, `provision`, `runtime` and `config`, for any device
+segment, with `ErrFirmwareTopic` before anything reaches the broker, retained
+or not and connected or not. A retained message there, even an empty one,
+would displace the runtime's retained provisioning approval. Verified by
+`TestPublishRefusesAFirmwareInboundTopic`,
+`TestPublishRefusesAFirmwareTopicWhileDisconnected` and
+`TestFirmwareInboundTopicIsExact`. It does not show that Tier D is
+independent of gateway availability; the runtime owns that proof.
 
 ## GW-6: Heartbeat must be reliable
 
