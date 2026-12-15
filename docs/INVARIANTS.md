@@ -577,7 +577,14 @@ Verified by `TestProjectSiteHealthAllNodesHealthy`,
 `TestGatewaySiteHealthConstructsRuntimeClientForPosture`, and
 `TestGatewaySiteHealthPostureFetchedAfterHeartbeat`.
 
-## GW-19: The gateway is a blind, durable evidence courier
+## GW-19: The gateway is a durable evidence courier that holds no authority
+
+The gateway can read every artifact it holds: the bytes are kept in plaintext in
+`gateway.state_directory`, and it parses their routing members (below). What
+it does not hold is authority. On the evidence path it signs nothing and holds
+no authority key, and it never verifies a device-signed artifact's signature.
+It does verify the HMACs on an authority response's stop projection and
+retention.
 
 Outbound evidence artifacts must be queued byte-for-byte before custody is
 acknowledged, and queue exhaustion must be an explicit retriable refusal.
@@ -585,7 +592,8 @@ Custody is authenticated under the dedicated `gateway_custody` secret and must
 never be treated as an authority receipt. Delivery envelopes, registrations,
 commissioning authorisations, and checkpoints remain end-to-end signed; the
 gateway does not verify, rewrite, or re-sign them. Authority receipts, epoch
-confirmations and evidence dispositions remain opaque, and every one a response returns is durably
+confirmations and evidence dispositions are carried unmodified and never judged,
+and every one a response returns is durably
 staged before the response's transition is applied: before a `200` retires
 its entry, and before an authenticated refusal (a `400` bound to its digest,
 `409`, `422` or `507`), which carries the device's return set, holds, backs off
@@ -712,7 +720,7 @@ is answered only `refused` `binding_mismatch` (`evidence-transport/v2`
 lane, which site health reports `backing_off` without its digest, and the
 device's evidence lane keeps delivering. Verified by
 `TestHealthReportsRegistrationConflict`. An artifact over 1,048,576 bytes is refused
-`malformed` at admission, before custody. The courier is opaque to artifact
+`malformed` at admission, before custody. The courier does not read artifact
 versions: it reads only the routing projection (`device_id`; `local_seq` of an
 envelope; `anchor_epoch_id` of an anchor registration, envelope or checkpoint,
 `sha256:` and 64 lowercase hex, present and read for its form only; `from_seq`
