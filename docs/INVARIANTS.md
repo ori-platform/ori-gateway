@@ -132,7 +132,7 @@ intervals. Verified by `TestALoggerThatBlocksNeverKeepsTheHeartbeatFromItsExit`,
 
 ## GW-7: Fleet/cloud forwarding is opt-in
 
-With fleet disabled, gateway must not call `ori-cloud`, resolve cloud hosts, or
+With fleet disabled, gateway must not call the cloud receiver, resolve cloud hosts, or
 attempt authentication.
 Disabled fleet must perform zero HTTP, DNS, auth, credential, or background
 cloud work. Verified by `TestDisabledFleetNoNetwork` and
@@ -165,7 +165,7 @@ its own. Verified by `TestCloudHopWithLanAppSendsTheBinding`,
 ## GW-8: Site coordination is LAN-scoped
 
 Cross-device correlation and shared GSM are site functions. Fleet analytics and
-billing belong in `ori-cloud`.
+billing belong in the fleet backend.
 
 ## GW-9: Gateway must not persist reasoning results
 

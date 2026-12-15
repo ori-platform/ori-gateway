@@ -306,7 +306,7 @@ type ProjectOptions struct {
 }
 
 // Viewer is the narrow interface for consumers of site health projections.
-// Future ori-cloud sync or dashboard HTTP layers depend on this interface rather
+// Future fleet-backend sync or dashboard HTTP layers depend on this interface rather
 // than on MQTT or registry internals.
 type Viewer interface {
 	Project(now time.Time, gateway GatewayView) SiteHealth

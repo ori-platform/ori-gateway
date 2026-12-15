@@ -3,7 +3,7 @@
 LAN gateway and site coordinator for Ori deployments.
 
 [`ori-runtime`](https://github.com/ori-platform/ori-runtime) is the brain of one device. The gateway is the coordinator for one
-site. [`ori-cloud`](https://github.com/ori-platform/ori-cloud) is the commercial backend for a fleet. Each layer has a
+site. The fleet backend is the commercial layer for a fleet. Each layer has a
 distinct job and must not absorb the responsibilities of the others.
 
 ## Four Purposes
@@ -92,9 +92,9 @@ Consumed by `ori-runtime` (implemented there):
 Deferred implementation:
 
 - Full SIM modem integration for shared outbound SMS
-- Fleet forwarding and control-plane integration through `ori-cloud`
-- Production integration of weekly report delivery with the live `ori-cloud`
-  report service — the log, file, and HTTPS cloud deliverers exist; wiring to
+- Fleet forwarding and control-plane integration through the fleet backend
+- Production integration of weekly report delivery with the live cloud
+  report receiver — the log, file, and HTTPS cloud deliverers exist; wiring to
   the production service is pending
 
 ## Operations
