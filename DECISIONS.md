@@ -364,7 +364,7 @@ Rules:
   output.
 - `GatewayView` must not contain target URLs, MQTT URLs, env var names, bearer
   tokens, HMAC secrets, phone numbers, or filesystem paths.
-- Future consumers (ori-cloud sync, dashboard HTTP) must depend on the
+- Future consumers (fleet-backend sync, dashboard HTTP) must depend on the
   `site.Viewer` interface, not on MQTT internals or the registry directly.
 - Webhook bridge enablement and other optional module flags are carried in
   `GatewayView` as booleans only and do not affect the aggregate site status
@@ -429,14 +429,14 @@ all callers that pre-date delivery config.
 > **Status (2026-12-14):** Superseded for the cloud channel. gateway-config/v3 removes `delivery.cloud` and refuses a file that sets it (`weekly_report_cloud_removed`); the report reaches the cloud receiver only as the `weekly_report` kind of gateway-cloud-hop/v1, over `cloud_hop`, with the same customer-safe payload. `CloudDeliverer` and its Bearer token are deleted. `log` and `file` are unchanged.
 
 `reporting.weekly_report.delivery` is a nested block, not a flat field, because
-ori-cloud report persistence is the next backend and adding it later as a peer
+Cloud report persistence is the next backend and adding it later as a peer
 field (e.g. `output_dir` + `cloud_endpoint`) would produce an incoherent shape.
 
 Rules:
 
 - All delivery channels live under `weekly_report.delivery.*`.
 - `delivery.file` is the local operator artifact channel (disk write).
-- `delivery.cloud` is the ori-cloud persistence channel (HTTPS push).
+- `delivery.cloud` is the cloud receiver's persistence channel (HTTPS push).
 - `log` delivery is always active and requires no config.
 - Future channels (`email`, `webhook`) are added as sibling keys under
   `delivery`, not as flat fields on `WeeklyReportConfig`.
@@ -453,7 +453,7 @@ Rules:
 
 Rationale:
 
-Establishing the nested shape before ori-cloud ships avoids a config migration
+Establishing the nested shape before the cloud receiver ships avoids a config migration
 later and makes the delivery model explicit: `log` is observability, `file` is
 a local debug artifact, `cloud` is the authoritative persistence path.
 
@@ -472,30 +472,30 @@ Rules:
 - `customer_name` and `site_name` are display labels only. They may appear in
   report text and customer-facing file output. They must not be used as primary
   keys for cloud storage, billing, or account lookup.
-- Ori-cloud is the authoritative fleet identity registry. It owns the canonical
+- The fleet backend is the authoritative fleet identity registry. It owns the canonical
   mapping of gateway → site → customer → product/subscription.
-- When cloud delivery is wired, the gateway must authenticate to ori-cloud with
-  a gateway credential. Ori-cloud infers site and customer ownership from that
+- When cloud delivery is wired, the gateway must authenticate to the cloud receiver with
+  a gateway credential. The cloud receiver infers site and customer ownership from that
   credential, not from the names in the report payload.
 - The `weeklyReportFilePayload` DTO may carry `customer_name` and `site_name`
   as display labels in cloud-delivered payloads. They are advisory strings for
   rendering, not authoritative identifiers.
 - The `fleet` module is the eventual channel for receiving canonical site profile
-  data from ori-cloud (site_id, customer_id, display names). Until that sync
+  data from the fleet backend (site_id, customer_id, display names). Until that sync
   exists, static config is acceptable for local/file delivery.
 
 Rationale:
 
 A gateway config typo in `customer_name` must not cause reports to be stored
-under the wrong customer in ori-cloud. Keying persistence on authenticated
+under the wrong customer in the fleet backend. Keying persistence on authenticated
 gateway identity (rather than human-readable names) prevents drift between
-what the operator typed and what ori-cloud has on record. This constraint must
-be respected when the ori-cloud ingest endpoint is designed.
+what the operator typed and what the fleet backend has on record. This constraint must
+be respected when the cloud ingest endpoint is designed.
 
-Deferred to ori-cloud integration:
+Deferred to cloud integration:
 
 - Gateway registration / credential issuance model
-- Whether ori-cloud returns canonical display names at registration
+- Whether the cloud receiver returns canonical display names at registration
 - Local cache of site profile for offline report generation
 - Cloud ingest endpoint contract and payload schema (site_id vs. auth-inferred)
 

@@ -11,7 +11,7 @@ This repository implements the LAN gateway and site coordinator for Ori.
 3. Coordinate multi-device site context.
 4. Act as the blind, durable courier between runtimes and the independent evidence authority.
 
-It is not [`ori-runtime`](https://github.com/ori-platform/ori-runtime) and not [`ori-cloud`](https://github.com/ori-platform/ori-cloud).
+It is not [`ori-runtime`](https://github.com/ori-platform/ori-runtime) and not the cloud receiver or the fleet backend.
 
 ## Invariants
 
@@ -61,7 +61,7 @@ only while `lan_app` is enabled too, and a time assertion only when pairing
 needs qualified time.
 
 8. `GW-8` Site coordination is LAN-scoped. Cross-device correlation and shared
-GSM are site functions; fleet analytics and billing belong in `ori-cloud`.
+GSM are site functions; fleet analytics and billing belong in the fleet backend.
 
 9. `GW-9` Gateway must not persist reasoning results. Stateful learning and
 causal memory belong in runtime or cloud-defined stores, never in the gateway
