@@ -457,8 +457,7 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 	}
 	// The LAN reply outbox lives in the state directory and is read once
 	// here, under the lock. It is opened only while the LAN surface is
-	// enabled with gateway.auth on: without the runtime-gateway secret no
-	// reply can be relayed, and nothing of it is read or written.
+	// enabled; otherwise nothing of it is read or written.
 	var lanOutbox *lanrelay.Outbox
 	// The LAN pairing store holds lan-app-api/v1's durable wrong-code counts
 	// and redemptions; it is read at the first pairing, not at start, and

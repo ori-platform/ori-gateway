@@ -16,7 +16,7 @@ const (
 	heartbeatBroadcastRequestID = ""
 )
 
-// AuthConfig configures optional HMAC signing for gateway heartbeat payloads.
+// AuthConfig holds the shared secret every gateway heartbeat is signed with.
 type AuthConfig struct {
 	SharedSecret string
 }
