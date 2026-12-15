@@ -44,7 +44,7 @@ func newTestReceiver(t *testing.T, secret string, max int) (*Receiver, *recorder
 		clock = mqttauth.NewSigningClock(time.Now, nil)
 	}
 	decided := time.UnixMilli(1_787_000_000_123)
-	r, err := NewReceiver(store, []string{"site-a-edge-01"}, rec.publish, clock, secret, func() time.Time { return decided })
+	r, err := NewReceiver(store, []string{"site-a-edge-01"}, rec.publish, clock, secret, func() time.Time { return decided }, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -212,7 +212,7 @@ func TestAFailedPublishStillHoldsAndCounts(t *testing.T) {
 
 func TestNewReceiverNeedsAClockToSign(t *testing.T) {
 	store := openStore(t, filepath.Join(t.TempDir(), "q"), 1)
-	if _, err := NewReceiver(store, nil, (&recorder{}).publish, nil, testSecret, nil); err == nil {
+	if _, err := NewReceiver(store, nil, (&recorder{}).publish, nil, testSecret, nil, nil); err == nil {
 		t.Fatal("a signing receiver without a clock was built")
 	}
 }

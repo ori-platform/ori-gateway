@@ -7,10 +7,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"sync"
 	"time"
 
 	"github.com/ori-platform/ori-gateway/internal/contracts"
+	"github.com/ori-platform/ori-gateway/internal/logpace"
 	"github.com/ori-platform/ori-gateway/internal/mqttauth"
 )
 
@@ -35,13 +37,16 @@ type Receiver struct {
 	clock  *mqttauth.SigningClock
 	secret string
 	now    func() time.Time
+	// lines writes one paced line per acknowledgement outcome.
+	lines *logpace.Pacer
 
 	mu      sync.Mutex
 	refused map[string]map[string]int64
 }
 
 // NewReceiver returns a receiver for devices. A non-empty secret needs clock.
-func NewReceiver(store *Store, devices []string, publish PublishFunc, clock *mqttauth.SigningClock, secret string, now func() time.Time) (*Receiver, error) {
+// It logs through logger; nil is slog.Default.
+func NewReceiver(store *Store, devices []string, publish PublishFunc, clock *mqttauth.SigningClock, secret string, now func() time.Time, logger *slog.Logger) (*Receiver, error) {
 	if store == nil || publish == nil || (secret != "" && clock == nil) {
 		return nil, fmt.Errorf("alertdelivery: receiver requires a store, a publisher and, with auth on, the signing clock")
 	}
@@ -57,7 +62,10 @@ func NewReceiver(store *Store, devices []string, publish PublishFunc, clock *mqt
 			refused[device][reason] = 0
 		}
 	}
-	return &Receiver{store: store, configured: configured, publish: publish, clock: clock, secret: secret, now: now, refused: refused}, nil
+	return &Receiver{
+		store: store, configured: configured, publish: publish, clock: clock, secret: secret, now: now, refused: refused,
+		lines: logpace.New(logger, "alert-delivery log lines dropped behind a logger that blocked"),
+	}, nil
 }
 
 // Handle judges one message that passed checks 1 and 2 on topic, and
@@ -96,6 +104,13 @@ func (r *Receiver) Handle(ctx context.Context, topic string, payload []byte) err
 	if err := r.publish(ctx, ackTopic, 1, false, encoded); err != nil {
 		return fmt.Errorf("alertdelivery: publish acknowledgement: %w", err)
 	}
+	// One paced line per device, outcome and reason: every value is the
+	// acknowledgement's own, so nothing of the record body is logged.
+	key := []slog.Attr{slog.String("device_id", device), slog.String("outcome", decision.Outcome)}
+	if decision.Reason != "" {
+		key = append(key, slog.String("reason", decision.Reason))
+	}
+	r.lines.Log(slog.LevelInfo, "alert delivery: record acknowledged", key, slog.String("record_digest", decision.RecordDigest))
 	return nil
 }
 
