@@ -323,7 +323,7 @@ its queued log records up to `asynclog.ExitFlushBound` (1 s) to be written, and
 `runCLI` gives its final line the same bound (GW-6).
 Verified by `TestMainStartupMissingConfig`,
 `TestGatewayStartupProviderFailureStopsBeforeBroker`,
-`TestGatewayStartupConnectFailureStopsBeforeOptionalModules`,
+`TestGatewayStartupConnectFailureStopsBeforeHeartbeat`,
 `TestGatewayStartupSubscribeFailureCancelsHeartbeatAndDisconnects`,
 `TestMainStartsHeartbeatBeforeSubscribe`, `TestGracefulShutdown`,
 `TestSupervisedRunnersReportsRunnerErrors`,
