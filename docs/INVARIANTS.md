@@ -577,7 +577,17 @@ Verified by `TestProjectSiteHealthAllNodesHealthy`,
 `TestGatewaySiteHealthConstructsRuntimeClientForPosture`, and
 `TestGatewaySiteHealthPostureFetchedAfterHeartbeat`.
 
-## GW-19: The gateway is a blind, durable evidence courier
+## GW-19: The gateway is a durable evidence courier that holds no device or authority signing key
+
+The gateway can read every artifact it holds: the bytes are kept in plaintext in
+`evidence.queue_directory` and `evidence.return_queue_directory`, and it
+parses their routing members (below). It holds no device or authority signing
+key: it signs no artifact and verifies no device or authority signature. The
+only secrets it holds on this path are shared HMAC secrets (the custody
+secret, the evidence channel secret and the gateway auth secret). With them it
+authenticates its own messages, the custody acknowledgement and the envelopes
+it publishes, and verifies the HMACs on the runtime's envelopes and on an
+authority response's stop projection and retention.
 
 Outbound evidence artifacts must be queued byte-for-byte before custody is
 acknowledged, and queue exhaustion must be an explicit retriable refusal.
@@ -585,7 +595,8 @@ Custody is authenticated under the dedicated `gateway_custody` secret and must
 never be treated as an authority receipt. Delivery envelopes, registrations,
 commissioning authorisations, and checkpoints remain end-to-end signed; the
 gateway does not verify, rewrite, or re-sign them. Authority receipts, epoch
-confirmations and evidence dispositions remain opaque, and every one a response returns is durably
+confirmations and evidence dispositions are carried unmodified and never judged,
+and every one a response returns is durably
 staged before the response's transition is applied: before a `200` retires
 its entry, and before an authenticated refusal (a `400` bound to its digest,
 `409`, `422` or `507`), which carries the device's return set, holds, backs off
@@ -712,7 +723,7 @@ is answered only `refused` `binding_mismatch` (`evidence-transport/v2`
 lane, which site health reports `backing_off` without its digest, and the
 device's evidence lane keeps delivering. Verified by
 `TestHealthReportsRegistrationConflict`. An artifact over 1,048,576 bytes is refused
-`malformed` at admission, before custody. The courier is opaque to artifact
+`malformed` at admission, before custody. The courier does not read artifact
 versions: it reads only the routing projection (`device_id`; `local_seq` of an
 envelope; `anchor_epoch_id` of an anchor registration, envelope or checkpoint,
 `sha256:` and 64 lowercase hex, present and read for its form only; `from_seq`
@@ -726,8 +737,9 @@ version support. Verified by `TestAVersionTheCourierDoesNotKnowIsAdmittedAndDeli
 
 Stopped custody follows `evidence-transport/v2` *Stopped scopes* and
 `gateway-evidence-carriage/v1`. An evidence disposition the authority returns
-is staged and carried to the runtime byte for byte like any authority
-artifact, and never read. Only a verified stop projection moves custody: one
+is staged and carried to the runtime with every value unchanged, like any
+authority artifact; the gateway reads only its routing projection (its
+`device_id`). Only a verified stop projection moves custody: one
 carrying exactly its members, `v` 1, scope `epoch` or `identity`, a MAC under
 the request's ingest secret that verifies in constant time, `device_id`,
 `artifact_digest` and `key_id` equal to the request's, and a

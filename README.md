@@ -26,12 +26,15 @@ The gateway aggregates multiple Edge Node heartbeats, supports cross-device
 anomaly correlation, and can eventually provide shared site resources such as a
 single GSM modem for outbound SMS.
 
-4. Blind evidence courier
+4. Durable evidence courier
 
 The gateway durably accepts exact runtime evidence bytes, issues a dedicated
 custody acknowledgement only after that commit, and carries the bytes over an
-independently authenticated HTTPS channel. It never holds evidence-device or
-authority signing keys and never treats custody as an authority receipt.
+independently authenticated HTTPS channel. It holds no device or authority
+signing key, never verifies or re-signs a device-signed artifact, and never
+treats custody as an authority receipt. It can read the bytes it holds, which
+sit in plaintext in the evidence queue directories, and the routing members it
+parses.
 
 ## Runtime Contract
 

@@ -9,7 +9,7 @@ This repository implements the LAN gateway and site coordinator for Ori.
 1. Provide Tier 3 LAN reasoning for [`ori-runtime`](https://github.com/ori-platform/ori-runtime) devices.
 2. Publish a LAN health heartbeat for [`ori-runtime`](https://github.com/ori-platform/ori-runtime) capability posture.
 3. Coordinate multi-device site context.
-4. Act as the blind, durable courier between runtimes and the independent evidence authority.
+4. Act as the durable courier between runtimes and the independent evidence authority. It verifies no device or authority signature.
 
 It is not [`ori-runtime`](https://github.com/ori-platform/ori-runtime) and not the cloud receiver or the fleet backend.
 
@@ -146,15 +146,20 @@ The optional `site_health` server exposes `GET /health` on a loopback address
 (default `127.0.0.1:8765`); when `site_health.enabled=false`, no socket is
 opened and no goroutine is started.
 
-19. `GW-19` The gateway is a blind, durable evidence courier. Evidence is
+19. `GW-19` The gateway is a durable evidence courier that holds no device or
+authority signing key. It reads the artifact bytes it holds, kept in plaintext in the evidence
+queue directories, and their routing members. It signs no artifact and
+verifies no device or authority signature; its only secrets on this path are
+shared HMAC secrets, for its own messages, the runtime's envelopes and the
+authority's stop and retention. Evidence is
 queued byte-for-byte before custody is acknowledged; custody is never an
-authority receipt; signed artifacts are never verified, rewritten or
+authority receipt; device-signed artifacts are never verified, rewritten or
 re-signed; and evidence is never discarded: the gateway releases a refused
 artifact's copy only by archiving it on a verified retention. Delivery is
 ordered per device and lane, refusals are decided only in `refusal.Policy`
 (with `refusal.Archives`, derived from it), and an authority artifact
 retires only on an authenticated acknowledgement from its own device. The
-courier is opaque to artifact versions and never rejects, holds, retires or
+courier does not read artifact versions and never rejects, holds, retires or
 classifies an artifact by its declared `v`; an artifact over 1,048,576 bytes
 is refused `malformed` at admission, before custody. Only a verified stop
 projection naming an evidence disposition the same response carries moves

@@ -403,7 +403,8 @@ restaged.
 
 The evidence authority can stop a device: it returns an evidence disposition
 with a stop projection, MACed under the gateway's ingest secret. The gateway
-carries the disposition to the runtime byte for byte and never reads it. Only
+carries the disposition to the runtime with every value unchanged and reads
+only its `device_id`. Only
 when the stop verifies, binds the request it answers and names a disposition
 the same response carries does the gateway move custody; anything else is an
 unrecognised outcome, logged as a stalled head, and moves nothing. A
@@ -1712,8 +1713,10 @@ minute as `INFO posture record counts since start`.
 With `alert_delivery.enabled`, the gateway takes custody of each configured
 device's alert-delivery/v1 records on `ori/{device_id}/runtime/alert-delivery`
 and answers each with a signed acknowledgement on
-`ori/{device_id}/runtime/alert-delivery/ack`. It is a blind courier: it never
-verifies a record's signature or judges its outcome, and `queued` says only
+`ori/{device_id}/runtime/alert-delivery/ack`. It holds no device or authority signing key and
+never verifies a record's signature or judges its outcome. It does read each
+record: it judges the form of every member (alert-delivery/v1 checks 3 to 7),
+and holds the bytes in plaintext in the queue directory. `queued` says only
 that the gateway holds the bytes durably.
 
 ```yaml

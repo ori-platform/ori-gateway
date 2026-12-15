@@ -22,7 +22,7 @@ import (
 	"time"
 )
 
-// ArtifactType is the closed set of device-signed artifacts the blind courier
+// ArtifactType is the closed set of device-signed artifacts the courier
 // may carry outward. Authority artifacts travel in the opposite direction and
 // never enter this queue.
 type ArtifactType string
