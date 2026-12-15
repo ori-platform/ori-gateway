@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -293,13 +294,31 @@ func (c *Client) Subscribe(ctx context.Context, topic string, qos byte, handler 
 	return token.Error()
 }
 
-// Publish sends payload to topic. Publish while disconnected returns ErrNotConnected immediately.
+// firmwareInboundSuffixes are the last segments of a firmware node's inbound
+// topics, ori/fw/<device_id>/<suffix>: cmd and provision (firmware-commands/v1
+// MQTT Transport Binding), runtime (firmware-commands/v2 runtime liveness) and
+// config (device-configuration/v1).
+var firmwareInboundSuffixes = map[string]bool{"cmd": true, "provision": true, "runtime": true, "config": true}
+
+// firmwareInboundTopic reports whether topic is a firmware node's inbound
+// topic, for any device segment, the empty one included.
+func firmwareInboundTopic(topic string) bool {
+	parts := strings.Split(topic, "/")
+	return len(parts) == 4 && parts[0] == "ori" && parts[1] == "fw" && firmwareInboundSuffixes[parts[3]]
+}
+
+// Publish sends payload to topic. Publish while disconnected returns
+// ErrNotConnected immediately. A firmware node's inbound topic is refused
+// ErrFirmwareTopic before anything reaches the client, connected or not.
 func (c *Client) Publish(ctx context.Context, topic string, qos byte, retain bool, payload []byte) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if topic == "" {
 		return ErrEmptyTopic
+	}
+	if firmwareInboundTopic(topic) {
+		return ErrFirmwareTopic
 	}
 	if err := validateQoS(qos); err != nil {
 		return err
