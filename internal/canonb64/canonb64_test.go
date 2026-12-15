@@ -4,14 +4,20 @@
 package canonb64
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io"
 	"io/fs"
+	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -371,6 +377,234 @@ func TestTheInventoryReadsTheWholeTree(t *testing.T) {
 			arrange(t, root)
 			if files, err := ownedSources(root, ""); err == nil {
 				t.Errorf("inventory accepted: %v", files)
+			}
+		})
+	}
+}
+
+// missingFromInventory asks the go command itself, not a re-statement of its
+// rules, which non-test .go files the main module's packages hold, and names
+// each that inventory lacks, relative to root. Every file list of a package
+// that names a non-test .go file counts (InvalidGoFiles is no list of its
+// own: a package that has any also carries an Error), IgnoredGoFiles among
+// them: it holds the files the current GOOS, GOARCH and build tags exclude, so one run covers
+// every platform and tag. Files below skip are left out as the walk leaves
+// them. The walk may read more than the go command (testdata, hidden
+// directories, a nested module); this asks only that it read no less. A
+// package the go command cannot load is an error, except one whose files
+// every build constraint excludes, which is a package the current build does
+// not compile, its files listed all the same. -deps adds the packages a main
+// module package imports by explicit path, which ./... never matches under
+// testdata or a directory named with a leading _ or . yet the go command
+// compiles; the Main filter drops the standard library and other modules.
+func missingFromInventory(root string, inventory map[string]bool) ([]string, error) {
+	real, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return nil, err
+	}
+	// ./... leaves out a package every build constraint excludes, so each
+	// directory holding a .go file is named too, and the go command decides
+	// what it is: only the candidates come from the tree.
+	patterns := []string{"./..."}
+	err = filepath.WalkDir(real, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() && path != real {
+			if n := d.Name(); n == "testdata" || strings.HasPrefix(n, ".") || strings.HasPrefix(n, "_") {
+				return filepath.SkipDir
+			}
+		}
+		if !d.IsDir() && strings.HasSuffix(path, ".go") {
+			rel, err := filepath.Rel(real, filepath.Dir(path))
+			if err != nil {
+				return err
+			}
+			if p := "./" + filepath.ToSlash(rel); rel != "." && patterns[len(patterns)-1] != p {
+				patterns = append(patterns, p)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.Command("go", append([]string{"list", "-e", "-deps", "-json"}, patterns...)...)
+	cmd.Dir = root
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		return nil, fmt.Errorf("go list: %w: %s", err, stderr.String())
+	}
+	type listed struct {
+		Dir        string
+		ImportPath string
+		Module     *struct{ Main bool }
+		Error      *struct{ Err string }
+
+		GoFiles, CgoFiles, IgnoredGoFiles []string
+	}
+	var missing []string
+	seen := 0
+	dec := json.NewDecoder(&stdout)
+	for {
+		var pkg listed
+		if err := dec.Decode(&pkg); errors.Is(err, io.EOF) {
+			break
+		} else if err != nil {
+			return nil, fmt.Errorf("go list output: %w", err)
+		}
+		if pkg.Module == nil || !pkg.Module.Main {
+			continue
+		}
+		if pkg.Error != nil && !strings.Contains(pkg.Error.Err, "build constraints exclude all Go files") {
+			return nil, fmt.Errorf("go list: %s: %s", pkg.ImportPath, pkg.Error.Err)
+		}
+		dir, err := filepath.EvalSymlinks(pkg.Dir)
+		if err != nil {
+			return nil, err
+		}
+		rel, err := filepath.Rel(real, dir)
+		if err != nil {
+			return nil, err
+		}
+		for _, names := range [][]string{pkg.GoFiles, pkg.CgoFiles, pkg.IgnoredGoFiles} {
+			for _, name := range names {
+				if strings.HasSuffix(name, "_test.go") || !strings.HasSuffix(name, ".go") {
+					continue
+				}
+				seen++
+				if path := filepath.Join(root, rel, name); !inventory[path] {
+					missing = append(missing, filepath.Join(rel, name))
+				}
+			}
+		}
+	}
+	if seen == 0 {
+		return nil, errors.New("go list named no source file")
+	}
+	return missing, nil
+}
+
+// TestTheInventoryCoversEveryFileTheGoCommandBuilds: every non-test .go file
+// the go command lists for the main module, the files a build excludes on this
+// platform included, is in the inventory TestNoOtherBase64Decode reads.
+func TestTheInventoryCoversEveryFileTheGoCommandBuilds(t *testing.T) {
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	self, err := filepath.Abs(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := ownedSources(root, self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	missing, err := missingFromInventory(root, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, rel := range missing {
+		if filepath.Dir(filepath.Join(root, rel)) != self {
+			t.Errorf("%s is built by the go command and is not in the inventory", rel)
+		}
+	}
+	// The sanity floor: against an empty inventory the list names the whole
+	// module, sibling packages included.
+	all, err := missingFromInventory(root, map[string]bool{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) < 50 {
+		t.Fatalf("the go command named only %d source files", len(all))
+	}
+	if !slices.Contains(all, filepath.Join("cmd", "ori-gateway", "main.go")) {
+		t.Fatal("the go command's list lacks cmd/ori-gateway/main.go")
+	}
+}
+
+// TestTheCrossCheckNamesWhatTheInventoryMisses: the go command's list holds a
+// file built only for another operating system, one under a tag no build sets
+// and one for another architecture, and a walk that lost any of them is named.
+func TestTheCrossCheckNamesWhatTheInventoryMisses(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "go.mod", "module example.com/m\n\ngo 1.21\n")
+	files := map[string]string{
+		"m.go":                   "package m\n",
+		"other_os.go":            "//go:build windows && !windows\n\npackage m\n",
+		"other_os_name_plan9.go": "package m\n",
+		"unset_tag.go":           "//go:build neverset\n\npackage m\n",
+		"other_arch.go":          "//go:build s390x && !s390x\n\npackage m\n",
+		"sub/s.go":               "package sub\n",
+		"sub/only_ignored.go":    "//go:build neverset\n\npackage sub\n",
+		"only/o.go":              "//go:build neverset\n\npackage only\n",
+		// Packages ./... never matches, built because another imports them.
+		"imp/i.go":           "package imp\n\nimport (\n\t_ \"example.com/m/td/testdata/x\"\n\t_ \"example.com/m/_u\"\n)\n",
+		"td/testdata/x/x.go": "package x\n",
+		"_u/u.go":            "package u\n",
+	}
+	// A nested module is no part of this one: the go command lists it, but not
+	// as the main module's package, and the walk leaves it out.
+	write(t, root, "nested/go.mod", "module example.com/nested\n")
+	write(t, root, "nested/n.go", "package nested\n")
+	for rel, text := range files {
+		write(t, root, rel, text)
+	}
+	inventory, err := ownedSources(root, filepath.Join(root, "nowhere"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	missing, err := missingFromInventory(root, inventory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(missing) != 0 {
+		t.Fatalf("a whole inventory misses %v", missing)
+	}
+	for rel := range files {
+		short := maps.Clone(inventory)
+		delete(short, filepath.Join(root, rel))
+		missing, err := missingFromInventory(root, short)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(missing) != 1 || missing[0] != filepath.FromSlash(rel) {
+			t.Errorf("without %s the cross-check names %v", rel, missing)
+		}
+	}
+}
+
+// TestTheCrossCheckRefusesWhatTheGoCommandCannotLoad: a directory with two
+// package names is an error, never a quiet pass.
+func TestTheCrossCheckRefusesWhatTheGoCommandCannotLoad(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "go.mod", "module example.com/m\n\ngo 1.21\n")
+	write(t, root, "a/a.go", "package a\n")
+	write(t, root, "a/b.go", "package b\n")
+	if missing, err := missingFromInventory(root, map[string]bool{}); err == nil {
+		t.Fatalf("two package names in one directory pass, missing %v", missing)
+	}
+}
+
+// TestTheCrossCheckNamesACgoFileWithOrWithoutCgo: a file importing "C" is
+// listed whether cgo is enabled (CgoFiles) or not (IgnoredGoFiles). go list
+// needs no C compiler for it.
+func TestTheCrossCheckNamesACgoFileWithOrWithoutCgo(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "go.mod", "module example.com/m\n\ngo 1.21\n")
+	write(t, root, "m.go", "package m\n")
+	write(t, root, "c.go", "package m\n\n// int one(void) { return 1; }\nimport \"C\"\n")
+	for _, cgo := range []string{"0", "1"} {
+		t.Run("CGO_ENABLED="+cgo, func(t *testing.T) {
+			t.Setenv("CGO_ENABLED", cgo)
+			missing, err := missingFromInventory(root, map[string]bool{filepath.Join(root, "m.go"): true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(missing) != 1 || missing[0] != "c.go" {
+				t.Errorf("the cross-check names %v", missing)
 			}
 		})
 	}
