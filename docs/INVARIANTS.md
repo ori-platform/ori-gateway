@@ -1080,10 +1080,11 @@ the go command's own package list: every non-test `.go` file `go list` names
 for the main module, `IgnoredGoFiles` included, so every platform and build
 tag, is in it (`TestTheInventoryCoversEveryFileTheGoCommandBuilds`, with
 `TestTheCrossCheckNamesWhatTheInventoryMisses` showing the check names a miss).
-The walk may read more than the go command does, never less. Two things are outside it: what another package does
-inside its own code (`encoding/pem` decodes PEM bodies, a different format),
-and decoding into a `[]byte` by `encoding/json`, whose only such field is the
-courier's own queue record, which is not contract input.
+The walk may read more than the go command does, never less. Two things are
+outside it: what another package does inside its own code (`encoding/pem`
+decodes PEM bodies, a different format), and decoding into a `[]byte` by
+`encoding/json`, whose only such field is the courier's own queue record,
+which is not contract input.
 
 ## GW-20: Contract vectors are vendored, and an unmet case is pinned, never skipped
 
