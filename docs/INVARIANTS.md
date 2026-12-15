@@ -1076,15 +1076,18 @@ regular file. It fails on a symlink or a `go.work` anywhere it reads, or a
 outside it; `go.work` and `vendor` match in any case, as a case-folding
 filesystem finds them. The inventory is a walk that follows Go's rules as
 written here (`TestTheInventoryReadsTheWholeTree`), and it is checked against
-the go command's own package list: every non-test `.go` file `go list` names
-for the main module, `IgnoredGoFiles` included, so every platform and build
-tag, is in it (`TestTheInventoryCoversEveryFileTheGoCommandBuilds`, with
-`TestTheCrossCheckNamesWhatTheInventoryMisses` showing the check names a miss).
-The walk may read more than the go command does, never less. Two things are
-outside it: what another package does inside its own code (`encoding/pem`
-decodes PEM bodies, a different format), and decoding into a `[]byte` by
-`encoding/json`, whose only such field is the courier's own queue record,
-which is not contract input.
+the go command's own package list: every non-test `.go` file of each
+main-module package `go list` names for `./...`, for each directory holding a
+`.go` file, and for the imports of those (`-deps`), `IgnoredGoFiles` included
+so every platform and build tag, is in it
+(`TestTheInventoryCoversEveryFileTheGoCommandBuilds`; the check itself is
+exercised by `TestTheCrossCheckNamesWhatTheInventoryMisses`,
+`TestTheCrossCheckRefusesWhatTheGoCommandCannotLoad` and
+`TestTheCrossCheckNamesACgoFileWithOrWithoutCgo`). The walk may read more
+than the go command does, never less. Two things are outside it: what another
+package does inside its own code (`encoding/pem` decodes PEM bodies, a
+different format), and decoding into a `[]byte` by `encoding/json`, whose only
+such field is the courier's own queue record, which is not contract input.
 
 ## GW-20: Contract vectors are vendored, and an unmet case is pinned, never skipped
 
