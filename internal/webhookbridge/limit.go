@@ -143,12 +143,19 @@ func readSender(value string, present bool) string {
 	return ""
 }
 
-// normalizeSender keeps digits and `+`, as the runtime normalises a phone
-// number. Go's decimal digits are a subset of what the runtime keeps, so two
-// spellings are one sender here whenever they are one sender there.
+// normalizeSender keeps ASCII digits and `+`, as the runtime normalises a
+// phone number. The runtime reads a sender holding any non-ASCII character as
+// the empty identity, so such a sender reads as nothing here and keys the
+// unread bucket: two spellings are one sender here whenever they are one
+// sender there.
 func normalizeSender(value string) string {
+	for _, r := range value {
+		if r > unicode.MaxASCII {
+			return ""
+		}
+	}
 	return strings.Map(func(r rune) rune {
-		if unicode.IsDigit(r) || r == '+' {
+		if ('0' <= r && r <= '9') || r == '+' {
 			return r
 		}
 		return -1
