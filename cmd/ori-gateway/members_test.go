@@ -28,23 +28,17 @@ func withMember(payload []byte, member string) []byte {
 }
 
 // TestAPayloadTheMemberRuleRefusesChangesNothing runs the gateway on a real
-// MQTT broker, unsigned and signed. For the reasoning and enrichment
+// MQTT broker, signed. For the reasoning and enrichment
 // requests, a case variant and a duplicate of each binding member, and
 // trailing bytes, are refused before any handler: no reply, no provider call,
 // a log line with the reason. A runtime heartbeat with trailing bytes leaves
 // the site view untouched. The same request with an unknown member, and the
 // clean request, are answered.
 func TestAPayloadTheMemberRuleRefusesChangesNothing(t *testing.T) {
-	for _, signed := range []bool{false, true} {
-		name := "unsigned"
-		if signed {
-			name = "signed"
-		}
-		t.Run(name, func(t *testing.T) { memberRuleThroughTheGateway(t, signed) })
-	}
+	memberRuleThroughTheGateway(t)
 }
 
-func memberRuleThroughTheGateway(t *testing.T, signed bool) {
+func memberRuleThroughTheGateway(t *testing.T) {
 	const secret = "runtime-gateway-envelope-secret"
 	brokerURL := startEmbeddedBroker(t)
 	siteAddr := loopbackAddr(t)
@@ -56,11 +50,9 @@ func memberRuleThroughTheGateway(t *testing.T, signed bool) {
 		Gemini:          config.ReportingGeminiConfig{APIKeyEnv: "GEMINI_API_KEY", Model: "gemini-2.5-flash"},
 		TierCEnrichment: config.TierCEnrichmentConfig{Enabled: true},
 	}
-	if signed {
-		t.Setenv("GATEWAY_ENVELOPE", secret)
-		cfg.Gateway.Auth = config.GatewayAuthConfig{Enabled: true, SharedSecretEnv: "GATEWAY_ENVELOPE"}
-		cfg.Gateway.StateDirectory = filepath.Join(t.TempDir(), "gateway-state")
-	}
+	t.Setenv("GATEWAY_ENVELOPE", secret)
+	cfg.Gateway.Auth = config.GatewayAuthConfig{SharedSecretEnv: "GATEWAY_ENVELOPE"}
+	cfg.Gateway.StateDirectory = filepath.Join(t.TempDir(), "gateway-state")
 	var logs syncBuffer
 	prov := &fakeProvider{healthy: true}
 	enricher := &fakeTierCEnrichmentProvider{}
@@ -78,7 +70,7 @@ func memberRuleThroughTheGateway(t *testing.T, signed bool) {
 	waitUntil(t, "site health", func() bool { ingress, _ := siteIngress(t, siteAddr); return ingress != nil })
 	peer := newRuntimePeer(t, brokerURL, "ori/dev-01/reasoning/response", "ori/dev-01/tier_c/enrichment/response")
 
-	// sign adds extra members, then signs when the run is signed.
+	// sign adds extra members, then signs.
 	sign := func(value any, messageType, requestID string, extra map[string]any) []byte {
 		raw, err := json.Marshal(value)
 		if err != nil {
@@ -89,9 +81,6 @@ func memberRuleThroughTheGateway(t *testing.T, signed bool) {
 			t.Fatal(err)
 		}
 		maps.Copy(payload, extra)
-		if !signed {
-			return mustJSON(t, payload)
-		}
 		auth, err := mqttauth.Sign(payload, messageType, "dev-01", requestID, deps.now().UnixMilli(), secret)
 		if err != nil {
 			t.Fatal(err)

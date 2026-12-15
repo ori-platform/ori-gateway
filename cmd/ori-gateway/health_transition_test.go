@@ -214,7 +214,7 @@ func TestHealthTransitionReachesSiteHealthAndTheWeeklyReport(t *testing.T) {
 		for _, tc := range cases {
 			t.Run(fmt.Sprintf("encrypted=%t/%s", encrypt, tc.Name), func(t *testing.T) {
 				opts, err := runtimeClientOptionsFromSecrets(config.GatewayEncryptionConfig{Enabled: encrypt},
-					gatewayAuthSecrets{Enabled: true, CurrentSecret: healthTransitionSecret}, func() time.Time { return now })
+					gatewayAuthSecrets{CurrentSecret: healthTransitionSecret}, func() time.Time { return now })
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -302,7 +302,7 @@ func TestACriticalExportSurvivesHeartbeatsAndAFailedFetch(t *testing.T) {
 	}
 
 	now := time.UnixMilli(1_787_000_003_000)
-	secrets := gatewayAuthSecrets{Enabled: true, CurrentSecret: healthTransitionSecret}
+	secrets := gatewayAuthSecrets{CurrentSecret: healthTransitionSecret}
 	registry := site.NewRegistry()
 	heartbeats, err := runtimeHeartbeatHandlerFromSecrets(secrets, registry, func() time.Time { return now }, nil)
 	if err != nil {
@@ -449,7 +449,7 @@ func TestARunningGatewayKeepsACriticalExportThroughAFailedFetch(t *testing.T) {
 
 	t.Setenv("GATEWAY_SECRET_CURRENT", healthTransitionSecret)
 	cfg := validConfig()
-	cfg.Gateway.Auth = config.GatewayAuthConfig{Enabled: true, SharedSecretEnv: "GATEWAY_SECRET_CURRENT"}
+	cfg.Gateway.Auth = config.GatewayAuthConfig{SharedSecretEnv: "GATEWAY_SECRET_CURRENT"}
 	cfg.Gateway.StateDirectory = filepath.Join(t.TempDir(), "gateway-state")
 	cfg.SiteHealth = config.SiteHealthConfig{Enabled: true, ListenAddr: "127.0.0.1:0"}
 	fb := newFakeBroker()

@@ -16,7 +16,9 @@ import (
 	"time"
 
 	"github.com/ori-platform/ori-gateway/internal/config"
+	"github.com/ori-platform/ori-gateway/internal/contracts"
 	"github.com/ori-platform/ori-gateway/internal/gatewaystate"
+	"github.com/ori-platform/ori-gateway/internal/mqttauth"
 	"github.com/ori-platform/ori-gateway/internal/site"
 )
 
@@ -85,9 +87,15 @@ func startRetainedGateway(t *testing.T, stateDir string, devices []string) retai
 
 func (g retainedGateway) heartbeat(t *testing.T, deviceID, status string, lastSeenMS int64) {
 	t.Helper()
-	payload, err := json.Marshal(map[string]any{
+	beat := map[string]any{
 		"device_id": deviceID, "status": status, "last_seen_ms": lastSeenMS, "active_triggers": []string{},
-	})
+	}
+	auth, err := mqttauth.Sign(beat, contracts.RuntimeHeartbeatMessageType, deviceID, "", defaultTestNow.UnixMilli(), defaultTestGatewaySecret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	beat["auth"] = auth
+	payload, err := json.Marshal(beat)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -289,7 +297,9 @@ func TestAStalledRetainedCriticalWriteHoldsTheStateDirectoryAtAStop(t *testing.T
 				}
 				time.Sleep(10 * time.Millisecond)
 			}
-			fb.handlerFor(topic)(topic, []byte(`{"device_id":"dev-01","status":"critical","last_seen_ms":1000,"active_triggers":[]}`))
+			fb.handlerFor(topic)(topic, signedHeartbeat(t, contracts.RuntimeNodeHeartbeat{
+				DeviceID: "dev-01", Status: site.NodeStatusCritical, LastSeenMS: 1000, ActiveTriggers: []string{},
+			}))
 			select {
 			case <-hung.entered:
 			case <-time.After(eventBound):

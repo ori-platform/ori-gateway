@@ -56,7 +56,7 @@ func loadExportSecretFloor(t *testing.T) []exportSecretFloorCase {
 // admit passes the same check, and with encryption disabled the floor does
 // not apply.
 func TestAnExportSecretBelowTheFloorStopsTheStartInTheConfigStage(t *testing.T) {
-	auth := config.GatewayAuthConfig{Enabled: true, SharedSecretEnv: "GW_EXPORT_CURRENT", PreviousSharedSecretEnv: "GW_EXPORT_PREVIOUS"}
+	auth := config.GatewayAuthConfig{SharedSecretEnv: "GW_EXPORT_CURRENT", PreviousSharedSecretEnv: "GW_EXPORT_PREVIOUS"}
 	for _, tc := range loadExportSecretFloor(t) {
 		for _, role := range []string{"current", "previous"} {
 			t.Run(tc.Name+"/"+role, func(t *testing.T) {
@@ -174,7 +174,7 @@ func TestTheGatewayOpensPagesUnderItsPreviousSecret(t *testing.T) {
 	const current, previous = exportFloorValidSecret, "export-floor-previous-secret-fedcba9876543210"
 	now := time.UnixMilli(1_787_000_003_000)
 	opts, err := runtimeClientOptionsFromSecrets(config.GatewayEncryptionConfig{Enabled: true},
-		gatewayAuthSecrets{Enabled: true, CurrentSecret: current, PreviousSecret: previous}, func() time.Time { return now })
+		gatewayAuthSecrets{CurrentSecret: current, PreviousSecret: previous}, func() time.Time { return now })
 	if err != nil {
 		t.Fatal(err)
 	}

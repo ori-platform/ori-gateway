@@ -6,6 +6,7 @@ package config
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -16,11 +17,14 @@ import (
 
 // stateDirectoryRuleMessages names the refusal each corpus rule must produce,
 // so a vector cannot pass because another rule refused it.
+//
+// Under gateway-config/v3 authentication is always on, so required_under_auth,
+// required_under_posture and required are one refusal.
 var stateDirectoryRuleMessages = map[string]string{
-	"required_under_auth":           "gateway.state_directory is required when gateway.auth.enabled is true",
+	"required_under_auth":           "gateway.state_directory is required in every configuration",
 	"absolute":                      "gateway.state_directory must be an absolute path",
 	"separate_from_evidence_queues": "gateway.state_directory must be separate from the evidence queue directories",
-	"required_under_posture":        "gateway.state_directory is required when posture.runtime_keys has an entry",
+	"required_under_posture":        "gateway.state_directory is required in every configuration",
 	"required":                      "gateway.state_directory is required in every configuration",
 }
 
@@ -99,7 +103,20 @@ func TestStateDirectoryVectors(t *testing.T) {
 			}
 			cfg, err := Load(writeConfig(t, string(document)))
 			observed := ""
-			if !tc.Valid {
+			var refusal *BrokerRuleError
+			authDisabled := errors.As(err, &refusal) && refusal.Rule == RuleAuthDisabled
+			switch {
+			case !tc.AuthEnabled && tc.Valid:
+				// gateway-config/v3 gateway.auth: the corpus is v2's, and a
+				// valid case with auth_enabled false is refused auth_disabled
+				// here.
+				if !authDisabled {
+					observed = fmt.Sprintf("Load = %v, want refused for %s", err, RuleAuthDisabled)
+				}
+			case !tc.AuthEnabled && authDisabled:
+				// A refused case with auth_enabled false may be refused under
+				// its own rule or under auth_disabled.
+			case !tc.Valid:
 				want, known := stateDirectoryRuleMessages[tc.Rule]
 				switch {
 				case err == nil:
@@ -109,7 +126,7 @@ func TestStateDirectoryVectors(t *testing.T) {
 				case !strings.Contains(err.Error(), want):
 					observed = fmt.Sprintf("refused for another rule: %v", err)
 				}
-			} else {
+			default:
 				switch {
 				case err != nil:
 					observed = fmt.Sprintf("refused: %v", err)

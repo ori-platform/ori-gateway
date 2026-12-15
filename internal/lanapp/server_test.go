@@ -54,6 +54,31 @@ func testIdentity(t testing.TB) Identity {
 	return Identity{CertificateDER: der, Key: private, SPKISHA256: "sha256:" + hex.EncodeToString(sum[:])}
 }
 
+// newServer is New with a proposal source and a reply relay filled in where
+// opts names none, as the gateway always supplies both.
+func newServer(opts Options) (*Server, error) {
+	if opts.Proposals == nil {
+		opts.Proposals = &fakeProposals{}
+	}
+	if opts.Replies == nil {
+		opts.Replies = &fakeReplies{}
+	}
+	return New(opts)
+}
+
+func TestNewRequiresAProposalSourceAndAReplyRelay(t *testing.T) {
+	base := Options{ListenAddr: "127.0.0.1:0", SiteID: "site-a", DeviceID: "edge-01", Identity: testIdentity(t)}
+	for name, opts := range map[string]Options{
+		"neither":      base,
+		"no relay":     {ListenAddr: base.ListenAddr, SiteID: base.SiteID, DeviceID: base.DeviceID, Identity: base.Identity, Proposals: &fakeProposals{}},
+		"no proposals": {ListenAddr: base.ListenAddr, SiteID: base.SiteID, DeviceID: base.DeviceID, Identity: base.Identity, Replies: &fakeReplies{}},
+	} {
+		if _, err := New(opts); err == nil {
+			t.Fatalf("%s: New built a server", name)
+		}
+	}
+}
+
 // running is a server listening on a loopback port.
 type running struct {
 	server *Server
@@ -77,7 +102,7 @@ func startServer(t *testing.T, opts Options) running {
 		t.Fatal(err)
 	}
 	opts.Listen = func(string) (net.Listener, error) { return ln, nil }
-	s, err := New(opts)
+	s, err := newServer(opts)
 	if err != nil {
 		t.Fatal(err)
 	}

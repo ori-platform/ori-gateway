@@ -39,10 +39,7 @@ func newTestReceiver(t *testing.T, secret string, max int) (*Receiver, *recorder
 	t.Helper()
 	store := openStore(t, filepath.Join(t.TempDir(), "q"), max)
 	rec := &recorder{}
-	var clock *mqttauth.SigningClock
-	if secret != "" {
-		clock = mqttauth.NewSigningClock(time.Now, nil)
-	}
+	clock := mqttauth.NewSigningClock(time.Now, nil)
 	decided := time.UnixMilli(1_787_000_000_123)
 	r, err := NewReceiver(store, []string{"site-a-edge-01"}, rec.publish, clock, secret, func() time.Time { return decided }, nil)
 	if err != nil {
@@ -134,7 +131,7 @@ func TestEachAcknowledgementIsSignedLater(t *testing.T) {
 // under its reason, and replayed is not a refusal.
 func TestRefusalsAreCountedByReason(t *testing.T) {
 	c := loadCorpus(t)
-	r, rec := newTestReceiver(t, "", 1)
+	r, rec := newTestReceiver(t, testSecret, 1)
 	record := []byte(c.CarriageSequences[0].Events[0].Message)
 	for _, reason := range []string{ReasonNotCanonical, ReasonUnsupportedVersion, ReasonMalformed, ReasonDeviceMismatch} {
 		if err := r.Handle(context.Background(), topic, []byte(caseNamed(t, c, reason).Record)); err != nil {
@@ -168,8 +165,8 @@ func TestRefusalsAreCountedByReason(t *testing.T) {
 		t.Fatalf("published %d acknowledgements, want 7", len(rec.sent))
 	}
 	var ack acknowledgement
-	if err := json.Unmarshal(rec.sent[0].payload, &ack); err != nil || ack.Auth != nil || ack.Outcome != OutcomeRefused || ack.Reason != ReasonNotCanonical {
-		t.Fatalf("unsigned refusal %+v (%v)", ack, err)
+	if err := json.Unmarshal(rec.sent[0].payload, &ack); err != nil || ack.Auth == nil || ack.Outcome != OutcomeRefused || ack.Reason != ReasonNotCanonical {
+		t.Fatalf("refusal not signed or wrong %+v (%v)", ack, err)
 	}
 }
 
@@ -196,7 +193,7 @@ func TestAnUnconfiguredDeviceIsNeitherAdmittedNorAnswered(t *testing.T) {
 // acknowledgement, and the failure is returned.
 func TestAFailedPublishStillHoldsAndCounts(t *testing.T) {
 	c := loadCorpus(t)
-	r, rec := newTestReceiver(t, "", 4)
+	r, rec := newTestReceiver(t, testSecret, 4)
 	rec.err = errors.New("broker gone")
 	if err := r.Handle(context.Background(), topic, []byte(c.CarriageSequences[0].Events[0].Message)); err == nil {
 		t.Fatal("a failed publish returned nil")
@@ -210,9 +207,15 @@ func TestAFailedPublishStillHoldsAndCounts(t *testing.T) {
 	}
 }
 
-func TestNewReceiverNeedsAClockToSign(t *testing.T) {
+func TestNewReceiverNeedsAClockAndASecretToSign(t *testing.T) {
 	store := openStore(t, filepath.Join(t.TempDir(), "q"), 1)
 	if _, err := NewReceiver(store, nil, (&recorder{}).publish, nil, testSecret, nil, nil); err == nil {
-		t.Fatal("a signing receiver without a clock was built")
+		t.Fatal("a receiver without a clock was built")
+	}
+	clock := mqttauth.NewSigningClock(time.Now, nil)
+	for _, secret := range []string{"", "  "} {
+		if _, err := NewReceiver(store, nil, (&recorder{}).publish, clock, secret, nil, nil); err == nil {
+			t.Fatalf("a receiver with secret %q was built", secret)
+		}
 	}
 }

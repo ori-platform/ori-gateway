@@ -129,8 +129,20 @@ func TestBrokerConnectionVectors(t *testing.T) {
 			path := writeConfig(t, brokerConnectionDocument(t, tc))
 			cfg, err := Load(path)
 			observed := ""
-			if !tc.Valid {
-				var refusal *BrokerRuleError
+			var refusal *BrokerRuleError
+			authDisabled := errors.As(err, &refusal) && refusal.Rule == RuleAuthDisabled
+			switch {
+			case brokerCaseDisablesAuth(tc) && tc.Valid:
+				// gateway-config/v3 gateway.auth: the corpus is v2's, and a
+				// valid case that disables authentication is refused
+				// auth_disabled here.
+				if !authDisabled {
+					observed = fmt.Sprintf("Load = %v, want refused for %s", err, RuleAuthDisabled)
+				}
+			case brokerCaseDisablesAuth(tc) && authDisabled:
+				// A refused case that disables authentication may be refused
+				// under its own rule or under auth_disabled.
+			case !tc.Valid:
 				switch {
 				case err == nil:
 					observed = "accepted, want refused for " + tc.Refusal
@@ -142,7 +154,7 @@ func TestBrokerConnectionVectors(t *testing.T) {
 				if url, ok := tc.Gateway["broker_url"].(string); ok && err != nil && strings.TrimSpace(url) != "" && strings.Contains(strings.ReplaceAll(err.Error(), path, ""), strings.TrimSpace(url)) {
 					t.Errorf("the refusal repeats the supplied broker_url: %v", err)
 				}
-			} else {
+			default:
 				switch {
 				case err != nil:
 					observed = fmt.Sprintf("refused: %v", err)
@@ -169,7 +181,7 @@ func TestBrokerConnectionVectors(t *testing.T) {
 				}
 			}
 			checkConfigPin(t, brokerConnectionPins, tc.Name, observed)
-			if observed == "" {
+			if observed == "" && !brokerCaseDisablesAuth(tc) {
 				if tc.Valid {
 					valid++
 				} else {
@@ -186,6 +198,17 @@ func TestBrokerConnectionVectors(t *testing.T) {
 	if valid == 0 {
 		t.Error("no valid corpus case reached its effective endpoint")
 	}
+}
+
+// brokerCaseDisablesAuth reports whether a corpus case writes
+// gateway.auth.enabled: false.
+func brokerCaseDisablesAuth(tc brokerConnectionCase) bool {
+	auth, ok := tc.Gateway["auth"].(map[string]any)
+	if !ok {
+		return false
+	}
+	enabled, ok := auth["enabled"].(bool)
+	return ok && !enabled
 }
 
 // TestRepeatedGatewayKeyIsRefusedWhenParsed: a repeated key is refused when the

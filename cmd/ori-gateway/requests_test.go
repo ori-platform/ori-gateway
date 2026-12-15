@@ -77,7 +77,7 @@ func TestABurstOfReasoningRequestsIsAnsweredWithoutStalling(t *testing.T) {
 	const burst = 10
 	started := time.Now()
 	for i := range burst {
-		peer.publish(t, "ori/dev-01/reasoning/request", reasoningRequestFrom(t, "dev-01", fmt.Sprintf("burst-%d", i), 300))
+		peer.publish(t, "ori/dev-01/reasoning/request", reasoningRequestFrom(t, "dev-01", fmt.Sprintf("burst-%d", i), 512))
 	}
 	waitUntil(t, "every request in the burst to be answered", func() bool {
 		return len(peer.received("ori/dev-01/reasoning/response")) == burst
@@ -114,13 +114,13 @@ func TestAHeartbeatIsNotDelayedByAReasoningCall(t *testing.T) {
 	t.Cleanup(release)
 	peer := newRuntimePeer(t, brokerURL, "ori/dev-01/reasoning/response")
 
-	peer.publish(t, "ori/dev-01/reasoning/request", reasoningRequestFrom(t, "dev-01", "held", 300))
+	peer.publish(t, "ori/dev-01/reasoning/request", reasoningRequestFrom(t, "dev-01", "held", 512))
 	select {
 	case <-prov.entered:
 	case <-time.After(eventBound):
 		t.Fatal("the reasoning call never reached the provider")
 	}
-	heartbeat := mustJSON(t, contracts.RuntimeNodeHeartbeat{
+	heartbeat := signedHeartbeat(t, contracts.RuntimeNodeHeartbeat{
 		DeviceID: "dev-01", Status: "healthy", LastSeenMS: now().UnixMilli(), ActiveTriggers: []string{},
 	})
 	peer.publish(t, "ori/dev-01/runtime/heartbeat", heartbeat)
@@ -302,7 +302,7 @@ func TestABurstOfOutboundCarriagesIsAcknowledgedWithoutStalling(t *testing.T) {
 	cfg.Gateway.BrokerURL = brokerURL
 	cfg.Gateway.DeviceIDs = []string{"dev-01", "dev-02"}
 	cfg.SiteHealth = config.SiteHealthConfig{Enabled: true, ListenAddr: siteAddr}
-	cfg.Gateway.Auth = config.GatewayAuthConfig{Enabled: true, SharedSecretEnv: "GATEWAY_ENVELOPE"}
+	cfg.Gateway.Auth = config.GatewayAuthConfig{SharedSecretEnv: "GATEWAY_ENVELOPE"}
 	cfg.Gateway.StateDirectory = filepath.Join(t.TempDir(), "gateway-state")
 	cfg.Gateway.Custody = config.GatewayCustodyConfig{SecretEnv: "GATEWAY_CUSTODY"}
 	cfg.Evidence = config.EvidenceConfig{
@@ -488,6 +488,11 @@ func TestABurstOfEnrichmentRequestsIsAnsweredWithoutStalling(t *testing.T) {
 			t.Fatal(err)
 		}
 		req.RequestID = fmt.Sprintf("enrich-%d", i)
+		auth, err := mqttauth.Sign(req, contracts.TierCEnrichmentRequestMessageType, req.DeviceID, req.RequestID, defaultTestNow.UnixMilli(), defaultTestGatewaySecret)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Auth = &auth
 		peer.publish(t, "ori/dev-01/tier_c/enrichment/request", mustJSON(t, req))
 	}
 	waitUntil(t, "every enrichment request in the burst to be answered", func() bool {
@@ -518,11 +523,15 @@ func TestADuplicateInFlightRequestNeitherCountsNorResetsTheFailureCount(t *testi
 		t.Fatal("the gateway did not subscribe")
 	}
 	handler := fb.currentHandler()
+	// Each request is signed a millisecond after the last: the same bytes
+	// again would be a replay, refused before the in-flight check.
+	signedAt := defaultTestNow.UnixMilli()
 	request := func(id string) []byte {
-		return mustJSON(t, contracts.ReasoningRequest{
+		signedAt++
+		return mustJSON(t, signReasoningRequestAt(t, contracts.ReasoningRequest{
 			RequestID: id, DeviceID: "site-a", SensorType: "current_clamp", TriggerName: "overcurrent",
 			Prompt: "Explain anomaly.", ActionTierHint: contracts.ActionTierC, TimeoutMS: 1000,
-		})
+		}, signedAt))
 	}
 	lines := func(text string) int { return strings.Count(logs.String(), text) }
 
@@ -724,7 +733,7 @@ func TestTheRunningGatewayKeepsEachDevicesEvidenceOrder(t *testing.T) {
 	t.Setenv("EVIDENCE_SECRET", "evidence-ingest-secret-with-at-least-32-bytes")
 	cfg := validConfig()
 	cfg.Gateway.DeviceIDs = []string{"dev-01", "dev-02"}
-	cfg.Gateway.Auth = config.GatewayAuthConfig{Enabled: true, SharedSecretEnv: "GATEWAY_ENVELOPE"}
+	cfg.Gateway.Auth = config.GatewayAuthConfig{SharedSecretEnv: "GATEWAY_ENVELOPE"}
 	cfg.Gateway.StateDirectory = filepath.Join(t.TempDir(), "gateway-state")
 	cfg.Gateway.Custody = config.GatewayCustodyConfig{SecretEnv: "GATEWAY_CUSTODY"}
 	cfg.Evidence = config.EvidenceConfig{
@@ -821,7 +830,7 @@ func TestTheSameRequestIDFromTwoDevicesIsAnsweredThroughTheGateway(t *testing.T)
 	prov := &deviceHeldProvider{fakeProvider: fakeProvider{healthy: true}, device: "dev-01", entered: make(chan struct{}), release: make(chan struct{})}
 	brokerURL, _, now := startGatewayOnABroker(t, prov, func(cfg *config.Config) {
 		cfg.Gateway.DeviceIDs = []string{"dev-01", "dev-02"}
-		cfg.Gateway.Auth = config.GatewayAuthConfig{Enabled: true, SharedSecretEnv: "GATEWAY_ENVELOPE"}
+		cfg.Gateway.Auth = config.GatewayAuthConfig{SharedSecretEnv: "GATEWAY_ENVELOPE"}
 		cfg.Gateway.StateDirectory = filepath.Join(t.TempDir(), "gateway-state")
 	})
 	var releaseOnce sync.Once
@@ -829,7 +838,7 @@ func TestTheSameRequestIDFromTwoDevicesIsAnsweredThroughTheGateway(t *testing.T)
 	t.Cleanup(release)
 	signed := func(device string) []byte {
 		var payload map[string]any
-		if err := json.Unmarshal(reasoningRequestFrom(t, device, "same-id", 300), &payload); err != nil {
+		if err := json.Unmarshal(reasoningRequestFrom(t, device, "same-id", 512), &payload); err != nil {
 			t.Fatal(err)
 		}
 		auth, err := mqttauth.Sign(payload, contracts.ReasoningRequestMessageType, device, "same-id", now().UnixMilli(), secret)

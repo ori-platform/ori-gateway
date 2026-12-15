@@ -189,7 +189,7 @@ func TestPairingCorpus(t *testing.T) {
 				document := c.TimeAssertion
 				clock = lanpair.NewClock(timeAnchor, "site-a", "gateway-a", func(context.Context, string) ([]byte, error) { return document, nil })
 			}
-			s, err := New(Options{
+			s, err := newServer(Options{
 				ListenAddr: "127.0.0.1:0", SiteID: ctx["site_id"].(string), DeviceID: ctx["device_id"].(string),
 				GatewayID: ctx["gateway_id"].(string), Identity: identity, Now: func() time.Time { return now },
 				PairingGrantKey: grantAnchor, Clock: clock, Pairing: store, Revoked: revocations.Revoked,
@@ -402,7 +402,7 @@ func TestWrongCodesBurnTheGrantDurably(t *testing.T) {
 	now := time.Unix(1_787_000_000, 0)
 	server := func() *Server {
 		identity := testIdentity(t)
-		s, err := New(Options{
+		s, err := newServer(Options{
 			ListenAddr: "127.0.0.1:0", SiteID: "site-a", DeviceID: "edge-01", GatewayID: "gateway-a",
 			Identity: identity, Now: func() time.Time { return now }, PairingGrantKey: signer.anchor,
 			Clock: &fixedClock{ms: nowMS, trusted: true}, Pairing: lanpair.NewStore(backing), Revoked: complete().Revoked,
@@ -469,7 +469,7 @@ func TestPairingRefusalsByOrder(t *testing.T) {
 	appDigest := "sha256:" + hex.EncodeToString(digest[:])
 	now := time.Unix(1_787_000_000, 0)
 	build := func(clock TrustedClock, revoked *lanpair.Revocations, key *config.LanAppAnchor) *Server {
-		s, err := New(Options{
+		s, err := newServer(Options{
 			ListenAddr: "127.0.0.1:0", SiteID: "site-a", DeviceID: "edge-01", GatewayID: "gateway-a",
 			Identity: testIdentity(t), Now: func() time.Time { return now }, PairingGrantKey: key,
 			Clock: clock, Pairing: lanpair.NewStore(&memoryBacking{}), Revoked: revoked.Revoked,
@@ -565,7 +565,7 @@ func TestPairingAttemptsAreBoundedPerSource(t *testing.T) {
 func pairingAt(t *testing.T, signer grantSigner, nowMS int64, revoked func(string, int64) bool) *Server {
 	t.Helper()
 	now := time.Unix(nowMS/1000, 0)
-	s, err := New(Options{
+	s, err := newServer(Options{
 		ListenAddr: "127.0.0.1:0", SiteID: "site-a", DeviceID: "edge-01", GatewayID: "gateway-a",
 		Identity: testIdentity(t), Now: func() time.Time { return now }, PairingGrantKey: signer.anchor,
 		Clock: &fixedClock{ms: nowMS, trusted: true}, Pairing: lanpair.NewStore(&memoryBacking{}), Revoked: revoked,

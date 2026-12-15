@@ -109,7 +109,10 @@ func TestPostureConfigVectors(t *testing.T) {
 			var pinErr *posture.PinError
 			switch {
 			case tc.Rule == "required_under_posture":
-				if !strings.Contains(err.Error(), "gateway.state_directory is required when posture.runtime_keys has an entry") {
+				// Authentication is always on (gateway-config/v3
+				// gateway.auth), so the state directory is required whatever
+				// else is configured: one refusal.
+				if !strings.Contains(err.Error(), "gateway.state_directory is required in every configuration") {
 					t.Fatalf("refused for another rule: %v", err)
 				}
 			case tc.Rule == "required":

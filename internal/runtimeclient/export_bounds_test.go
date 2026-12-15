@@ -99,7 +99,7 @@ func TestConcurrentSubscribesEndWithinTheBound(t *testing.T) {
 			close(b.release)
 		}
 	})
-	c, err := NewMQTTClient(b, WithLogger(slog.New(slog.DiscardHandler)), WithExportWait(wait), instantPacing())
+	c, err := newClient(b, WithLogger(slog.New(slog.DiscardHandler)), WithExportWait(wait), instantPacing())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,24 +172,21 @@ func TestTheEnforcedEnvelopeIsTheContractsEnvelope(t *testing.T) {
 }
 
 // TestAnExportPageMissingAnEnvelopeMemberFailsTheExport answers, through
-// requestPage, a page missing each envelope member in turn, signed and
-// unsigned: no export is ever read as complete, empty or successful. A signed
+// requestPage, a page missing each envelope member in turn, signed:
+// no export is ever read as complete, empty or successful. A signed
 // page without the request_id or device_id that bind it to its request is not
 // verified, so it is dropped (GW-23) and the export fails at its bound with no
 // replay key; every other missing member fails the export as malformed at
 // once. The full envelope with "error": null succeeds.
 func TestAnExportPageMissingAnEnvelopeMemberFailsTheExport(t *testing.T) {
 	now := time.UnixMilli(1787000003000)
-	for _, signed := range []bool{true, false} {
+	{
 		for _, missing := range append([]string{""}, contractEnvelope...) {
-			name := fmt.Sprintf("signed %v, missing %q", signed, missing)
+			name := fmt.Sprintf("missing %q", missing)
 			t.Run(name, func(t *testing.T) {
 				b := newFakeBroker()
-				opts := []MQTTClientOption{WithLogger(slog.New(slog.DiscardHandler)), WithExportWait(200 * time.Millisecond), instantPacing()}
-				if signed {
-					opts = append(opts, WithMessageAuth("current-secret", "", func() time.Time { return now }))
-				}
-				c, err := NewMQTTClient(b, opts...)
+				c, err := newClient(b, WithLogger(slog.New(slog.DiscardHandler)), WithExportWait(200*time.Millisecond), instantPacing(),
+					WithMessageAuth("current-secret", "", func() time.Time { return now }))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -204,15 +201,13 @@ func TestAnExportPageMissingAnEnvelopeMemberFailsTheExport(t *testing.T) {
 						"items": []any{map[string]any{"action_name": "relay_off"}}, "next_page_token": "", "complete": true, "error": nil,
 					}
 					delete(page, missing)
-					if signed {
-						// Signed under the request's own identifiers.
-						auth, err := mqttauth.Sign(page, contracts.ExportResponseMessageType, req.DeviceID, req.RequestID, now.UnixMilli(), "current-secret")
-						if err != nil {
-							t.Error(err)
-							return
-						}
-						page["auth"] = auth
+					// Signed under the request's own identifiers.
+					auth, err := mqttauth.Sign(page, contracts.ExportResponseMessageType, req.DeviceID, req.RequestID, now.UnixMilli(), "current-secret")
+					if err != nil {
+						t.Error(err)
+						return
 					}
+					page["auth"] = auth
 					encoded, err := json.Marshal(page)
 					if err != nil {
 						t.Error(err)
@@ -229,7 +224,7 @@ func TestAnExportPageMissingAnEnvelopeMemberFailsTheExport(t *testing.T) {
 					}
 				case err == nil:
 					t.Fatalf("a page missing %s was read as %d rows, want the export failed", missing, len(rows))
-				case signed && binding:
+				case binding:
 					if !errors.Is(err, ErrExportTimeout) || c.verifier.ReplayEntries() != 0 {
 						t.Fatalf("a signed page without %s = %v with %d replay keys, want dropped unverified and the export failed at its bound", missing, err, c.verifier.ReplayEntries())
 					}
@@ -250,7 +245,7 @@ func TestExportsArePacedPerDeviceAtTheRuntimesRate(t *testing.T) {
 	clock := time.Unix(1_787_000_000, 0)
 	sent := map[string][]time.Time{}
 	b := newFakeBroker()
-	c, err := NewMQTTClient(b, WithLogger(slog.New(slog.DiscardHandler)), WithExportWait(time.Hour),
+	c, err := newClient(b, WithLogger(slog.New(slog.DiscardHandler)), WithExportWait(time.Hour),
 		WithExportPacingClock(
 			func() time.Time { mu.Lock(); defer mu.Unlock(); return clock },
 			func(_ context.Context, d time.Duration) error {
@@ -348,7 +343,7 @@ func overRuntimeRate(times []time.Time) int {
 func TestAPacingWaitPastTheBoundEndsTheExport(t *testing.T) {
 	b := newFakeBroker()
 	// On the real clock: the pacing wait itself is under test.
-	c, err := NewMQTTClient(b, WithLogger(slog.New(slog.DiscardHandler)), WithExportWait(50*time.Millisecond),
+	c, err := newClient(b, WithLogger(slog.New(slog.DiscardHandler)), WithExportWait(50*time.Millisecond),
 		WithExportPacingClock(time.Now, sleepContext))
 	if err != nil {
 		t.Fatal(err)
@@ -384,7 +379,7 @@ func (pastDeadline) Err() error                  { return nil }
 // response to a request whose deadline has passed though its timer has not
 // fired: it is not delivered, so it can complete nothing and record no key.
 func TestAResponseIsRefusedOnceTheDeadlineHasPassedBeforeItsTimerFires(t *testing.T) {
-	c, err := NewMQTTClient(newFakeBroker())
+	c, err := newClient(newFakeBroker())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -404,7 +399,7 @@ func TestAResponseIsRefusedOnceTheDeadlineHasPassedBeforeItsTimerFires(t *testin
 func TestASharedSubscribeThatExpiresEndsEveryWaiterAsATimeout(t *testing.T) {
 	const wait = 400 * time.Millisecond
 	b := &stallingBroker{fakeBroker: newFakeBroker(), stallSubscribe: true}
-	c, err := NewMQTTClient(b, WithLogger(slog.New(slog.DiscardHandler)), WithExportWait(wait), instantPacing())
+	c, err := newClient(b, WithLogger(slog.New(slog.DiscardHandler)), WithExportWait(wait), instantPacing())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -450,7 +445,7 @@ func pacedSends(t *testing.T, n int, now func() time.Time, sleep func(context.Co
 	ids := 0
 	opts = append([]MQTTClientOption{WithLogger(slog.New(slog.DiscardHandler)), WithExportWait(time.Hour),
 		WithRequestIDFunc(func() (string, error) { ids++; return fmt.Sprintf("paced-%d", ids), nil })}, opts...)
-	c, err := NewMQTTClient(b, opts...)
+	c, err := newClient(b, opts...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -613,7 +608,7 @@ func TestPacingNeverSpinsOnAnInexactRate(t *testing.T) {
 func TestEndingTheLifetimeAbandonsAStalledSubscribe(t *testing.T) {
 	b := &stallingBroker{fakeBroker: newFakeBroker(), stallSubscribe: true}
 	lifetime, end := context.WithCancel(context.Background())
-	c, err := NewMQTTClient(b, WithLogger(slog.New(slog.DiscardHandler)), WithExportWait(time.Hour), WithLifetime(lifetime))
+	c, err := newClient(b, WithLogger(slog.New(slog.DiscardHandler)), WithExportWait(time.Hour), WithLifetime(lifetime))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -717,7 +712,7 @@ func TestATimeoutNeverWaitsOnTheLogger(t *testing.T) {
 			if phase == "pacing" {
 				opts = append(opts, WithExportPacingClock(productionPacingClock()))
 			}
-			c, err := NewMQTTClient(b, opts...)
+			c, err := newClient(b, opts...)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -959,7 +954,7 @@ func (h *serialHandler) WithGroup(string) slog.Handler      { return h }
 // the caller's path, by the drainer.
 func TestALoggerThatLocksItsLevelCheckNeverHoldsAnExport(t *testing.T) {
 	h := &serialHandler{entered: make(chan struct{}), release: make(chan struct{})}
-	c, err := NewMQTTClient(newFakeBroker(), WithLogger(slog.New(h)), WithExportWait(20*time.Millisecond))
+	c, err := newClient(newFakeBroker(), WithLogger(slog.New(h)), WithExportWait(20*time.Millisecond))
 	if err != nil {
 		t.Fatal(err)
 	}

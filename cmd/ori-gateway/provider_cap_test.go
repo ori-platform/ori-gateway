@@ -49,10 +49,10 @@ func (p *capProvider) Reason(ctx context.Context, req contracts.ReasoningRequest
 
 func longReasoningRequest(t *testing.T, deviceID, requestID string) []byte {
 	t.Helper()
-	return mustJSON(t, contracts.ReasoningRequest{
+	return mustJSON(t, signReasoningRequest(t, contracts.ReasoningRequest{
 		RequestID: requestID, DeviceID: deviceID, SensorType: "current_clamp", TriggerName: "overcurrent",
 		Prompt: "p", ActionTierHint: contracts.ActionTierC, TimeoutMS: 8000,
-	})
+	}))
 }
 
 // providerCallCap is the reasoning cap the gateway owns, the burst below
@@ -80,7 +80,7 @@ func TestAHeartbeatIsNotDelayedWhileTheProviderCapIsFull(t *testing.T) {
 	if got := prov.inFlight.Load(); got != providerCallCap {
 		t.Fatalf("in flight = %d, want exactly the cap %d while two requests wait", got, providerCallCap)
 	}
-	peer.publish(t, "ori/dev-01/runtime/heartbeat", mustJSON(t, contracts.RuntimeNodeHeartbeat{
+	peer.publish(t, "ori/dev-01/runtime/heartbeat", signedHeartbeat(t, contracts.RuntimeNodeHeartbeat{
 		DeviceID: "dev-01", Status: "healthy", LastSeenMS: now().UnixMilli(), ActiveTriggers: []string{},
 	}))
 	waitUntil(t, "the heartbeat to reach site health while the cap is full", func() bool {

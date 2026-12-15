@@ -228,7 +228,7 @@ func TestLanAppAloneFetchesHealthOnHeartbeat(t *testing.T) {
 	if handler == nil {
 		t.Fatal("missing heartbeat handler")
 	}
-	payload, _ := json.Marshal(contracts.RuntimeNodeHeartbeat{
+	payload := signedHeartbeat(t, contracts.RuntimeNodeHeartbeat{
 		DeviceID: "dev-01", Status: site.NodeStatusHealthy, LastSeenMS: 1_700_000_000_000, ActiveTriggers: []string{},
 	})
 	handler("ori/dev-01/runtime/heartbeat", payload)
@@ -305,7 +305,7 @@ func TestLanSiteHealthIsAnsweredWhileTheStoreIsOnlyUnwritten(t *testing.T) {
 func TestLanReplyOutboxIsPublishedAtStart(t *testing.T) {
 	t.Setenv("GATEWAY_ENVELOPE", "runtime-gateway-envelope-secret")
 	cfg := validConfig()
-	cfg.Gateway.Auth = config.GatewayAuthConfig{Enabled: true, SharedSecretEnv: "GATEWAY_ENVELOPE"}
+	cfg.Gateway.Auth = config.GatewayAuthConfig{SharedSecretEnv: "GATEWAY_ENVELOPE"}
 	cfg.Gateway.StateDirectory = filepath.Join(t.TempDir(), "gateway-state")
 	certFile, keyFile := lanAppFiles(t)
 	cfg.LanApp = lanAppConfig(certFile, keyFile)
@@ -375,32 +375,4 @@ func TestLanReplyOutboxIsPublishedAtStart(t *testing.T) {
 		entries, _ := os.ReadDir(dir)
 		return len(entries) == 0
 	})
-}
-
-// TestLanReplyOutboxNeedsAuth: with gateway.auth off, no reply can be
-// relayed, and the outbox directory is never created.
-func TestLanReplyOutboxNeedsAuth(t *testing.T) {
-	cfg := validConfig()
-	cfg.Gateway.StateDirectory = filepath.Join(t.TempDir(), "gateway-state")
-	certFile, keyFile := lanAppFiles(t)
-	cfg.LanApp = lanAppConfig(certFile, keyFile)
-	cfg.LanApp.DeviceID = "dev-01"
-	fb := newFakeBroker()
-	deps := baseDeps(t, cfg, fb, &fakeProvider{healthy: true}, newFakeHeartbeat())
-	deps.listenLanApp = func(string) (net.Listener, error) { return net.Listen("tcp", "127.0.0.1:0") }
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- runGateway(ctx, "gateway.yaml", deps) }()
-	select {
-	case <-fb.subscribed:
-	case <-time.After(eventBound):
-		t.Fatal("gateway did not connect")
-	}
-	cancel()
-	if err := <-done; err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(cfg.Gateway.StateDirectory, "lan-reply-outbox")); !os.IsNotExist(err) {
-		t.Fatalf("the outbox directory exists with auth off: %v", err)
-	}
 }

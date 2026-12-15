@@ -6,6 +6,7 @@ package site
 import (
 	"encoding/json"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -17,7 +18,7 @@ func TestRuntimeHeartbeatHandlerUpdatesRegistry(t *testing.T) {
 	now := time.UnixMilli(1234567895000)
 	clock := newFakeReceiptClock(now.UnixMilli())
 	reg := clock.registry()
-	handler, err := NewRuntimeHeartbeatHandler(reg, RuntimeHeartbeatHandlerOptions{})
+	handler, err := newSigningHandler(t, reg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +60,7 @@ func TestRuntimeHeartbeatHandlerUpdatesRegistry(t *testing.T) {
 
 func TestRuntimeHeartbeatHandlerRejectsTopicPayloadDeviceMismatch(t *testing.T) {
 	reg := NewRegistry()
-	handler, err := NewRuntimeHeartbeatHandler(reg, RuntimeHeartbeatHandlerOptions{})
+	handler, err := newSigningHandler(t, reg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +82,7 @@ func TestRuntimeHeartbeatHandlerRejectsTopicPayloadDeviceMismatch(t *testing.T) 
 
 func TestRuntimeHeartbeatHandlerRejectsInvalidStatus(t *testing.T) {
 	reg := NewRegistry()
-	handler, err := NewRuntimeHeartbeatHandler(reg, RuntimeHeartbeatHandlerOptions{})
+	handler, err := newSigningHandler(t, reg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,6 +187,62 @@ func TestRuntimeHeartbeatHandlerRejectsReplayedHeartbeat(t *testing.T) {
 	}
 }
 
+const signingHandlerSecret = "site-local-secret"
+
+// signingHandlerNow is the verifier's clock for a signingHandler.
+var signingHandlerNow = time.UnixMilli(1234567890000)
+
+var signingSeq atomic.Int64
+
+// signingHandler is a RuntimeHeartbeatHandler that verifies every heartbeat,
+// as the gateway does, and signs each body its Handle is given under
+// signingHandlerSecret for the device its topic names, keeping the body's
+// members exactly as written. Each body takes a later signing time than the
+// one before, so none is a replay. A body that is not a JSON object, or a
+// topic that names no device, passes through unsigned and is refused as a
+// runtime would be.
+type signingHandler struct {
+	*RuntimeHeartbeatHandler
+	t *testing.T
+}
+
+func newSigningHandler(t *testing.T, reg *Registry) (*signingHandler, error) {
+	t.Helper()
+	verifier, err := mqttauth.NewVerifier(mqttauth.Config{SharedSecret: signingHandlerSecret, Now: func() time.Time { return signingHandlerNow }})
+	if err != nil {
+		return nil, err
+	}
+	h, err := NewRuntimeHeartbeatHandler(reg, RuntimeHeartbeatHandlerOptions{AuthVerifier: verifier})
+	if err != nil {
+		return nil, err
+	}
+	return &signingHandler{RuntimeHeartbeatHandler: h, t: t}, nil
+}
+
+func (h *signingHandler) Handle(topic string, payload []byte) error {
+	deviceID, err := contracts.DeviceIDFromRuntimeNodeHeartbeatTopic(topic)
+	if err != nil {
+		return h.RuntimeHeartbeatHandler.Handle(topic, payload)
+	}
+	var members map[string]any
+	if err := json.Unmarshal(payload, &members); err != nil || !strings.HasSuffix(string(payload), "}") {
+		return h.RuntimeHeartbeatHandler.Handle(topic, payload)
+	}
+	auth, err := mqttauth.Sign(members, contracts.RuntimeHeartbeatMessageType, deviceID, "", signingHandlerNow.UnixMilli()+signingSeq.Add(1), signingHandlerSecret)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	authJSON, err := json.Marshal(auth)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	signed := strings.TrimSuffix(string(payload), "}") + `,"auth":` + string(authJSON) + `}`
+	if strings.TrimSpace(strings.TrimSuffix(string(payload), "}")) == "{" {
+		signed = `{"auth":` + string(authJSON) + `}`
+	}
+	return h.RuntimeHeartbeatHandler.Handle(topic, []byte(signed))
+}
+
 func runtimeHeartbeatPayload(t *testing.T, beat contracts.RuntimeNodeHeartbeat) []byte {
 	t.Helper()
 	// A runtime always sends active_triggers as an array; a nil slice would
@@ -209,7 +266,7 @@ func TestRuntimeHeartbeatHandlerAcceptsALastSeenAheadOfTheGatewayClock(t *testin
 	now := time.UnixMilli(1234567890000)
 	for _, ahead := range []int64{now.Add(10 * time.Minute).UnixMilli(), now.Add(24 * 365 * time.Hour).UnixMilli(), 1<<53 - 1} {
 		reg := NewRegistry()
-		handler, err := NewRuntimeHeartbeatHandler(reg, RuntimeHeartbeatHandlerOptions{})
+		handler, err := newSigningHandler(t, reg)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -233,7 +290,7 @@ func TestRuntimeHeartbeatHandlerAcceptsALastSeenAheadOfTheGatewayClock(t *testin
 
 func TestRuntimeHeartbeatHandlerIgnoresUnknownFields(t *testing.T) {
 	reg := NewRegistry()
-	handler, err := NewRuntimeHeartbeatHandler(reg, RuntimeHeartbeatHandlerOptions{})
+	handler, err := newSigningHandler(t, reg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,5 +300,11 @@ func TestRuntimeHeartbeatHandlerIgnoresUnknownFields(t *testing.T) {
 	}
 	if len(reg.Snapshot()) != 1 {
 		t.Fatalf("expected registry update, got %#v", reg.Snapshot())
+	}
+}
+
+func TestRuntimeHeartbeatHandlerRequiresAVerifier(t *testing.T) {
+	if _, err := NewRuntimeHeartbeatHandler(NewRegistry(), RuntimeHeartbeatHandlerOptions{}); err == nil {
+		t.Fatal("a heartbeat handler without a verifier was built")
 	}
 }

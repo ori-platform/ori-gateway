@@ -73,7 +73,7 @@ func (p *gateEnrichment) EnrichTierC(ctx context.Context, req contracts.TierCEnr
 func capacityHandler(t *testing.T, prov *gateEnrichment, active, waiting int) (*Handler, *fakePublisher) {
 	t.Helper()
 	pub := &fakePublisher{}
-	h, err := NewHandler(pub, prov, Options{})
+	h, err := NewHandler(pub, prov, authOptions(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,11 +87,7 @@ func handleDevice(h *Handler, ctx context.Context, t *testing.T, device string, 
 	req.RequestID = "req-" + device
 	req.ProposalID = "proposal-" + device
 	req.TimeoutMS = timeoutMS
-	payload, err := json.Marshal(req)
-	if err != nil {
-		t.Error(err)
-	}
-	return h.HandleRequest(ctx, "ori/"+device+"/tier_c/enrichment/request", payload)
+	return h.HandleRequest(ctx, "ori/"+device+"/tier_c/enrichment/request", requestPayload(t, req))
 }
 
 func responses(t *testing.T, pub *fakePublisher) map[string]contracts.TierCEnrichmentResponse {

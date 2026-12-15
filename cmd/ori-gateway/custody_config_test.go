@@ -17,7 +17,7 @@ import (
 // TestCustodySecretMustNotBeAnEnvelopeSecret is the separation check that
 // matters, because it is the one a name comparison cannot make.
 func TestCustodySecretMustNotBeAnEnvelopeSecret(t *testing.T) {
-	envelope := gatewayAuthSecrets{Enabled: true, CurrentSecret: "shared", PreviousSecret: "previous-shared"}
+	envelope := gatewayAuthSecrets{CurrentSecret: "shared", PreviousSecret: "previous-shared"}
 
 	for _, tc := range []struct {
 		name    string
@@ -90,7 +90,7 @@ func TestCustodyConfigurationIsValidatedDuringStartup(t *testing.T) {
 			t.Setenv(custodyEnv, tc.custody)
 
 			cfg := validConfig()
-			cfg.Gateway.Auth = config.GatewayAuthConfig{Enabled: true, SharedSecretEnv: envelopeEnv}
+			cfg.Gateway.Auth = config.GatewayAuthConfig{SharedSecretEnv: envelopeEnv}
 			cfg.Gateway.StateDirectory = filepath.Join(t.TempDir(), "gateway-state")
 			cfg.Gateway.Custody = config.GatewayCustodyConfig{SecretEnv: custodyEnv}
 
@@ -129,7 +129,6 @@ func TestWellFormedCustodyConfigurationStartsTheGateway(t *testing.T) {
 
 	cfg := validConfig()
 	cfg.Gateway.Auth = config.GatewayAuthConfig{
-		Enabled:         true,
 		SharedSecretEnv: "ORI_TEST_STARTUP_ENVELOPE_SECRET",
 	}
 	cfg.Gateway.StateDirectory = filepath.Join(t.TempDir(), "gateway-state")

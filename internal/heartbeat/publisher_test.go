@@ -135,6 +135,7 @@ func TestHeartbeatPublishes(t *testing.T) {
 	startedAt := time.Unix(1_700_000_000, 0)
 	now := startedAt
 	publisher, err := NewPublisher(PublishFromBroker(pubClient), stubProvider{name: "echo", healthy: true}, Options{
+		Auth:      AuthConfig{SharedSecret: "site-local-secret"},
 		Interval:  time.Hour,
 		StartedAt: startedAt,
 		Now:       func() time.Time { return now },
@@ -178,6 +179,7 @@ func TestHeartbeatPublishesHealthyAfterFirst(t *testing.T) {
 	ctx := t.Context()
 
 	publisher, err := NewPublisher(publish, stubProvider{name: "echo", healthy: true}, Options{
+		Auth:     AuthConfig{SharedSecret: "site-local-secret"},
 		Interval: 10 * time.Millisecond,
 		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
@@ -224,6 +226,7 @@ func TestHeartbeatRestartOnPanic(t *testing.T) {
 	ctx := t.Context()
 
 	publisher, err := NewPublisher(publish, stubProvider{name: "echo", healthy: true}, Options{
+		Auth:     AuthConfig{SharedSecret: "site-local-secret"},
 		Interval: time.Hour,
 		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
@@ -252,6 +255,7 @@ func TestHeartbeatFailureLimit(t *testing.T) {
 	ctx := t.Context()
 
 	publisher, err := NewPublisher(publish, stubProvider{name: "echo", healthy: true}, Options{
+		Auth:         AuthConfig{SharedSecret: "site-local-secret"},
 		Interval:     1 * time.Millisecond,
 		FailureLimit: 3,
 		Fatal:        func(int) { fatalCalls.Add(1) },
@@ -290,6 +294,7 @@ func TestHeartbeatPublishesImmediately(t *testing.T) {
 
 	started := time.Now()
 	publisher, err := NewPublisher(publish, stubProvider{name: "echo", healthy: true}, Options{
+		Auth:     AuthConfig{SharedSecret: "site-local-secret"},
 		Interval: time.Hour,
 		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
@@ -331,6 +336,7 @@ func TestHeartbeatProviderDegradedStatus(t *testing.T) {
 	ctx := t.Context()
 
 	publisher, err := NewPublisher(publish, stubProvider{name: "llama_cpp", healthy: false}, Options{
+		Auth:     AuthConfig{SharedSecret: "site-local-secret"},
 		Interval: 20 * time.Millisecond,
 		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
@@ -377,6 +383,7 @@ func TestHeartbeatContextCancellationStopsCleanly(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	publisher, err := NewPublisher(publish, stubProvider{name: "echo", healthy: true}, Options{
+		Auth:     AuthConfig{SharedSecret: "site-local-secret"},
 		Interval: time.Hour,
 		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
@@ -418,6 +425,7 @@ func TestHeartbeatTimestampsMonotonic(t *testing.T) {
 	ctx := t.Context()
 
 	publisher, err := NewPublisher(publish, stubProvider{name: "echo", healthy: true}, Options{
+		Auth:      AuthConfig{SharedSecret: "site-local-secret"},
 		Interval:  1 * time.Millisecond,
 		StartedAt: now,
 		Now: func() time.Time {
@@ -467,6 +475,7 @@ func TestHeartbeatUptimeIsFloat64(t *testing.T) {
 	startedAt := time.Unix(0, 0)
 	now := startedAt.Add(2500 * time.Millisecond)
 	publisher, err := NewPublisher(publish, provider.EchoProvider{}, Options{
+		Auth:      AuthConfig{SharedSecret: "site-local-secret"},
 		Interval:  time.Hour,
 		StartedAt: startedAt,
 		Now:       func() time.Time { return now },
@@ -498,38 +507,6 @@ func TestHeartbeatUptimeIsFloat64(t *testing.T) {
 	}
 }
 
-func TestHeartbeatUnsignedWhenAuthDisabled(t *testing.T) {
-	payloads := make(chan []byte, 1)
-	publish := func(_ context.Context, payload []byte) error {
-		payloads <- append([]byte(nil), payload...)
-		return nil
-	}
-
-	ctx := t.Context()
-
-	publisher, err := NewPublisher(publish, stubProvider{name: "echo", healthy: true}, Options{
-		Interval: time.Hour,
-		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	go func() { _ = publisher.Run(ctx) }()
-
-	var beat contracts.Heartbeat
-	select {
-	case payload := <-payloads:
-		if err := json.Unmarshal(payload, &beat); err != nil {
-			t.Fatal(err)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("no heartbeat published")
-	}
-	if beat.Auth != nil {
-		t.Fatalf("expected unsigned heartbeat when auth disabled, got %#v", beat.Auth)
-	}
-}
-
 func TestHeartbeatSignedWhenAuthEnabled(t *testing.T) {
 	payloads := make(chan []byte, 1)
 	publish := func(_ context.Context, payload []byte) error {
@@ -546,7 +523,7 @@ func TestHeartbeatSignedWhenAuthEnabled(t *testing.T) {
 		StartedAt: startedAt,
 		Now:       func() time.Time { return now },
 		Logger:    slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Auth:      AuthConfig{Enabled: true, SharedSecret: "site-local-secret"},
+		Auth:      AuthConfig{SharedSecret: "site-local-secret"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -591,7 +568,7 @@ func TestSignedHeartbeatIncludesWebhookBridgeInCanonicalPayload(t *testing.T) {
 		StartedAt: startedAt,
 		Now:       func() time.Time { return now },
 		Logger:    slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Auth:      AuthConfig{Enabled: true, SharedSecret: "site-local-secret"},
+		Auth:      AuthConfig{SharedSecret: "site-local-secret"},
 		WebhookBridge: func() *contracts.WebhookBridgePosture {
 			return &contracts.WebhookBridgePosture{Enabled: true, Ready: true, ProviderCIDRCount: 1}
 		},
@@ -632,7 +609,7 @@ func TestSignedHeartbeatIncludesWebhookBridgeInCanonicalPayload(t *testing.T) {
 func TestHeartbeatAuthRequiresSecret(t *testing.T) {
 	_, err := NewPublisher(func(context.Context, []byte) error { return nil }, stubProvider{name: "echo", healthy: true}, Options{
 		Interval: time.Hour,
-		Auth:     AuthConfig{Enabled: true},
+		Auth:     AuthConfig{},
 	})
 	if err == nil {
 		t.Fatal("expected auth secret validation error")
@@ -661,6 +638,7 @@ func TestHeartbeatCarriesSIMAvailableFalse(t *testing.T) {
 	publisher, err := NewPublisher(publish, stubProvider{name: "echo", healthy: true}, Options{
 		Interval: time.Hour,
 		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Auth:     AuthConfig{SharedSecret: "site-local-secret"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -691,6 +669,7 @@ func TestHeartbeatIncludesWebhookBridgePosture(t *testing.T) {
 	ctx := t.Context()
 
 	publisher, err := NewPublisher(publish, stubProvider{name: "echo", healthy: true}, Options{
+		Auth:     AuthConfig{SharedSecret: "site-local-secret"},
 		Interval: time.Hour,
 		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
 		WebhookBridge: func() *contracts.WebhookBridgePosture {
@@ -778,6 +757,7 @@ func TestAStalledMarkWriteDegradesTheHeartbeatWithoutStoppingIt(t *testing.T) {
 	}
 	var fatal atomic.Bool
 	publisher, err := NewPublisher(publish, stubProvider{name: "llama_cpp", healthy: true}, Options{
+		Auth:     AuthConfig{SharedSecret: "site-local-secret"},
 		Interval: 50 * time.Millisecond, FailureLimit: 2,
 		Logger:       slog.New(slog.DiscardHandler),
 		Fatal:        func(int) { fatal.Store(true) },
@@ -832,6 +812,7 @@ func TestTheHeartbeatThatOpensAnEpisodeReportsIt(t *testing.T) {
 		return nil
 	}
 	publisher, err := NewPublisher(publish, stubProvider{name: "llama_cpp", healthy: true}, Options{
+		Auth:     AuthConfig{SharedSecret: "site-local-secret"},
 		Interval: 200 * time.Millisecond, Now: now,
 		Logger: slog.New(slog.DiscardHandler), Fatal: func(int) {}, SigningClock: clock,
 	})
@@ -879,6 +860,7 @@ func TestAPublishTheStopInterruptsIsNotAFailure(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	publisher, err := NewPublisher(publish, stubProvider{name: "echo", healthy: true}, Options{
+		Auth:         AuthConfig{SharedSecret: "site-local-secret"},
 		Interval:     time.Hour,
 		FailureLimit: 1,
 		Fatal:        func(int) { fatalCalls.Add(1) },
@@ -916,6 +898,7 @@ func TestAHeartbeatTheStoppedClockRefusesIsNotAFailure(t *testing.T) {
 		t.Fatalf("a closed clock issued %v, want ErrSigningClockClosed", err)
 	}
 	publisher, err := NewPublisher(func(context.Context, []byte) error { return nil }, stubProvider{name: "echo", healthy: true}, Options{
+		Auth:         AuthConfig{SharedSecret: "site-local-secret"},
 		Interval:     time.Millisecond,
 		FailureLimit: 1,
 		Fatal:        func(int) { fatalCalls.Add(1) },
@@ -972,6 +955,7 @@ func testHeartbeatDegradedWhileUnavailable(t *testing.T, set func(*Options, func
 		return nil
 	}
 	opts := Options{
+		Auth:     AuthConfig{SharedSecret: "site-local-secret"},
 		Interval: 20 * time.Millisecond,
 		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
 	}
