@@ -1,0 +1,89 @@
+// Copyright 2026 Ori Nexus Systems LTD
+// SPDX-License-Identifier: Apache-2.0
+
+package config
+
+import (
+	"errors"
+	"strings"
+	"testing"
+)
+
+// TestRemovedSectionsAreRefused: a top-level sim or fleet key is refused
+// under its rule whatever its value, before any other load rule judges the
+// file (gateway-config/v3 Removed sections).
+func TestRemovedSectionsAreRefused(t *testing.T) {
+	const valid = `
+gateway:
+  broker_url: "tcp://localhost:1883"
+  state_directory: "/var/lib/ori-gateway/state"
+  device_ids: ["dev-01"]
+provider:
+  name: echo
+`
+	cases := []struct {
+		name, doc, rule string
+	}{
+		{"sim disabled", valid + "sim:\n  enabled: false\n  modem_path: \"/dev/ttyUSB0\"\n", RuleSIMRemoved},
+		{"sim enabled", valid + "sim:\n  enabled: true\n", RuleSIMRemoved},
+		{"sim false", valid + "sim: false\n", RuleSIMRemoved},
+		{"sim null", valid + "sim:\n", RuleSIMRemoved},
+		{"sim empty mapping", valid + "sim: {}\n", RuleSIMRemoved},
+		{"fleet disabled", valid + "fleet:\n  enabled: false\n  cloud_url: \"\"\n", RuleFleetRemoved},
+		{"fleet false", valid + "fleet: false\n", RuleFleetRemoved},
+		{"fleet null", valid + "fleet: ~\n", RuleFleetRemoved},
+		{"fleet empty mapping", valid + "fleet: {}\n", RuleFleetRemoved},
+		{"fleet through a merge key", "base: &base\n  fleet: {}\n<<: *base\n" + valid, RuleFleetRemoved},
+		// Judged before every other load rule: the gateway section here
+		// breaks one.
+		{"before the gateway shape", "gateway:\n  broker_url: 7\nsim: {}\n", RuleSIMRemoved},
+		{"before evidence types", valid + "evidence:\n  enabled: \"yes\"\nfleet: {}\n", RuleFleetRemoved},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := Load(writeConfig(t, tc.doc))
+			var refusal *RemovedSectionError
+			if !errors.As(err, &refusal) || refusal.Rule != tc.rule {
+				t.Fatalf("Load = %v, want %s", err, tc.rule)
+			}
+		})
+	}
+}
+
+// TestRemovedSectionRefusalNamesNoValue: the refusal names the rule and the
+// section, never what the section held.
+func TestRemovedSectionRefusalNamesNoValue(t *testing.T) {
+	_, err := Load(writeConfig(t, `
+gateway:
+  broker_url: "tcp://localhost:1883"
+fleet:
+  enabled: true
+  cloud_url: "https://user:hunter2@fleet.example"
+`))
+	var refusal *RemovedSectionError
+	if !errors.As(err, &refusal) || refusal.Rule != RuleFleetRemoved {
+		t.Fatalf("Load = %v, want %s", err, RuleFleetRemoved)
+	}
+	if strings.Contains(err.Error(), "hunter2") || strings.Contains(err.Error(), "fleet.example") {
+		t.Fatalf("the refusal repeats a value: %v", err)
+	}
+}
+
+// TestNestedSimOrFleetKeyIsNotARemovedSection: only the top-level sections
+// are removed.
+func TestNestedSimOrFleetKeyIsNotARemovedSection(t *testing.T) {
+	_, err := Load(writeConfig(t, `
+gateway:
+  broker_url: "tcp://localhost:1883"
+  state_directory: "/var/lib/ori-gateway/state"
+  device_ids: ["dev-01"]
+provider:
+  name: echo
+site_notes:
+  sim: {}
+  fleet: {}
+`))
+	if _, ok := errors.AsType[*RemovedSectionError](err); ok {
+		t.Fatalf("Load = %v, want no removed-section refusal", err)
+	}
+}

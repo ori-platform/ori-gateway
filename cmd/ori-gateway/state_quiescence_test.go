@@ -89,7 +89,7 @@ func newStallingGateway(t *testing.T, dir string, holdStart bool) *stallingGatew
 		g.mark.inner = mark
 		return g.mark
 	}
-	g.deps.newHeartbeat = func(_ heartbeat.PublishFunc, _ heartbeat.ProviderStatus, _ heartbeat.SIMStatus, opts heartbeat.Options) (heartbeatRunner, error) {
+	g.deps.newHeartbeat = func(_ heartbeat.PublishFunc, _ heartbeat.ProviderStatus, opts heartbeat.Options) (heartbeatRunner, error) {
 		g.signers <- opts.SigningClock
 		return newFakeHeartbeat(), nil
 	}

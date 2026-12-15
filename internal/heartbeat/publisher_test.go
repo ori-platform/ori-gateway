@@ -134,7 +134,7 @@ func TestHeartbeatPublishes(t *testing.T) {
 
 	startedAt := time.Unix(1_700_000_000, 0)
 	now := startedAt
-	publisher, err := NewPublisher(PublishFromBroker(pubClient), stubProvider{name: "echo", healthy: true}, SIMStatus{}, Options{
+	publisher, err := NewPublisher(PublishFromBroker(pubClient), stubProvider{name: "echo", healthy: true}, Options{
 		Interval:  time.Hour,
 		StartedAt: startedAt,
 		Now:       func() time.Time { return now },
@@ -177,7 +177,7 @@ func TestHeartbeatPublishesHealthyAfterFirst(t *testing.T) {
 
 	ctx := t.Context()
 
-	publisher, err := NewPublisher(publish, stubProvider{name: "echo", healthy: true}, SIMStatus{}, Options{
+	publisher, err := NewPublisher(publish, stubProvider{name: "echo", healthy: true}, Options{
 		Interval: 10 * time.Millisecond,
 		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
@@ -223,7 +223,7 @@ func TestHeartbeatRestartOnPanic(t *testing.T) {
 
 	ctx := t.Context()
 
-	publisher, err := NewPublisher(publish, stubProvider{name: "echo", healthy: true}, SIMStatus{}, Options{
+	publisher, err := NewPublisher(publish, stubProvider{name: "echo", healthy: true}, Options{
 		Interval: time.Hour,
 		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
@@ -251,7 +251,7 @@ func TestHeartbeatFailureLimit(t *testing.T) {
 
 	ctx := t.Context()
 
-	publisher, err := NewPublisher(publish, stubProvider{name: "echo", healthy: true}, SIMStatus{}, Options{
+	publisher, err := NewPublisher(publish, stubProvider{name: "echo", healthy: true}, Options{
 		Interval:     1 * time.Millisecond,
 		FailureLimit: 3,
 		Fatal:        func(int) { fatalCalls.Add(1) },
@@ -289,7 +289,7 @@ func TestHeartbeatPublishesImmediately(t *testing.T) {
 	ctx := t.Context()
 
 	started := time.Now()
-	publisher, err := NewPublisher(publish, stubProvider{name: "echo", healthy: true}, SIMStatus{}, Options{
+	publisher, err := NewPublisher(publish, stubProvider{name: "echo", healthy: true}, Options{
 		Interval: time.Hour,
 		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
@@ -330,7 +330,7 @@ func TestHeartbeatProviderDegradedStatus(t *testing.T) {
 
 	ctx := t.Context()
 
-	publisher, err := NewPublisher(publish, stubProvider{name: "llama_cpp", healthy: false}, SIMStatus{}, Options{
+	publisher, err := NewPublisher(publish, stubProvider{name: "llama_cpp", healthy: false}, Options{
 		Interval: 20 * time.Millisecond,
 		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
@@ -376,7 +376,7 @@ func TestHeartbeatContextCancellationStopsCleanly(t *testing.T) {
 	publish := func(context.Context, []byte) error { return nil }
 
 	ctx, cancel := context.WithCancel(context.Background())
-	publisher, err := NewPublisher(publish, stubProvider{name: "echo", healthy: true}, SIMStatus{}, Options{
+	publisher, err := NewPublisher(publish, stubProvider{name: "echo", healthy: true}, Options{
 		Interval: time.Hour,
 		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
@@ -417,7 +417,7 @@ func TestHeartbeatTimestampsMonotonic(t *testing.T) {
 
 	ctx := t.Context()
 
-	publisher, err := NewPublisher(publish, stubProvider{name: "echo", healthy: true}, SIMStatus{}, Options{
+	publisher, err := NewPublisher(publish, stubProvider{name: "echo", healthy: true}, Options{
 		Interval:  1 * time.Millisecond,
 		StartedAt: now,
 		Now: func() time.Time {
@@ -466,7 +466,7 @@ func TestHeartbeatUptimeIsFloat64(t *testing.T) {
 
 	startedAt := time.Unix(0, 0)
 	now := startedAt.Add(2500 * time.Millisecond)
-	publisher, err := NewPublisher(publish, provider.EchoProvider{}, SIMStatus{}, Options{
+	publisher, err := NewPublisher(publish, provider.EchoProvider{}, Options{
 		Interval:  time.Hour,
 		StartedAt: startedAt,
 		Now:       func() time.Time { return now },
@@ -507,7 +507,7 @@ func TestHeartbeatUnsignedWhenAuthDisabled(t *testing.T) {
 
 	ctx := t.Context()
 
-	publisher, err := NewPublisher(publish, stubProvider{name: "echo", healthy: true}, SIMStatus{}, Options{
+	publisher, err := NewPublisher(publish, stubProvider{name: "echo", healthy: true}, Options{
 		Interval: time.Hour,
 		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
@@ -541,7 +541,7 @@ func TestHeartbeatSignedWhenAuthEnabled(t *testing.T) {
 
 	startedAt := time.Unix(1_700_000_000, 0)
 	now := startedAt.Add(2500 * time.Millisecond)
-	publisher, err := NewPublisher(publish, stubProvider{name: "echo", healthy: true}, SIMStatus{}, Options{
+	publisher, err := NewPublisher(publish, stubProvider{name: "echo", healthy: true}, Options{
 		Interval:  time.Hour,
 		StartedAt: startedAt,
 		Now:       func() time.Time { return now },
@@ -586,7 +586,7 @@ func TestSignedHeartbeatIncludesWebhookBridgeInCanonicalPayload(t *testing.T) {
 	ctx := t.Context()
 	startedAt := time.Unix(1_700_000_000, 0)
 	now := startedAt.Add(time.Second)
-	publisher, err := NewPublisher(publish, stubProvider{name: "echo", healthy: true}, SIMStatus{}, Options{
+	publisher, err := NewPublisher(publish, stubProvider{name: "echo", healthy: true}, Options{
 		Interval:  time.Hour,
 		StartedAt: startedAt,
 		Now:       func() time.Time { return now },
@@ -630,7 +630,7 @@ func TestSignedHeartbeatIncludesWebhookBridgeInCanonicalPayload(t *testing.T) {
 }
 
 func TestHeartbeatAuthRequiresSecret(t *testing.T) {
-	_, err := NewPublisher(func(context.Context, []byte) error { return nil }, stubProvider{name: "echo", healthy: true}, SIMStatus{}, Options{
+	_, err := NewPublisher(func(context.Context, []byte) error { return nil }, stubProvider{name: "echo", healthy: true}, Options{
 		Interval: time.Hour,
 		Auth:     AuthConfig{Enabled: true},
 	})
@@ -646,14 +646,38 @@ func TestPublishFromBrokerRejectsNilClient(t *testing.T) {
 	}
 }
 
-func TestSIMAvailableFromConfig(t *testing.T) {
-	sim := SIMStatus{Enabled: true, Probe: func() bool { return true }}
-	if !sim.Available() {
-		t.Fatal("expected sim available")
+// TestHeartbeatCarriesSIMAvailableFalse: gateway-api/v2 freezes the
+// heartbeat's sim_available member, and gateway-config/v3 configures no
+// probe, so every heartbeat carries it, false.
+func TestHeartbeatCarriesSIMAvailableFalse(t *testing.T) {
+	payloads := make(chan []byte, 1)
+	publish := func(_ context.Context, payload []byte) error {
+		select {
+		case payloads <- append([]byte(nil), payload...):
+		default:
+		}
+		return nil
 	}
-	sim = SIMStatus{Enabled: false, Probe: func() bool { return true }}
-	if sim.Available() {
-		t.Fatal("expected sim unavailable when disabled")
+	publisher, err := NewPublisher(publish, stubProvider{name: "echo", healthy: true}, Options{
+		Interval: time.Hour,
+		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = publisher.Run(t.Context()) }()
+
+	select {
+	case payload := <-payloads:
+		var members map[string]json.RawMessage
+		if err := json.Unmarshal(payload, &members); err != nil {
+			t.Fatal(err)
+		}
+		if got, ok := members["sim_available"]; !ok || string(got) != "false" {
+			t.Fatalf("sim_available = %q (present %v), want false in %s", got, ok, payload)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("no heartbeat published")
 	}
 }
 
@@ -666,7 +690,7 @@ func TestHeartbeatIncludesWebhookBridgePosture(t *testing.T) {
 
 	ctx := t.Context()
 
-	publisher, err := NewPublisher(publish, stubProvider{name: "echo", healthy: true}, SIMStatus{}, Options{
+	publisher, err := NewPublisher(publish, stubProvider{name: "echo", healthy: true}, Options{
 		Interval: time.Hour,
 		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
 		WebhookBridge: func() *contracts.WebhookBridgePosture {
@@ -753,7 +777,7 @@ func TestAStalledMarkWriteDegradesTheHeartbeatWithoutStoppingIt(t *testing.T) {
 		return nil
 	}
 	var fatal atomic.Bool
-	publisher, err := NewPublisher(publish, stubProvider{name: "llama_cpp", healthy: true}, SIMStatus{}, Options{
+	publisher, err := NewPublisher(publish, stubProvider{name: "llama_cpp", healthy: true}, Options{
 		Interval: 50 * time.Millisecond, FailureLimit: 2,
 		Logger:       slog.New(slog.DiscardHandler),
 		Fatal:        func(int) { fatal.Store(true) },
@@ -807,7 +831,7 @@ func TestTheHeartbeatThatOpensAnEpisodeReportsIt(t *testing.T) {
 		beats <- beat
 		return nil
 	}
-	publisher, err := NewPublisher(publish, stubProvider{name: "llama_cpp", healthy: true}, SIMStatus{}, Options{
+	publisher, err := NewPublisher(publish, stubProvider{name: "llama_cpp", healthy: true}, Options{
 		Interval: 200 * time.Millisecond, Now: now,
 		Logger: slog.New(slog.DiscardHandler), Fatal: func(int) {}, SigningClock: clock,
 	})
@@ -854,7 +878,7 @@ func TestAPublishTheStopInterruptsIsNotAFailure(t *testing.T) {
 		return fmt.Errorf("broker: publish: %w", ctx.Err())
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	publisher, err := NewPublisher(publish, stubProvider{name: "echo", healthy: true}, SIMStatus{}, Options{
+	publisher, err := NewPublisher(publish, stubProvider{name: "echo", healthy: true}, Options{
 		Interval:     time.Hour,
 		FailureLimit: 1,
 		Fatal:        func(int) { fatalCalls.Add(1) },
@@ -891,7 +915,7 @@ func TestAHeartbeatTheStoppedClockRefusesIsNotAFailure(t *testing.T) {
 	if _, err := clock.Next(); !errors.Is(err, mqttauth.ErrSigningClockClosed) {
 		t.Fatalf("a closed clock issued %v, want ErrSigningClockClosed", err)
 	}
-	publisher, err := NewPublisher(func(context.Context, []byte) error { return nil }, stubProvider{name: "echo", healthy: true}, SIMStatus{}, Options{
+	publisher, err := NewPublisher(func(context.Context, []byte) error { return nil }, stubProvider{name: "echo", healthy: true}, Options{
 		Interval:     time.Millisecond,
 		FailureLimit: 1,
 		Fatal:        func(int) { fatalCalls.Add(1) },
@@ -952,7 +976,7 @@ func testHeartbeatDegradedWhileUnavailable(t *testing.T, set func(*Options, func
 		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
 	}
 	set(&opts, unavailable.Load)
-	publisher, err := NewPublisher(publish, stubProvider{name: "echo", healthy: true}, SIMStatus{}, opts)
+	publisher, err := NewPublisher(publish, stubProvider{name: "echo", healthy: true}, opts)
 	if err != nil {
 		t.Fatal(err)
 	}

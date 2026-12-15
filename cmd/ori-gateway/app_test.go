@@ -28,13 +28,11 @@ import (
 	"github.com/ori-platform/ori-gateway/internal/contracts"
 	"github.com/ori-platform/ori-gateway/internal/enrichment"
 	"github.com/ori-platform/ori-gateway/internal/evidence/courier"
-	"github.com/ori-platform/ori-gateway/internal/fleet"
 	"github.com/ori-platform/ori-gateway/internal/heartbeat"
 	"github.com/ori-platform/ori-gateway/internal/mqttauth"
 	"github.com/ori-platform/ori-gateway/internal/provider"
 	"github.com/ori-platform/ori-gateway/internal/reporting"
 	"github.com/ori-platform/ori-gateway/internal/runtimeclient"
-	"github.com/ori-platform/ori-gateway/internal/sim"
 	"github.com/ori-platform/ori-gateway/internal/site"
 	"github.com/ori-platform/ori-gateway/internal/webhookbridge"
 )
@@ -345,8 +343,6 @@ func validConfig() config.Config {
 			Name:      config.ProviderEcho,
 			TimeoutMS: 1000,
 		},
-		SIM:        config.SIMConfig{Enabled: false},
-		Fleet:      config.FleetConfig{Enabled: false},
 		SiteHealth: config.SiteHealthConfig{Enabled: false},
 	}
 }
@@ -394,18 +390,6 @@ func baseDeps(t *testing.T, cfg config.Config, fb *fakeBroker, fp *fakeProvider,
 		newBroker: func(broker.Options) (brokerClient, error) {
 			return fb, nil
 		},
-		newSIM: func(cfg config.SIMConfig, opts sim.Options) (*sim.Client, error) {
-			if opts.Probe != nil {
-				return nil, errors.New("main wiring must not inject SIM probe in disabled path")
-			}
-			return sim.New(cfg, opts)
-		},
-		newFleet: func(cfg config.FleetConfig, opts fleet.Options) (*fleet.Client, error) {
-			if opts.Credential != nil || opts.Health != nil {
-				return nil, errors.New("main wiring must not inject fleet network/auth hooks in disabled path")
-			}
-			return fleet.New(cfg, opts)
-		},
 		newWebhookBridge: func(cfg config.WebhookBridgeConfig, opts webhookbridge.Options) (webhookBridgeRunner, error) {
 			if !cfg.Enabled {
 				return nil, errors.New("webhook bridge should not be constructed when disabled")
@@ -425,7 +409,6 @@ func baseDeps(t *testing.T, cfg config.Config, fb *fakeBroker, fp *fakeProvider,
 		newHeartbeat: func(
 			heartbeat.PublishFunc,
 			heartbeat.ProviderStatus,
-			heartbeat.SIMStatus,
 			heartbeat.Options,
 		) (heartbeatRunner, error) {
 			return hb, nil
@@ -485,7 +468,6 @@ func TestGatewayAuthSecretPassesToHeartbeatOptions(t *testing.T) {
 	deps.newHeartbeat = func(
 		_ heartbeat.PublishFunc,
 		_ heartbeat.ProviderStatus,
-		_ heartbeat.SIMStatus,
 		opts heartbeat.Options,
 	) (heartbeatRunner, error) {
 		captured = opts.Auth
@@ -530,7 +512,6 @@ func TestGatewayAuthMissingSecretStopsBeforeHeartbeat(t *testing.T) {
 	deps.newHeartbeat = func(
 		heartbeat.PublishFunc,
 		heartbeat.ProviderStatus,
-		heartbeat.SIMStatus,
 		heartbeat.Options,
 	) (heartbeatRunner, error) {
 		heartbeatCalled = true
@@ -594,27 +575,19 @@ func TestGatewayStartupConnectFailureStopsBeforeOptionalModules(t *testing.T) {
 	fb.connectErr = errors.New("connect failed")
 	fp := &fakeProvider{healthy: true}
 	hb := newFakeHeartbeat()
-	simCalled := false
-	fleetCalled := false
 	deps := baseDeps(t, validConfig(), fb, fp, hb)
-	deps.newSIM = func(config.SIMConfig, sim.Options) (*sim.Client, error) {
-		simCalled = true
-		return nil, nil
-	}
-	deps.newFleet = func(config.FleetConfig, fleet.Options) (*fleet.Client, error) {
-		fleetCalled = true
-		return nil, nil
+	heartbeatBuilt := false
+	deps.newHeartbeat = func(heartbeat.PublishFunc, heartbeat.ProviderStatus, heartbeat.Options) (heartbeatRunner, error) {
+		heartbeatBuilt = true
+		return hb, nil
 	}
 
 	err := runGateway(context.Background(), "gateway.yaml", deps)
 	if err == nil || !strings.Contains(err.Error(), "connect broker") {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if simCalled {
-		t.Fatal("SIM should not be constructed after broker connect failure")
-	}
-	if fleetCalled {
-		t.Fatal("fleet should not be constructed after broker connect failure")
+	if heartbeatBuilt {
+		t.Fatal("the heartbeat was built after the broker connect failed (GW-15)")
 	}
 }
 
@@ -807,7 +780,6 @@ func TestMainStartsHeartbeatBeforeSubscribe(t *testing.T) {
 	deps.newHeartbeat = func(
 		heartbeat.PublishFunc,
 		heartbeat.ProviderStatus,
-		heartbeat.SIMStatus,
 		heartbeat.Options,
 	) (heartbeatRunner, error) {
 		mu.Lock()
@@ -1474,7 +1446,6 @@ func TestGatewayPassesWebhookBridgePostureToHeartbeat(t *testing.T) {
 	deps.newHeartbeat = func(
 		_ heartbeat.PublishFunc,
 		_ heartbeat.ProviderStatus,
-		_ heartbeat.SIMStatus,
 		opts heartbeat.Options,
 	) (heartbeatRunner, error) {
 		captured = opts.WebhookBridge

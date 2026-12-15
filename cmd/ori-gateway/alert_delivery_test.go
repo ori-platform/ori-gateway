@@ -141,7 +141,7 @@ func runAlertGatewayWith(t *testing.T, cfg config.Config) (*fakeBroker, <-chan h
 	hb := newFakeHeartbeat()
 	deps := baseDeps(t, cfg, fb, &fakeProvider{healthy: true}, hb)
 	built := make(chan heartbeat.Options, 1)
-	deps.newHeartbeat = func(_ heartbeat.PublishFunc, _ heartbeat.ProviderStatus, _ heartbeat.SIMStatus, opts heartbeat.Options) (heartbeatRunner, error) {
+	deps.newHeartbeat = func(_ heartbeat.PublishFunc, _ heartbeat.ProviderStatus, opts heartbeat.Options) (heartbeatRunner, error) {
 		built <- opts
 		return hb, nil
 	}

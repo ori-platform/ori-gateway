@@ -23,7 +23,7 @@ func TestRequiredRepliesFitTheFloor(t *testing.T) {
 	want := sizeReply(t, "gateway_heartbeat")
 	now := time.UnixMilli(topInt - 1)
 	publisher, err := NewPublisher(func(context.Context, []byte) error { return nil },
-		stubProvider{name: "llama_cpp", healthy: true}, SIMStatus{}, Options{
+		stubProvider{name: "llama_cpp", healthy: true}, Options{
 			Interval: time.Second, StartedAt: now.Add(-1_000_000 * time.Hour), Now: func() time.Time { return now },
 			Auth: AuthConfig{Enabled: true, SharedSecret: "site-local-secret"},
 			WebhookBridge: func() *contracts.WebhookBridgePosture {
@@ -78,7 +78,7 @@ func sizeReply(t *testing.T, name string) sizeReplyCase {
 func TestHeartbeatsNeverShareASigningTime(t *testing.T) {
 	frozen := time.UnixMilli(1_787_000_000_000)
 	publisher, err := NewPublisher(func(context.Context, []byte) error { return nil },
-		stubProvider{name: "echo", healthy: true}, SIMStatus{}, Options{
+		stubProvider{name: "echo", healthy: true}, Options{
 			Interval: time.Second, StartedAt: frozen, Now: func() time.Time { return frozen },
 			Auth: AuthConfig{Enabled: true, SharedSecret: "site-local-secret"},
 		})
