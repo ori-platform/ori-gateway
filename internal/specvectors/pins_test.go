@@ -21,7 +21,6 @@ import (
 // requirements listed against it here.
 var requirementIssues = []struct{ Requirement, Issue string }{
 	{Requirement: "missing_requirement:node-state-receipt", Issue: "https://github.com/ori-platform/ori-gateway/issues/283"},
-	{Requirement: "missing_requirement:pairing-time-assertion-verdict", Issue: "https://github.com/ori-platform/ori-gateway/issues/307"},
 }
 
 var (
