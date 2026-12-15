@@ -1068,7 +1068,7 @@ node whose runtime is stuck behind a live publisher, or whose clock has
 stalled, shows `stale` and `degraded` but stays observed. A node whose clock
 is merely ahead of or behind the gateway's is not stale, and its
 `last_seen_ms` is never refused for its distance from the gateway's clock; it
-is shown as the node reported it. With `gateway.auth` on, a heartbeat whose
+is shown as the node reported it. A heartbeat whose
 signature's `signed_at_ms` is more than five minutes off the gateway's clock is
 refused at its signature.
 
@@ -1334,12 +1334,12 @@ same 30 seconds.
 - `WARN runtime export request timed out; no verified response arrived`, with
   the `device_id`, `export_type` and `request_id` (or `runtime export response
   subscription timed out`, when the broker did not confirm the subscription in
-  time): no verified answer came in time. The runtime may be stopped or unreachable, or, with
-  `gateway.auth.enabled`, the gateway and runtime may disagree on the shared
-  secret or their clocks may be further apart than the allowed skew: the
-  runtime then either leaves the request unanswered or answers in a way the
-  gateway cannot verify, so a timeout is the only local sign of either. Check the runtime is running, both sides' secret, and both
-  clocks. The request is released; the next posture refresh or report sends a
+  time): no verified answer came in time. The runtime may be stopped or
+  unreachable, or the gateway and runtime may disagree on the shared secret or
+  their clocks may be further apart than the allowed skew: the runtime then
+  either leaves the request unanswered or answers in a way the gateway cannot
+  verify, so a timeout is the only local sign of either. Check the runtime is
+  running, both sides' secret, and both clocks. The request is released; the next posture refresh or report sends a
   new one.
 - `WARN runtime export response not verified; dropped`, with the `device_id`
   and `export_type`: a response arrived on the request's topic that did not
@@ -1500,7 +1500,7 @@ reports the gateway `degraded`.
 
 ## Signed messages refused as stale, future or below the replay floor
 
-With `gateway.auth.enabled`, every signed MQTT message the gateway receives
+Every signed MQTT message the gateway receives
 from a runtime is checked for freshness and replay before anything else uses
 it, against a skew of 5 minutes. A refusal names one of four reasons:
 `stale_timestamp` (signed more than 5 minutes before the gateway's clock),
@@ -1525,7 +1525,7 @@ time from a clock that never issues the same value twice. Its mark is kept in
 the wall clock and written about once a second off the signing path, so a
 restart resumes above it even with the clock set back, and a gateway that
 restarts over and over never drifts ahead of the wall clock. The state
-directory is required when `gateway.auth.enabled` is true. Provision it before
+directory is required in every configuration. Provision it before
 the first start, private to the gateway's user:
 
 ```sh
@@ -1847,7 +1847,8 @@ exit line names the rule as `gateway broker connection refused (<rule>)`:
 | Rule | What to change |
 | --- | --- |
 | `unknown_gateway_key` | A key under `gateway`, `gateway.auth`, `gateway.encryption`, `gateway.custody`, `gateway.tls` or `gateway.broker_posture` that this version does not define, such as a misspelt key, a client certificate, or the runtime's `deployment_check`. Remove it. |
-| `wrong_type` | A broker, secret-name or CA-path key that is not a string (a number, `null`, a list), or one of those sections that is not a mapping. Quote the value. |
+| `wrong_type` | A broker, secret-name or CA-path key that is not a string (a number, `null`, a list), `gateway.auth.enabled` that is not a boolean (`null` and a quoted `"true"` included), or one of those sections that is not a mapping. Quote the string; write the boolean bare. |
+| `auth_disabled` | `gateway.auth.enabled: false`. The gateway never runs without authentication, whatever the broker's address. Remove the key, or write `true`, and set the shared secret. |
 | `credentials_in_endpoint` | `broker_url` holds an `@`. Move the credentials to `broker_username` and `broker_password_env`. |
 | `malformed_endpoint` | `broker_url` is not exactly `tcp`, `mqtt` or `mqtts`, then `://host:port`, with nothing after the port. |
 | `malformed_username` | A control character, whitespace alone, or over 65,535 bytes. |
@@ -1861,6 +1862,10 @@ exit line names the rule as `gateway broker connection refused (<rule>)`:
 | `malformed_broker_posture` | A `gateway.broker_posture` value outside its set: `anonymous_access` not exactly `unknown` or `disabled`, `acl_policy` not exactly `unknown` or `per_device_required`, `require_credentials` not `true` or `false`. Case and whitespace count; an empty string or `null` is refused. |
 
 The exit line never repeats `broker_url` or the password.
+
+At start the gateway also refuses a shared secret variable
+(`gateway.auth.shared_secret_env`, default `GATEWAY_SHARED_SECRET`) that is
+unset or empty once trimmed; the exit line names the variable, never its value.
 
 At start the gateway also refuses a password variable that is unset, empty or
 over 65,535 bytes, and a password equal to any other secret this file names, compared

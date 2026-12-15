@@ -69,13 +69,13 @@ Implemented in this repository:
 - Site heartbeat aggregation primitives
 - LAN health heartbeat publisher with supervision and webhook bridge posture
 - Gateway process wiring: config, provider, broker, heartbeat, dispatcher, and graceful shutdown
-- Reasoning dispatcher with the runtime-gateway HMAC envelope verified on requests and applied to responses when gateway auth is enabled, and `confidence` emitted in a form both serialisers agree on
+- Reasoning dispatcher with the runtime-gateway HMAC envelope verified on requests and applied to responses, and `confidence` emitted in a form both serialisers agree on
 - Runtime export client contracts and MQTT runtime export client with HMAC auth and sensitive export decryption
 - Runtime health posture mapping for broker hardening, state-store encryption, and alert outbox backlog
 - SMS webhook signing bridge for providers that cannot sign raw webhook bodies
 - Scheduled weekly report generation against runtime export interfaces, with Gemini as the first reporting provider
 - Weekly report delivery via log, file, and HTTPS cloud deliverers
-- Tier C enrichment contracts and handler, with the runtime-gateway HMAC envelope verified on requests and applied to responses when gateway auth is enabled
+- Tier C enrichment contracts and handler, with the runtime-gateway HMAC envelope verified on requests and applied to responses
 - Durable outbound evidence and authority-return queues, authenticated custody,
   an isolated persistent evidence MQTT session, and the independent authority
   HTTPS channel defined by `evidence-transport/v2`

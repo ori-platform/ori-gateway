@@ -95,7 +95,7 @@ or inconsistent member reads `unknown`, never `ok`.
 
 15. `GW-15` Gateway process startup and shutdown must be ordered and explicit.
 Startup order is config, the gateway state directory (required in every
-configuration, with the LAN reply outbox when `lan_app` and auth are on), the evidence stores (with evidence), the alert-delivery store (with
+configuration, with the LAN reply outbox when `lan_app` is on), the evidence stores (with evidence), the alert-delivery store (with
 alert delivery), provider, broker connect, optional
 modules (the cloud hop's settings among them, with the hop), heartbeat,
 dispatcher, then MQTT subscribe; a failed required stage starts nothing later. Long-running tasks run under the shared `errgroup` supervisor.
@@ -116,8 +116,10 @@ never decides authority. Nothing it exposes carries target URLs, env var
 names, CIDRs, SMS bodies, phone numbers, bearer tokens, or HMAC secrets.
 
 17. `GW-17` Runtime export clients must match runtime MQTT security posture.
-When `gateway.auth.enabled=true`, export requests must be HMAC-signed and
-export responses must be verified with current-or-previous gateway secrets.
+Authentication is always on: `gateway.auth.enabled: false` is refused at
+load, and an unset or empty shared secret stops the start. Export requests
+must be HMAC-signed and export responses must be verified with
+current-or-previous gateway secrets.
 When `gateway.encryption.enabled=true`, sensitive runtime export responses
 (`sensor_history`, `action_log`, `reasoning_log`, `tier_c_decision_log`) are
 opened after HMAC verification in gateway-api/v2's `ori.gateway_export.v1`
@@ -187,7 +189,7 @@ Payload Member Rule (`contracts.AdmitPayload`) before it is read; a refused one
 changes nothing and is never published.
 
 23. `GW-23` An export exchange ends only on a verified response or its bound.
-With auth on, an export response is verified under its waiting request before
+An export response is verified under its waiting request before
 anything is delivered; one that is not is dropped and leaves the request
 waiting. Every export wait, pacing included, is bounded inside the client, and
 no logger holds it.
@@ -236,10 +238,9 @@ first. With `lan_app.enabled`, `internal/lanapp` serves lan-app-api/v2 under
 the supervisor and the stop decision; disabled, it reads no file and opens no
 socket. Challenges, sessions and proposal projections live in memory only, a
 session is a transport credential, a proposal is listed only on the runtime's
-fresh disclosure decision for the presented key (never cached, and never with
-`gateway.auth` off), a reply is relayed, never judged, through a durable
-outbox in `gateway.state_directory`, committed before `queued` and retired only
-at the broker's PUBACK, and every bound is a release constant applied before
+fresh disclosure decision for the presented key (never cached), a reply is
+relayed, never judged, through a durable outbox in `gateway.state_directory`,
+committed before `queued` and retired only at the broker's PUBACK, and every bound is a release constant applied before
 the work it protects. Qualified time and the revocation set live in memory in
 `internal/lanpair`: time is unqualified at every start, qualified only by a
 verified time assertion answering the gateway's own fresh nonce within 10 s,
