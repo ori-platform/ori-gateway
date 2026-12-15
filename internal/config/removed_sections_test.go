@@ -50,6 +50,41 @@ provider:
 	}
 }
 
+// TestAParseFailureIsRefusedBeforeARemovedSection: a repeated key, in the
+// removed section or elsewhere, fails the parse before sim_removed or
+// fleet_removed is judged.
+func TestAParseFailureIsRefusedBeforeARemovedSection(t *testing.T) {
+	for name, doc := range map[string]string{
+		"repeated sim":         "gateway:\n  broker_url: \"tcp://localhost:1883\"\nsim: {}\nsim: {}\n",
+		"repeated provider":    "gateway:\n  broker_url: \"tcp://localhost:1883\"\nprovider: {}\nprovider: {}\nfleet: {}\n",
+		"repeated gateway key": "gateway:\n  broker_url: \"tcp://localhost:1883\"\n  broker_url: \"tcp://localhost:1883\"\nsim: {}\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := Load(writeConfig(t, doc))
+			if _, ok := errors.AsType[*RemovedSectionError](err); ok || err == nil || !strings.Contains(err.Error(), "parse config") {
+				t.Fatalf("Load = %v, want a parse failure", err)
+			}
+		})
+	}
+}
+
+// TestANonMappingRootIsNoRemovedSection: a document whose root is not a
+// mapping holds no sim or fleet section.
+func TestANonMappingRootIsNoRemovedSection(t *testing.T) {
+	for name, doc := range map[string]string{
+		"empty":  "",
+		"scalar": "sim\n",
+		"list":   "- sim\n- fleet\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := Load(writeConfig(t, doc))
+			if _, ok := errors.AsType[*RemovedSectionError](err); ok {
+				t.Fatalf("Load = %v, want no removed-section refusal", err)
+			}
+		})
+	}
+}
+
 // TestRemovedSectionRefusalNamesNoValue: the refusal names the rule and the
 // section, never what the section held.
 func TestRemovedSectionRefusalNamesNoValue(t *testing.T) {

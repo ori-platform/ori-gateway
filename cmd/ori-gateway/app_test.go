@@ -570,7 +570,7 @@ func TestGatewayStartupProviderFailureStopsBeforeBroker(t *testing.T) {
 	}
 }
 
-func TestGatewayStartupConnectFailureStopsBeforeOptionalModules(t *testing.T) {
+func TestGatewayStartupConnectFailureStopsBeforeHeartbeat(t *testing.T) {
 	fb := newFakeBroker()
 	fb.connectErr = errors.New("connect failed")
 	fp := &fakeProvider{healthy: true}

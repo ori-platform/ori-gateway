@@ -133,9 +133,10 @@ intervals. Verified by `TestALoggerThatBlocksNeverKeepsTheHeartbeatFromItsExit`,
 ## GW-7: Cloud forwarding is opt-in
 
 The cloud hop (gateway-cloud-hop/v1, gateway-config/v3 `cloud_hop`) is the
-gateway's one northbound path. While `cloud_hop` is disabled the gateway reads none of its
-variables for the hop, builds no sender and no client for it, starts no
-goroutine for it and builds no runtime export client that only it would use.
+gateway's one northbound path. While `cloud_hop` is disabled the gateway
+reads none of its variables for the hop, builds no sender and no client for
+it, starts no goroutine for it and builds no runtime export client that only
+it would use.
 The one read is not the hop's: with broker credentials configured, the
 variable a written `cloud_hop.secret_env` names is read at start, only to
 check the broker password differs from it (gateway-config/v3 *Broker
