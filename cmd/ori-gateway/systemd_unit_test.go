@@ -49,6 +49,9 @@ func TestTheServiceUnitRestartsTheGatewayOnFailure(t *testing.T) {
 		"ExecStart":   "/usr/local/bin/ori-gateway -config /etc/ori-gateway/gateway.yaml",
 		"WantedBy":    "multi-user.target",
 		"ProtectHome": "read-only",
+		// Required, not optional ("-"): authentication is always on, so a
+		// missing secrets file is named by systemd rather than read as unset.
+		"EnvironmentFile": "/etc/ori-gateway/ori-gateway.env",
 	} {
 		if got := d[key]; len(got) != 1 || got[0] != want {
 			t.Errorf("%s = %q, want exactly %q", key, got, want)

@@ -29,7 +29,8 @@ sudo systemctl enable --now ori-gateway
 `gateway.yaml` holds no secret, only the names of the environment variables
 that do (GW-12). Put their values in `/etc/ori-gateway/ori-gateway.env`, one
 `NAME=value` a line, readable by root alone; systemd reads it before dropping
-to the gateway's user. Keep every directory the configuration names below
+to the gateway's user. The unit requires the file: without it systemd refuses to start
+the service and names the missing file. Keep every directory the configuration names below
 `/var/lib/ori-gateway`, or add it to the unit's `ReadWritePaths`: under
 `ProtectSystem=strict` the gateway can write nowhere else, and a directory it
 cannot create refuses the start. `journalctl -u ori-gateway` shows its log.
@@ -1155,7 +1156,7 @@ the gateway subscribes only to the heartbeat topics of `gateway.device_ids`,
 and the handler refuses a heartbeat whose `device_id` differs from its topic,
 so at most one retained entry exists per configured device.
 
-It ends in one of three ways:
+It ends in one of two ways:
 
 - **The node reports again.** Its next accepted heartbeat replaces the
   retained one, whatever its status. A node that comes back and goes silent
@@ -1163,11 +1164,12 @@ It ends in one of three ways:
 - **The node is decommissioned.** Remove its id from `gateway.device_ids` and
   restart the gateway. The node is no longer projected, and nothing more is
   retained for it.
-- **The gateway restarts.** The registry is held in memory, so a restart
-  clears every retained node, and a node still silent then shows as
-  unobserved and `degraded`. Before restarting a gateway for any other reason,
-  read `GET /health` or the log for a silent `critical` node and resolve it
-  first.
+
+A gateway restart, a power cut included, does not end it: the retained
+`critical` is kept in the retained-critical store and restored at the next
+start (see [A runtime's health export reads
+unknown](#a-runtimes-health-export-reads-unknown)), so a gateway that restarts
+on its own never clears a silent `critical` node.
 
 ## MQTT payloads refused for size or volume
 
