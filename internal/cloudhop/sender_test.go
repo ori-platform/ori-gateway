@@ -897,6 +897,9 @@ func TestNodeStateOverTheBoundOrDisabledIsNotHeld(t *testing.T) {
 type testClock struct {
 	at    atomic.Int64
 	reads atomic.Int64
+	// answered is reads as the receiver answered the latest request: after
+	// the sender read the clock to sign it, before it reads the clock again.
+	answered atomic.Int64
 }
 
 func newTestClock() *testClock {
@@ -912,11 +915,22 @@ func (c *testClock) now() time.Time {
 
 func (c *testClock) advance(d time.Duration) { c.at.Add(d.Milliseconds()) }
 
-// settled waits until the node_state loop has read the clock twice since
-// since: once to schedule the device it just sent, once at the head of the
-// loop, where it now waits.
-func (c *testClock) settled(t *testing.T, since int64) {
+// answering wraps a receiver's answer to record the clock's reads as each
+// request is answered.
+func (c *testClock) answering(answer func(received) (int, http.Header, string)) func(received) (int, http.Header, string) {
+	return func(r received) (int, http.Header, string) {
+		c.answered.Store(c.reads.Load())
+		return answer(r)
+	}
+}
+
+// settled waits until the node_state loop has read the clock twice since the
+// latest request was answered: once to schedule the device it sent, once at
+// the head of the loop, where it now waits. Counting from the answer, which
+// comes before both reads, never misses one.
+func (c *testClock) settled(t *testing.T) {
 	t.Helper()
+	since := c.answered.Load()
 	deadline := time.Now().Add(10 * time.Second)
 	for c.reads.Load() < since+2 {
 		if time.Now().After(deadline) {
@@ -940,25 +954,25 @@ func noRequestWithin(t *testing.T, rc *receiver, d time.Duration, why string) {
 // device's.
 func TestNodeStateHonoursRetryAfterPerDevice(t *testing.T) {
 	later := retryLaterAfter("3600")
-	rc := newReceiver(t, func(r received) (int, http.Header, string) {
+	clock := newTestClock()
+	rc := newReceiver(t, clock.answering(func(r received) (int, http.Header, string) {
 		if string(r.body) == `{"d":"a"}` {
 			return later(r)
 		}
 		return storedAnswer(r)
-	})
-	clock := newTestClock()
+	}))
 	s := newTestSender(t, rc, Options{NodeState: true, Now: clock.now})
 	runSender(t, s)
 	s.SubmitNodeState("a", []byte(`{"d":"a"}`))
 	rc.next(t)
-	clock.settled(t, clock.reads.Load())
+	clock.settled(t)
 	clock.advance(3599 * time.Second)
 	s.SubmitNodeState("a", []byte(`{"d":"a"}`))
 	s.SubmitNodeState("b", []byte(`{"d":"b"}`))
 	if r := rc.next(t); string(r.body) != `{"d":"b"}` {
 		t.Fatalf("sent %q, want the other device's record, which no Retry-After delays", r.body)
 	}
-	clock.settled(t, clock.reads.Load())
+	clock.settled(t)
 	s.SubmitNodeState("a", []byte(`{"d":"a"}`))
 	noRequestWithin(t, rc, 300*time.Millisecond, "a record sent inside its device's Retry-After")
 	clock.advance(2 * time.Second)
@@ -972,21 +986,21 @@ func TestNodeStateHonoursRetryAfterPerDevice(t *testing.T) {
 // back-off from 1 s, under the 10 s floor, so the wait after the fifth is
 // 16 s.
 func TestNodeStateBacksOffByDoubling(t *testing.T) {
-	rc := newReceiver(t, func(r received) (int, http.Header, string) { return http.StatusServiceUnavailable, nil, "" })
 	clock := newTestClock()
+	rc := newReceiver(t, clock.answering(func(r received) (int, http.Header, string) { return http.StatusServiceUnavailable, nil, "" }))
 	s := newTestSender(t, rc, Options{NodeState: true, Now: clock.now})
 	runSender(t, s)
 	record := []byte(`{"d":"a"}`)
 	s.SubmitNodeState("a", record)
 	for i := 1; i <= 4; i++ {
 		rc.next(t)
-		clock.settled(t, clock.reads.Load())
+		clock.settled(t)
 		// Back-offs of 1, 2, 4 and 8 s wait the 10 s floor.
 		clock.advance(NodeStateInterval + time.Second)
 		s.SubmitNodeState("a", record)
 	}
 	rc.next(t)
-	clock.settled(t, clock.reads.Load())
+	clock.settled(t)
 	clock.advance(15 * time.Second)
 	s.SubmitNodeState("a", record)
 	noRequestWithin(t, rc, 300*time.Millisecond, "a record sent inside a 16 s back-off")
