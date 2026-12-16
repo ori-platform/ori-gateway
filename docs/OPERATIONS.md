@@ -1737,6 +1737,74 @@ gateway's messages as `before_replay_floor` until its own clock passes that
 floor, at most 5 minutes.
 
 
+## Keeping site clocks in step
+
+Every signed message between a runtime and the gateway is refused when the
+two clocks are more than 5 minutes apart (gateway-api/v2). Boards with no
+real-time clock boot after a power cut with the clock they last saved, or
+none, and at an offline site nothing corrects them: a runtime and the gateway
+can drift past 5 minutes and refuse each other's heartbeats, Tier 3 requests,
+exports and acknowledgements. Tier D and each device's own tiers carry on;
+site coordination stops until the clocks agree.
+
+So each site keeps one clock, and the window needs only the devices to agree
+with each other, not with true time:
+
+- **The gateway host serves time to the site.** Install chrony and
+  [`packaging/chrony/ori-site-time.conf`](../packaging/chrony/ori-site-time.conf):
+  it serves the site's LAN (set `allow` to the site's subnet), keeps serving
+  when no upstream server is reachable, and follows the upstream servers when
+  it has internet. On Raspberry Pi OS and Debian, installing chrony replaces
+  systemd-timesyncd. Let the LAN reach UDP port 123 on the gateway host: a host
+  firewall that blocks it leaves every client unsynchronised, with no other
+  symptom than clocks that disagree.
+- **The operator makes its clock credible.** Nothing in the configuration
+  checks it: chrony serves whatever clock the host has. Fit a real-time clock
+  to a gateway host that has none (a DS3231 module, for example; NUCs and
+  laptops have one), or give it upstream NTP. With neither, it serves the clock
+  it booted with: the clock it last saved, behind real time by the outage and
+  by the time between that save and the power cut. Signers whose marks were
+  set before the cut then sign ahead of that clock, and their messages are
+  refused as `future_timestamp` until it catches up, for up to that saving
+  interval (see the mark deletion under [Signed messages refused as stale,
+  future or below the replay
+  floor](#signed-messages-refused-as-stale-future-or-below-the-replay-floor)).
+  A real-time clock removes that wait.
+- **Every runtime takes its time from the gateway host,** with chrony as a
+  client, which the runtime's install guide recommends, or systemd-timesyncd
+  (`NTP=<gateway host>` in a drop-in), which it gives as the alternative. They differ in when they step: chrony
+  with `makestep 1 3` steps a wrong clock only in its first three updates and
+  slews after that, while timesyncd steps whenever its offset grows past its
+  threshold, at any time. Under timesyncd a wrong step at the gateway host
+  therefore reaches the runtimes at once, one more reason the gateway host's
+  clock must be credible.
+- **Nothing waits for time synchronisation.** Neither the gateway's unit nor
+  the runtime's waits on `time-sync.target`: at an offline site it never
+  arrives, and the service would never start.
+
+`timedatectl` on each host shows whether its clock is synchronised and which
+service keeps it; on the gateway host `chronyc clients` lists the runtimes it
+serves, and on a runtime `chronyc sources` (under chrony) or `timedatectl
+timesync-status` (under timesyncd) shows the gateway host as its source. A site that already runs its own NTP server can point the
+gateway host and the runtimes at it instead. Phone runtimes take their time
+from Android and are outside this.
+
+**A wrong forward step outlives its cause.** The gateway's signing mark only
+rises (see above), and so does the runtime's: a clock stepped wrongly forward,
+by a bad time source or a real-time clock reading the future, leaves both
+signing ahead once it is corrected, and their messages are refused as
+`future_timestamp` until real time catches up. This is why chrony clients step
+only at start and the gateway host's clock must be credible. The gateway's
+recovery is the mark deletion under [Signed messages refused as stale, future
+or below the replay
+floor](#signed-messages-refused-as-stale-future-or-below-the-replay-floor);
+the runtime's is its own.
+
+Clocks in step matter beyond the gateway: the runtime judges device-policy and
+offline-token expiry against its wall clock, so a runtime booting behind can
+accept a grant that has expired, for Tiers A to C only. Tier D never consults
+expiry.
+
 ## A runtime's posture record reads unknown or stale
 
 Each node in site health carries `posture_record`, the gateway's view of the
