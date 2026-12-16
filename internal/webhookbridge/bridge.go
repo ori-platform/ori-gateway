@@ -19,9 +19,10 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
-	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/ori-platform/ori-gateway/internal/config"
 	"github.com/ori-platform/ori-gateway/internal/transportsec"
@@ -71,13 +72,22 @@ func New(cfg config.WebhookBridgeConfig, opts Options) (*Server, error) {
 	if getenv == nil {
 		getenv = os.Getenv
 	}
-	runtimeToken := strings.TrimSpace(getenv(cfg.RuntimeTokenEnv))
+	runtimeToken := getenv(cfg.RuntimeTokenEnv)
 	if runtimeToken == "" {
 		return nil, fmt.Errorf("webhook_bridge.runtime_token_env %q is empty", cfg.RuntimeTokenEnv)
 	}
-	hmacSecret := strings.TrimSpace(getenv(cfg.HMACSecretEnv))
+	if edged(runtimeToken) {
+		return nil, errors.New("webhook_bridge.runtime_token_env names a value that begins or ends with whitespace or a control character")
+	}
+	hmacSecret := getenv(cfg.HMACSecretEnv)
 	if hmacSecret == "" {
 		return nil, fmt.Errorf("webhook_bridge.hmac_secret_env %q is empty", cfg.HMACSecretEnv)
+	}
+	if edged(hmacSecret) {
+		return nil, errors.New("webhook_bridge.hmac_secret_env names a value that begins or ends with whitespace or a control character")
+	}
+	if !ascii(hmacSecret) {
+		return nil, errors.New("webhook_bridge.hmac_secret_env names a value that is not ASCII")
 	}
 	if _, err := url.ParseRequestURI(cfg.TargetURL); err != nil {
 		return nil, fmt.Errorf("webhook_bridge.target_url is invalid: %w", err)
@@ -320,6 +330,27 @@ func (s *Server) sourceAllowed(remoteAddr string) bool {
 		}
 	}
 	return false
+}
+
+// edged reports whether a configured value begins or ends with whitespace or
+// a control character. webhook-bridge/v1 (*Configured values*) rules both
+// out: the bridge and the runtime trim different sets of characters, so a
+// value either trims would sign under one key and verify under another.
+func edged(value string) bool {
+	first, _ := utf8.DecodeRuneInString(value)
+	last, _ := utf8.DecodeLastRuneInString(value)
+	return unicode.IsSpace(first) || unicode.IsControl(first) || unicode.IsSpace(last) || unicode.IsControl(last)
+}
+
+// ascii reports whether every byte of value is ASCII, as webhook-bridge/v1
+// requires of the shared secret.
+func ascii(value string) bool {
+	for i := 0; i < len(value); i++ {
+		if value[i] >= utf8.RuneSelf {
+			return false
+		}
+	}
+	return true
 }
 
 func signBody(body []byte, secret string, signedAtMS int64, nonce string) string {

@@ -392,8 +392,17 @@ minute, burst 5), and the ceiling if below it; the bridge never decides
 authority or filters by an approver list. Refusals are counted for site health (`webhook_bridge_refused`)
 and logged paced with the limit name only. Once the gateway has decided to
 stop, the bridge answers every request 503 without reading it, and releases
-an admitted request only once it is answered (GW-15).
+an admitted request only once it is answered (GW-15). The bridge follows
+webhook-bridge/v1: it answers at the first admission check failed in that
+contract's order, signs `timestamp`, LF, `nonce`, LF, then the body as
+received, and refuses at start a shared secret that is not ASCII, and a secret
+or runtime token that begins or ends with whitespace or a control character,
+rather than trimming it.
 Verified by
+`TestBridgeSignsEveryWebhookBridgeV1SigningCase`,
+`TestTheForwardedRequestCarriesWhatV1Signs`,
+`TestNewRefusesASecretOrTokenV1RulesOut`,
+`TestAdmissionAnswersTheFirstCheckFailedInV1Order`,
 `TestOneSendersBurstIsRefusedWhileAnotherSenderIsForwarded`,
 `TestEverySpellingOfOneNumberIsOneSender`,
 `TestSendersTheBridgeCannotReadShareOneLimitedBucket`,

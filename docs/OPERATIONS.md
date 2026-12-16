@@ -1455,6 +1455,19 @@ provider's: behind a terminator it no longer tells the provider from any other
 caller. Until the bridge verifies a provider's own signature, the HMAC it adds
 attests only that the request passed the bridge.
 
+## SMS webhook bridge secret or token refused at start
+
+The gateway does not start when the value named by
+`webhook_bridge.hmac_secret_env` is not ASCII, or when it or the value named by
+`webhook_bridge.runtime_token_env` begins or ends with whitespace or a control
+character. The start error names the key, never the variable or its value.
+Earlier releases trimmed surrounding whitespace silently. The runtime trims a
+different set of characters, so a trimmed value could sign under one key and
+verify under another, and the runtime would refuse every forwarded SMS. A
+trailing newline from a secrets file is the usual cause. Write the value
+without it, in the environment the gateway and the runtime both read
+(webhook-bridge/v1 *Configured values*).
+
 ## SMS webhook bridge refuses requests with 429
 
 The SMS webhook bridge bounds how many provider requests it signs and forwards
