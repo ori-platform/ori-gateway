@@ -283,9 +283,11 @@ func retiredRegistrationReleasesHandoffWait(t *testing.T, confirm bool) {
 		t.Fatalf("staged %d epoch confirmations, want %d", confirmations, want)
 	}
 	// A re-offer of the same bytes after a pending acceptance is a new
-	// admission, not a recovered entry.
-	if _, err := q.Enqueue(ArtifactAnchorRegistration, registration); err != nil || q.LenLane(regLane) != 1 {
-		t.Fatalf("re-offer = %v, queued %d", err, q.LenLane(regLane))
+	// admission, not a recovered entry. A new admission is itself a handoff, so
+	// the worker may deliver it before the test reads the queue: the admission
+	// is read from the enqueue's own report, not from the queue's length.
+	if _, fresh, err := q.enqueueOutbound(ArtifactAnchorRegistration, registration); err != nil || !fresh {
+		t.Fatalf("re-offer = %v, newly admitted %v", err, fresh)
 	}
 	worker.NotifyDevice("dev-a")
 	waitFor(t, "the re-offer delivered", func() bool { return q.LenLane(regLane) == 0 && authority.count(regLane) == 3 })

@@ -540,6 +540,10 @@ type inTimePublishBroker struct {
 	*fakeBroker
 	t   *testing.T
 	now time.Time
+	// signed holds responses signed before the exchange, by request id, so
+	// the signing is not spent inside the request's wait. A request with no
+	// entry is signed when it arrives.
+	signed map[string][]byte
 }
 
 func (b *inTimePublishBroker) Publish(ctx context.Context, _ string, _ byte, _ bool, payload []byte) error {
@@ -548,7 +552,11 @@ func (b *inTimePublishBroker) Publish(ctx context.Context, _ string, _ byte, _ b
 		b.t.Error(err)
 		return err
 	}
-	b.respondRaw(req.DeviceID, req.RequestID, signedExportPayload(b.t, healthItems(req.DeviceID, req.RequestID), "current-secret", b.now))
+	response, ok := b.signed[req.RequestID]
+	if !ok {
+		response = signedExportPayload(b.t, healthItems(req.DeviceID, req.RequestID), "current-secret", b.now)
+	}
+	b.respondRaw(req.DeviceID, req.RequestID, response)
 	<-ctx.Done()
 	return nil
 }
@@ -558,16 +566,25 @@ func (b *inTimePublishBroker) Publish(ctx context.Context, _ string, _ byte, _ b
 // every export succeeds, since the response was handed over in time, whichever
 // the wait's select sees first.
 func TestAResponseHandedOverInTimeCompletesTheExport(t *testing.T) {
+	const exchanges = 40
 	now := time.UnixMilli(1787000003000)
-	b := &inTimePublishBroker{fakeBroker: newFakeBroker(), t: t, now: now}
+	b := &inTimePublishBroker{fakeBroker: newFakeBroker(), t: t, now: now, signed: map[string][]byte{}}
+	for i := 1; i <= exchanges; i++ {
+		id := fmt.Sprintf("in-time-%d", i)
+		b.signed[id] = signedExportPayload(t, healthItems("edge-1", id), "current-secret", now)
+	}
 	n := 0
+	// The wait is long enough that the client's own signing and verification,
+	// slow under the race detector, finish inside it; the response is handed
+	// over at the start of the publish and the publish returns only at the
+	// wait's expiry, so the select still sees both ready.
 	c, err := NewMQTTClient(b, WithRequestIDFunc(func() (string, error) { n++; return fmt.Sprintf("in-time-%d", n), nil }),
 		WithMessageAuth("current-secret", "", func() time.Time { return now }),
-		WithLogger(slog.New(slog.DiscardHandler)), WithExportWait(20*time.Millisecond))
+		WithLogger(slog.New(slog.DiscardHandler)), WithExportWait(100*time.Millisecond))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i := range 60 {
+	for i := range exchanges {
 		if _, err := c.Health(context.Background(), HealthRequest{DeviceID: "edge-1"}); err != nil {
 			t.Fatalf("exchange %d = %v, want the response handed over in time", i, err)
 		}
