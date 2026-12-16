@@ -1,5 +1,45 @@
 # Operating ori-gateway
 
+## Running the gateway as a service
+
+Sites are often unattended, so the gateway runs under systemd and comes back by
+itself. It exits rather than run without its heartbeat (GW-6), and on any
+failed start or stage (status 1), and
+[`packaging/systemd/ori-gateway.service`](../packaging/systemd/ori-gateway.service)
+restarts it 5 seconds later (`Restart=on-failure`, as the runtime's own unit
+does). A clean stop exits 0, and an explicit `systemctl stop` is never
+undone. The unit also starts the gateway at boot.
+
+The unit runs the gateway as its own system user, with `/var/lib/ori-gateway`
+(mode 0700) as the only writable tree: it holds `gateway.state_directory`, the
+operator socket and every queue at their `gateway.yaml.example` paths. Install
+it once per host:
+
+```bash
+sudo useradd --system --no-create-home --shell /usr/sbin/nologin ori-gateway
+sudo install -m 0755 ori-gateway-<version>-linux-<arch> /usr/local/bin/ori-gateway   # a verified release binary
+sudo install -d -m 0750 -g ori-gateway /etc/ori-gateway
+sudo install -m 0640 -g ori-gateway gateway.yaml /etc/ori-gateway/gateway.yaml
+sudo install -m 0600 /dev/null /etc/ori-gateway/ori-gateway.env   # then add the secrets
+sudo install -m 0644 packaging/systemd/ori-gateway.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now ori-gateway
+```
+
+`gateway.yaml` holds no secret, only the names of the environment variables
+that do (GW-12); it still names the broker and the site's paths, so it is
+readable by root and the gateway's group alone. Put their values in `/etc/ori-gateway/ori-gateway.env`, one
+`NAME=value` a line, readable by root alone; systemd reads it before dropping
+to the gateway's user. The unit requires the file: without it systemd refuses to start
+the service and names the missing file. Keep every directory the configuration names below
+`/var/lib/ori-gateway`, or add it to the unit's `ReadWritePaths`: under
+`ProtectSystem=strict` the gateway can write nowhere else, and a directory it
+cannot create refuses the start. `journalctl -u ori-gateway` shows its log.
+
+A configuration the gateway refuses is refused again on every restart, every 5
+seconds, until it is corrected; `systemctl status ori-gateway` and the journal
+name the refusal.
+
 ## Evidence delivery blocked
 
 The courier delivers each device's artifacts to the evidence authority in two
@@ -706,6 +746,45 @@ A hold belongs to one device. The steps below release that device only; other
 devices are not stopped by the hold and are not touched by the procedure, though
 the gateway process as a whole is stopped while the files are moved.
 
+#### What stopping the gateway pauses
+
+The operator runs this procedure by hand; the gateway never stops itself for
+it. Nothing about a hold is urgent for safety: the held device's other evidence
+waits behind it on disk, every other device's evidence keeps flowing, and the
+gateway keeps serving the site. At an unattended site the procedure can wait
+for the next visit or a remote session.
+
+While the gateway is stopped:
+
+- **Safety and each device's own decisions continue.** Tier D fires in each
+  runtime before any gateway is consulted (GW-5), and Tiers 1 and 2, with
+  Tier A, B and C decisions, run on the device.
+- **Tier 3 reasoning is unavailable.** Each runtime treats the gateway as
+  unreachable once its heartbeat window lapses (at least 90 seconds), and stops
+  escalating to it. A request in flight at the stop times out and the runtime
+  falls back to its own tiers.
+- **The site view is gone until restart.** `GET /health` and the site
+  projection stop. A device held `critical` is still `critical` after the
+  restart, through the retained-critical store (GW-18).
+- **Evidence, alert delivery, the cloud hop and weekly reports wait.** What the
+  gateway holds is on disk and resumes after the restart; the runtime keeps
+  re-offering what it has not yet handed over.
+- **Tier C replies through the gateway cannot arrive.** The SMS webhook bridge
+  and the LAN application surface run in the gateway process. An operator's
+  SMS or app reply sent during the stop does not reach the runtime unless the
+  SMS provider retries its webhook later, and a pending proposal that times out
+  meanwhile is cancelled and its action not taken.
+
+So stop the gateway when no Tier C proposal is waiting, keep the stop to the
+file moves, and start it again at once. Devices see its heartbeat within one
+`heartbeat_interval_s` (at most 30 seconds).
+
+Under the shipped service unit (see [Running the gateway as a
+service](#running-the-gateway-as-a-service)) a failure restarts the gateway
+by itself, but an operator's own `systemctl stop` is not undone: starting it
+again after this procedure (`systemctl start ori-gateway`) is the operator's
+step, because the operator stopped it.
+
 There is no command for this: `ori-gateway evidence` reads and acknowledges
 incidents only, and touches no queue or hold.
 The procedure moves the held record, and its refused-head record, into a
@@ -1078,7 +1157,7 @@ the gateway subscribes only to the heartbeat topics of `gateway.device_ids`,
 and the handler refuses a heartbeat whose `device_id` differs from its topic,
 so at most one retained entry exists per configured device.
 
-It ends in one of three ways:
+It ends in one of two ways:
 
 - **The node reports again.** Its next accepted heartbeat replaces the
   retained one, whatever its status. A node that comes back and goes silent
@@ -1086,11 +1165,12 @@ It ends in one of three ways:
 - **The node is decommissioned.** Remove its id from `gateway.device_ids` and
   restart the gateway. The node is no longer projected, and nothing more is
   retained for it.
-- **The gateway restarts.** The registry is held in memory, so a restart
-  clears every retained node, and a node still silent then shows as
-  unobserved and `degraded`. Before restarting a gateway for any other reason,
-  read `GET /health` or the log for a silent `critical` node and resolve it
-  first.
+
+A gateway restart, a power cut included, does not end it: the retained
+`critical` is kept in the retained-critical store and restored at the next
+start (see [A runtime's health export reads
+unknown](#a-runtimes-health-export-reads-unknown)), so a gateway that restarts
+on its own never clears a silent `critical` node.
 
 ## MQTT payloads refused for size or volume
 
