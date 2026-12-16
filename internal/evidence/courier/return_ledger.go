@@ -83,8 +83,18 @@ func newStagedKey(kind byte, payload []byte) stagedKey {
 	return stagedKey{kind: kind, digest: sha256.Sum256(payload)}
 }
 
+// allZero reports whether every byte of b is zero.
+func allZero(b []byte) bool {
+	for _, c := range b {
+		if c != 0 {
+			return false
+		}
+	}
+	return true
+}
+
 // openStagedLedger reads every ledger file in dir. A torn final record, left
-// by a write that never returned, is dropped; anything else that is not a
+// by a write that never returned, short or all zeros, is dropped; anything else that is not a
 // private regular file of whole records with a known type fails the open, as
 // a corrupt queue record does.
 func openStagedLedger(dir string) (*stagedLedger, error) {
@@ -117,6 +127,12 @@ func openStagedLedger(dir string) (*stagedLedger, error) {
 			return nil, fmt.Errorf("evidence: read staged-digest ledger: %w", err)
 		}
 		whole := len(raw) - len(raw)%stagedRecordSize
+		// A final record of zero bytes alone is torn too: a file system can
+		// extend a file whose data a power loss then never wrote. Only the
+		// last record, and only all zeros, since no record type is zero.
+		if whole > 0 && allZero(raw[whole-stagedRecordSize:whole]) {
+			whole -= stagedRecordSize
+		}
 		file := &stagedFile{keys: make(map[stagedKey]struct{}, whole/stagedRecordSize), size: int64(whole)}
 		for offset := 0; offset < whole; offset += stagedRecordSize {
 			record := raw[offset : offset+stagedRecordSize]
