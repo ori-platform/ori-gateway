@@ -1782,9 +1782,14 @@ with each other, not with true time:
   firewall that blocks it leaves every client unsynchronised, with no other
   symptom than clocks that disagree.
 - **The operator makes its clock credible.** Nothing in the configuration
-  checks it: chrony serves whatever clock the host has. Fit a real-time clock
-  to a gateway host that has none (a DS3231 module, for example; NUCs and
-  laptops have one), or give it upstream NTP. With neither, it serves the clock
+  checks it: chrony serves whatever clock the host has. A site that can be
+  offline needs a battery-backed real-time clock on the gateway host (a DS3231
+  module, for example; NUCs and laptops have one; a Raspberry Pi 4 or earlier
+  and a Compute Module 4 have none; a Pi 5 or Compute Module 5 has one only
+  once its battery is fitted). Upstream NTP alone is enough only where the
+  internet is always there, at the cost of a short wait at each boot until it
+  syncs: a power cut while the internet is down would leave the site on a
+  stale clock. With neither a real-time clock nor NTP, the host serves the clock
   it booted with: the clock it last saved, behind real time by the outage and
   by the time between that save and the power cut. Signers whose marks were
   set before the cut then sign ahead of that clock, and their messages are
@@ -1803,6 +1808,12 @@ with each other, not with true time:
   threshold, at any time. Under timesyncd a wrong step at the gateway host
   therefore reaches the runtimes at once, one more reason the gateway host's
   clock must be credible.
+- **A runtime on the gateway host shares its clock.** When the runtime and
+  the gateway run on one host, as on the Ori Edge Node, there is nothing to
+  serve between them: the chrony server is needed only for runtimes on other
+  hosts. The host's clock must still be credible, for the reasons above: after
+  a stale boot both signers' marks sit ahead of the one clock, and each
+  refuses the other's messages for the same wait.
 - **Nothing waits for time synchronisation.** Neither the gateway's unit nor
   the runtime's waits on `time-sync.target`: at an offline site it never
   arrives, and the service would never start.
