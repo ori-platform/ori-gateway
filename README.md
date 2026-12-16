@@ -1,111 +1,200 @@
-# ori-gateway
+<div align="center">
 
-LAN gateway and site coordinator for Ori deployments.
+  <h1>🛰️ ori-gateway</h1>
 
-[`ori-runtime`](https://github.com/ori-platform/ori-runtime) is the brain of one device. The gateway is the coordinator for one
-site. The fleet backend is the commercial layer for a fleet. Each layer has a
-distinct job and must not absorb the responsibilities of the others.
+  <h3><strong>The site coordinator for Ori devices.</strong></h3>
 
-## Four Purposes
+[![License](https://img.shields.io/badge/license-Apache%202.0-1E6B4A?style=flat-square)](LICENSE)
+[![Go](https://img.shields.io/badge/go-1.26-1E6B4A?style=flat-square)](https://go.dev)
+[![CI](https://github.com/ori-platform/ori-gateway/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ori-platform/ori-gateway/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/badge/release-v1.0.0-1E6B4A?style=flat-square)](#release-status)
+[![Runs on](https://img.shields.io/badge/runs%20on-Linux%20%C2%B7%20macOS-C8A951?style=flat-square)](#quick-start--a-laptop-and-a-broker)
 
-1. Tier 3 LAN reasoning
+</div>
 
-The gateway runs a larger model on LAN hardware such as a laptop, NUC, or local
-server. Runtime devices use it when the Pi-local SLM is not enough and internet
-access is unavailable or undesirable.
+---
 
-2. LAN health heartbeat
+# The LAN gateway for Ori
 
-The gateway publishes `ori/gateway/health` every 30 seconds by default (1 to 30). Runtime devices use
-that heartbeat to decide whether Tier 3 is reachable. This is a LAN capability
-signal, not a public internet probe.
+> **One device has a brain. A site needs a coordinator.**
 
-3. Site coordination
+[`ori-runtime`](https://github.com/ori-platform/ori-runtime) gives each physical device its own reasoning and its own safety core. `ori-gateway` sits on the same local network and does the jobs no single device can do well:
 
-The gateway aggregates multiple Edge Node heartbeats and supports cross-device
-anomaly correlation.
+- it offers a larger model than a Pi can hold;
+- it tells every device whether that model is reachable;
+- it keeps the whole site's health in one place;
+- it carries each device's evidence to the authority that keeps it, without losing a byte.
 
-4. Durable evidence courier
+It runs on a laptop, a NUC or a small server, and it keeps working when the internet doesn't.
 
-The gateway durably accepts exact runtime evidence bytes, issues a dedicated
-custody acknowledgement only after that commit, and carries the bytes over an
-independently authenticated HTTPS channel. It holds no device or authority
-signing key, never verifies or re-signs a device-signed artifact, and never
-treats custody as an authority receipt. It can read the bytes it holds, which
-sit in plaintext in the evidence queue directories, and the routing members it
-parses.
+The gateway **never holds authority over the physical world**. The runtime decides what a device may do. The gateway can be slow, offline or gone, and every device keeps protecting its site.
 
-## Runtime Contract
+The platform story is at [oriplatform.dev](https://oriplatform.dev), and every Ori term is defined in the [Ori glossary](https://oriplatform.dev/glossary).
 
-This repo implements the Gateway API defined in:
+---
 
-- [`ori-specs/gateway-api/v1.md`](https://github.com/ori-platform/ori-specs/blob/main/gateway-api/v1.md)
+## Where it sits
 
-The runtime node heartbeat on `ori/{device_id}/runtime/heartbeat` follows the
-heartbeat rules of
-[`ori-specs/gateway-api/v2.md`](https://github.com/ori-platform/ori-specs/blob/main/gateway-api/v2.md):
-the `critical` status, the full `degradation_reasons` vocabulary including the
-`health_snapshot_invalid` fallback, and validation steps 1 to 11. A `critical`
-node stays `critical` in the site projection and `GET /health`, and the site
-status is the most severe of the gateway and every node. The rest of
-gateway-api/v2 is not claimed.
+```mermaid
+flowchart LR
+    subgraph site["🏠 One site, one LAN"]
+        direction LR
+        R1["🧠 ori-runtime<br/>device 1"]
+        R2["🧠 ori-runtime<br/>device 2"]
+        B[("📡 MQTT broker")]
+        G["🛰️ ori-gateway"]
+        M["🦙 LAN model<br/>llama.cpp"]
+        R1 <--> B
+        R2 <--> B
+        B <--> G
+        G --> M
+    end
+    P["📱 Ori app<br/>(on the LAN)"] -- "TLS 1.3, paired" --> G
+    S["✉️ SMS provider"] -- "webhook" --> G
+    G -- "evidence, HTTPS" --> A["🔏 Evidence authority"]
+    G -. "opt-in cloud hop" .-> C["☁️ Cloud service"]
 
-Runtime baseline:
+    classDef runtime fill:#1E6B4A,stroke:#14482F,color:#fff
+    classDef gateway fill:#C8A951,stroke:#8A7330,color:#1b1b1b
+    classDef outside fill:#F4F1E8,stroke:#8A7330,color:#1b1b1b
+    class R1,R2 runtime
+    class G gateway
+    class A,C,P,S,M,B outside
+```
 
-- [`ori-runtime`](https://github.com/ori-platform/ori-runtime) `v0.9.0-beta.2+`
+Each layer has its own job, and none takes over another's:
 
-## Current Scope
+| Layer | Scope | Job |
+| --- | --- | --- |
+| 🧠 [`ori-runtime`](https://github.com/ori-platform/ori-runtime) | One device | Reasons, decides and acts, under graduated authority tiers |
+| 🛰️ `ori-gateway` | One site | Reasons on the LAN, signals reachability, coordinates, and carries evidence |
+| ☁️ The cloud service | A fleet | Receives site state and reports, and runs the commercial layer |
 
-Implemented in this repository:
+---
 
-- Gateway API v1 typed request/response contracts
-- Topic helpers for request/response/heartbeat topics
-- MQTT broker client with reconnect and fail-fast publish behavior
-- Tier 3 reasoning provider interface and provider factory
-- Echo and llama.cpp reasoning providers
-- Runtime reasoning request dispatcher with timeout/error responses
-- Request/response correlation and topic/device validation
-- Session registry primitives for request lifecycle tracking
-- Site heartbeat aggregation primitives
-- LAN health heartbeat publisher with supervision and webhook bridge posture
-- Gateway process wiring: config, provider, broker, heartbeat, dispatcher, and graceful shutdown
-- Reasoning dispatcher with the runtime-gateway HMAC envelope verified on requests and applied to responses, and `confidence` emitted in a form both serialisers agree on
-- Runtime export client contracts and MQTT runtime export client with HMAC auth and sensitive export decryption
-- Runtime health posture mapping for broker hardening, state-store encryption, and alert outbox backlog
-- SMS webhook signing bridge for providers that cannot sign raw webhook bodies
-- Scheduled weekly report generation against runtime export interfaces, with Gemini as the reporting provider, or `echo` for deterministic test reports with no network call or key
-- Weekly report delivery via log, file, and HTTPS cloud deliverers
-- Tier C enrichment contracts and handler, with the runtime-gateway HMAC envelope verified on requests and applied to responses
-- Durable outbound evidence and authority-return queues, authenticated custody,
-  an isolated persistent evidence MQTT session, and the independent authority
-  HTTPS channel defined by `evidence-transport/v2`
-- CI, repository invariants, and contribution guardrails
+## What the gateway does
 
-Consumed by `ori-runtime` (implemented there):
+### 1. 🦙 Tier 3 reasoning on the LAN
 
-- The runtime Tier 3 gateway reasoning client and deterministic escalation policy.
-- Runtime consumption of the gateway heartbeat capability posture (via the
-  `gateway_heartbeat_ttl_seconds` reachability window).
+When a device's local model isn't enough and the internet is down or unwanted, the runtime can escalate to the gateway's larger model. Providers are chosen in config: `llama_cpp` for a local model server, `cloud_llm` for a hosted model, and `echo` for tests. Every reply echoes the request's `request_id`, including on timeout, error or a provider panic, so a device never waits on a lost answer.
 
-Deferred implementation:
+### 2. 💓 A heartbeat that means it
 
-- Production integration of weekly report delivery with the live cloud
-  report receiver — the log, file, and HTTPS cloud deliverers exist; wiring to
-  the production service is pending
+The gateway publishes a signed heartbeat on `ori/gateway/health` every 30 seconds by default (configurable from 1 to 30). Devices use it to decide whether Tier 3 is reachable. If the heartbeat can't keep going out, the gateway reports failure or exits. It never pretends to be available.
+
+### 3. 🗺️ Site coordination
+
+The gateway gathers every device's runtime heartbeat into one site view. That covers health, capability posture and runtime posture records, and the view is available on an optional loopback `GET /health`. Severity is never softened: a device that goes silent after a `critical` report stays `critical`, across a gateway restart too.
+
+### 4. 📦 A durable evidence courier
+
+Devices hand the gateway their evidence. The gateway commits the exact bytes to disk before acknowledging custody, then delivers them to the evidence authority over its own authenticated HTTPS channel, in order per device and lane. It holds **no device or authority signing key**. It never verifies, rewrites or re-signs a device's artifact, and it never treats custody as a receipt. Evidence is never discarded: a refused artifact is released only by archiving it on a verified retention.
+
+### And around those four
+
+| | Capability | What it does |
+| --- | --- | --- |
+| 📱 | **LAN app surface** | Serves the paired Ori app on the LAN over TLS 1.3 with a client certificate. It relays a Tier C reply to the runtime without judging it, and lists only the proposals the runtime discloses. |
+| ✉️ | **SMS webhook bridge** | Takes a provider's SMS webhook, bounds it per sender, signs it under webhook-bridge/v1 and forwards it to the runtime. |
+| 🔔 | **Alert-delivery courier** | Holds the runtime's signed alert-delivery records durably until the forwarding hop accepts or rejects them. |
+| ☁️ | **Cloud hop** (opt-in) | Sends the cloud service site health, weekly reports, Tier C decision rows and node-state records. Disabled, it does no network work at all. |
+| 📊 | **Weekly reports** | Builds an advisory weekly report from bounded runtime exports, with Gemini, or `echo` for deterministic tests. |
+| 🔐 | **Post-quantum-ready TLS** | Every TLS client offers X25519MLKEM768 first, then x25519 and secp256r1, and no setting changes that order. |
+
+---
+
+## What the gateway is not
+
+- ❌ **Not the runtime.** It never decides, approves or performs a physical action, and never promotes or downgrades a device's action tier.
+- ❌ **Not in the Tier D path.** Tier D safety fires locally in the runtime before any gateway, cloud or network system is consulted. The gateway even refuses to publish to a firmware node's command topics.
+- ❌ **Not an evidence authority.** It carries evidence. It signs no artifact and verifies no device or authority signature.
+- ❌ **Not a store of reasoning.** It never persists reasoning results, and it never reads runtime databases. Runtime data reaches it only through the runtime's signed export interfaces.
+- ❌ **Not the cloud.** Fleet analytics and billing belong to the cloud service, and the hop to it is opt-in.
+
+---
+
+## Quick start — a laptop and a broker
+
+You need Go 1.26 and an MQTT broker. Mosquitto is the simplest: `brew install mosquitto` or `apt install mosquitto`.
+
+```bash
+git clone https://github.com/ori-platform/ori-gateway.git
+cd ori-gateway
+go build -o ori-gateway ./cmd/ori-gateway
+./ori-gateway --version
+```
+
+Write a minimal `gateway.yaml` for one device, a loopback broker and the `echo` provider:
+
+```yaml
+gateway:
+  broker_url: "tcp://127.0.0.1:1883"
+  device_ids: ["dev-01"]
+  state_directory: "/tmp/ori-gateway-state"   # mode 0700, owned by the user running the gateway
+  auth:
+    shared_secret_env: "GATEWAY_SHARED_SECRET"  # the variable's name, never the secret
+provider:
+  name: echo
+```
+
+Then start a broker, the gateway, and a subscriber that watches its heartbeat:
+
+```bash
+mkdir -m 700 /tmp/ori-gateway-state
+mosquitto -p 1883 &
+export GATEWAY_SHARED_SECRET="$(openssl rand -hex 32)"   # the runtime must hold the same value
+./ori-gateway -config gateway.yaml &
+mosquitto_sub -p 1883 -t ori/gateway/health -C 1
+```
+
+```json
+{"status":"starting","uptime_s":0,"provider":"echo","sim_available":false,"timestamp_ms":…,"auth":{"scheme":"hmac-sha256","signed_at_ms":…,"signature":"hmac-sha256:…"}}
+```
+
+Every option, with its limits, is documented in [`gateway.yaml.example`](gateway.yaml.example). A broker on another host needs `mqtts` and credentials: plaintext and anonymous access are allowed only on loopback.
+
+---
+
+## Security by design
+
+| | Rule |
+| --- | --- |
+| 🔑 | **Authentication is always on.** Every runtime-gateway envelope is HMAC-signed and checked for freshness and replay. `gateway.auth.enabled: false` is refused at load. |
+| 🔒 | **Sensitive exports are sealed.** With encryption on, sensor history, action logs, reasoning logs and Tier C decisions arrive encrypted under a key derived from the shared secret. |
+| 📏 | **Every input is bounded before it is read.** Each MQTT topic has a size, a rate and a byte budget per device. A refused payload is never parsed or answered. |
+| 🧾 | **Secrets stay out of config.** Config names environment variables. It never holds a value. |
+| 🧱 | **Ordered start, one-step stop.** Each stage starts only after the one before it succeeds, and stopping refuses new work before joining what is in flight. |
+| 🛡️ | **Supply chain.** Actions are pinned to commit SHAs, `go mod verify` runs first in every job, and releases are signed with no dependency caches. |
+
+The binding rules are the gateway invariants, `GW-1` to `GW-28`. Each is summarised in [`AGENTS.md`](AGENTS.md) and stated in full, with the tests that verify it, in [`docs/INVARIANTS.md`](docs/INVARIANTS.md). To report a vulnerability, see [`SECURITY.md`](SECURITY.md).
+
+---
+
+## Contracts
+
+The gateway implements these [`ori-specs`](https://github.com/ori-platform/ori-specs) contracts. Where a contract has vectors, the tests read a vendored copy pinned by commit, never a live checkout.
+
+| Contract | The gateway's role |
+| --- | --- |
+| `gateway-api/v2` | 🛰️ The runtime-gateway MQTT API: reasoning, heartbeats, exports, payload bounds, replay |
+| `gateway-config/v3` | 🛰️ This repository's configuration |
+| `gateway-mqtt-canonical-json/v1` | 🛰️ The canonical JSON the gateway and the runtime both sign |
+| `gateway-evidence-carriage/v1` · `evidence-exchange/v1` · `evidence-transport/v2` | 📦 Evidence custody and delivery to the authority |
+| `alert-delivery/v1` · `alert-delivery-transport/v1` | 🔔 Alert-delivery custody |
+| `runtime-health/v4` · `runtime-posture/v1` · `node-state/v1` | 🗺️ Reads the runtime's health and verifies its signed records |
+| `gateway-cloud-hop/v1` | ☁️ The opt-in hop to the cloud service |
+| `lan-app-api/v2` | 📱 The LAN app surface and reply relay |
+| `webhook-bridge/v1` | ✉️ The SMS webhook bridge |
+| `transport-security/v1` | 🔐 The TLS policy on every link |
+| `gateway-operator-socket/v1` | 🧰 Local operator commands |
+
+---
 
 ## Operations
 
-[`docs/OPERATIONS.md`](docs/OPERATIONS.md) covers what to do when evidence
-delivery is blocked behind an artifact the evidence authority refused.
+[`docs/OPERATIONS.md`](docs/OPERATIONS.md) is the operator's guide. It covers what each start refusal means and how to fix it, evidence delivery blocked behind a refused artifact, the bridge's rate limits, and the TLS link classes.
 
-## Invariant
-
-The gateway is never in the Tier D path. Tier D fires locally in the
-[`ori-runtime`](https://github.com/ori-platform/ori-runtime) rule engine before gateway, cloud, or network systems are consulted.
-
-The gateway also does not read runtime SQLite directly. Runtime data used for
-reports, enrichment, or site status must come through runtime-owned export
-interfaces.
+---
 
 ## Development
 
@@ -115,45 +204,42 @@ go test ./...
 go vet ./...
 ```
 
-The evidence courier's contract tests read the `ori-specs` vectors vendored in
-`internal/specvectors`, pinned to one `ori-specs` commit by its `MANIFEST.json`;
-no test reads an `ori-specs` checkout. A case the gateway does not yet satisfy
-runs as an expected failure that names its missing requirement and tracking
-issue.
+CI runs each gate step on its own, plus `go test -race ./...`. [`.github/workflows/ci.yml`](.github/workflows/ci.yml) is authoritative, and [`AGENTS.md`](AGENTS.md) lists every step. A contract case the gateway does not yet meet is pinned as an expected failure that names its missing requirement. It is never skipped.
 
-An integration test drives the real courier against a running evidence
-authority ingest service. It is outside the default run, behind a build tag:
+An integration test drives the real courier against a running evidence authority ingest service. It sits behind a build tag, outside the default run:
 
 ```bash
 ORI_EVIDENCE_INGEST_BIN=/path/to/the/built/ingest/service \
   go test -tags evidence_integration -run TestAgainstTheEvidenceAuthority -v ./internal/evidence/courier
 ```
 
-## Versioning and releases
+Contributions are welcome. Read [`CONTRIBUTING.md`](CONTRIBUTING.md) first.
 
-The gateway is independently deployable, so it carries its own
-[SemVer](https://semver.org) line rather than tracking another repository's
-version. A tag is a distribution label, not a correctness anchor: the first tag
-should mark a supported deployment, not administrative symmetry with the other
-repositories.
+---
 
-`ori-gateway --version` reports build provenance. An ordinary build already
-embeds the source commit and dirty state through Go's module VCS metadata:
+## Release status
 
-```bash
-go build ./cmd/ori-gateway && ./ori-gateway --version
-```
+| Release | Status |
+| --- | --- |
+| `v1.0.0` | ✅ Tagged. The first supported deployment, verified with the runtime. |
+| `v1.1.0` | 🧪 Notes prepared in [`docs/releases/v1.1.0.md`](docs/releases/v1.1.0.md). Not yet tagged. |
 
-Release builds inject explicit values without changing that fallback:
+Each release claim rests on the vendored contract vectors and the gateway's own tests. A claim names any hardware run or end-to-end run separately, and makes none it hasn't done.
+
+The gateway carries its own [SemVer](https://semver.org) line, because it deploys independently of the other repositories. `ori-gateway --version` reports build provenance: an ordinary build embeds the source commit and dirty state, and release builds inject explicit values:
 
 ```bash
 go build -ldflags "\
-  -X main.version=v2.1.0 \
+  -X main.version=v1.1.0 \
   -X main.commit=$(git rev-parse HEAD) \
   -X main.buildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
   ./cmd/ori-gateway
 ```
 
+How releases are signed and verified is in [`docs/RELEASE_SIGNING.md`](docs/RELEASE_SIGNING.md).
+
+---
+
 ## License
 
-Apache-2.0
+[Apache-2.0](LICENSE) · Ori by [Ori Nexus Systems](https://oriplatform.dev/about)
