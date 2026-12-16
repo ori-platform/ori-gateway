@@ -24,6 +24,8 @@ const (
 	FamilyEvidenceInbound     = "ori/{device_id}/evidence/inbound"
 	FamilyEvidenceInboundAck  = "ori/{device_id}/evidence/inbound/ack"
 	FamilyRuntimePosture      = "ori/{device_id}/runtime/posture"
+	// FamilyRuntimeNodeState carries node-state/v1 records.
+	FamilyRuntimeNodeState = "ori/{device_id}/runtime/node-state"
 	// FamilyRuntimeAlertDelivery carries alert-delivery/v1 records, and
 	// FamilyRuntimeAlertDeliveryAck the gateway's custody acknowledgements.
 	FamilyRuntimeAlertDelivery    = "ori/{device_id}/runtime/alert-delivery"
@@ -55,6 +57,7 @@ var PayloadMaxima = map[string]int{
 	FamilyEvidenceInbound:         1114112,
 	FamilyEvidenceInboundAck:      16384,
 	FamilyRuntimePosture:          4096,
+	FamilyRuntimeNodeState:        49152,
 	FamilyRuntimeAlertDelivery:    4096,
 	FamilyRuntimeAlertDeliveryAck: 4096,
 	FamilyLanProposal:             16384,
@@ -73,6 +76,7 @@ var ReceivedFamilies = []string{
 	FamilyEvidenceOutbound,
 	FamilyEvidenceInboundAck,
 	FamilyRuntimePosture,
+	FamilyRuntimeNodeState,
 	FamilyRuntimeAlertDelivery,
 	FamilyLanProposal,
 	FamilyLanDisclosureResponse,
@@ -81,7 +85,7 @@ var ReceivedFamilies = []string{
 // RetainedFamilies are the received families gateway-api/v2 publishes
 // retained: a retained message on any other family is refused before its
 // handler runs.
-var RetainedFamilies = []string{FamilyRuntimePosture}
+var RetainedFamilies = []string{FamilyRuntimePosture, FamilyRuntimeNodeState}
 
 const (
 	// PayloadFloor is the lowest maximum a deployment may configure; every

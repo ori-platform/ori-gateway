@@ -23,6 +23,7 @@ import (
 	"github.com/mochi-mqtt/server/v2/listeners"
 
 	"github.com/ori-platform/ori-gateway/internal/broker"
+	"github.com/ori-platform/ori-gateway/internal/cloudhop"
 	"github.com/ori-platform/ori-gateway/internal/config"
 	"github.com/ori-platform/ori-gateway/internal/contracts"
 	"github.com/ori-platform/ori-gateway/internal/mochitest"
@@ -94,11 +95,21 @@ func TestEverySubscriptionHasAPayloadMaximum(t *testing.T) {
 	certFile, keyFile := lanAppFiles(t)
 	cfg.LanApp = lanAppConfig(certFile, keyFile)
 	cfg.LanApp.DeviceID = "dev-01"
+	// The node-state family is received only while the cloud hop sends the
+	// node_state kind.
+	setHopEnv(t)
+	cfg.CloudHop = config.CloudHopConfig{
+		Enabled: true, EndpointEnv: "TEST_HOP_ENDPOINT", ClientIDEnv: "TEST_HOP_CLIENT", SecretEnv: "TEST_HOP_SECRET",
+		NodeState: true,
+	}
 
 	mainBroker, evidenceBroker := newFakeBroker(), newFakeBroker()
 	deps := baseDeps(t, cfg, mainBroker, &fakeProvider{healthy: true}, newFakeHeartbeat())
 	deps.logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	deps.listenLanApp = func(string) (net.Listener, error) { return net.Listen("tcp", "127.0.0.1:0") }
+	deps.newCloudHop = func(cloudhop.Options) (cloudHopSender, error) {
+		return &fakeCloudHop{started: make(chan struct{})}, nil
+	}
 	var optsMu sync.Mutex
 	var brokerOpts []broker.Options
 	deps.newBroker = func(opts broker.Options) (brokerClient, error) {
@@ -135,6 +146,9 @@ func TestEverySubscriptionHasAPayloadMaximum(t *testing.T) {
 	})
 	waitUntil(t, "the evidence subscriptions", func() bool {
 		return evidenceBroker.handlerFor("ori/dev-02/evidence/inbound/ack") != nil
+	})
+	waitUntil(t, "the node-state subscriptions", func() bool {
+		return mainBroker.handlerFor("ori/dev-02/runtime/node-state") != nil
 	})
 
 	// Both clients rate each configured device on its own and share one

@@ -738,8 +738,9 @@ func TestWrapHandlerRejectsRetainedMessages(t *testing.T) {
 }
 
 // TestWrapHandlerAdmitsRetainedOnlyForARetainedFamily: gateway-api/v2
-// publishes the runtime posture record retained, so the broker's retained
-// copy reaches its handler; every other received family still refuses one.
+// publishes the runtime posture and node-state records retained, so the
+// broker's retained copy reaches its handler; every other received family
+// still refuses one.
 func TestWrapHandlerAdmitsRetainedOnlyForARetainedFamily(t *testing.T) {
 	c, err := New(Options{
 		BrokerURL: "tcp://localhost:1883",
@@ -754,7 +755,7 @@ func TestWrapHandlerAdmitsRetainedOnlyForARetainedFamily(t *testing.T) {
 		called := false
 		handler := c.wrapHandler(gatedSubscription(t, c, topic, func(string, []byte) { called = true }))
 		handler(nil, retainedTestMessage{topic: topic, payload: payload, retained: true})
-		want := family == contracts.FamilyRuntimePosture
+		want := family == contracts.FamilyRuntimePosture || family == contracts.FamilyRuntimeNodeState
 		if called != want {
 			t.Errorf("%s: retained message reached its handler = %v, want %v", family, called, want)
 		}

@@ -30,6 +30,7 @@ var ingressTopics = map[string]string{
 	contracts.FamilyEvidenceOutbound:      "ori/dev-secret-7/evidence/outbound",
 	contracts.FamilyEvidenceInboundAck:    "ori/dev-secret-7/evidence/inbound/ack",
 	contracts.FamilyRuntimePosture:        "ori/dev-secret-7/runtime/posture",
+	contracts.FamilyRuntimeNodeState:      "ori/dev-secret-7/runtime/node-state",
 	contracts.FamilyRuntimeAlertDelivery:  "ori/dev-secret-7/runtime/alert-delivery",
 	contracts.FamilyLanProposal:           "ori/dev-secret-7/lan/proposal",
 	contracts.FamilyLanDisclosureResponse: "ori/dev-secret-7/lan/disclosure/response/req-1",
@@ -566,6 +567,7 @@ func TestRuntimeRecordBoundsAdmitAtLeastTheContracts(t *testing.T) {
 	for family, floor := range map[string]IngressRate{
 		contracts.FamilyRuntimeAlertDelivery: {PerSecond: 1, Burst: 10, BytesPerSecond: 4096, BurstBytes: 10 * 4096},
 		contracts.FamilyRuntimePosture:       {PerSecond: 0.1, Burst: 5, BytesPerSecond: 4096.0 / 10, BurstBytes: 5 * 4096},
+		contracts.FamilyRuntimeNodeState:     {PerSecond: 0.1, Burst: 5, BytesPerSecond: 49152.0 / 10, BurstBytes: 5 * 49152},
 	} {
 		got := IngressRates[family]
 		if got.PerSecond < floor.PerSecond || got.Burst < floor.Burst || got.BytesPerSecond < floor.BytesPerSecond || got.BurstBytes < floor.BurstBytes {

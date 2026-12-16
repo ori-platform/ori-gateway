@@ -40,6 +40,10 @@ func (k Key) Identity() string {
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
+// Admission applies ed25519-key-admission/v1's refusal clauses to the key:
+// the first clause that holds, or "" when it is admitted.
+func (k Key) Admission() string { return admitKey(k) }
+
 // Pin load rules of gateway-config/v2 posture, in their order.
 const (
 	RuleUnknownDevice   = "unknown_device"

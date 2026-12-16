@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/ori-platform/ori-gateway/internal/lanapp"
-	"log/slog"
 	"net"
 	"os"
 	"path/filepath"
@@ -16,20 +15,24 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ori-platform/ori-gateway/internal/broker"
 	"github.com/ori-platform/ori-gateway/internal/cloudhop"
 	"github.com/ori-platform/ori-gateway/internal/config"
+	"github.com/ori-platform/ori-gateway/internal/posture"
 	"github.com/ori-platform/ori-gateway/internal/reporting"
 	"github.com/ori-platform/ori-gateway/internal/runtimeclient"
+	"github.com/ori-platform/ori-gateway/internal/specvectors"
 )
 
 // fakeCloudHop records the options it was built with and every report
 // submitted to it.
 type fakeCloudHop struct {
-	mu      sync.Mutex
-	opts    cloudhop.Options
-	reports [][]byte
-	started chan struct{}
-	once    sync.Once
+	mu         sync.Mutex
+	opts       cloudhop.Options
+	reports    [][]byte
+	nodeStates []submittedNodeState
+	started    chan struct{}
+	once       sync.Once
 }
 
 func (f *fakeCloudHop) Run(ctx context.Context) error {
@@ -42,6 +45,23 @@ func (f *fakeCloudHop) SubmitWeeklyReport(payload []byte) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.reports = append(f.reports, payload)
+}
+
+type submittedNodeState struct {
+	device string
+	record string
+}
+
+func (f *fakeCloudHop) SubmitNodeState(device string, record []byte) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.nodeStates = append(f.nodeStates, submittedNodeState{device, string(record)})
+}
+
+func (f *fakeCloudHop) submittedNodeStates() []submittedNodeState {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]submittedNodeState(nil), f.nodeStates...)
 }
 
 // TimeAssertion answers no time assertion, so pairing never qualifies time.
@@ -326,35 +346,82 @@ func TestCloudHopEndpointOutsideTheContractStopsTheStart(t *testing.T) {
 	}
 }
 
-// lockedBuffer is a log destination safe for the gateway's log goroutines.
-type lockedBuffer struct {
-	mu  sync.Mutex
-	buf strings.Builder
-}
-
-func (b *lockedBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.Write(p)
-}
-
-func (b *lockedBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.String()
-}
-
-// TestCloudHopNodeStateIsStatedNotSent: this release receives no node-state
-// records, so with node_state enabled the start says so and the hop is
-// still built for the other kinds.
-func TestCloudHopNodeStateIsStatedNotSent(t *testing.T) {
+// TestCloudHopNodeStateRecordsAreReceivedAndSubmitted: with node_state
+// enabled, each configured device's node-state topic is subscribed at QoS 1,
+// a record that passes node-state/v1 Receiving reaches the hop as its exact
+// bytes, and a replay of it does not.
+func TestCloudHopNodeStateRecordsAreReceivedAndSubmitted(t *testing.T) {
+	raw, err := specvectors.Read("node-state/vectors/node-state-v1.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var corpus struct {
+		Records []struct {
+			Name        string            `json:"name"`
+			Record      string            `json:"record"`
+			TopicDevice string            `json:"topic_device"`
+			PinnedKeys  map[string]string `json:"pinned_keys"`
+		} `json:"records"`
+	}
+	if err := json.Unmarshal(raw, &corpus); err != nil {
+		t.Fatal(err)
+	}
+	valid := corpus.Records[0]
+	if valid.Name != "valid" {
+		t.Fatalf("the corpus's first record is %q, not valid", valid.Name)
+	}
+	key, rule := posture.ParsePin(valid.PinnedKeys[valid.TopicDevice])
+	if rule != "" {
+		t.Fatal(rule)
+	}
 	setHopEnv(t)
 	cfg := cloudHopConfig()
 	cfg.CloudHop.NodeState = true
+	cfg.Gateway.DeviceIDs = []string{valid.TopicDevice}
+	cfg.Gateway.StateDirectory = filepath.Join(t.TempDir(), "gateway-state")
+	cfg.Posture = config.PostureConfig{RuntimeKeys: map[string]posture.Key{valid.TopicDevice: key}}
 	fb := newFakeBroker()
 	deps := baseDeps(t, cfg, fb, &fakeProvider{healthy: true}, newFakeHeartbeat())
-	logs := &lockedBuffer{}
-	deps.logger = slog.New(slog.NewTextHandler(logs, nil))
+	deps.newRuntimeClient = func(brokerClient, ...runtimeclient.MQTTClientOption) (runtimeclient.Client, error) {
+		return &runtimeclient.FakeClient{}, nil
+	}
+	hop := &fakeCloudHop{started: make(chan struct{})}
+	deps.newCloudHop = func(opts cloudhop.Options) (cloudHopSender, error) {
+		hop.opts = opts
+		return hop, nil
+	}
+	topic := "ori/" + valid.TopicDevice + "/runtime/node-state"
+	startUntilSubscribed(t, deps, fb, func() {
+		deadline := time.Now().Add(eventBound)
+		for fb.handlerFor(topic) == nil {
+			if time.Now().After(deadline) {
+				t.Fatal("the node-state topic was never subscribed")
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		fb.mu.Lock()
+		qos := fb.subscribeQoSByTopic[topic]
+		fb.mu.Unlock()
+		if qos != broker.QoSNodeState || !hop.opts.NodeState {
+			t.Fatalf("subscribed at QoS %d with NodeState %v", qos, hop.opts.NodeState)
+		}
+		fb.handlerFor(topic)(topic, []byte(valid.Record))
+		fb.handlerFor(topic)(topic, []byte(valid.Record))
+		got := hop.submittedNodeStates()
+		if len(got) != 1 || got[0].device != valid.TopicDevice || got[0].record != valid.Record {
+			t.Fatalf("submitted %d records, want the record's exact bytes once", len(got))
+		}
+	})
+}
+
+// TestCloudHopWithoutNodeStateSubscribesNoNodeStateTopic: a gateway that
+// does not send the node_state kind receives no node-state record.
+func TestCloudHopWithoutNodeStateSubscribesNoNodeStateTopic(t *testing.T) {
+	setHopEnv(t)
+	cfg := cloudHopConfig()
+	cfg.CloudHop.NodeState = false
+	fb := newFakeBroker()
+	deps := baseDeps(t, cfg, fb, &fakeProvider{healthy: true}, newFakeHeartbeat())
 	deps.newRuntimeClient = func(brokerClient, ...runtimeclient.MQTTClientOption) (runtimeclient.Client, error) {
 		return &runtimeclient.FakeClient{}, nil
 	}
@@ -370,11 +437,12 @@ func TestCloudHopNodeStateIsStatedNotSent(t *testing.T) {
 			t.Fatal("the cloud hop did not start")
 		}
 	})
-	if !strings.Contains(logs.String(), "the node_state kind is enabled but this release does not receive node-state records; none is sent") {
-		t.Fatalf("no statement that node_state is not sent in %q", logs.String())
-	}
-	if hop.opts.SiteHealth == nil || hop.opts.TierC == nil || !hop.opts.WeeklyReport {
-		t.Fatalf("the other kinds were not wired: %+v", hop.opts)
+	fb.mu.Lock()
+	defer fb.mu.Unlock()
+	for _, topic := range fb.subscribeTopics {
+		if strings.HasSuffix(topic, "/runtime/node-state") {
+			t.Fatalf("subscribed %s with node_state disabled", topic)
+		}
 	}
 }
 

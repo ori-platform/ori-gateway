@@ -1130,8 +1130,9 @@ decoded, verified, routed or answered, and changes no state. Refusals are
 counted per family, projected as site health `gateway.mqtt_ingress`, and
 logged paced, with family and size class only, never content, device ID or
 topic. A retained message is refused before the member rule on every family
-but the one gateway-api/v2 publishes retained, the runtime posture record
-(`contracts.RetainedFamilies`), whose broker copy is judged like any record.
+but the two gateway-api/v2 publishes retained, the runtime posture and
+node-state records (`contracts.RetainedFamilies`), whose broker copy is judged
+like any record.
 Posture records are queued off the client's ordered delivery, a bounded
 queue per run whose overflow is a counted volume drop, so a store write never
 holds another message. No setting raises or lowers a maximum or a rate. Reasoning and
@@ -1496,7 +1497,7 @@ first more than 300,000 ms ahead of the wall clock is logged as a warning. Verif
 `gateway-config/vectors/state-directory-v2.json` corpus through
 `TestStateDirectoryVectors`.
 
-## GW-25: Runtime posture records are carried, never authored
+## GW-25: Runtime posture and node-state records are carried, never authored
 
 The gateway receives each configured device's runtime-posture/v1 record on
 `ori/{device_id}/runtime/posture` and judges it under that contract's
@@ -1542,6 +1543,38 @@ Verified by `TestRecordVectors`, `TestReceiverSequences`,
 `TestHeartbeatIsDegradedWhileAStateStoreIsUnavailable`,
 `TestAPinnedDevicesPostureRecordIsCarriedInSiteHealth` and
 `TestAnUnreadablePostureStoreDegradesTheGatewayButStartsIt`.
+
+Only while the cloud hop sends the `node_state` kind, the gateway subscribes
+each configured device's `ori/{device_id}/runtime/node-state`, retained, and
+judges each node-state/v1 record under that contract's Receiving, checks 3 to
+10, in `internal/nodestate` alone: canonical bytes, the record's form (at most
+64 nodes in strictly ascending `device_id` order, no revoked node with a
+pending anchor), the configured device, the topic's device, the key
+`posture.runtime_keys` pins, its `key_identity`, the Ed25519 signature over
+`ori.node_state.v1`, NUL and the unsigned canonical bytes, then ordering by
+(`boot_generation`, `node_state_seq`) against the held record of the device
+and recognised key. The held record lives in memory only; after a restart the
+broker's retained copy is accepted and sent again. Only an `accepted` record
+is handed to the cloud hop, as its exact bytes, latest-wins per device, at
+most one request at a time and once every 10 s per device. Every refusal and
+verdict is counted by reason, with no device and no part of the record, and
+none is answered. A record grants nothing and changes no authority (GW-4).
+Verified by `TestNodeStateRecordVectors`,
+`TestNodeStateGatewaySequenceVectors`,
+`TestNodeStateHandleReadsTheTopicDevice`,
+`TestNodeStateIntegerRefusesATokenThatWrapsIntoRange`,
+`TestNodeStateAcceptedBytesAreTheReceiversOwn`,
+`TestNodeStateReceiverRefusesAPinForAnUnconfiguredDevice`,
+`TestCloudHopNodeStateRecordsAreReceivedAndSubmitted`,
+`TestCloudHopWithoutNodeStateSubscribesNoNodeStateTopic`,
+`TestNodeStateIsSentAsItsBytesUntilStored`,
+`TestNodeStateIsLatestWinsPerDevice`,
+`TestNodeStateWaitsItsIntervalPerDevice`,
+`TestNodeStateStoredForAReplacedRecordKeepsTheNewer`,
+`TestNodeStateHonoursRetryAfterPerDevice`,
+`TestNodeStateBacksOffByDoubling`,
+`TestNodeStateHoldsItsOwnCopy` and
+`TestNodeStateOverTheBoundOrDisabledIsNotHeld`.
 
 ## GW-26: Every gateway TLS client takes the release's transport policy
 
