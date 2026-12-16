@@ -173,8 +173,14 @@ keeping durable reasoning stores out of the gateway request path.
 
 The gateway may own connected customer-reporting and enrichment providers, but
 those providers must use reporting-specific config and must not be wired into
-the Tier 3 reasoning provider factory.
-Verified by `TestReportingProviderDoesNotAffectReasoningProvider`.
+the Tier 3 reasoning provider factory. `reporting.provider: echo`, a
+deterministic test provider with no network connection and no credential, is
+built only by `reporting.NewProviderFromConfig`, and the start warns that it is
+never for production.
+Verified by `TestReportingProviderDoesNotAffectReasoningProvider`,
+`TestEchoProviderIsDeterministicAndNeedsNoKey`,
+`TestWeeklyReportAcceptsTheEchoProviderWithoutAGeminiSection` and
+`TestEchoReportingProviderWarnsAndReachesTheHop`.
 
 ## GW-11: Gateway reporting and enrichment never change action authority
 

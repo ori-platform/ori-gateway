@@ -155,7 +155,7 @@ provider:
     base_url: "" # optional override; blank uses the vendor default endpoint
 
 reporting:
-  provider: "gemini"
+  provider: "gemini" # gemini | echo (echo: deterministic test reports, no network, no key; never production)
   gemini:
     api_key_env: "GEMINI_API_KEY"
     model: "gemini-2.5-flash"
