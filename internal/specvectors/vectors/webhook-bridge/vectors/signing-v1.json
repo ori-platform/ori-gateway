@@ -1,0 +1,516 @@
+{
+  "contract": "webhook-bridge/v1",
+  "section": "Signing input; Runtime verification",
+  "signing": [
+    {
+      "id": "form_body",
+      "secret": "bridge-secret-v1",
+      "timestamp": "1765800000000",
+      "nonce": "00112233445566778899aabbccddeeff",
+      "body_b64": "ZnJvbT0lMkIyNTQ3MDAwMDAwMDEmdGV4dD1ZRVMrUC0xJnRvPTEyMzQ1",
+      "tag": "hmac-sha256:689d3bcd13265126ec3d1af8d7f86a32b58d3b108dd0800bc08bbfeb28fb6247",
+      "runtime_only": false
+    },
+    {
+      "id": "json_body",
+      "secret": "bridge-secret-v1",
+      "timestamp": "1765800000000",
+      "nonce": "00112233445566778899aabbccddeeff",
+      "body_b64": "eyJmcm9tIjoiKzI1NDcwMDAwMDAwMSIsInRleHQiOiJOTyBQLTIifQ==",
+      "tag": "hmac-sha256:f6dfc4c086ef00a3ac5839a6324b1f63b24404f99944e4821037e547bcbc34de",
+      "runtime_only": false
+    },
+    {
+      "id": "empty_body",
+      "secret": "bridge-secret-v1",
+      "timestamp": "1765800000000",
+      "nonce": "00112233445566778899aabbccddeeff",
+      "body_b64": "",
+      "tag": "hmac-sha256:26eff9fa8043ea60ff46ab943e4ff60bb07303220350164cdee3a832009bdb9a",
+      "runtime_only": false
+    },
+    {
+      "id": "body_with_line_feeds",
+      "secret": "bridge-secret-v1",
+      "timestamp": "1765800000000",
+      "nonce": "00112233445566778899aabbccddeeff",
+      "body_b64": "dGV4dD1hCmIK",
+      "tag": "hmac-sha256:7db8f1503d42c83b4081d6b43b7a56f67ba126acd23f29e11c3c08608fccb44d",
+      "runtime_only": false
+    },
+    {
+      "id": "body_not_utf8",
+      "secret": "bridge-secret-v1",
+      "timestamp": "1765800000000",
+      "nonce": "00112233445566778899aabbccddeeff",
+      "body_b64": "//4AdGV4dA==",
+      "tag": "hmac-sha256:da30c221fa9bfba4ddc8cbc9e137f138c8141020af89cc0ff5ad109dd8853602",
+      "runtime_only": false
+    },
+    {
+      "id": "secret_ascii_punctuation",
+      "secret": "s3cr3t!#$%&'()*+,-./:;<=>?@[]^_`{|}~",
+      "timestamp": "1765800000000",
+      "nonce": "00112233445566778899aabbccddeeff",
+      "body_b64": "ZnJvbT0lMkIyNTQ3MDAwMDAwMDEmdGV4dD1ZRVMrUC0xJnRvPTEyMzQ1",
+      "tag": "hmac-sha256:545bb14af743297e1c503f5602868119af505054ae41571f1e1a27e27eefd6de",
+      "runtime_only": false
+    },
+    {
+      "id": "empty_nonce",
+      "secret": "bridge-secret-v1",
+      "timestamp": "1765800000000",
+      "nonce": "",
+      "body_b64": "ZnJvbT0lMkIyNTQ3MDAwMDAwMDEmdGV4dD1ZRVMrUC0xJnRvPTEyMzQ1",
+      "tag": "hmac-sha256:fea2c6b705f959ed388fb286677ca0d11078b893c9921fb24fecb6c52365c246",
+      "runtime_only": true
+    }
+  ],
+  "verification": [
+    {
+      "id": "accepted",
+      "secret": "bridge-secret-v1",
+      "previous_secret": "bridge-secret-v0",
+      "now_ms": 1765800000000,
+      "max_skew_ms": 300000,
+      "require_nonce": true,
+      "headers": {
+        "x-ori-webhook-signature": "hmac-sha256:689d3bcd13265126ec3d1af8d7f86a32b58d3b108dd0800bc08bbfeb28fb6247",
+        "x-ori-webhook-timestamp": "1765800000000",
+        "x-ori-webhook-nonce": "00112233445566778899aabbccddeeff"
+      },
+      "body_b64": "ZnJvbT0lMkIyNTQ3MDAwMDAwMDEmdGV4dD1ZRVMrUC0xJnRvPTEyMzQ1",
+      "outcome": "accepted"
+    },
+    {
+      "id": "accepted_previous_secret",
+      "secret": "bridge-secret-v1",
+      "previous_secret": "bridge-secret-v0",
+      "now_ms": 1765800000000,
+      "max_skew_ms": 300000,
+      "require_nonce": true,
+      "headers": {
+        "x-ori-webhook-signature": "hmac-sha256:df226790429119bd71498cc16714d0c82512555d76d65325a7e49af97ad4cc30",
+        "x-ori-webhook-timestamp": "1765800000000",
+        "x-ori-webhook-nonce": "00112233445566778899aabbccddeeff"
+      },
+      "body_b64": "ZnJvbT0lMkIyNTQ3MDAwMDAwMDEmdGV4dD1ZRVMrUC0xJnRvPTEyMzQ1",
+      "outcome": "accepted_previous_secret"
+    },
+    {
+      "id": "accepted_at_stale_bound",
+      "secret": "bridge-secret-v1",
+      "previous_secret": "bridge-secret-v0",
+      "now_ms": 1765800000000,
+      "max_skew_ms": 300000,
+      "require_nonce": true,
+      "headers": {
+        "x-ori-webhook-signature": "hmac-sha256:0cb06e2915b46d1906a240b7d82a600cbf71e9be99ba13db5fe813109393c107",
+        "x-ori-webhook-timestamp": "1765799700000",
+        "x-ori-webhook-nonce": "00112233445566778899aabbccddeeff"
+      },
+      "body_b64": "ZnJvbT0lMkIyNTQ3MDAwMDAwMDEmdGV4dD1ZRVMrUC0xJnRvPTEyMzQ1",
+      "outcome": "accepted"
+    },
+    {
+      "id": "accepted_at_future_bound",
+      "secret": "bridge-secret-v1",
+      "previous_secret": "bridge-secret-v0",
+      "now_ms": 1765800000000,
+      "max_skew_ms": 300000,
+      "require_nonce": true,
+      "headers": {
+        "x-ori-webhook-signature": "hmac-sha256:fb41fec810d3efd5515b2b3410efaea7006b3eb37bba9aba4f370f91e9a37e2d",
+        "x-ori-webhook-timestamp": "1765800300000",
+        "x-ori-webhook-nonce": "00112233445566778899aabbccddeeff"
+      },
+      "body_b64": "ZnJvbT0lMkIyNTQ3MDAwMDAwMDEmdGV4dD1ZRVMrUC0xJnRvPTEyMzQ1",
+      "outcome": "accepted"
+    },
+    {
+      "id": "accepted_nonce_optional_absent",
+      "secret": "bridge-secret-v1",
+      "previous_secret": "bridge-secret-v0",
+      "now_ms": 1765800000000,
+      "max_skew_ms": 300000,
+      "require_nonce": false,
+      "headers": {
+        "x-ori-webhook-signature": "hmac-sha256:fea2c6b705f959ed388fb286677ca0d11078b893c9921fb24fecb6c52365c246",
+        "x-ori-webhook-timestamp": "1765800000000"
+      },
+      "body_b64": "ZnJvbT0lMkIyNTQ3MDAwMDAwMDEmdGV4dD1ZRVMrUC0xJnRvPTEyMzQ1",
+      "outcome": "accepted"
+    },
+    {
+      "id": "signature_absent",
+      "secret": "bridge-secret-v1",
+      "previous_secret": "bridge-secret-v0",
+      "now_ms": 1765800000000,
+      "max_skew_ms": 300000,
+      "require_nonce": true,
+      "headers": {
+        "x-ori-webhook-timestamp": "1765800000000",
+        "x-ori-webhook-nonce": "00112233445566778899aabbccddeeff"
+      },
+      "body_b64": "ZnJvbT0lMkIyNTQ3MDAwMDAwMDEmdGV4dD1ZRVMrUC0xJnRvPTEyMzQ1",
+      "outcome": "missing_signature"
+    },
+    {
+      "id": "signature_wrong_prefix",
+      "secret": "bridge-secret-v1",
+      "previous_secret": "bridge-secret-v0",
+      "now_ms": 1765800000000,
+      "max_skew_ms": 300000,
+      "require_nonce": true,
+      "headers": {
+        "x-ori-webhook-signature": "sha256=689d3bcd13265126ec3d1af8d7f86a32b58d3b108dd0800bc08bbfeb28fb6247",
+        "x-ori-webhook-timestamp": "1765800000000",
+        "x-ori-webhook-nonce": "00112233445566778899aabbccddeeff"
+      },
+      "body_b64": "ZnJvbT0lMkIyNTQ3MDAwMDAwMDEmdGV4dD1ZRVMrUC0xJnRvPTEyMzQ1",
+      "outcome": "missing_signature"
+    },
+    {
+      "id": "signature_not_ascii",
+      "secret": "bridge-secret-v1",
+      "previous_secret": "bridge-secret-v0",
+      "now_ms": 1765800000000,
+      "max_skew_ms": 300000,
+      "require_nonce": true,
+      "headers": {
+        "x-ori-webhook-signature": "hmac-sha256:é89d3bcd13265126ec3d1af8d7f86a32b58d3b108dd0800bc08bbfeb28fb6247",
+        "x-ori-webhook-timestamp": "1765800000000",
+        "x-ori-webhook-nonce": "00112233445566778899aabbccddeeff"
+      },
+      "body_b64": "ZnJvbT0lMkIyNTQ3MDAwMDAwMDEmdGV4dD1ZRVMrUC0xJnRvPTEyMzQ1",
+      "outcome": "invalid_signature"
+    },
+    {
+      "id": "timestamp_signed",
+      "secret": "bridge-secret-v1",
+      "previous_secret": "bridge-secret-v0",
+      "now_ms": 1765800000000,
+      "max_skew_ms": 300000,
+      "require_nonce": true,
+      "headers": {
+        "x-ori-webhook-signature": "hmac-sha256:acd04fd10d228d27c525a341502c31a6c84b04548292464f8f0d386e38b0dc0a",
+        "x-ori-webhook-timestamp": "-1765800000000",
+        "x-ori-webhook-nonce": "00112233445566778899aabbccddeeff"
+      },
+      "body_b64": "ZnJvbT0lMkIyNTQ3MDAwMDAwMDEmdGV4dD1ZRVMrUC0xJnRvPTEyMzQ1",
+      "outcome": "invalid_timestamp"
+    },
+    {
+      "id": "timestamp_seventeen_digits",
+      "secret": "bridge-secret-v1",
+      "previous_secret": "bridge-secret-v0",
+      "now_ms": 1765800000000,
+      "max_skew_ms": 300000,
+      "require_nonce": true,
+      "headers": {
+        "x-ori-webhook-signature": "hmac-sha256:d748eeada27f81d8c1284f6e1442c0dcb31975fac2e3c62e8066937e4267701e",
+        "x-ori-webhook-timestamp": "10001765800000000",
+        "x-ori-webhook-nonce": "00112233445566778899aabbccddeeff"
+      },
+      "body_b64": "ZnJvbT0lMkIyNTQ3MDAwMDAwMDEmdGV4dD1ZRVMrUC0xJnRvPTEyMzQ1",
+      "outcome": "invalid_timestamp"
+    },
+    {
+      "id": "timestamp_empty",
+      "secret": "bridge-secret-v1",
+      "previous_secret": "bridge-secret-v0",
+      "now_ms": 1765800000000,
+      "max_skew_ms": 300000,
+      "require_nonce": true,
+      "headers": {
+        "x-ori-webhook-signature": "hmac-sha256:be0dc550f299c05d7890a60f50cd42eac124f64b1f4a334950687e420cf5dc0a",
+        "x-ori-webhook-timestamp": "",
+        "x-ori-webhook-nonce": "00112233445566778899aabbccddeeff"
+      },
+      "body_b64": "ZnJvbT0lMkIyNTQ3MDAwMDAwMDEmdGV4dD1ZRVMrUC0xJnRvPTEyMzQ1",
+      "outcome": "invalid_timestamp"
+    },
+    {
+      "id": "timestamp_stale",
+      "secret": "bridge-secret-v1",
+      "previous_secret": "bridge-secret-v0",
+      "now_ms": 1765800000000,
+      "max_skew_ms": 300000,
+      "require_nonce": true,
+      "headers": {
+        "x-ori-webhook-signature": "hmac-sha256:776b550318617f4c40aa4580f5585a806dd374af26dd3deed8d0cf5cfb01e9f4",
+        "x-ori-webhook-timestamp": "1765799699999",
+        "x-ori-webhook-nonce": "00112233445566778899aabbccddeeff"
+      },
+      "body_b64": "ZnJvbT0lMkIyNTQ3MDAwMDAwMDEmdGV4dD1ZRVMrUC0xJnRvPTEyMzQ1",
+      "outcome": "stale_timestamp"
+    },
+    {
+      "id": "timestamp_future",
+      "secret": "bridge-secret-v1",
+      "previous_secret": "bridge-secret-v0",
+      "now_ms": 1765800000000,
+      "max_skew_ms": 300000,
+      "require_nonce": true,
+      "headers": {
+        "x-ori-webhook-signature": "hmac-sha256:34bc603d81fa167a4785ca11d06a46be7b88d32518a6ff8885bfacebc5802257",
+        "x-ori-webhook-timestamp": "1765800300001",
+        "x-ori-webhook-nonce": "00112233445566778899aabbccddeeff"
+      },
+      "body_b64": "ZnJvbT0lMkIyNTQ3MDAwMDAwMDEmdGV4dD1ZRVMrUC0xJnRvPTEyMzQ1",
+      "outcome": "future_timestamp"
+    },
+    {
+      "id": "nonce_required_absent",
+      "secret": "bridge-secret-v1",
+      "previous_secret": "bridge-secret-v0",
+      "now_ms": 1765800000000,
+      "max_skew_ms": 300000,
+      "require_nonce": true,
+      "headers": {
+        "x-ori-webhook-signature": "hmac-sha256:689d3bcd13265126ec3d1af8d7f86a32b58d3b108dd0800bc08bbfeb28fb6247",
+        "x-ori-webhook-timestamp": "1765800000000"
+      },
+      "body_b64": "ZnJvbT0lMkIyNTQ3MDAwMDAwMDEmdGV4dD1ZRVMrUC0xJnRvPTEyMzQ1",
+      "outcome": "missing_nonce"
+    },
+    {
+      "id": "nonce_has_space",
+      "secret": "bridge-secret-v1",
+      "previous_secret": "bridge-secret-v0",
+      "now_ms": 1765800000000,
+      "max_skew_ms": 300000,
+      "require_nonce": true,
+      "headers": {
+        "x-ori-webhook-signature": "hmac-sha256:5e68d80ce9aa9549fc4daa247c6620d15c9ebec699f13d0c90dd5ee0ef4637a9",
+        "x-ori-webhook-timestamp": "1765800000000",
+        "x-ori-webhook-nonce": "0011 2233"
+      },
+      "body_b64": "ZnJvbT0lMkIyNTQ3MDAwMDAwMDEmdGV4dD1ZRVMrUC0xJnRvPTEyMzQ1",
+      "outcome": "invalid_nonce"
+    },
+    {
+      "id": "nonce_too_long",
+      "secret": "bridge-secret-v1",
+      "previous_secret": "bridge-secret-v0",
+      "now_ms": 1765800000000,
+      "max_skew_ms": 300000,
+      "require_nonce": true,
+      "headers": {
+        "x-ori-webhook-signature": "hmac-sha256:a04261c9b78732c9e18713e80c43eed800b15c2ccdfae20fad8e4a71228618af",
+        "x-ori-webhook-timestamp": "1765800000000",
+        "x-ori-webhook-nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "body_b64": "ZnJvbT0lMkIyNTQ3MDAwMDAwMDEmdGV4dD1ZRVMrUC0xJnRvPTEyMzQ1",
+      "outcome": "invalid_nonce"
+    },
+    {
+      "id": "body_altered",
+      "secret": "bridge-secret-v1",
+      "previous_secret": "bridge-secret-v0",
+      "now_ms": 1765800000000,
+      "max_skew_ms": 300000,
+      "require_nonce": true,
+      "headers": {
+        "x-ori-webhook-signature": "hmac-sha256:8d4abc92ef2ad8b6b38b8ccd8d5f502af5d10030ef39669a058ac96d19589afa",
+        "x-ori-webhook-timestamp": "1765800000000",
+        "x-ori-webhook-nonce": "00112233445566778899aabbccddeeff"
+      },
+      "body_b64": "ZnJvbT0lMkIyNTQ3MDAwMDAwMDEmdGV4dD1ZRVMrUC0xJnRvPTEyMzQ1",
+      "outcome": "invalid_signature"
+    },
+    {
+      "id": "tag_uppercase",
+      "secret": "bridge-secret-v1",
+      "previous_secret": "bridge-secret-v0",
+      "now_ms": 1765800000000,
+      "max_skew_ms": 300000,
+      "require_nonce": true,
+      "headers": {
+        "x-ori-webhook-signature": "hmac-sha256:689D3BCD13265126EC3D1AF8D7F86A32B58D3B108DD0800BC08BBFEB28FB6247",
+        "x-ori-webhook-timestamp": "1765800000000",
+        "x-ori-webhook-nonce": "00112233445566778899aabbccddeeff"
+      },
+      "body_b64": "ZnJvbT0lMkIyNTQ3MDAwMDAwMDEmdGV4dD1ZRVMrUC0xJnRvPTEyMzQ1",
+      "outcome": "invalid_signature"
+    },
+    {
+      "id": "timestamp_leading_zero",
+      "secret": "bridge-secret-v1",
+      "previous_secret": "bridge-secret-v0",
+      "now_ms": 1765800000000,
+      "max_skew_ms": 300000,
+      "require_nonce": true,
+      "headers": {
+        "x-ori-webhook-signature": "hmac-sha256:689d3bcd13265126ec3d1af8d7f86a32b58d3b108dd0800bc08bbfeb28fb6247",
+        "x-ori-webhook-timestamp": "01765800000000",
+        "x-ori-webhook-nonce": "00112233445566778899aabbccddeeff"
+      },
+      "body_b64": "ZnJvbT0lMkIyNTQ3MDAwMDAwMDEmdGV4dD1ZRVMrUC0xJnRvPTEyMzQ1",
+      "outcome": "invalid_signature"
+    },
+    {
+      "id": "unknown_secret",
+      "secret": "bridge-secret-v1",
+      "previous_secret": "bridge-secret-v0",
+      "now_ms": 1765800000000,
+      "max_skew_ms": 300000,
+      "require_nonce": true,
+      "headers": {
+        "x-ori-webhook-signature": "hmac-sha256:880fa0e3618b78f34df19f86fd5a2a913a5997001091cf94c71a3438661ca241",
+        "x-ori-webhook-timestamp": "1765800000000",
+        "x-ori-webhook-nonce": "00112233445566778899aabbccddeeff"
+      },
+      "body_b64": "ZnJvbT0lMkIyNTQ3MDAwMDAwMDEmdGV4dD1ZRVMrUC0xJnRvPTEyMzQ1",
+      "outcome": "invalid_signature"
+    },
+    {
+      "id": "no_previous_secret",
+      "secret": "bridge-secret-v1",
+      "previous_secret": "",
+      "now_ms": 1765800000000,
+      "max_skew_ms": 300000,
+      "require_nonce": true,
+      "headers": {
+        "x-ori-webhook-signature": "hmac-sha256:df226790429119bd71498cc16714d0c82512555d76d65325a7e49af97ad4cc30",
+        "x-ori-webhook-timestamp": "1765800000000",
+        "x-ori-webhook-nonce": "00112233445566778899aabbccddeeff"
+      },
+      "body_b64": "ZnJvbT0lMkIyNTQ3MDAwMDAwMDEmdGV4dD1ZRVMrUC0xJnRvPTEyMzQ1",
+      "outcome": "invalid_signature"
+    },
+    {
+      "id": "order_signature_before_timestamp",
+      "secret": "bridge-secret-v1",
+      "previous_secret": "bridge-secret-v0",
+      "now_ms": 1765800000000,
+      "max_skew_ms": 300000,
+      "require_nonce": true,
+      "headers": {
+        "x-ori-webhook-signature": "",
+        "x-ori-webhook-timestamp": "x",
+        "x-ori-webhook-nonce": "00112233445566778899aabbccddeeff"
+      },
+      "body_b64": "ZnJvbT0lMkIyNTQ3MDAwMDAwMDEmdGV4dD1ZRVMrUC0xJnRvPTEyMzQ1",
+      "outcome": "missing_signature"
+    },
+    {
+      "id": "order_timestamp_before_nonce",
+      "secret": "bridge-secret-v1",
+      "previous_secret": "bridge-secret-v0",
+      "now_ms": 1765800000000,
+      "max_skew_ms": 300000,
+      "require_nonce": true,
+      "headers": {
+        "x-ori-webhook-signature": "hmac-sha256:0e59bd54a153af538f55dd001de3bdd067c6678b2ff53c2634a1c6fc4decd325",
+        "x-ori-webhook-timestamp": "x",
+        "x-ori-webhook-nonce": "bad nonce"
+      },
+      "body_b64": "ZnJvbT0lMkIyNTQ3MDAwMDAwMDEmdGV4dD1ZRVMrUC0xJnRvPTEyMzQ1",
+      "outcome": "invalid_timestamp"
+    },
+    {
+      "id": "order_skew_before_nonce",
+      "secret": "bridge-secret-v1",
+      "previous_secret": "bridge-secret-v0",
+      "now_ms": 1765800000000,
+      "max_skew_ms": 300000,
+      "require_nonce": true,
+      "headers": {
+        "x-ori-webhook-signature": "hmac-sha256:ed9cc1b700ced9637b617871df618076177731a92ebfeed11ef786bc4c542cb6",
+        "x-ori-webhook-timestamp": "1"
+      },
+      "body_b64": "ZnJvbT0lMkIyNTQ3MDAwMDAwMDEmdGV4dD1ZRVMrUC0xJnRvPTEyMzQ1",
+      "outcome": "stale_timestamp"
+    },
+    {
+      "id": "order_prefix_before_ascii",
+      "secret": "bridge-secret-v1",
+      "previous_secret": "bridge-secret-v0",
+      "now_ms": 1765800000000,
+      "max_skew_ms": 300000,
+      "require_nonce": true,
+      "headers": {
+        "x-ori-webhook-signature": "éhmac-sha256:689d3bcd13265126ec3d1af8d7f86a32b58d3b108dd0800bc08bbfeb28fb6247",
+        "x-ori-webhook-timestamp": "1765800000000",
+        "x-ori-webhook-nonce": "00112233445566778899aabbccddeeff"
+      },
+      "body_b64": "ZnJvbT0lMkIyNTQ3MDAwMDAwMDEmdGV4dD1ZRVMrUC0xJnRvPTEyMzQ1",
+      "outcome": "missing_signature"
+    },
+    {
+      "id": "order_ascii_before_timestamp",
+      "secret": "bridge-secret-v1",
+      "previous_secret": "bridge-secret-v0",
+      "now_ms": 1765800000000,
+      "max_skew_ms": 300000,
+      "require_nonce": true,
+      "headers": {
+        "x-ori-webhook-signature": "hmac-sha256:é89d3bcd13265126ec3d1af8d7f86a32b58d3b108dd0800bc08bbfeb28fb6247",
+        "x-ori-webhook-timestamp": "x",
+        "x-ori-webhook-nonce": "00112233445566778899aabbccddeeff"
+      },
+      "body_b64": "ZnJvbT0lMkIyNTQ3MDAwMDAwMDEmdGV4dD1ZRVMrUC0xJnRvPTEyMzQ1",
+      "outcome": "invalid_signature"
+    },
+    {
+      "id": "order_future_before_nonce",
+      "secret": "bridge-secret-v1",
+      "previous_secret": "bridge-secret-v0",
+      "now_ms": 1765800000000,
+      "max_skew_ms": 300000,
+      "require_nonce": true,
+      "headers": {
+        "x-ori-webhook-signature": "hmac-sha256:34bc603d81fa167a4785ca11d06a46be7b88d32518a6ff8885bfacebc5802257",
+        "x-ori-webhook-timestamp": "1765800300001"
+      },
+      "body_b64": "ZnJvbT0lMkIyNTQ3MDAwMDAwMDEmdGV4dD1ZRVMrUC0xJnRvPTEyMzQ1",
+      "outcome": "future_timestamp"
+    },
+    {
+      "id": "order_nonce_before_tag",
+      "secret": "bridge-secret-v1",
+      "previous_secret": "bridge-secret-v0",
+      "now_ms": 1765800000000,
+      "max_skew_ms": 300000,
+      "require_nonce": true,
+      "headers": {
+        "x-ori-webhook-signature": "hmac-sha256:689d3bcd13265126ec3d1af8d7f86a32b58d3b108dd0800bc08bbfeb28fb6247",
+        "x-ori-webhook-timestamp": "1765800000000",
+        "x-ori-webhook-nonce": "bad nonce"
+      },
+      "body_b64": "ZnJvbT0lMkIyNTQ3MDAwMDAwMDEmdGV4dD1ZRVMrUC0xJnRvPTEyMzQ1",
+      "outcome": "invalid_nonce"
+    },
+    {
+      "id": "timestamp_sixteen_digits",
+      "secret": "bridge-secret-v1",
+      "previous_secret": "bridge-secret-v0",
+      "now_ms": 1765800000000,
+      "max_skew_ms": 300000,
+      "require_nonce": true,
+      "headers": {
+        "x-ori-webhook-signature": "hmac-sha256:2418c2b55fed9a8a02aa97b0bbf47382f5bca9f7ba1e01dc094dd0e5568423df",
+        "x-ori-webhook-timestamp": "0000000000000001",
+        "x-ori-webhook-nonce": "00112233445566778899aabbccddeeff"
+      },
+      "body_b64": "ZnJvbT0lMkIyNTQ3MDAwMDAwMDEmdGV4dD1ZRVMrUC0xJnRvPTEyMzQ1",
+      "outcome": "stale_timestamp"
+    },
+    {
+      "id": "nonce_at_length_bound",
+      "secret": "bridge-secret-v1",
+      "previous_secret": "bridge-secret-v0",
+      "now_ms": 1765800000000,
+      "max_skew_ms": 300000,
+      "require_nonce": true,
+      "headers": {
+        "x-ori-webhook-signature": "hmac-sha256:0171b389c3c31b357cb2db53d9f681e112bdb6a0162237ed1cc4dba5b545c0b4",
+        "x-ori-webhook-timestamp": "1765800000000",
+        "x-ori-webhook-nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "body_b64": "ZnJvbT0lMkIyNTQ3MDAwMDAwMDEmdGV4dD1ZRVMrUC0xJnRvPTEyMzQ1",
+      "outcome": "accepted"
+    }
+  ]
+}

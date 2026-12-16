@@ -201,6 +201,8 @@ webhook_bridge:
   provider_source_cidrs: [] # required for non-loopback listen_addr; never use 0.0.0.0/0
   runtime_token_env: "ORI_SMS_WEBHOOK_TOKEN" # the default when absent or blank; a variable name, never the value
   hmac_secret_env: "ORI_SMS_WEBHOOK_HMAC_SECRET" # the default when absent or blank
+  # Both values are used exactly as set: the secret must be ASCII, and neither
+  # may begin or end with whitespace or a control character (webhook-bridge/v1).
   request_timeout_ms: 3000
   max_body_bytes: 65536
   # Volume bound, applied before anything is signed or forwarded. Per sender
