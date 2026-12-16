@@ -143,9 +143,24 @@ with the gateway stopped, hand each directory to the user the gateway runs as
 (`chown -R <user>:<group> <directory>`). A gateway with no permission
 override, on a file system that checks mode bits locally, could not use such
 a directory before either; only its error changes. On a file system that forces an owner (vfat, or fuse or NFS mounted
-with a fixed `uid`), a directory the gateway creates there is refused before
-its marker is written; remove the empty directory and put the queue on a file
-system that keeps the gateway's ownership. It then makes the path to its directory durable
+with a fixed `uid`, or a mode giving group or other users access), a
+directory the gateway creates there is refused before its marker is written,
+and nothing is left at the queue path; put the queue on a file system that
+keeps the gateway's ownership and mode. The gateway builds a new
+queue directory under a staged name beside its path, writes its ownership
+marker inside, and renames it into place, so a power cut while a queue is
+first created leaves either no directory or a marked one, never an unmarked
+directory the next start would refuse; the next start removes a staged
+directory an interrupted creation left beside the path
+(`.ori-staged-queue-<digest of the queue's name>-<n>`), only while it is a
+real directory, not a symlink, owned by the gateway's user and holding nothing
+but marker files. An existing directory without the marker, or with a
+marker that is not exactly its body, is still never adopted. An earlier
+release wrote the marker in place after creating the directory, so a power cut
+during its first start could leave the queue directory empty with no marker or
+a torn one; every later start refuses it. With the gateway stopped, check that
+the directory holds nothing but `.ori-evidence-queue-v1` (or nothing at all),
+remove it, and start the gateway, which creates it afresh. It then makes the path to its directory durable
 with the same climb the gateway state directory takes (below, under the state
 directory's provisioning): its parent, and each parent above while the one
 below is a real directory owned by the gateway's user, a mount root ending the
@@ -655,7 +670,15 @@ The return queue directory also holds a staged-digest ledger for each device,
 record for every distinct receipt, epoch confirmation or evidence disposition
 the evidence authority has returned to the device. A record's first byte is
 its type: 1 for a receipt, 2 for an epoch confirmation, 3 for an evidence
-disposition. It is what keeps an artifact the runtime has
+disposition. A final record a power cut tore, short or with a zero type byte, is
+dropped at the next start and written over by the next record; any other
+record of an unknown type refuses the start. The drop relies on a file system
+that shows a crashed write's unwritten data as zeros, as ext4's default
+`data=ordered`, XFS and btrfs do; under ext4 `data=writeback` a torn final
+record can hold any type byte and refuse the start. With the gateway stopped,
+move that device's ledger out of the return queue directory: the gateway then
+opens, at the cost of forwarding again the returned artifacts a later response
+repeats, as below. It is what keeps an artifact the runtime has
 already acknowledged from being forwarded to it again when a later response
 repeats it in the device's return set. It is never trimmed, and grows by 33
 bytes for each distinct artifact returned; at one artifact a minute that is

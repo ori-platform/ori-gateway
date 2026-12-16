@@ -637,8 +637,10 @@ retires nothing. An artifact the ledger holds, even one the runtime has since
 acknowledged, is neither queued nor forwarded again, and is looked up before
 any staging check, so its repetition is never a staging failure. An artifact
 the return queue refuses is not recorded.
-Nothing is removed from a ledger: it grows by 33 bytes for each distinct
-authority artifact returned to the device, a limit of this gateway. A record's
+Nothing is removed from a ledger but a torn final record, one whose type
+byte is zero, which no reported success ever covered and which the next
+record is written over: it grows by 33 bytes for each distinct authority
+artifact returned to the device, a limit of this gateway. A record's
 type byte is 1 for a receipt, 2 for an epoch confirmation and 3 for an evidence
 disposition; a gateway built before the third refuses to open a ledger holding
 one. Custody
@@ -649,12 +651,20 @@ acknowledgements are the gateway's own and are not recorded. Verified by
 `TestAReturnSetRidesOnlyOnAnAuthorisedRefusal`,
 `TestAStagedArtifactIsNeverStagedAgainOnceRetired`,
 `TestAQueuedArtifactWhoseRecordWasLostIsRecordedAtOpen`,
-`TestATornLedgerRecordIsReplaced`, `TestALedgerThatIsNotItsOwnFailsTheOpen`,
+`TestATornLedgerRecordIsReplaced`, `TestATornFinalLedgerRecordIsDropped`,
+`TestALedgerRecordOfUnknownTypeBeforeTheLastFailsTheOpen`,
+`TestALedgerThatIsNotItsOwnFailsTheOpen`,
 `TestTheOutboundQueueRefusesALedger`, `TestAnArtifactIsNeverRetiredUnrecorded`,
 `TestAnArtifactTheQueueRefusedIsNotRecorded`,
 `TestACustodyAcknowledgementIsNeverLedgered`,
 `TestALedgerWriteFailureRaisesStoreUnavailable` and
-`TestARefusedEnvelopesReturnSetNeedsNoReceiptCoveringIt`. The gateway carries them to the runtime re-encoded as canonical
+`TestARefusedEnvelopesReturnSetNeedsNoReceiptCoveringIt`. A staged queue
+directory an interrupted creation left is removed only while it is a real
+directory the gateway's user owns holding nothing but marker files, never
+one holding a record, verified by
+`TestAQueueDirectoryCreationInterruptedLeavesNothingToRefuse`,
+`TestAStagedQueueDirectoryHoldingAnythingElseIsKept` and
+`TestAStagedQueueDirectoryAnotherUserOwnsIsKept`. The gateway carries them to the runtime re-encoded as canonical
 JSON, which changes no value (gateway-api/v2 Artifact Bytes), and an inbound
 acknowledgement names one by the SHA-256 of those canonical bytes. The evidence channel shares no authority, keys, storage,
 acknowledgement, or failure status with fleet management, and transport errors

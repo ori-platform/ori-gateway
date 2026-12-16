@@ -13,6 +13,7 @@ import (
 	"github.com/ori-platform/ori-gateway/internal/evidence/faults"
 	"github.com/ori-platform/ori-gateway/internal/evidence/signingclock"
 	"github.com/ori-platform/ori-gateway/internal/gatewaystate"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -1067,19 +1068,10 @@ func (q *DurableQueue) recordPath(id string) string {
 
 func ensurePrivateQueueDirectory(dir string) error {
 	info, err := os.Lstat(dir)
-	created := false
 	switch {
 	case errors.Is(err, os.ErrNotExist):
-		if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
-			return fmt.Errorf("evidence: create queue parent directory: %w", err)
-		}
-		if err := os.Mkdir(dir, 0o700); err == nil {
-			created = true
-			if err := os.Chmod(dir, 0o700); err != nil {
-				return fmt.Errorf("evidence: protect queue directory: %w", err)
-			}
-		} else if !errors.Is(err, os.ErrExist) {
-			return fmt.Errorf("evidence: create queue directory: %w", err)
+		if err := createQueueDirectory(dir); err != nil {
+			return err
 		}
 		info, err = os.Lstat(dir)
 	case err != nil:
@@ -1095,14 +1087,12 @@ func ensurePrivateQueueDirectory(dir string) error {
 		return fmt.Errorf("evidence: queue directory must not be accessible by group or other users")
 	}
 	// Held as the gateway state directory is, before the marker is read or
-	// written. A directory this open created but a file system reports
-	// under another owner is refused here too, before its marker, and on
-	// every later start; once its ownership is corrected it is refused as
-	// unmarked until it is removed.
+	// written. A directory created here was already refused under another
+	// owner before its marker was written, and left nothing at dir.
 	if !queueOwnedByGateway(info) {
 		return fmt.Errorf("evidence: queue directory must be owned by the user the gateway runs as")
 	}
-	if err := ensureQueueMarker(dir, created); err != nil {
+	if err := ensureQueueMarker(dir); err != nil {
 		return err
 	}
 	// The path to the queue directory, the levels MkdirAll made included, is
@@ -1120,47 +1110,201 @@ func ensurePrivateQueueDirectory(dir string) error {
 // queueOwnedByGateway is gatewaystate.OwnedByGateway; a test replaces it.
 var queueOwnedByGateway = gatewaystate.OwnedByGateway
 
+// chmodQueueStage is os.Chmod; a test replaces it to stand for a file
+// system that forces a mode.
+var chmodQueueStage = os.Chmod
+
 // syncQueueAncestors is gatewaystate.SyncAncestors; a test replaces it.
 var syncQueueAncestors = gatewaystate.SyncAncestors
 
-func ensureQueueMarker(dir string, mayCreate bool) error {
+// createQueueDirectory creates dir with its ownership marker in place from
+// the moment dir exists: the directory is built under a staged name beside
+// it, refused before its marker if a file system reports it under another
+// owner, given its marker, and renamed into place. A power loss at any step
+// leaves either no directory at dir or a marked one, never an unmarked one
+// the next start must refuse; the staged directory it may leave beside dir is
+// removed by the next start that creates dir.
+func createQueueDirectory(dir string) error {
+	parent := filepath.Dir(dir)
+	if err := os.MkdirAll(parent, 0o700); err != nil {
+		return fmt.Errorf("evidence: create queue parent directory: %w", err)
+	}
+	removeStagedQueueDirectories(dir)
+	stage, err := os.MkdirTemp(parent, queueStagePrefix(dir)+"*")
+	if err != nil {
+		return fmt.Errorf("evidence: create queue directory: %w", err)
+	}
+	renamed := false
+	defer func() {
+		// This open made stage, whatever owner a file system reports for it.
+		if !renamed {
+			removeStagedQueueDirectory(stage, false)
+		}
+	}()
+	if err := chmodQueueStage(stage, 0o700); err != nil {
+		return fmt.Errorf("evidence: protect queue directory: %w", err)
+	}
+	info, err := os.Lstat(stage)
+	if err != nil {
+		return fmt.Errorf("evidence: inspect queue directory: %w", err)
+	}
+	if info.Mode().Perm()&0o077 != 0 {
+		return fmt.Errorf("evidence: queue directory must not be accessible by group or other users")
+	}
+	if !queueOwnedByGateway(info) {
+		return fmt.Errorf("evidence: queue directory must be owned by the user the gateway runs as")
+	}
+	if err := writeQueueMarker(stage); err != nil {
+		return fmt.Errorf("evidence: write queue ownership marker: %w", err)
+	}
+	if queueStageCommitHook != nil {
+		if err := queueStageCommitHook(); err != nil {
+			return err
+		}
+	}
+	// A rename can replace only an empty directory made at dir since
+	// ensurePrivateQueueDirectory's Lstat of dir, which holds nothing and no
+	// marker; one holding anything fails the rename and is checked as any
+	// existing directory is.
+	if err := os.Rename(stage, dir); err != nil {
+		// Another open made dir first: its own checks follow.
+		if _, statErr := os.Lstat(dir); statErr == nil {
+			return nil
+		}
+		return fmt.Errorf("evidence: create queue directory: %w", err)
+	}
+	renamed = true
+	if err := durable.SyncDirectory(parent); err != nil {
+		return fmt.Errorf("evidence: persist queue directory: %w", err)
+	}
+	return nil
+}
+
+// queueStagePrefix names the staged directories a creation of dir builds
+// beside it: a fixed prefix and a digest of dir's base name, so the name has
+// one length whatever dir is called and holds no pattern character, and the
+// staged directories of different queues in one parent never match.
+func queueStagePrefix(dir string) string {
+	sum := sha256.Sum256([]byte(filepath.Base(dir)))
+	return ".ori-staged-queue-" + hex.EncodeToString(sum[:8]) + "-"
+}
+
+// removeStagedQueueDirectories removes the staged directories an interrupted
+// creation of dir left beside it.
+func removeStagedQueueDirectories(dir string) {
+	parent := filepath.Dir(dir)
+	entries, err := os.ReadDir(parent)
+	if err != nil {
+		return
+	}
+	prefix := queueStagePrefix(dir)
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), prefix) {
+			removeStagedQueueDirectory(filepath.Join(parent, entry.Name()), true)
+		}
+	}
+}
+
+// removeStagedQueueDirectory removes one staged queue directory, and only
+// while it holds nothing but the marker and staged marker files, each a
+// regular file: nothing a queue could have answered custody for. One found
+// beside the queue path is removed only when owned by the gateway's user.
+func removeStagedQueueDirectory(stage string, checkOwner bool) {
+	info, err := os.Lstat(stage)
+	if err != nil || info.Mode()&fs.ModeSymlink != 0 || !info.IsDir() || (checkOwner && !queueOwnedByGateway(info)) {
+		return
+	}
+	entries, err := os.ReadDir(stage)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if !entry.Type().IsRegular() || (entry.Name() != queueMarkerName && !queueMarkerStaged(entry.Name())) {
+			return
+		}
+	}
+	for _, entry := range entries {
+		_ = os.Remove(filepath.Join(stage, entry.Name()))
+	}
+	_ = os.Remove(stage)
+}
+
+// queueStageCommitHook, when a test sets it, runs before a staged queue
+// directory is renamed into place; an error stands for a creation
+// interrupted there.
+var queueStageCommitHook func() error
+
+// ensureQueueMarker reads the directory's ownership marker. An unmarked
+// directory is never adopted, and a marker that is not exactly its body is
+// refused.
+func ensureQueueMarker(dir string) error {
 	path := filepath.Join(dir, queueMarkerName)
-	if !mayCreate {
-		if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("evidence: existing queue directory has no ownership marker")
-		}
-	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err == nil {
-		if _, writeErr := f.WriteString(queueMarkerBody); writeErr != nil {
-			_ = f.Close()
-			_ = os.Remove(path)
-			return fmt.Errorf("evidence: write queue ownership marker: %w", writeErr)
-		}
-		if syncErr := f.Sync(); syncErr != nil {
-			_ = f.Close()
-			_ = os.Remove(path)
-			return fmt.Errorf("evidence: sync queue ownership marker: %w", syncErr)
-		}
-		if closeErr := f.Close(); closeErr != nil {
-			_ = os.Remove(path)
-			return fmt.Errorf("evidence: close queue ownership marker: %w", closeErr)
-		}
-		if syncErr := durable.SyncDirectory(dir); syncErr != nil {
-			return fmt.Errorf("evidence: persist queue ownership marker: %w", syncErr)
-		}
-		return nil
-	}
-	if !errors.Is(err, os.ErrExist) {
-		return fmt.Errorf("evidence: create queue ownership marker: %w", err)
-	}
 	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("evidence: existing queue directory has no ownership marker")
+	}
 	if err != nil || info.Mode()&fs.ModeSymlink != 0 || !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 {
 		return fmt.Errorf("evidence: invalid queue ownership marker")
 	}
-	body, err := os.ReadFile(path)
-	if err != nil || string(body) != queueMarkerBody {
+	body, err := readQueueMarker(path)
+	if err != nil || body != queueMarkerBody {
 		return fmt.Errorf("evidence: queue ownership marker does not match")
+	}
+	return nil
+}
+
+// readQueueMarker reads at most one byte more than the marker body, from a
+// path its caller has seen as a private regular file.
+func readQueueMarker(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	body, err := io.ReadAll(io.LimitReader(f, int64(len(queueMarkerBody)+1)))
+	return string(body), err
+}
+
+// queueMarkerStaged reports whether name is a staged marker file, as
+// writeQueueMarker leaves in a staged queue directory when it is interrupted
+// before its rename.
+func queueMarkerStaged(name string) bool {
+	return strings.HasPrefix(name, queueMarkerName+".") && len(name) > len(queueMarkerName)+1
+}
+
+// writeQueueMarker writes the marker through a staged file in dir and a
+// rename, and makes the rename durable before it returns.
+func writeQueueMarker(dir string) error {
+	tmp, err := os.CreateTemp(dir, queueMarkerName+".*")
+	if err != nil {
+		return fmt.Errorf("stage: %w", err)
+	}
+	tmpName := tmp.Name()
+	committed := false
+	defer func() {
+		_ = tmp.Close()
+		if !committed {
+			_ = os.Remove(tmpName)
+		}
+	}()
+	if err := tmp.Chmod(0o600); err != nil {
+		return fmt.Errorf("protect: %w", err)
+	}
+	if _, err := tmp.WriteString(queueMarkerBody); err != nil {
+		return fmt.Errorf("write: %w", err)
+	}
+	if err := tmp.Sync(); err != nil {
+		return fmt.Errorf("sync: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("close: %w", err)
+	}
+	if err := os.Rename(tmpName, filepath.Join(dir, queueMarkerName)); err != nil {
+		return fmt.Errorf("commit: %w", err)
+	}
+	committed = true
+	if err := durable.SyncDirectory(dir); err != nil {
+		return fmt.Errorf("sync directory: %w", err)
 	}
 	return nil
 }

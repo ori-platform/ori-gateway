@@ -164,7 +164,8 @@ func TestARelativeQueueDirectoryIsClimbedAndProbedFromItsAbsolutePath(t *testing
 // another user owns is refused at open, as the gateway state directory is:
 // an existing one, one without its marker (refused as another user's, never
 // as unmarked) and one this open created, before its marker is read or
-// written and before the climb, with the directory left as it was.
+// written and before the climb, with an existing directory left as it was
+// and a created one never put in place.
 func TestAQueueDirectoryOwnedByAnotherUserDoesNotOpen(t *testing.T) {
 	if reflect.ValueOf(queueOwnedByGateway).Pointer() != reflect.ValueOf(gatewaystate.OwnedByGateway).Pointer() {
 		t.Fatal("the stores are not held to gatewaystate.OwnedByGateway")
@@ -202,6 +203,18 @@ func TestAQueueDirectoryOwnedByAnotherUserDoesNotOpen(t *testing.T) {
 				})
 				if err := open(opts); err == nil || !strings.Contains(err.Error(), refusal) {
 					t.Fatalf("a directory another user owns opened with %v", err)
+				}
+				if state == "created" {
+					// Refused before its marker, the new directory was
+					// never renamed into place: nothing is left at the path
+					// or beside it.
+					if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) {
+						t.Fatalf("a refused creation left the queue path: %v", err)
+					}
+					if left, _ := os.ReadDir(filepath.Dir(dir)); climbed || len(left) != 0 {
+						t.Fatalf("the refused creation climbed (%v) or left %d entries beside the path", climbed, len(left))
+					}
+					return
 				}
 				after, err := os.ReadDir(dir)
 				if err != nil {

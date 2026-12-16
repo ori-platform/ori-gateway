@@ -83,10 +83,15 @@ func newStagedKey(kind byte, payload []byte) stagedKey {
 	return stagedKey{kind: kind, digest: sha256.Sum256(payload)}
 }
 
+// stagedRecordType reports whether kind is a ledger record type.
+func stagedRecordType(kind byte) bool {
+	return kind == stagedReceipt || kind == stagedConfirmation || kind == stagedDisposition
+}
+
 // openStagedLedger reads every ledger file in dir. A torn final record, left
-// by a write that never returned, is dropped; anything else that is not a
-// private regular file of whole records with a known type fails the open, as
-// a corrupt queue record does.
+// by a write that never returned, short or with a zero type byte, is dropped;
+// anything else that is not a private regular file of whole records with a
+// known type fails the open, as a corrupt queue record does.
 func openStagedLedger(dir string) (*stagedLedger, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -117,10 +122,22 @@ func openStagedLedger(dir string) (*stagedLedger, error) {
 			return nil, fmt.Errorf("evidence: read staged-digest ledger: %w", err)
 		}
 		whole := len(raw) - len(raw)%stagedRecordSize
+		// A final record whose type byte is zero is torn too. Each record
+		// is synced before the next is appended past the file's end, so only
+		// the last can be part written, and a part that never reached the
+		// disk reads as zeros: a torn record holds its own bytes or zeros,
+		// its type a known one or zero, never another. That holds on a file
+		// system that never shows a crashed write's stale blocks (ext4's
+		// default data=ordered, XFS, btrfs); ext4 data=writeback can, and a
+		// type torn there refuses the open. A zero type before the last, or
+		// any other unknown type, still fails the open.
+		if whole > 0 && raw[whole-stagedRecordSize] == 0 {
+			whole -= stagedRecordSize
+		}
 		file := &stagedFile{keys: make(map[stagedKey]struct{}, whole/stagedRecordSize), size: int64(whole)}
 		for offset := 0; offset < whole; offset += stagedRecordSize {
 			record := raw[offset : offset+stagedRecordSize]
-			if record[0] != stagedReceipt && record[0] != stagedConfirmation && record[0] != stagedDisposition {
+			if !stagedRecordType(record[0]) {
 				return nil, fmt.Errorf("evidence: staged-digest ledger record has an unknown type")
 			}
 			var key stagedKey
