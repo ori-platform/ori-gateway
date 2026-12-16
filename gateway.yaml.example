@@ -188,7 +188,7 @@ cloud_hop:
   # site_health: true
   # weekly_report: true
   # tier_c_decisions: true
-  # node_state: true  # read and validated; this release does not send it yet
+  # node_state: true  # each pinned runtime's node-state/v1 record, latest per device
 
 
 webhook_bridge:
