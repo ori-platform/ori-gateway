@@ -706,6 +706,46 @@ A hold belongs to one device. The steps below release that device only; other
 devices are not stopped by the hold and are not touched by the procedure, though
 the gateway process as a whole is stopped while the files are moved.
 
+#### What stopping the gateway pauses
+
+The operator runs this procedure by hand; the gateway never stops itself for
+it. Nothing about a hold is urgent for safety: the held device's other evidence
+waits behind it on disk, every other device's evidence keeps flowing, and the
+gateway keeps serving the site. At an unattended site the procedure can wait
+for the next visit or a remote session.
+
+While the gateway is stopped:
+
+- **Safety and each device's own decisions continue.** Tier D fires in each
+  runtime before any gateway is consulted (GW-5), and Tiers 1 and 2, with
+  Tier A, B and C decisions, run on the device.
+- **Tier 3 reasoning is unavailable.** Each runtime treats the gateway as
+  unreachable once its heartbeat window lapses (at least 90 seconds), and stops
+  escalating to it. A request in flight at the stop times out and the runtime
+  falls back to its own tiers.
+- **The site view is gone until restart.** `GET /health` and the site
+  projection stop. A device held `critical` is still `critical` after the
+  restart, through the retained-critical store (GW-18).
+- **Evidence, alert delivery, the cloud hop and weekly reports wait.** What the
+  gateway holds is on disk and resumes after the restart; the runtime keeps
+  re-offering what it has not yet handed over.
+- **Tier C replies through the gateway cannot arrive.** The SMS webhook bridge
+  and the LAN application surface run in the gateway process. An operator's
+  SMS or app reply sent during the stop does not reach the runtime unless the
+  SMS provider retries its webhook later, and a pending proposal that times out
+  meanwhile is cancelled and its action not taken.
+
+So stop the gateway when no Tier C proposal is waiting, keep the stop to the
+file moves, and start it again at once. Devices see its heartbeat within one
+`heartbeat_interval_s` (at most 30 seconds).
+
+**Nothing restarts the gateway for you.** This repository ships no service
+unit or supervisor configuration, and the gateway exits rather than run without
+its heartbeat (GW-6). Run it under a supervisor that restarts it on failure,
+for example a systemd unit with `Restart=on-failure`, as the runtime's own unit
+does. Starting it again after this procedure is still the operator's step,
+because the operator stopped it.
+
 There is no command for this: `ori-gateway evidence` reads and acknowledges
 incidents only, and touches no queue or hold.
 The procedure moves the held record, and its refused-head record, into a
