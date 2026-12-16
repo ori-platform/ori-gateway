@@ -126,8 +126,11 @@ func openStagedLedger(dir string) (*stagedLedger, error) {
 		// is synced before the next is appended past the file's end, so only
 		// the last can be part written, and a part that never reached the
 		// disk reads as zeros: a torn record holds its own bytes or zeros,
-		// its type a known one or zero, never another. A zero type before the
-		// last, or any other unknown type, still fails the open.
+		// its type a known one or zero, never another. That holds on a file
+		// system that never shows a crashed write's stale blocks (ext4's
+		// default data=ordered, XFS, btrfs); ext4 data=writeback can, and a
+		// type torn there refuses the open. A zero type before the last, or
+		// any other unknown type, still fails the open.
 		if whole > 0 && raw[whole-stagedRecordSize] == 0 {
 			whole -= stagedRecordSize
 		}

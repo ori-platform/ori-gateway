@@ -1162,9 +1162,10 @@ func createQueueDirectory(dir string) error {
 			return err
 		}
 	}
-	// A rename can replace only an empty directory made at dir since the
-	// Lstat above, which holds nothing and no marker; one holding anything
-	// fails the rename and is checked as any existing directory is.
+	// A rename can replace only an empty directory made at dir since
+	// ensurePrivateQueueDirectory's Lstat of dir, which holds nothing and no
+	// marker; one holding anything fails the rename and is checked as any
+	// existing directory is.
 	if err := os.Rename(stage, dir); err != nil {
 		// Another open made dir first: its own checks follow.
 		if _, statErr := os.Lstat(dir); statErr == nil {
