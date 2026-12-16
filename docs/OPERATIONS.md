@@ -1,5 +1,43 @@
 # Operating ori-gateway
 
+## Running the gateway as a service
+
+Sites are often unattended, so the gateway runs under systemd and comes back by
+itself. It exits rather than run without its heartbeat (GW-6), and on any
+failed start or stage (status 1), and
+[`packaging/systemd/ori-gateway.service`](../packaging/systemd/ori-gateway.service)
+restarts it 5 seconds later (`Restart=on-failure`, as the runtime's own unit
+does). A clean stop exits 0, and an explicit `systemctl stop` is never
+undone. The unit also starts the gateway at boot.
+
+The unit runs the gateway as its own system user, with `/var/lib/ori-gateway`
+(mode 0700) as the only writable tree: it holds `gateway.state_directory`, the
+operator socket and every queue at their `gateway.yaml.example` paths. Install
+it once per host:
+
+```bash
+sudo useradd --system --no-create-home --shell /usr/sbin/nologin ori-gateway
+sudo install -m 0755 ori-gateway-<version>-linux-<arch> /usr/local/bin/ori-gateway   # a verified release binary
+sudo install -d -m 0755 /etc/ori-gateway
+sudo install -m 0644 gateway.yaml /etc/ori-gateway/gateway.yaml
+sudo install -m 0600 /dev/null /etc/ori-gateway/ori-gateway.env   # then add the secrets
+sudo install -m 0644 packaging/systemd/ori-gateway.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now ori-gateway
+```
+
+`gateway.yaml` holds no secret, only the names of the environment variables
+that do (GW-12). Put their values in `/etc/ori-gateway/ori-gateway.env`, one
+`NAME=value` a line, readable by root alone; systemd reads it before dropping
+to the gateway's user. Keep every directory the configuration names below
+`/var/lib/ori-gateway`, or add it to the unit's `ReadWritePaths`: under
+`ProtectSystem=strict` the gateway can write nowhere else, and a directory it
+cannot create refuses the start. `journalctl -u ori-gateway` shows its log.
+
+A configuration the gateway refuses is refused again on every restart, every 5
+seconds, until it is corrected; `systemctl status ori-gateway` and the journal
+name the refusal.
+
 ## Evidence delivery blocked
 
 The courier delivers each device's artifacts to the evidence authority in two
@@ -739,12 +777,11 @@ So stop the gateway when no Tier C proposal is waiting, keep the stop to the
 file moves, and start it again at once. Devices see its heartbeat within one
 `heartbeat_interval_s` (at most 30 seconds).
 
-**Nothing restarts the gateway for you.** This repository ships no service
-unit or supervisor configuration, and the gateway exits rather than run without
-its heartbeat (GW-6). Run it under a supervisor that restarts it on failure,
-for example a systemd unit with `Restart=on-failure`, as the runtime's own unit
-does. Starting it again after this procedure is still the operator's step,
-because the operator stopped it.
+Under the shipped service unit (see [Running the gateway as a
+service](#running-the-gateway-as-a-service)) a failure restarts the gateway
+by itself, but an operator's own `systemctl stop` is not undone: starting it
+again after this procedure (`systemctl start ori-gateway`) is the operator's
+step, because the operator stopped it.
 
 There is no command for this: `ori-gateway evidence` reads and acknowledges
 incidents only, and touches no queue or hold.

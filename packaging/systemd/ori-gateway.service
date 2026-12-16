@@ -1,0 +1,32 @@
+# Copyright 2026 Ori Nexus Systems LTD
+# SPDX-License-Identifier: Apache-2.0
+#
+# The ori-gateway service, restarted on failure so an unattended site gets its
+# gateway back without a human. Install it as docs/OPERATIONS.md ("Running the
+# gateway as a service") describes. Paths match gateway.yaml.example.
+
+[Unit]
+Description=Ori Gateway
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=ori-gateway
+Group=ori-gateway
+StateDirectory=ori-gateway
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/ori-gateway
+EnvironmentFile=-/etc/ori-gateway/ori-gateway.env
+ExecStart=/usr/local/bin/ori-gateway -config /etc/ori-gateway/gateway.yaml
+Restart=on-failure
+RestartSec=5s
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/lib/ori-gateway
+
+[Install]
+WantedBy=multi-user.target
