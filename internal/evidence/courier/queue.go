@@ -1110,6 +1110,10 @@ func ensurePrivateQueueDirectory(dir string) error {
 // queueOwnedByGateway is gatewaystate.OwnedByGateway; a test replaces it.
 var queueOwnedByGateway = gatewaystate.OwnedByGateway
 
+// chmodQueueStage is os.Chmod; a test replaces it to stand for a file
+// system that forces a mode.
+var chmodQueueStage = os.Chmod
+
 // syncQueueAncestors is gatewaystate.SyncAncestors; a test replaces it.
 var syncQueueAncestors = gatewaystate.SyncAncestors
 
@@ -1137,7 +1141,7 @@ func createQueueDirectory(dir string) error {
 			removeStagedQueueDirectory(stage, false)
 		}
 	}()
-	if err := os.Chmod(stage, 0o700); err != nil {
+	if err := chmodQueueStage(stage, 0o700); err != nil {
 		return fmt.Errorf("evidence: protect queue directory: %w", err)
 	}
 	info, err := os.Lstat(stage)

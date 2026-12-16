@@ -321,3 +321,20 @@ func TestAStagedQueueDirectoryNameFitsAnyQueueName(t *testing.T) {
 		}
 	}
 }
+
+// TestAQueueDirectoryRefusedForItsModeLeavesNoDirectory: a file system that
+// forces a mode giving group or other users access refuses the new directory
+// before its marker is written, as an existing one is refused, and nothing is
+// left at the queue path or beside it.
+func TestAQueueDirectoryRefusedForItsModeLeavesNoDirectory(t *testing.T) {
+	parent := t.TempDir()
+	chmodQueueStage = func(name string, _ os.FileMode) error { return os.Chmod(name, 0o750) }
+	defer func() { chmodQueueStage = os.Chmod }()
+	_, err := openQueueDir(filepath.Join(parent, "queue"))
+	if err == nil || !strings.Contains(err.Error(), "must not be accessible by group or other users") {
+		t.Fatalf("open = %v, want the mode refusal", err)
+	}
+	if entries, _ := os.ReadDir(parent); len(entries) != 0 {
+		t.Fatalf("a refused creation left %d entries", len(entries))
+	}
+}
