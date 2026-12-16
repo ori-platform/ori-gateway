@@ -18,8 +18,8 @@ it once per host:
 ```bash
 sudo useradd --system --no-create-home --shell /usr/sbin/nologin ori-gateway
 sudo install -m 0755 ori-gateway-<version>-linux-<arch> /usr/local/bin/ori-gateway   # a verified release binary
-sudo install -d -m 0755 /etc/ori-gateway
-sudo install -m 0644 gateway.yaml /etc/ori-gateway/gateway.yaml
+sudo install -d -m 0750 -g ori-gateway /etc/ori-gateway
+sudo install -m 0640 -g ori-gateway gateway.yaml /etc/ori-gateway/gateway.yaml
 sudo install -m 0600 /dev/null /etc/ori-gateway/ori-gateway.env   # then add the secrets
 sudo install -m 0644 packaging/systemd/ori-gateway.service /etc/systemd/system/
 sudo systemctl daemon-reload
@@ -27,7 +27,8 @@ sudo systemctl enable --now ori-gateway
 ```
 
 `gateway.yaml` holds no secret, only the names of the environment variables
-that do (GW-12). Put their values in `/etc/ori-gateway/ori-gateway.env`, one
+that do (GW-12); it still names the broker and the site's paths, so it is
+readable by root and the gateway's group alone. Put their values in `/etc/ori-gateway/ori-gateway.env`, one
 `NAME=value` a line, readable by root alone; systemd reads it before dropping
 to the gateway's user. The unit requires the file: without it systemd refuses to start
 the service and names the missing file. Keep every directory the configuration names below
