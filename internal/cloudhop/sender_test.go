@@ -891,3 +891,122 @@ func TestNodeStateOverTheBoundOrDisabledIsNotHeld(t *testing.T) {
 		t.Fatalf("held %d records, and %d with the kind disabled", held, len(off.nodeState))
 	}
 }
+
+// testClock is a wall clock the test moves, counting its reads, so a test can
+// wait until the sender has taken the readings it schedules by.
+type testClock struct {
+	at    atomic.Int64
+	reads atomic.Int64
+}
+
+func newTestClock() *testClock {
+	c := &testClock{}
+	c.at.Store(1787000000000)
+	return c
+}
+
+func (c *testClock) now() time.Time {
+	c.reads.Add(1)
+	return time.UnixMilli(c.at.Load())
+}
+
+func (c *testClock) advance(d time.Duration) { c.at.Add(d.Milliseconds()) }
+
+// settled waits until the node_state loop has read the clock twice since
+// since: once to schedule the device it just sent, once at the head of the
+// loop, where it now waits.
+func (c *testClock) settled(t *testing.T, since int64) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for c.reads.Load() < since+2 {
+		if time.Now().After(deadline) {
+			t.Fatal("the sender did not schedule its next send")
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+func noRequestWithin(t *testing.T, rc *receiver, d time.Duration, why string) {
+	t.Helper()
+	select {
+	case r := <-rc.reqs:
+		t.Fatalf("%s: sent %q", why, r.body)
+	case <-time.After(d):
+	}
+}
+
+// TestNodeStateHonoursRetryAfterPerDevice: a retry_later with Retry-After
+// delays that device's next send by that many seconds, and only that
+// device's.
+func TestNodeStateHonoursRetryAfterPerDevice(t *testing.T) {
+	later := retryLaterAfter("3600")
+	rc := newReceiver(t, func(r received) (int, http.Header, string) {
+		if string(r.body) == `{"d":"a"}` {
+			return later(r)
+		}
+		return storedAnswer(r)
+	})
+	clock := newTestClock()
+	s := newTestSender(t, rc, Options{NodeState: true, Now: clock.now})
+	runSender(t, s)
+	s.SubmitNodeState("a", []byte(`{"d":"a"}`))
+	rc.next(t)
+	clock.settled(t, clock.reads.Load())
+	clock.advance(3599 * time.Second)
+	s.SubmitNodeState("a", []byte(`{"d":"a"}`))
+	s.SubmitNodeState("b", []byte(`{"d":"b"}`))
+	if r := rc.next(t); string(r.body) != `{"d":"b"}` {
+		t.Fatalf("sent %q, want the other device's record, which no Retry-After delays", r.body)
+	}
+	clock.settled(t, clock.reads.Load())
+	s.SubmitNodeState("a", []byte(`{"d":"a"}`))
+	noRequestWithin(t, rc, 300*time.Millisecond, "a record sent inside its device's Retry-After")
+	clock.advance(2 * time.Second)
+	s.SubmitNodeState("a", []byte(`{"d":"a"}`))
+	if r := rc.next(t); string(r.body) != `{"d":"a"}` {
+		t.Fatalf("sent %q after the Retry-After", r.body)
+	}
+}
+
+// TestNodeStateBacksOffByDoubling: each not_stored doubles the device's
+// back-off from 1 s, under the 10 s floor, so the wait after the fifth is
+// 16 s.
+func TestNodeStateBacksOffByDoubling(t *testing.T) {
+	rc := newReceiver(t, func(r received) (int, http.Header, string) { return http.StatusServiceUnavailable, nil, "" })
+	clock := newTestClock()
+	s := newTestSender(t, rc, Options{NodeState: true, Now: clock.now})
+	runSender(t, s)
+	record := []byte(`{"d":"a"}`)
+	s.SubmitNodeState("a", record)
+	for i := 1; i <= 4; i++ {
+		rc.next(t)
+		clock.settled(t, clock.reads.Load())
+		// Back-offs of 1, 2, 4 and 8 s wait the 10 s floor.
+		clock.advance(NodeStateInterval + time.Second)
+		s.SubmitNodeState("a", record)
+	}
+	rc.next(t)
+	clock.settled(t, clock.reads.Load())
+	clock.advance(15 * time.Second)
+	s.SubmitNodeState("a", record)
+	noRequestWithin(t, rc, 300*time.Millisecond, "a record sent inside a 16 s back-off")
+	clock.advance(2 * time.Second)
+	s.SubmitNodeState("a", record)
+	rc.next(t)
+}
+
+// TestNodeStateHoldsItsOwnCopy: a caller that reuses its buffer after
+// submitting changes nothing held.
+func TestNodeStateHoldsItsOwnCopy(t *testing.T) {
+	rc := newReceiver(t, storedAnswer)
+	s := newTestSender(t, rc, Options{NodeState: true})
+	buf := []byte(`{"n":1}`)
+	s.SubmitNodeState("a", buf)
+	copy(buf, `{"n":9}`)
+	s.mu.Lock()
+	held := string(s.nodeState["a"].record)
+	s.mu.Unlock()
+	if held != `{"n":1}` {
+		t.Fatalf("held %q after the caller reused its buffer", held)
+	}
+}

@@ -1563,13 +1563,17 @@ Verified by `TestNodeStateRecordVectors`,
 `TestNodeStateGatewaySequenceVectors`,
 `TestNodeStateHandleReadsTheTopicDevice`,
 `TestNodeStateIntegerRefusesATokenThatWrapsIntoRange`,
+`TestNodeStateAcceptedBytesAreTheReceiversOwn`,
 `TestNodeStateReceiverRefusesAPinForAnUnconfiguredDevice`,
 `TestCloudHopNodeStateRecordsAreReceivedAndSubmitted`,
 `TestCloudHopWithoutNodeStateSubscribesNoNodeStateTopic`,
 `TestNodeStateIsSentAsItsBytesUntilStored`,
 `TestNodeStateIsLatestWinsPerDevice`,
 `TestNodeStateWaitsItsIntervalPerDevice`,
-`TestNodeStateStoredForAReplacedRecordKeepsTheNewer` and
+`TestNodeStateStoredForAReplacedRecordKeepsTheNewer`,
+`TestNodeStateHonoursRetryAfterPerDevice`,
+`TestNodeStateBacksOffByDoubling`,
+`TestNodeStateHoldsItsOwnCopy` and
 `TestNodeStateOverTheBoundOrDisabledIsNotHeld`.
 
 ## GW-26: Every gateway TLS client takes the release's transport policy

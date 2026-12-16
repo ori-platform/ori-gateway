@@ -176,3 +176,29 @@ func TestNodeStateIntegerRefusesATokenThatWrapsIntoRange(t *testing.T) {
 		t.Fatalf("2^53 - 1 read as %d, %v", v, ok)
 	}
 }
+
+// TestNodeStateAcceptedBytesAreTheReceiversOwn: a payload buffer reused after
+// acceptance changes neither the bytes sent nor the held record.
+func TestNodeStateAcceptedBytesAreTheReceiversOwn(t *testing.T) {
+	tc := loadCorpus(t).Records[0]
+	var got []byte
+	r, err := New(Options{Pins: corpusPins(t, tc.ConfiguredDevices, tc.PinnedKeys), Send: func(_ string, record []byte) {
+		got = record
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	buf := []byte(tc.Record)
+	if v := r.Receive(tc.TopicDevice, buf); v != VerdictAccepted {
+		t.Fatalf("verdict %q", v)
+	}
+	for i := range buf {
+		buf[i] = ' '
+	}
+	if string(got) != tc.Record {
+		t.Fatal("the bytes sent changed with the caller's buffer")
+	}
+	if v := r.Receive(tc.TopicDevice, []byte(tc.Record)); v != VerdictReplayed {
+		t.Fatalf("the held record changed with the caller's buffer: %q", v)
+	}
+}
