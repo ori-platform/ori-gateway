@@ -197,6 +197,7 @@ var topicBuilders = map[string]func(string) (string, error){
 	"ResponseTopic":                    ResponseTopic,
 	"RuntimeNodeHeartbeatTopic":        RuntimeNodeHeartbeatTopic,
 	"RuntimePostureTopic":              RuntimePostureTopic,
+	"RuntimeNodeStateTopic":            RuntimeNodeStateTopic,
 	"RuntimeAlertDeliveryTopic":        RuntimeAlertDeliveryTopic,
 	"RuntimeAlertDeliveryAckTopic":     RuntimeAlertDeliveryAckTopic,
 	"LanProposalTopic":                 LanProposalTopic,

@@ -39,6 +39,7 @@ import (
 	"github.com/ori-platform/ori-gateway/internal/lanpair"
 	"github.com/ori-platform/ori-gateway/internal/lanrelay"
 	"github.com/ori-platform/ori-gateway/internal/mqttauth"
+	"github.com/ori-platform/ori-gateway/internal/nodestate"
 	"github.com/ori-platform/ori-gateway/internal/operatorsocket"
 	"github.com/ori-platform/ori-gateway/internal/posture"
 	"github.com/ori-platform/ori-gateway/internal/provider"
@@ -82,6 +83,8 @@ type weeklyReportRunner interface {
 type cloudHopSender interface {
 	Run(ctx context.Context) error
 	SubmitWeeklyReport(payload []byte)
+	// SubmitNodeState takes each node-state/v1 record the gateway accepts.
+	SubmitNodeState(device string, record []byte)
 	// TimeAssertion is the hop's time_assertion exchange, which pairing's
 	// qualified clock challenges.
 	TimeAssertion(ctx context.Context, nonce string) ([]byte, error)
@@ -782,6 +785,7 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 	// none. Disabled, nothing of the hop is read or built (GW-7).
 	var hop cloudHopSender
 	var hopProjection func() ([]byte, error)
+	var nodeStates *nodestate.Receiver
 	if cfg.CloudHop.Enabled {
 		if err := checkCloudHopSecret(cfg, lookupEnv); err != nil {
 			return err
@@ -791,6 +795,7 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 			ClientID:     os.Getenv(cfg.CloudHop.ClientIDEnv),
 			Secret:       os.Getenv(cfg.CloudHop.SecretEnv),
 			WeeklyReport: cfg.CloudHop.WeeklyReport && cfg.Reporting.WeeklyReport.Enabled,
+			NodeState:    cfg.CloudHop.NodeState,
 			Now:          deps.now,
 			Logger:       deps.logger,
 		}
@@ -824,14 +829,22 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 				},
 			}
 		}
-		if cfg.CloudHop.NodeState {
-			// node-state/v1 receipt is not built in this release, so the kind
-			// has no record to send.
-			deps.logger.Warn("cloud hop: the node_state kind is enabled but this release does not receive node-state records; none is sent")
-		}
 		hop, err = deps.newCloudHop(opts)
 		if err != nil {
 			return fmt.Errorf("cloud hop: %w", err)
+		}
+		if cfg.CloudHop.NodeState {
+			// node-state/v1 Receiving: only a gateway that sends the kind
+			// receives records, under the keys posture.runtime_keys pins,
+			// holding each device's accepted record in memory only.
+			nodeStates, err = nodestate.New(nodestate.Options{
+				Pins:   posture.Pins{Devices: cfg.Gateway.DeviceIDs, Keys: cfg.Posture.RuntimeKeys},
+				Send:   hop.SubmitNodeState,
+				Logger: deps.logger,
+			})
+			if err != nil {
+				return fmt.Errorf("node-state receiver: %w", err)
+			}
 		}
 		if cfg.LanApp.Enabled {
 			lanTimeAssertion = hop.TimeAssertion
@@ -1043,6 +1056,9 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 	}
 	runners.start("heartbeat", hb.Run)
 	runners.start("posture receiver", postureService.Run)
+	if nodeStates != nil {
+		runners.start("node-state receiver", nodeStates.Run)
+	}
 	runners.start("retained-critical store", retained.Run)
 
 	// Supervised like every long-running task, so it stops with the others
@@ -1190,6 +1206,23 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 		if err := client.Subscribe(runCtx, topic, broker.QoSPosture, postureService.Handle); err != nil {
 			shutdownRunners()
 			return stopCause(fmt.Errorf("subscribe runtime posture records: %w", err))
+		}
+	}
+
+	// Each configured device's node-state topic, retained under
+	// gateway-api/v2, only while the cloud hop sends the node_state kind:
+	// the broker's retained copy is judged like any other record.
+	if nodeStates != nil {
+		for _, deviceID := range cfg.Gateway.DeviceIDs {
+			topic, err := contracts.RuntimeNodeStateTopic(deviceID)
+			if err != nil {
+				shutdownRunners()
+				return fmt.Errorf("runtime node-state topic: %w", err)
+			}
+			if err := client.Subscribe(runCtx, topic, broker.QoSNodeState, nodeStates.Handle); err != nil {
+				shutdownRunners()
+				return stopCause(fmt.Errorf("subscribe runtime node-state records: %w", err))
+			}
 		}
 	}
 

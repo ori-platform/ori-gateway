@@ -28,29 +28,15 @@ var (
 
 // familyPins are the corpus families absent from the gateway's member
 // table, keyed by family.
-var familyPins = map[string]corpusPin{
-	"ori/{device_id}/runtime/node-state": {Family: "ori/{device_id}/runtime/node-state", Requirement: "missing_requirement:node-state-receipt", Issue: "https://github.com/ori-platform/ori-gateway/issues/283", Observed: "not in the gateway's member table"},
-}
+var familyPins = map[string]corpusPin{}
 
 // memberCasePins are the payload-members cases the gateway does not yet
 // satisfy, keyed by case name.
-var memberCasePins = map[string]corpusPin{
-	"envelope_variant_16":              {Family: "ori/{device_id}/runtime/node-state", Requirement: "missing_requirement:node-state-receipt", Issue: "https://github.com/ori-platform/ori-gateway/issues/283", Observed: "accept, want case_variant_member"},
-	"node_state_nested_anchor_variant": {Family: "ori/{device_id}/runtime/node-state", Requirement: "missing_requirement:node-state-receipt", Issue: "https://github.com/ori-platform/ori-gateway/issues/283", Observed: "accept, want case_variant_member"},
-}
+var memberCasePins = map[string]corpusPin{}
 
 // sizeCasePins are the payload-size cases the gateway does not yet
 // satisfy, keyed by case name.
-var sizeCasePins = map[string]corpusPin{
-	"runtime_node-state_at_maximum":             {Family: "ori/{device_id}/runtime/node-state", Requirement: "missing_requirement:node-state-receipt", Issue: "https://github.com/ori-platform/ori-gateway/issues/283", Observed: "direction runtime_to_gateway disagrees with the families the gateway receives"},
-	"runtime_node-state_one_over":               {Family: "ori/{device_id}/runtime/node-state", Requirement: "missing_requirement:node-state-receipt", Issue: "https://github.com/ori-platform/ori-gateway/issues/283", Observed: "direction runtime_to_gateway disagrees with the families the gateway receives"},
-	"runtime_node-state_four_times":             {Family: "ori/{device_id}/runtime/node-state", Requirement: "missing_requirement:node-state-receipt", Issue: "https://github.com/ori-platform/ori-gateway/issues/283", Observed: "direction runtime_to_gateway disagrees with the families the gateway receives"},
-	"runtime_node-state_invalid_utf8_one_over":  {Family: "ori/{device_id}/runtime/node-state", Requirement: "missing_requirement:node-state-receipt", Issue: "https://github.com/ori-platform/ori-gateway/issues/283", Observed: "direction runtime_to_gateway disagrees with the families the gateway receives"},
-	"runtime_node-state_configured_half_at":     {Family: "ori/{device_id}/runtime/node-state", Requirement: "missing_requirement:node-state-receipt", Issue: "https://github.com/ori-platform/ori-gateway/issues/283", Observed: "direction runtime_to_gateway disagrees with the families the gateway receives"},
-	"runtime_node-state_configured_half_over":   {Family: "ori/{device_id}/runtime/node-state", Requirement: "missing_requirement:node-state-receipt", Issue: "https://github.com/ori-platform/ori-gateway/issues/283", Observed: "direction runtime_to_gateway disagrees with the families the gateway receives"},
-	"runtime_node-state_configured_above_table": {Family: "ori/{device_id}/runtime/node-state", Requirement: "missing_requirement:node-state-receipt", Issue: "https://github.com/ori-platform/ori-gateway/issues/283", Observed: "direction runtime_to_gateway disagrees with the families the gateway receives"},
-	"runtime_node-state_configured_below_floor": {Family: "ori/{device_id}/runtime/node-state", Requirement: "missing_requirement:node-state-receipt", Issue: "https://github.com/ori-platform/ori-gateway/issues/283", Observed: "direction runtime_to_gateway disagrees with the families the gateway receives"},
-}
+var sizeCasePins = map[string]corpusPin{}
 
 // pinReporter is the part of testing.T a pin check reports through.
 type pinReporter interface {

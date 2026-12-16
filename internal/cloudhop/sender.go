@@ -39,6 +39,9 @@ const (
 	// TimeAssertionInterval is the shortest time between time_assertion
 	// sends.
 	TimeAssertionInterval = 10 * time.Second
+	// NodeStateInterval is the shortest time between node_state sends for
+	// one device.
+	NodeStateInterval = 10 * time.Second
 	// backoffFloor is the first back-off; each later one doubles, up to
 	// backoffCeiling.
 	backoffFloor   = time.Second
@@ -70,6 +73,9 @@ type Options struct {
 	// TierC reads a device's rows, for each of Devices.
 	TierC   TierCSource
 	Devices []string
+	// NodeState enables the node_state kind; records arrive through
+	// SubmitNodeState.
+	NodeState bool
 	// Binding, set only while lan_app is enabled, enables site_binding and
 	// time_assertion.
 	Binding *Binding
@@ -131,6 +137,14 @@ type Sender struct {
 	reportGen uint64
 	reportSig chan struct{}
 
+	// nodeState holds each device's latest accepted node-state record not
+	// yet stored, and nodeGen its generation, so a stored answer for a
+	// replaced record clears nothing.
+	nodeStateOn bool
+	nodeState   map[string]nodeStateItem
+	nodeGen     uint64
+	nodeSig     chan struct{}
+
 	binding     []byte
 	onRevoked   func([]Revocation, bool)
 	timeMu      sync.Mutex
@@ -177,6 +191,7 @@ func NewSender(opts Options) (*Sender, error) {
 		stored:     logpace.New(logger, "cloud hop log lines dropped behind a logger that blocked"),
 		siteHealth: opts.SiteHealth, weekly: opts.WeeklyReport,
 		slots: make(chan struct{}, MaxRequests), reportSig: make(chan struct{}, 1),
+		nodeStateOn: opts.NodeState, nodeState: map[string]nodeStateItem{}, nodeSig: make(chan struct{}, 1),
 	}
 	if b := opts.Binding; b != nil {
 		body, err := canonicaljson.Marshal(map[string]any{
@@ -208,8 +223,8 @@ func Origin(endpoint string) (string, error) {
 
 // Run sends until ctx ends, then waits for the requests in flight, which ctx
 // cancels. It returns only when ctx ends, also when no kind it sends is
-// active (node_state alone, or weekly_report with reporting disabled): an
-// inert hop is never a stopped one.
+// active (weekly_report with reporting disabled): an inert hop is never a
+// stopped one.
 func (s *Sender) Run(ctx context.Context) error {
 	var wg sync.WaitGroup
 	start := func(loop func(context.Context)) {
@@ -226,6 +241,9 @@ func (s *Sender) Run(ctx context.Context) error {
 	}
 	if s.binding != nil {
 		start(s.runBinding)
+	}
+	if s.nodeStateOn {
+		start(s.runNodeState)
 	}
 	<-ctx.Done()
 	wg.Wait()
@@ -252,6 +270,102 @@ func (s *Sender) SubmitWeeklyReport(payload []byte) {
 	select {
 	case s.reportSig <- struct{}{}:
 	default:
+	}
+}
+
+type nodeStateItem struct {
+	record []byte
+	gen    uint64
+}
+
+// SubmitNodeState makes record, a node-state/v1 record the gateway accepted
+// for device, that device's record to send, replacing any not yet stored. It
+// never blocks. A record over the body bound is not sent, and still replaces
+// the one before it.
+func (s *Sender) SubmitNodeState(device string, record []byte) {
+	if s == nil || !s.nodeStateOn {
+		return
+	}
+	s.mu.Lock()
+	s.nodeGen++
+	if len(record) > MaxBodyBytes {
+		delete(s.nodeState, device)
+		s.mu.Unlock()
+		s.logger.Warn("cloud hop: a node-state record is over the body bound and is not sent", "kind", string(KindNodeState))
+		return
+	}
+	s.nodeState[device] = nodeStateItem{record: append([]byte(nil), record...), gen: s.nodeGen}
+	s.mu.Unlock()
+	select {
+	case s.nodeSig <- struct{}{}:
+	default:
+	}
+}
+
+// runNodeState sends each device's latest record, one request at a time,
+// for a device at most once every NodeStateInterval, with a back-off of the
+// device's own. A stored record leaves the pending set unless a newer one
+// replaced it meanwhile.
+func (s *Sender) runNodeState(ctx context.Context) {
+	retries := map[string]*retry{}
+	next := map[string]time.Time{}
+	for ctx.Err() == nil {
+		now := s.now()
+		var (
+			device string
+			item   nodeStateItem
+			due    bool
+			wake   time.Duration = -1
+		)
+		s.mu.Lock()
+		for d, it := range s.nodeState {
+			at := next[d]
+			if at.After(now) {
+				if w := at.Sub(now); wake < 0 || w < wake {
+					wake = w
+				}
+				continue
+			}
+			// Any due device may go: one just sent is not due again for
+			// NodeStateInterval, so none waits behind another for longer.
+			if !due {
+				device, item, due = d, it, true
+			}
+		}
+		s.mu.Unlock()
+		if !due {
+			var (
+				t     *time.Timer
+				timer <-chan time.Time
+			)
+			if wake >= 0 {
+				t = time.NewTimer(wake)
+				timer = t.C
+			}
+			select {
+			case <-ctx.Done():
+			case <-s.nodeSig:
+			case <-timer:
+			}
+			if t != nil {
+				t.Stop()
+			}
+			continue
+		}
+		r := retries[device]
+		if r == nil {
+			r = &retry{}
+			retries[device] = r
+		}
+		v, sent := s.send(ctx, KindNodeState, item.record)
+		if sent && v.Stored {
+			s.mu.Lock()
+			if s.nodeState[device].gen == item.gen {
+				delete(s.nodeState, device)
+			}
+			s.mu.Unlock()
+		}
+		next[device] = s.now().Add(r.after(v, sent, NodeStateInterval))
 	}
 }
 

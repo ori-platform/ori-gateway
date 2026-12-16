@@ -115,7 +115,8 @@ var reviewedImports = map[string]map[string]string{
 		"github.com/ori-platform/ori-canonicaljson": "canonical JSON; no I/O",
 		"net": "the operator socket: a Unix-domain listener and dialer only, no TCP or TLS",
 	},
-	"internal/posture": {"github.com/ori-platform/ori-canonicaljson": "canonical JSON; no I/O"},
+	"internal/nodestate": {"github.com/ori-platform/ori-canonicaljson": "canonical JSON; no I/O"},
+	"internal/posture":   {"github.com/ori-platform/ori-canonicaljson": "canonical JSON; no I/O"},
 	"internal/provider": {
 		"net/http": "the reasoning providers, over transportsec.NewHTTPClient or an injected client",
 		"net/url":  "provider endpoints",

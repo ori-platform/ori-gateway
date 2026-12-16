@@ -206,6 +206,15 @@ func RuntimePostureTopic(deviceID string) (string, error) {
 	return fmt.Sprintf("ori/%s/runtime/posture", deviceID), nil
 }
 
+// RuntimeNodeStateTopic is the device's node-state/v1 record topic
+// (gateway-api/v2 Runtime Node State Record).
+func RuntimeNodeStateTopic(deviceID string) (string, error) {
+	if err := validateMQTTDeviceID(deviceID); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("ori/%s/runtime/node-state", deviceID), nil
+}
+
 // RuntimeAlertDeliveryTopic is the device's alert-delivery/v1 record topic
 // (gateway-api/v2 Runtime Alert Delivery Record).
 func RuntimeAlertDeliveryTopic(deviceID string) (string, error) {

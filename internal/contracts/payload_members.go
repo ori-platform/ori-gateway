@@ -129,6 +129,13 @@ var definedMembers = map[string][]string{
 		"encryption", "format", "issued_at_ms", "key_id", "key_identity", "nonce",
 		"posture_seq", "release", "scheme", "signature", "signed_at_ms", "v",
 	},
+	FamilyRuntimeNodeState: {
+		"active", "anchor_epoch_id", "auth", "boot_generation", "ciphertext",
+		"device_id", "encrypted", "encryption", "format", "issued_at_ms",
+		"key_epoch_id", "key_id", "key_identity", "last_transition",
+		"node_state_seq", "nodes", "nonce", "pending", "revoked", "scheme",
+		"signature", "signed_at_ms", "v",
+	},
 	FamilyRuntimeAlertDelivery: {
 		"alert_id", "attempt_seq", "attempted_at_ms", "auth", "channel",
 		"ciphertext", "class", "count", "delivery_attempt_id", "detail",

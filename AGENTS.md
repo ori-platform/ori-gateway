@@ -178,8 +178,8 @@ anywhere but a pin's `Issue` field.
 belongs to a gateway-api/v2 Payload Size family; the broker wrapper checks
 length, then the device's message and byte rate, then what the device may
 hold of the family, before the member rule and any handler, and a refused
-payload is never parsed or answered. Only the runtime posture family admits a
-retained message. Provider calls are bounded site-wide per provider, waiting
+payload is never parsed or answered. Only the runtime posture and node-state
+families admit a retained message. Provider calls are bounded site-wide per provider, waiting
 inside the request's own timeout. No setting changes a maximum, rate or bound. Every required reply
 fits the 4096-byte floor.
 
@@ -200,14 +200,17 @@ error. Every runtime-gateway envelope outside the evidence path is signed from
 the one shared `mqttauth.SigningClock`, whose mark lives in
 `gateway.state_directory`, owned by `internal/gatewaystate` alone.
 
-25. `GW-25` Runtime posture records are carried, never authored. Each
-runtime-posture/v1 record is judged in `internal/posture` alone, under the key
+25. `GW-25` Runtime posture and node-state records are carried, never
+authored. Each runtime-posture/v1 record is judged in `internal/posture` alone, under the key
 `posture.runtime_keys` pins (never learned from MQTT), and its exact bytes are
 carried in site health `posture_record`; it is never re-serialised, re-signed,
 answered, or read as status or authority. Held state lives in the posture
 store in `gateway.state_directory`; while the store is unavailable every
 pinned device reads `unknown(store_unavailable)` and the gateway reports
-`degraded`, but still starts.
+`degraded`, but still starts. Each node-state/v1 record is judged in
+`internal/nodestate` alone, under the same pinned key, only while the cloud
+hop sends the `node_state` kind; the accepted record is held in memory only
+and sent as its exact bytes, never answered.
 
 26. `GW-26` Every gateway TLS client takes the release's transport policy
 from `internal/transportsec`: the groups X25519MLKEM768, x25519 and

@@ -769,3 +769,125 @@ func TestAStoredSendWritesOnePacedLine(t *testing.T) {
 type writerFunc func([]byte) (int, error)
 
 func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
+
+// steppingClock reads later by step at each call, so a test sees the
+// sender's schedule and back-off pass without waiting for them.
+func steppingClock(step time.Duration) func() time.Time {
+	var mu sync.Mutex
+	at := time.UnixMilli(1787000000000)
+	return func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		at = at.Add(step)
+		return at
+	}
+}
+
+// TestNodeStateIsSentAsItsBytesUntilStored: an accepted record is sent as
+// its exact bytes on its own path, again as the same bytes while not
+// stored, and not again once stored.
+func TestNodeStateIsSentAsItsBytesUntilStored(t *testing.T) {
+	var calls atomic.Int32
+	rc := newReceiver(t, func(r received) (int, http.Header, string) {
+		if calls.Add(1) == 1 {
+			return http.StatusServiceUnavailable, nil, `{"body_digest":"` + BodyDigest(r.body) + `","outcome":"retry_later","reason":"","v":1}`
+		}
+		return storedAnswer(r)
+	})
+	s := newTestSender(t, rc, Options{NodeState: true, Now: steppingClock(NodeStateInterval + time.Second)})
+	runSender(t, s)
+	record := []byte(`{"boot_generation":1,"device_id":"site-a-edge-01"}`)
+	s.SubmitNodeState("site-a-edge-01", record)
+	first, second := rc.next(t), rc.next(t)
+	if first.path != KindNodeState.Path() || !bytes.Equal(first.body, record) || !bytes.Equal(second.body, record) {
+		t.Fatalf("sent %s %q, then %q", first.path, first.body, second.body)
+	}
+	select {
+	case r := <-rc.reqs:
+		t.Fatalf("a stored record was sent again: %q", r.body)
+	case <-time.After(1500 * time.Millisecond):
+	}
+}
+
+// TestNodeStateIsLatestWinsPerDevice: a newer record replaces one not yet
+// sent for its device, and each device's latest is sent, one request at a
+// time.
+func TestNodeStateIsLatestWinsPerDevice(t *testing.T) {
+	rc := newReceiver(t, storedAnswer)
+	rc.holdFor = 50 * time.Millisecond
+	s := newTestSender(t, rc, Options{NodeState: true})
+	s.SubmitNodeState("a", []byte(`{"n":1}`))
+	s.SubmitNodeState("a", []byte(`{"n":2}`))
+	s.SubmitNodeState("b", []byte(`{"n":3}`))
+	runSender(t, s)
+	got := map[string]bool{string(rc.next(t).body): true, string(rc.next(t).body): true}
+	if !got[`{"n":2}`] || !got[`{"n":3}`] {
+		t.Fatalf("sent %v, want each device's latest record", got)
+	}
+	select {
+	case r := <-rc.reqs:
+		t.Fatalf("a replaced or stored record was sent: %q", r.body)
+	case <-time.After(500 * time.Millisecond):
+	}
+	if p := rc.peak.Load(); p != 1 {
+		t.Fatalf("%d node_state requests were in flight at once", p)
+	}
+}
+
+// TestNodeStateWaitsItsIntervalPerDevice: a device's next record is sent no
+// sooner than NodeStateInterval after its last send.
+func TestNodeStateWaitsItsIntervalPerDevice(t *testing.T) {
+	rc := newReceiver(t, storedAnswer)
+	fixed := time.UnixMilli(1787000000000)
+	s := newTestSender(t, rc, Options{NodeState: true, Now: func() time.Time { return fixed }})
+	runSender(t, s)
+	s.SubmitNodeState("a", []byte(`{"n":1}`))
+	rc.next(t)
+	s.SubmitNodeState("a", []byte(`{"n":2}`))
+	s.SubmitNodeState("b", []byte(`{"n":3}`))
+	if r := rc.next(t); string(r.body) != `{"n":3}` {
+		t.Fatalf("sent %q, want only the other device's record within the interval", r.body)
+	}
+	select {
+	case r := <-rc.reqs:
+		t.Fatalf("a device's record was sent within its interval: %q", r.body)
+	case <-time.After(time.Second):
+	}
+}
+
+// TestNodeStateStoredForAReplacedRecordKeepsTheNewer: a stored answer for a
+// record replaced while it was in flight leaves the newer one to send.
+func TestNodeStateStoredForAReplacedRecordKeepsTheNewer(t *testing.T) {
+	var s *Sender
+	rc := newReceiver(t, func(r received) (int, http.Header, string) {
+		if string(r.body) == `{"n":1}` {
+			s.SubmitNodeState("a", []byte(`{"n":2}`))
+		}
+		return storedAnswer(r)
+	})
+	s = newTestSender(t, rc, Options{NodeState: true, Now: steppingClock(NodeStateInterval + time.Second)})
+	s.SubmitNodeState("a", []byte(`{"n":1}`))
+	runSender(t, s)
+	rc.next(t)
+	if r := rc.next(t); string(r.body) != `{"n":2}` {
+		t.Fatalf("sent %q, want the newer record", r.body)
+	}
+}
+
+// TestNodeStateOverTheBoundOrDisabledIsNotHeld: a record over the body bound
+// replaces the one before it and is not held; with the kind disabled nothing
+// is held.
+func TestNodeStateOverTheBoundOrDisabledIsNotHeld(t *testing.T) {
+	rc := newReceiver(t, storedAnswer)
+	s := newTestSender(t, rc, Options{NodeState: true})
+	s.SubmitNodeState("a", []byte(`{"n":1}`))
+	s.SubmitNodeState("a", bytes.Repeat([]byte("x"), MaxBodyBytes+1))
+	off := newTestSender(t, rc, Options{})
+	off.SubmitNodeState("a", []byte(`{"n":1}`))
+	s.mu.Lock()
+	held := len(s.nodeState)
+	s.mu.Unlock()
+	if held != 0 || len(off.nodeState) != 0 {
+		t.Fatalf("held %d records, and %d with the kind disabled", held, len(off.nodeState))
+	}
+}

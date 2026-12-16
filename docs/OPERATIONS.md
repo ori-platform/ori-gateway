@@ -1900,7 +1900,7 @@ adopts transport-security/v1. The gateway is the client on each link class:
 | `gateway.broker` | The MQTT broker | `broker_url` uses `mqtts` |
 | `gateway.evidence_courier` | The evidence authority | `evidence.enabled` |
 | `gateway.alert_delivery` | The report receiver | `alert_delivery.enabled`, once the gateway forwards; this version takes custody only and opens no connection |
-| `gateway.cloud_hop` | The cloud receiver, under gateway-cloud-hop/v1 | `cloud_hop.enabled`; this version sends `site_health`, `weekly_report` and `tier_c_decisions`, and no `node_state` record, since it does not yet receive node-state/v1 records |
+| `gateway.cloud_hop` | The cloud receiver, under gateway-cloud-hop/v1 | `cloud_hop.enabled`; this version sends `site_health`, `weekly_report`, `tier_c_decisions` and `node_state`, each node-state/v1 record it accepts from a runtime |
 | `gateway.cloud_llm` | The model vendor's endpoint | `provider.cloud_llm` is used |
 | `gateway.gemini` | The Gemini endpoint | `reporting.gemini` is used |
 | `gateway.llama_cpp` | The llama.cpp completion server | `provider.llama_cpp.url` uses `https://` |
