@@ -1126,7 +1126,7 @@ func createQueueDirectory(dir string) error {
 		return fmt.Errorf("evidence: create queue parent directory: %w", err)
 	}
 	removeStagedQueueDirectories(dir)
-	stage, err := os.MkdirTemp(parent, filepath.Base(dir)+queueStageInfix)
+	stage, err := os.MkdirTemp(parent, queueStagePrefix(dir)+"*")
 	if err != nil {
 		return fmt.Errorf("evidence: create queue directory: %w", err)
 	}
@@ -1144,6 +1144,9 @@ func createQueueDirectory(dir string) error {
 	if err != nil {
 		return fmt.Errorf("evidence: inspect queue directory: %w", err)
 	}
+	if info.Mode().Perm()&0o077 != 0 {
+		return fmt.Errorf("evidence: queue directory must not be accessible by group or other users")
+	}
 	if !queueOwnedByGateway(info) {
 		return fmt.Errorf("evidence: queue directory must be owned by the user the gateway runs as")
 	}
@@ -1155,6 +1158,9 @@ func createQueueDirectory(dir string) error {
 			return err
 		}
 	}
+	// A rename can replace only an empty directory made at dir since the
+	// Lstat above, which holds nothing and no marker; one holding anything
+	// fails the rename and is checked as any existing directory is.
 	if err := os.Rename(stage, dir); err != nil {
 		// Another open made dir first: its own checks follow.
 		if _, statErr := os.Lstat(dir); statErr == nil {
@@ -1169,18 +1175,28 @@ func createQueueDirectory(dir string) error {
 	return nil
 }
 
-// queueStageInfix names a queue directory being built beside its path.
-const queueStageInfix = ".ori-staged-queue-"
+// queueStagePrefix names the staged directories a creation of dir builds
+// beside it: a fixed prefix and a digest of dir's base name, so the name has
+// one length whatever dir is called and holds no pattern character, and the
+// staged directories of different queues in one parent never match.
+func queueStagePrefix(dir string) string {
+	sum := sha256.Sum256([]byte(filepath.Base(dir)))
+	return ".ori-staged-queue-" + hex.EncodeToString(sum[:8]) + "-"
+}
 
 // removeStagedQueueDirectories removes the staged directories an interrupted
 // creation of dir left beside it.
 func removeStagedQueueDirectories(dir string) {
-	matches, err := filepath.Glob(filepath.Join(filepath.Dir(dir), globEscape(filepath.Base(dir)+queueStageInfix)+"*"))
+	parent := filepath.Dir(dir)
+	entries, err := os.ReadDir(parent)
 	if err != nil {
 		return
 	}
-	for _, stage := range matches {
-		removeStagedQueueDirectory(stage, true)
+	prefix := queueStagePrefix(dir)
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), prefix) {
+			removeStagedQueueDirectory(filepath.Join(parent, entry.Name()), true)
+		}
 	}
 }
 
@@ -1208,29 +1224,14 @@ func removeStagedQueueDirectory(stage string, checkOwner bool) {
 	_ = os.Remove(stage)
 }
 
-// globEscape escapes the pattern characters of a literal path component.
-func globEscape(s string) string {
-	var b strings.Builder
-	for _, r := range s {
-		switch r {
-		case '*', '?', '[', '\\':
-			b.WriteRune('\\')
-		}
-		b.WriteRune(r)
-	}
-	return b.String()
-}
-
 // queueStageCommitHook, when a test sets it, runs before a staged queue
 // directory is renamed into place; an error stands for a creation
 // interrupted there.
 var queueStageCommitHook func() error
 
 // ensureQueueMarker reads the directory's ownership marker. An unmarked
-// directory is never adopted. A marker that is a strict prefix of its body,
-// a torn write an earlier release could leave, is rewritten whole only while
-// the directory holds nothing else but staged marker files; any other
-// mismatch, or a torn marker beside anything else, is refused.
+// directory is never adopted, and a marker that is not exactly its body is
+// refused.
 func ensureQueueMarker(dir string) error {
 	path := filepath.Join(dir, queueMarkerName)
 	info, err := os.Lstat(path)
@@ -1241,19 +1242,9 @@ func ensureQueueMarker(dir string) error {
 		return fmt.Errorf("evidence: invalid queue ownership marker")
 	}
 	body, err := readQueueMarker(path)
-	if err != nil {
-		return fmt.Errorf("evidence: read queue ownership marker: %w", err)
-	}
-	if body == queueMarkerBody {
-		return nil
-	}
-	if !strings.HasPrefix(queueMarkerBody, body) || !queueHoldsOnlyMarkerFiles(dir) {
+	if err != nil || body != queueMarkerBody {
 		return fmt.Errorf("evidence: queue ownership marker does not match")
 	}
-	if err := writeQueueMarker(dir); err != nil {
-		return fmt.Errorf("evidence: write queue ownership marker: %w", err)
-	}
-	removeStagedMarkers(dir)
 	return nil
 }
 
@@ -1270,39 +1261,10 @@ func readQueueMarker(path string) (string, error) {
 }
 
 // queueMarkerStaged reports whether name is a staged marker file, as
-// writeQueueMarker leaves when it is interrupted before its rename.
+// writeQueueMarker leaves in a staged queue directory when it is interrupted
+// before its rename.
 func queueMarkerStaged(name string) bool {
 	return strings.HasPrefix(name, queueMarkerName+".") && len(name) > len(queueMarkerName)+1
-}
-
-// queueHoldsOnlyMarkerFiles reports whether dir holds nothing but its marker
-// and staged marker files, each a regular file.
-func queueHoldsOnlyMarkerFiles(dir string) bool {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return false
-	}
-	for _, entry := range entries {
-		name := entry.Name()
-		if !entry.Type().IsRegular() || (name != queueMarkerName && !queueMarkerStaged(name)) {
-			return false
-		}
-	}
-	return true
-}
-
-// removeStagedMarkers removes the staged marker files an interrupted marker
-// write left in dir, once the whole marker is in place.
-func removeStagedMarkers(dir string) {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return
-	}
-	for _, entry := range entries {
-		if entry.Type().IsRegular() && queueMarkerStaged(entry.Name()) {
-			_ = os.Remove(filepath.Join(dir, entry.Name()))
-		}
-	}
 }
 
 // writeQueueMarker writes the marker through a staged file in dir and a

@@ -4,6 +4,7 @@
 package courier
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -52,7 +53,7 @@ func TestAQueueDirectoryCreationInterruptedLeavesNothingToRefuse(t *testing.T) {
 	}
 	// What a power loss there leaves: the staged directory, its marker
 	// written, never renamed. (The hook's own failure path removed it.)
-	stage := filepath.Join(parent, "queue"+queueStageInfix+"123")
+	stage := filepath.Join(parent, queueStagePrefix(dir)+"123")
 	if err := os.Mkdir(stage, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +92,7 @@ func TestAStagedQueueDirectoryHoldingAnythingElseIsKept(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			parent := t.TempDir()
-			stage := filepath.Join(parent, "queue"+queueStageInfix+"9")
+			stage := filepath.Join(parent, queueStagePrefix(filepath.Join(parent, "queue"))+"9")
 			if put == nil {
 				if err := os.WriteFile(stage, []byte("keep"), 0o600); err != nil {
 					t.Fatal(err)
@@ -130,34 +131,10 @@ func TestAQueueDirectoryRefusedForItsOwnerLeavesNoDirectory(t *testing.T) {
 	}
 }
 
-// TestATornQueueMarkerInAnEmptyDirectoryIsRewritten: a marker an earlier
-// release wrote in place and a power loss cut short is a strict prefix of its
-// body. In a directory holding nothing else it is rewritten whole.
-func TestATornQueueMarkerInAnEmptyDirectoryIsRewritten(t *testing.T) {
-	for _, torn := range []string{"", "ori evid", queueMarkerBody[:len(queueMarkerBody)-1]} {
-		dir := filepath.Join(t.TempDir(), "queue")
-		if err := os.Mkdir(dir, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, queueMarkerName), []byte(torn), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, queueMarkerName+".9"), nil, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := openQueueDir(dir); err != nil {
-			t.Fatalf("torn marker %q: the next start refused: %v", torn, err)
-		}
-		if got := markerBody(t, dir); got != queueMarkerBody {
-			t.Fatalf("torn marker %q: marker = %q, want the whole marker", torn, got)
-		}
-	}
-}
-
 // TestAQueueDirectoryHoldingAnythingElseIsStillRefused: an unmarked directory
-// is never adopted, empty or not, and the torn marker's rewrite never reaches
-// a directory holding anything else. Each is refused as before, and nothing
-// in the directory changes.
+// is never adopted, empty or not, and a marker that is not exactly its body is
+// refused, torn or not. Each is refused as before, and nothing in the
+// directory changes.
 func TestAQueueDirectoryHoldingAnythingElseIsStillRefused(t *testing.T) {
 	cases := map[string]struct {
 		marker *string
@@ -180,6 +157,9 @@ func TestAQueueDirectoryHoldingAnythingElseIsStillRefused(t *testing.T) {
 		"unmarked, with a bare marker-prefixed name": {nil, func(dir string) error {
 			return os.WriteFile(filepath.Join(dir, queueMarkerName+"."), nil, 0o600)
 		}, "has no ownership marker"},
+		"an empty marker":                   {new(""), func(string) error { return nil }, "does not match"},
+		"torn marker in an empty directory": {new("ori evid"), func(string) error { return nil }, "does not match"},
+		"a whole marker of zero bytes":      {new(string(make([]byte, len(queueMarkerBody)))), func(string) error { return nil }, "does not match"},
 		"torn marker, with a record": {new("ori evid"), func(dir string) error {
 			return os.WriteFile(filepath.Join(dir, strings.Repeat("b", 64)+queueFileSuffix), []byte("{}"), 0o600)
 		}, "does not match"},
@@ -216,12 +196,20 @@ func TestAQueueDirectoryHoldingAnythingElseIsStillRefused(t *testing.T) {
 	}
 }
 
-// TestAnAllZeroFinalLedgerRecordIsDroppedAsTorn: a file system can extend a
-// ledger whose final record's data a power loss never wrote, leaving a whole
-// record of zero bytes. The open drops it as it drops a short tail, and the
-// next record is written over it. A zero record before the last, or a final
-// record of any other unknown type, still fails the open.
-func TestAnAllZeroFinalLedgerRecordIsDroppedAsTorn(t *testing.T) {
+// TestATornFinalLedgerRecordIsDropped: a file system can extend a ledger
+// whose final record's data a power loss never wrote, in whole or in part,
+// leaving a whole record whose type byte is zero. The open drops it as it
+// drops a short tail, and the next record is written over it.
+func TestATornFinalLedgerRecordIsDropped(t *testing.T) {
+	for name, torn := range map[string][]byte{
+		"all zeros":            make([]byte, stagedRecordSize),
+		"zeros, then a digest": append(make([]byte, 6), bytes.Repeat([]byte{0xab}, stagedRecordSize-6)...),
+	} {
+		t.Run(name, func(t *testing.T) { checkTornFinalLedgerRecordIsDropped(t, torn) })
+	}
+}
+
+func checkTornFinalLedgerRecordIsDropped(t *testing.T, torn []byte) {
 	const device = "site-a-edge-01"
 	dir := filepath.Join(t.TempDir(), "return")
 	sink := openLedgerSink(t, dir)
@@ -234,26 +222,36 @@ func TestAnAllZeroFinalLedgerRecordIsDroppedAsTorn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.Write(make([]byte, stagedRecordSize)); err != nil {
+	if _, err := f.Write(torn); err != nil {
 		t.Fatal(err)
 	}
 	_ = f.Close()
 
 	reopened := openLedgerSink(t, dir)
 	if err := reopened.Store(context.Background(), first); err != nil || reopened.Len() != 0 {
-		t.Fatalf("the whole record before a zero one: %v, %d queued", err, reopened.Len())
+		t.Fatalf("the whole record before a torn one: %v, %d queued", err, reopened.Len())
 	}
 	second := AuthorityArtifact{Type: AuthorityDeliveryReceipt, DeviceID: device, Payload: validReceiptBytes(device, 2, 2)}
 	if err := reopened.Store(context.Background(), second); err != nil {
 		t.Fatal(err)
 	}
 	if info, err := os.Stat(ledgerPath(dir, device)); err != nil || info.Size() != 2*stagedRecordSize {
-		t.Fatalf("ledger %v, %v; want the zero record replaced, two whole records", info, err)
+		t.Fatalf("ledger %v, %v; want the torn record replaced, two whole records", info, err)
 	}
+}
+
+// TestALedgerRecordOfUnknownTypeBeforeTheLastFailsTheOpen: only the final
+// record can be torn, and only to a zero type; a zero type before it, or any
+// other unknown type, is corruption, as before.
+func TestALedgerRecordOfUnknownTypeBeforeTheLastFailsTheOpen(t *testing.T) {
+	const device = "site-a-edge-01"
+	whole := append([]byte{stagedReceipt}, make([]byte, stagedRecordSize-1)...)
 
 	for name, body := range map[string][]byte{
-		"a zero record before the last":              append(make([]byte, stagedRecordSize), append([]byte{stagedReceipt}, make([]byte, stagedRecordSize-1)...)...),
-		"a final record of type zero, not all zeros": append([]byte{0, 1}, make([]byte, stagedRecordSize-2)...),
+		"a zero record before the last":          append(make([]byte, stagedRecordSize), whole...),
+		"an unknown type before the last":        append(append([]byte{9}, make([]byte, stagedRecordSize-1)...), whole...),
+		"two torn records, the earlier not last": append(make([]byte, stagedRecordSize), make([]byte, stagedRecordSize)...),
+		"a final record of another unknown type": append(whole, append([]byte{9}, make([]byte, stagedRecordSize-1)...)...),
 	} {
 		t.Run(name, func(t *testing.T) {
 			other := filepath.Join(t.TempDir(), "return")
@@ -275,7 +273,7 @@ func TestAnAllZeroFinalLedgerRecordIsDroppedAsTorn(t *testing.T) {
 // even when it holds nothing but marker files.
 func TestAStagedQueueDirectoryAnotherUserOwnsIsKept(t *testing.T) {
 	parent := t.TempDir()
-	const foreign = "queue" + queueStageInfix + "foreign"
+	foreign := queueStagePrefix(filepath.Join(parent, "queue")) + "foreign"
 	stage := filepath.Join(parent, foreign)
 	if err := os.Mkdir(stage, 0o700); err != nil {
 		t.Fatal(err)
@@ -290,5 +288,36 @@ func TestAStagedQueueDirectoryAnotherUserOwnsIsKept(t *testing.T) {
 	}
 	if _, err := os.Lstat(filepath.Join(stage, queueMarkerName)); err != nil {
 		t.Fatalf("a staged directory another user owns was removed: %v", err)
+	}
+}
+
+// TestAStagedQueueDirectoryNameFitsAnyQueueName: the staged name has one
+// length and no pattern character whatever the queue is called, so a queue
+// name with a `*` or near the file system's name limit is created, and an
+// interrupted creation of it is cleaned up. Another queue's staged directory
+// in the same parent is left alone.
+func TestAStagedQueueDirectoryNameFitsAnyQueueName(t *testing.T) {
+	for _, base := range []string{"q*", "q[1]?", strings.Repeat("l", 240)} {
+		parent := t.TempDir()
+		dir := filepath.Join(parent, base)
+		stage := filepath.Join(parent, queueStagePrefix(dir)+"1")
+		other := filepath.Join(parent, queueStagePrefix(filepath.Join(parent, "other"))+"1")
+		for _, s := range []string{stage, other} {
+			if err := os.Mkdir(s, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := writeQueueMarker(s); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := openQueueDir(dir); err != nil {
+			t.Fatalf("queue %.12q: %v", base, err)
+		}
+		if _, err := os.Lstat(stage); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("queue %.12q: its staged directory was not removed: %v", base, err)
+		}
+		if _, err := os.Lstat(other); err != nil {
+			t.Fatalf("queue %.12q: another queue's staged directory was removed: %v", base, err)
+		}
 	}
 }
