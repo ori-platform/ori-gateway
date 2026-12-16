@@ -75,6 +75,9 @@ const (
 	CloudVendorOpenAICompatible = "openai_compatible"
 
 	ReportingProviderGemini = "gemini"
+	// ReportingProviderEcho is gateway-config/v3's deterministic test value:
+	// no network, no credential, no reporting.gemini section.
+	ReportingProviderEcho = "echo"
 )
 
 // Config is the root gateway configuration loaded from gateway.yaml.
@@ -1223,7 +1226,7 @@ func normalizeReportingStrings(reporting ReportingConfig) ReportingConfig {
 func validateReporting(reporting ReportingConfig) error {
 	if reporting.Provider != "" && !isKnownReportingProvider(reporting.Provider) {
 		return fmt.Errorf(
-			"reporting.provider %q is unknown (allowed: gemini)",
+			"reporting.provider %q is unknown (allowed: gemini, echo)",
 			reporting.Provider,
 		)
 	}
@@ -1237,7 +1240,7 @@ func validateReporting(reporting ReportingConfig) error {
 	}
 	if !isKnownReportingProvider(reporting.Provider) {
 		return fmt.Errorf(
-			"reporting.provider %q is unknown (allowed: gemini)",
+			"reporting.provider %q is unknown (allowed: gemini, echo)",
 			reporting.Provider,
 		)
 	}
@@ -1298,7 +1301,7 @@ func validateReporting(reporting ReportingConfig) error {
 
 func isKnownReportingProvider(name string) bool {
 	switch name {
-	case ReportingProviderGemini:
+	case ReportingProviderGemini, ReportingProviderEcho:
 		return true
 	default:
 		return false

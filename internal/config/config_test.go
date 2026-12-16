@@ -879,6 +879,35 @@ reporting:
 	}
 }
 
+// TestWeeklyReportAcceptsTheEchoProviderWithoutAGeminiSection: echo is a
+// contract value that needs no key and no reporting.gemini section.
+func TestWeeklyReportAcceptsTheEchoProviderWithoutAGeminiSection(t *testing.T) {
+	path := writeConfig(t, `
+gateway:
+  broker_url: "tcp://localhost:1883"
+  state_directory: "/var/lib/ori-gateway/state"
+  device_ids: ["dev-01"]
+provider:
+  name: echo
+reporting:
+  provider: echo
+  weekly_report:
+    enabled: true
+    day: monday
+    time: "08:00"
+    timezone: Africa/Lagos
+    device_id: dev-01
+    sensor_ids: ["current-main"]
+`)
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("echo refused: %v", err)
+	}
+	if cfg.Reporting.Provider != ReportingProviderEcho || cfg.Reporting.Gemini.APIKeyEnv != "" {
+		t.Fatalf("reporting loaded as %+v", cfg.Reporting)
+	}
+}
+
 func TestReportingRejectsUnknownProviderEvenWhenDisabled(t *testing.T) {
 	path := writeConfig(t, `
 gateway:

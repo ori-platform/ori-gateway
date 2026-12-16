@@ -50,6 +50,10 @@ func NewProviderFromConfig(cfg config.ReportingConfig, opts ProviderOptions) (Pr
 			HTTPClient: opts.HTTPClient,
 			Now:        opts.Now,
 		})
+	case config.ReportingProviderEcho:
+		// No key is read and no client is built, whatever reporting.gemini
+		// holds.
+		return EchoProvider{}, nil
 	case "":
 		return nil, fmt.Errorf("reporting.provider must not be empty")
 	default:

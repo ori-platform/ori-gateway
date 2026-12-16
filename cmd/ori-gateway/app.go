@@ -857,6 +857,9 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 		if err != nil {
 			return fmt.Errorf("construct reporting provider: %w", err)
 		}
+		if cfg.Reporting.Provider == config.ReportingProviderEcho {
+			deps.logger.Warn("weekly report: reporting.provider echo is a test provider, not a model; its reports are for development and proofs only, never production")
+		}
 		weeklyGenerator, err := reporting.NewWeeklyReportGenerator(runtimeExportClient, reportingProvider, reporting.WithNow(deps.now))
 		if err != nil {
 			return fmt.Errorf("construct weekly report generator: %w", err)
