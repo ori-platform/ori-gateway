@@ -1794,7 +1794,9 @@ with each other, not with true time:
   floor](#signed-messages-refused-as-stale-future-or-below-the-replay-floor)).
   A real-time clock removes that wait.
 - **Every runtime takes its time from the gateway host,** with chrony as a
-  client, which the runtime's install guide recommends, or systemd-timesyncd
+  client, which the runtime's install guide
+  ([Keeping the clock in step with the site](https://github.com/ori-platform/ori-runtime/blob/main/docs/linux-install.md#keeping-the-clock-in-step-with-the-site))
+  recommends, or systemd-timesyncd
   (`NTP=<gateway host>` in a drop-in), which it gives as the alternative. They differ in when they step: chrony
   with `makestep 1 3` steps a wrong clock only in its first three updates and
   slews after that, while timesyncd steps whenever its offset grows past its
