@@ -141,14 +141,16 @@ record before the runtimes' shares are divided. Its share holds only its
 registration: a second registration, or any envelope or checkpoint published
 under its identity, is refused `queue_full`. The configuration is refused at
 startup if what remains leaves a runtime share under the minimum above.
-Removing a key, or removing its managing runtime, makes the firmware device a
-removed device: its carriage is refused as unconfigured, and its lanes are
-kept. Changing a key's value moves the device to another runtime. It keeps its
+Removing a key makes the firmware device a removed device: its carriage is
+refused as unconfigured, and its lanes are kept. The startup refuses a key
+whose runtime is not in `gateway.device_ids`, so a change that removes a
+runtime must remove or remap its firmware keys in the same change. Changing a key's value moves the device to another runtime. It keeps its
 lanes, under the new runtime's carriage declaration.
 
 An artifact larger than 1,048,576 bytes is refused `malformed` at admission,
 before custody, because no evidence authority accepts it. A carriage whose
-topic names a device not in `gateway.device_ids` is rejected before admission:
+topic names a device neither in `gateway.device_ids` nor mapped under
+`evidence.firmware_devices` is rejected before admission:
 nothing is admitted, no custody is issued, and no acknowledgement is published,
 so the runtime keeps the bytes and retries. `queue_full` means only that a
 configured device's own share is full. The rejection raises

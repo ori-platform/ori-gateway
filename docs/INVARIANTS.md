@@ -1139,13 +1139,19 @@ maximum registration record, now the firmware type's), taken before the
 runtimes' equal shares (`courier.RuntimeShare`), so evidence under its
 identity is refused `queue_full`; where they are not, it shares the one
 gateway-wide share like any device. Its return declaration is its managing
-runtime's. A firmware device removed from the map, or whose runtime is
-removed, is a removed device; one mapped to another runtime keeps its lanes.
+runtime's. A firmware device removed from the map is a removed device; the
+loader refuses a key whose runtime is not configured, so removing a runtime
+removes or remaps its keys in the same change. One mapped to another runtime
+keeps its lanes, under the new manager's declaration. Each mapped firmware
+device has its own ingress rate on the evidence client (GW-21). Retiring a
+firmware registration is a handoff for its device's evidence lane.
 Verified by `TestFirmwareShareIsTheRegistrationReserve`,
 `TestFirmwareEvidenceIsAdmittedWhereSharesAreNotReserved`,
 `TestFirmwareRegistrationTravelsItsDevicesRegistrationLane`,
 `TestFirmwareDeviceRemovedFromTheMapIsARemovedDevice`,
 `TestFirmwareReturnDeclarationIsItsManagers`,
+`TestFirmwareReassignmentFollowsTheNewManagersDeclaration`,
+`TestARetiredFirmwareRegistrationIsAHandoff`,
 `TestRunningGatewayCarriesAMappedFirmwareDevice`,
 `TestRunningGatewayServesAFirmwareDevicesReturnLane`,
 `TestRealProjectionOfAHeldFirmwareRegistration`,
