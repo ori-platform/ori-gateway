@@ -36,13 +36,19 @@ import (
 const (
 	PathProposalChallenge = "/lan/v1/proposal-challenge"
 	PathProposalSession   = "/lan/v1/proposal-session"
+	PathProductSession    = "/lan/v1/product-session"
 	PathSiteHealth        = "/lan/v1/site/health"
 	PathReadings          = "/lan/v1/readings"
 	PathProposals         = "/lan/v1/proposals"
 )
 
-// sessionProofDomain is the proposal-session proof's signing domain.
-const sessionProofDomain = "ori.lan.proposal-session.v1"
+// The local session proofs' signing domains: the endpoint that receives a
+// proof selects its domain, and neither tries the other's (lan-app-api/v2
+// *Opening*).
+const (
+	sessionProofDomain = "ori.lan.proposal-session.v1"
+	productProofDomain = "ori.lan.product-session.v1"
+)
 
 // spkiDigestPattern is a SPKI digest as lan-app-api/v1 writes one.
 var spkiDigestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
@@ -92,12 +98,12 @@ type Options struct {
 	// Clock is the gateway's qualified time; nil never qualifies, so every
 	// pairing that reaches the clock is refused no_trusted_time.
 	Clock TrustedClock
-	// Pairing is the durable wrong-code and redemption store; nil is an
-	// unavailable store, and pairing then answers a bare 503.
+	// Pairing is the durable store of wrong codes, redemptions, each client
+	// key's redemption and the latest stored site_binding answer, which
+	// every revocation check reads; nil is an unavailable store, so pairing
+	// and product-session reopening answer a bare 503 and every grant reads
+	// revoked.
 	Pairing *lanpair.Store
-	// Revoked reads the site's revocation set (lanpair.Revocations.Revoked);
-	// nil revokes every grant.
-	Revoked func(customerID string, issuedAtMS int64) bool
 }
 
 // Counts are the surface's refusal counters, for the gateway's own health.
@@ -266,6 +272,8 @@ func (s *Server) dispatch(w http.ResponseWriter, r *http.Request) {
 		s.proposalChallenge(w, r)
 	case PathProposalSession:
 		s.proposalSession(w, r)
+	case PathProductSession:
+		s.productSession(w, r)
 	case PathSiteHealth:
 		s.siteHealth(w, r)
 	case PathReadings:
@@ -336,7 +344,7 @@ func (s *Server) proposalSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := s.now()
-	if reason := s.judgeSession(body, digest, key, now); reason != "" {
+	if reason := s.judgeSession(body, digest, key, now, sessionProofDomain); reason != "" {
 		s.refuse(w, reason)
 		return
 	}
@@ -355,10 +363,11 @@ func (s *Server) proposalSession(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// judgeSession applies the proposal-session table's checks in order to a body
-// presented under the client key whose SPKI digest is digest, and returns the
-// first refusal, or none. Checks 3 to 5 use up the challenge.
-func (s *Server) judgeSession(body []byte, digest [sha256.Size]byte, key ed25519.PublicKey, now time.Time) string {
+// judgeSession applies checks 1 to 5 of a local session's table in order to
+// a body presented under the client key whose SPKI digest is digest, with the
+// signature verified under domain, and returns the first refusal, or none.
+// The checks are the same for a proposal and a product session.
+func (s *Server) judgeSession(body []byte, digest [sha256.Size]byte, key ed25519.PublicKey, now time.Time, domain string) string {
 	// The challenge is used up first, whenever the body names one that can
 	// be read, so a presentation refused at any check, the shape and the key
 	// proof included, still uses up the challenge issued to its key.
@@ -371,7 +380,7 @@ func (s *Server) judgeSession(body []byte, digest [sha256.Size]byte, key ed25519
 		return ReasonMalformed
 	}
 	// Check 2: the proof names this certificate's key and is signed by it.
-	signedInput := append([]byte(sessionProofDomain+"\x00"), proof.canonical...)
+	signedInput := append([]byte(domain+"\x00"), proof.canonical...)
 	if proof.appSPKISHA256 != "sha256:"+hex.EncodeToString(digest[:]) || !ed25519.Verify(key, signedInput, signature) {
 		return ReasonUnauthenticated
 	}

@@ -111,7 +111,24 @@ func TestAnUnavailableStoreChangesNothing(t *testing.T) {
 	if got, _ := get(t, s, "g"); got.WrongCodes != 0 {
 		t.Fatal("a failed write changed memory")
 	}
-	for _, corrupt := range []string{`[]`, `{"x":{}}`, `{"` + fmt.Sprintf("%064d", 0) + `":{"wrong_codes":6,"expires_at_ms":1}}`, `{} {}`, `{"a":{"extra":1}}`} {
+	grant := `"` + fmt.Sprintf("%064d", 0) + `"`
+	key := `"sha256:` + fmt.Sprintf("%064d", 0) + `"`
+	redemption := `{"customer_id":"c","role":"owner","issued_at_ms":1,"site_id":"s","gateway_id":"g","device_id":"d","gateway_spki_sha256":` + key + `}`
+	for _, corrupt := range []string{
+		`[]`, `{} {}`, `{"grants":{},"keys":{}} {}`,
+		`{"grants":{"x":{}},"keys":{},"answer":null}`,
+		`{"grants":{` + grant + `:{"wrong_codes":6,"expires_at_ms":1}},"keys":{},"answer":null}`,
+		`{"grants":{"a":{"extra":1}},"keys":{},"answer":null}`,
+		`{"grants":{},"answer":null}`,
+		`{"grants":{},"keys":{"sha256:00":` + redemption + `},"answer":null}`,
+		`{"grants":{},"keys":{` + key + `:{"customer_id":"","role":"owner","issued_at_ms":1,"site_id":"s","gateway_id":"g","device_id":"d","gateway_spki_sha256":` + key + `}},"answer":null}`,
+		`{"grants":{},"keys":{` + key + `:{"customer_id":"c","role":"owner","issued_at_ms":0,"site_id":"s","gateway_id":"g","device_id":"d","gateway_spki_sha256":` + key + `}},"answer":null}`,
+		`{"grants":{},"keys":{},"answer":{"revocations_complete":true}}`,
+		`{"grants":{},"keys":{},"answer":{"revocations_complete":true,"revocations":{"":1}}}`,
+		`{"grants":{},"keys":{},"answer":{"revocations_complete":true,"revocations":{"c":-1}}}`,
+		`{"grants":{},"keys":{},"answer":{"revocations_complete":true,"revocations":{"c":1},"extra":1}}`,
+		`{"grants":{},"keys":{},"answer":null,"extra":1}`,
+	} {
 		if _, err := get(t, NewStore(&fileBacking{data: []byte(corrupt)}), "g"); !errors.Is(err, ErrStoreUnavailable) {
 			t.Errorf("corrupt %s: %v", corrupt, err)
 		}

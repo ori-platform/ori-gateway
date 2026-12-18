@@ -182,12 +182,18 @@ func (a appClient) do(t *testing.T, r running, method, path string, body []byte)
 // prove signs a proposal-session proof for challenge.
 func (a appClient) prove(t *testing.T, site, device, challenge string) []byte {
 	t.Helper()
+	return a.proveUnder(t, sessionProofDomain, site, device, challenge)
+}
+
+// proveUnder signs a local session proof for challenge under domain.
+func (a appClient) proveUnder(t *testing.T, domain, site, device, challenge string) []byte {
+	t.Helper()
 	proof := map[string]any{"v": json.Number("1"), "site_id": site, "device_id": device, "challenge": challenge, "app_spki_sha256": a.digest()}
 	canonical, err := canonicaljson.Marshal(proof)
 	if err != nil {
 		t.Fatal(err)
 	}
-	signature := ed25519.Sign(a.key, append([]byte("ori.lan.proposal-session.v1\x00"), canonical...))
+	signature := ed25519.Sign(a.key, append([]byte(domain+"\x00"), canonical...))
 	body, _ := json.Marshal(map[string]any{"proof": json.RawMessage(canonical), "signature": base64.StdEncoding.EncodeToString(signature)})
 	return body
 }
@@ -291,6 +297,7 @@ func TestUnknownPathsAndMethods(t *testing.T) {
 	}{
 		{http.MethodPost, PathProposalChallenge, http.StatusMethodNotAllowed},
 		{http.MethodGet, PathProposalSession, http.StatusMethodNotAllowed},
+		{http.MethodGet, PathProductSession, http.StatusMethodNotAllowed},
 		{http.MethodGet, PathPair, http.StatusMethodNotAllowed},
 		{http.MethodGet, "/lan/v1/posture", http.StatusNotFound},
 		{http.MethodPost, PathProposals, http.StatusMethodNotAllowed},

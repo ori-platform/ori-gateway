@@ -190,7 +190,7 @@ func (s *Server) redeem(grant lanpair.Grant, code string, nowMS int64, assertion
 	if record.Redeemed {
 		return pairOutcome{reason: ReasonAlreadyRedeemed}
 	}
-	if s.revoked(grant.CustomerID, grant.IssuedAtMS) {
+	if store.PairingRevoked(grant.CustomerID, grant.IssuedAtMS) {
 		return pairOutcome{reason: ReasonRevoked}
 	}
 	// A grant is redeemed only when a session can follow: the slot is
@@ -203,8 +203,14 @@ func (s *Server) redeem(grant lanpair.Grant, code string, nowMS int64, assertion
 		s.sessions.release()
 		return pairOutcome{unavailable: true}
 	}
+	// The grant's redemption binds its client key (lan-app-api/v2 *The
+	// key's redemption*), in the same durable write.
 	record.Redeemed, record.Assertion = true, assertion
-	if err := store.Put(grant.GrantID, record, nowMS); err != nil {
+	if err := store.Redeem(grant.GrantID, record, grant.AppSPKISHA256, lanpair.Redemption{
+		CustomerID: grant.CustomerID, Role: grant.Role, IssuedAtMS: grant.IssuedAtMS,
+		SiteID: grant.SiteID, GatewayID: grant.GatewayID, DeviceID: grant.DeviceID,
+		GatewaySPKISHA256: grant.GatewaySPKISHA256,
+	}, nowMS); err != nil {
 		s.sessions.release()
 		return storeFault(err)
 	}
@@ -228,19 +234,19 @@ func storeFault(err error) pairOutcome {
 	return pairOutcome{unavailable: true}
 }
 
-// revoked reads the site's revocation set; with none configured every grant
-// reads revoked.
+// revoked reads the latest answer the pairing store holds; with no store
+// every grant reads revoked.
 func (s *Server) revoked(customerID string, issuedAtMS int64) bool {
-	if s.opts.Revoked == nil {
+	if s.opts.Pairing == nil {
 		return true
 	}
-	return s.opts.Revoked(customerID, issuedAtMS)
+	return s.opts.Pairing.Revoked(customerID, issuedAtMS)
 }
 
-// DestroyRevokedSessions destroys each product session the site's current
-// revocation set revokes: every one while the set is incomplete. The cloud
-// hop calls it after each stored site_binding answer is applied. A proposal
-// session is never affected.
+// DestroyRevokedSessions destroys each product session the latest held
+// answer revokes: every one while it is incomplete or failed to be written.
+// The cloud hop calls it after each stored site_binding answer is applied. A
+// proposal session is never affected.
 func (s *Server) DestroyRevokedSessions() {
 	s.sessions.destroyRevoked(s.revoked)
 }

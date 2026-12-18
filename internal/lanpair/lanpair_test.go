@@ -18,7 +18,6 @@ import (
 
 	canonicaljson "github.com/ori-platform/ori-canonicaljson"
 
-	"github.com/ori-platform/ori-gateway/internal/cloudhop"
 	"github.com/ori-platform/ori-gateway/internal/config"
 	"github.com/ori-platform/ori-gateway/internal/posture"
 	"github.com/ori-platform/ori-gateway/internal/specvectors"
@@ -291,36 +290,5 @@ func TestEachChallengeSendsAFreshNonce(t *testing.T) {
 	}
 	if len(seen) != 5 {
 		t.Fatalf("%d nonces", len(seen))
-	}
-}
-
-// TestRevocations: no complete set revokes every grant; a complete set
-// revokes only a customer's grants issued before its cutoff; each answer
-// replaces the set.
-func TestRevocations(t *testing.T) {
-	var r Revocations
-	if !r.Revoked("customer-a", 1) {
-		t.Fatal("revoked nothing before any answer")
-	}
-	r.Apply(nil, true)
-	if r.Revoked("customer-a", 1) {
-		t.Fatal("an empty complete set revoked a grant")
-	}
-	r.Apply([]cloudhop.Revocation{{CustomerID: "customer-a", IssuedBeforeMS: 1000}}, true)
-	for issued, want := range map[int64]bool{999: true, 1000: false, 1001: false} {
-		if got := r.Revoked("customer-a", issued); got != want {
-			t.Errorf("issued at %d: revoked %t", issued, got)
-		}
-	}
-	if r.Revoked("customer-b", 1) {
-		t.Error("another customer's grant revoked")
-	}
-	r.Apply([]cloudhop.Revocation{{CustomerID: "customer-a", IssuedBeforeMS: 1000}}, false)
-	if !r.Revoked("customer-b", 1) {
-		t.Error("an incomplete set did not revoke every grant")
-	}
-	r.Apply(nil, true)
-	if r.Revoked("customer-a", 999) {
-		t.Error("an answer did not replace the set")
 	}
 }
