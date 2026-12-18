@@ -748,7 +748,10 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 		rawEvidenceBroker, err := deps.newBroker(brokerConn.options(broker.Options{
 			ClientID: defaultEvidenceClientID,
 			Logger:   deps.logger, PersistentSession: true, Ingress: ingress,
-			Devices: cfg.Gateway.DeviceIDs,
+			// Each evidence device, mapped firmware devices included, has its
+			// own ingress rate (GW-21; gateway-evidence-carriage/v2, Firmware
+			// devices).
+			Devices: evidenceDevices(cfg),
 		}))
 		if err != nil {
 			return fmt.Errorf("construct evidence broker: %w", err)

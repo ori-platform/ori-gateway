@@ -4,6 +4,7 @@
 package courier
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -234,5 +235,103 @@ func TestFirmwareEvidenceIsAdmittedWhereSharesAreNotReserved(t *testing.T) {
 	}
 	if q.LenLane(fwEvLane) != 1 || q.LenLane(fwRegLane) != 1 {
 		t.Fatalf("lanes = %d, %d", q.LenLane(fwRegLane), q.LenLane(fwEvLane))
+	}
+}
+
+// A firmware device's return lane follows its manager across reopens
+// (gateway-evidence-carriage/v2, Reassignment and Removal): an evidence
+// disposition is in its lane under a gateway-evidence-carriage/v1 manager,
+// kept outside every lane once the device is moved to a gateway-api/v1
+// manager, still kept once the device is removed from the map, and staged back
+// into the lane when the device returns under a v1 manager.
+func TestFirmwareReassignmentFollowsTheNewManagersDeclaration(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "return")
+	disposition := fmt.Appendf(nil, `{"anchor_epoch_id":"sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a","decided_at_ms":1787000000001,"device_id":%q,"key_id":"ed25519:authority","scope":"epoch","signature":"ed25519:authority","v":1}`, fwDevice)
+	open := func(firmware, versioned []string) *DurableAuthoritySink {
+		t.Helper()
+		sink, err := OpenDurableAuthoritySink(QueueOptions{
+			Directory: dir, MaxItems: 10, MaxBytes: 1 << 20,
+			Devices: []string{"site-a-edge-01", "site-b-edge-02"}, FirmwareDevices: firmware, VersionedDevices: versioned,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sink
+	}
+	inLane := func(sink *DurableAuthoritySink) (lane, kept int) {
+		q := sink.queue
+		q.mu.Lock()
+		defer q.mu.Unlock()
+		for _, id := range q.order {
+			if string(q.entries[id].Payload) != string(disposition) {
+				continue
+			}
+			if q.kept[id] {
+				kept++
+			} else {
+				lane++
+			}
+		}
+		return lane, kept
+	}
+	// Managed by site-a-edge-01, which declares v1.
+	sink := open([]string{fwDevice}, []string{"site-a-edge-01", fwDevice})
+	if err := sink.Store(context.Background(), AuthorityArtifact{Type: AuthorityEvidenceDisposition, DeviceID: fwDevice, Payload: disposition}); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct {
+		name                string
+		firmware, versioned []string
+		lane, kept          int
+	}{
+		{"under its v1 manager", []string{fwDevice}, []string{"site-a-edge-01", fwDevice}, 1, 0},
+		{"moved to a gateway-api/v1 manager", []string{fwDevice}, []string{"site-a-edge-01"}, 0, 1},
+		{"removed from the map", nil, []string{"site-a-edge-01"}, 0, 1},
+		{"returned under a v1 manager", []string{fwDevice}, []string{"site-a-edge-01", fwDevice}, 1, 0},
+	} {
+		lane, kept := inLane(open(step.firmware, step.versioned))
+		if lane != step.lane || kept != step.kept {
+			t.Fatalf("%s: lane %d kept %d, want %d and %d", step.name, lane, kept, step.lane, step.kept)
+		}
+	}
+}
+
+// Retiring a firmware registration is a handoff for the same device's
+// evidence lane, as a runtime registration's is: an envelope under the
+// firmware identity waiting for a handoff (admitted where shares are not
+// reserved) is retried once the registration retires.
+func TestARetiredFirmwareRegistrationIsAHandoff(t *testing.T) {
+	q, err := OpenDurableQueue(QueueOptions{
+		Directory: filepath.Join(t.TempDir(), "q"), MaxItems: 100, MaxBytes: 1 << 24,
+		Devices: []string{fwRuntime}, FirmwareDevices: []string{fwDevice},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	authority := newLaneAuthority()
+	authority.set(fwRegLane, &fakeRefusal{status: http.StatusServiceUnavailable, reason: "unavailable"})
+	authority.set(fwEvLane, &fakeRefusal{status: http.StatusUnprocessableEntity, reason: "unknown_key"})
+	if _, err := q.Enqueue(ArtifactFirmwareAnchorRegistration, firmwareRegistration(fwDevice, 1)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := q.Enqueue(ArtifactDeliveryEnvelope, deviceEnvelope(fwDevice, 1)); err != nil {
+		t.Fatal(err)
+	}
+	worker := laneWorker(t, q, authority, nil, 300*time.Millisecond)
+	startWorker(t, worker)
+	waitFor(t, "the envelope waiting for a handoff", func() bool {
+		e, ok := laneEntry(worker, fwEvLane)
+		return ok && e.State == DeviceWaitingHandoff
+	})
+	waitFor(t, "the registration backing off", func() bool {
+		e, ok := laneEntry(worker, fwRegLane)
+		return ok && e.State == DeviceBackingOff
+	})
+	authority.set(fwRegLane, nil)
+	authority.set(fwEvLane, nil)
+	waitFor(t, "the registration retired", func() bool { return q.LenLane(fwRegLane) == 0 })
+	waitFor(t, "the envelope retried and retired", func() bool { return q.LenLane(fwEvLane) == 0 })
+	if got := authority.count(fwEvLane); got != 2 {
+		t.Fatalf("envelope attempted %d times, want 2", got)
 	}
 }

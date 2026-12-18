@@ -269,8 +269,10 @@ func TestRunningGatewayCarriesAMappedFirmwareDevice(t *testing.T) {
 	mainBroker := newFakeBroker()
 	evidenceBroker := newFakeBroker()
 	deps := baseDeps(t, cfg, mainBroker, &fakeProvider{healthy: true}, newFakeHeartbeat())
+	var evidenceIngressDevices []string
 	deps.newBroker = func(opts broker.Options) (brokerClient, error) {
 		if opts.ClientID == defaultEvidenceClientID {
+			evidenceIngressDevices = opts.Devices
 			return evidenceBroker, nil
 		}
 		return mainBroker, nil
@@ -353,6 +355,12 @@ func TestRunningGatewayCarriesAMappedFirmwareDevice(t *testing.T) {
 	evidenceBroker.mu.Unlock()
 	if after != before {
 		t.Fatalf("an unmapped firmware identity was answered (%d publishes)", after-before)
+	}
+	// The evidence client's ingress gate gives the firmware device its own
+	// message and byte rate, never the bucket shared by unconfigured
+	// segments (GW-21).
+	if !slices.Contains(evidenceIngressDevices, fw) || !slices.Contains(evidenceIngressDevices, "dev-01") {
+		t.Fatalf("evidence ingress devices = %v", evidenceIngressDevices)
 	}
 	if evidenceBroker.handlerFor("ori/"+fw+"/evidence/inbound/ack") == nil {
 		t.Fatal("the firmware device's inbound acknowledgement topic is not subscribed")
