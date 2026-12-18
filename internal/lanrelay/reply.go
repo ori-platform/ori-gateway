@@ -351,35 +351,17 @@ func (o *Outbox) Commit(unsigned []byte) error {
 // write stages, syncs and names one entry, then syncs the directory. named
 // reports that the entry's final file was named, whatever the error.
 func (o *Outbox) write(digest string, payload []byte) (named bool, err error) {
-	tmp, err := os.CreateTemp(o.dir, stagedPrefix+"*")
-	if err != nil {
-		return false, err
-	}
-	tmpName := tmp.Name()
-	committed := false
-	defer func() {
-		_ = tmp.Close()
-		if !committed {
-			_ = os.Remove(tmpName)
-		}
-	}()
-	if err := tmp.Chmod(0o600); err != nil {
-		return false, err
-	}
-	if _, err := tmp.Write(payload); err != nil {
-		return false, err
-	}
-	if err := tmp.Sync(); err != nil {
-		return false, err
-	}
-	if err := tmp.Close(); err != nil {
-		return false, err
-	}
-	if err := os.Rename(tmpName, filepath.Join(o.dir, digest+entrySuffix)); err != nil {
-		return false, err
-	}
-	committed = true
-	return true, o.syncDir(o.dir)
+	err = durable.WriteFile(o.dir, stagedPrefix+"*", filepath.Join(o.dir, digest+entrySuffix), payload, durable.Labels{}, durable.Hooks{
+		Rename: func(oldpath, newpath string) error {
+			if err := os.Rename(oldpath, newpath); err != nil {
+				return err
+			}
+			named = true
+			return nil
+		},
+		SyncDirectory: o.syncDir,
+	})
+	return named, err
 }
 
 // reconcile syncs the directory; once that succeeds, every earlier removal

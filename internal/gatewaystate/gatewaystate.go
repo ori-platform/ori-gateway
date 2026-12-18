@@ -250,43 +250,14 @@ func adoptionLeftover(name string) bool {
 // so an interrupted write leaves the old file or the new one, never part of
 // one, and the rename is durable before it returns.
 func writeAtomically(dir, name, body string) error {
-	tmp, err := os.CreateTemp(dir, name+".*")
-	if err != nil {
-		return fmt.Errorf("stage: %w", err)
-	}
-	tmpName := tmp.Name()
-	committed := false
-	defer func() {
-		_ = tmp.Close()
-		if !committed {
-			_ = os.Remove(tmpName)
-		}
-	}()
-	if err := tmp.Chmod(0o600); err != nil {
-		return fmt.Errorf("protect: %w", err)
-	}
-	if _, err := tmp.WriteString(body); err != nil {
-		return fmt.Errorf("write: %w", err)
-	}
-	if err := tmp.Sync(); err != nil {
-		return fmt.Errorf("sync: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("close: %w", err)
-	}
+	var before func() error
 	if commitHook != nil {
-		if err := commitHook(name); err != nil {
-			return err
-		}
+		before = func() error { return commitHook(name) }
 	}
-	if err := os.Rename(tmpName, filepath.Join(dir, name)); err != nil {
-		return fmt.Errorf("commit: %w", err)
-	}
-	committed = true
-	if err := durable.SyncDirectory(dir); err != nil {
-		return fmt.Errorf("sync directory: %w", err)
-	}
-	return nil
+	return durable.WriteFile(dir, name+".*", filepath.Join(dir, name), []byte(body), durable.Labels{
+		Stage: "stage", Protect: "protect", Write: "write", Sync: "sync", Close: "close",
+		Commit: "commit", SyncDirectory: "sync directory",
+	}, durable.Hooks{BeforeCommit: before})
 }
 
 // Owner is the gateway's exclusive hold on its state directory for the life
