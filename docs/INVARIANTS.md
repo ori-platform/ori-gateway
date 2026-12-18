@@ -1154,6 +1154,9 @@ Verified by `TestFirmwareShareIsTheRegistrationReserve`,
 `TestARetiredFirmwareRegistrationIsAHandoff`,
 `TestRunningGatewayCarriesAMappedFirmwareDevice`,
 `TestRunningGatewayServesAFirmwareDevicesReturnLane`,
+`TestTheReturnStoreCarriesAMappedFirmwareDevicesDisposition`,
+`TestAFirmwareDeviceKeepsItsOwnIngressRateThroughTheRealGate`,
+`TestAFirmwareRegistrationUnderARuntimeIDTakesTheRuntimesLane`,
 `TestRealProjectionOfAHeldFirmwareRegistration`,
 `TestFirmwareProjectionOracleAgreesWithTheVectors` and the
 gateway-config/v3 evidence corpus (`TestEvidenceConfigVectors`).

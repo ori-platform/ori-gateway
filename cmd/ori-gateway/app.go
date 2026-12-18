@@ -1157,10 +1157,6 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 		// evidence topics, and on no other (gateway-evidence-carriage/v2,
 		// Firmware devices).
 		carriageDevices := evidenceDevices(cfg)
-		allowedDevices := make(map[string]bool, len(carriageDevices))
-		for _, deviceID := range carriageDevices {
-			allowedDevices[deviceID] = true
-		}
 		// Each carriage's acknowledgement waits for its PUBACK, so carriages
 		// are handled off the evidence client's delivery. Carriages and inbound
 		// acknowledgements share one queue per device, so each device's are
@@ -1177,7 +1173,9 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 			// published, so the runtime keeps its bytes and retries
 			// (gateway-api/v1). The observation raises device_unconfigured,
 			// which never carries the device ID.
-			if !allowedDevices[deviceID] {
+			// The pool's own device set decides admission, so the devices
+			// admitted and the devices holding their own allowance are one.
+			if !evidenceTraffic.configured[deviceID] {
 				_ = evidenceQueue.NoteUnconfiguredDevice(deviceID)
 				deps.logger.Warn("evidence outbound carriage for an unconfigured device refused")
 				return
