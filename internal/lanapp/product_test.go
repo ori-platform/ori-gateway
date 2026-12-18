@@ -330,12 +330,16 @@ func TestARedemptionBindsOnlyItsGrantsIdentities(t *testing.T) {
 	}
 }
 
-// armedRandom starts apply at the first 32-byte read: the session
-// identifier, drawn after step 7 and before the session opens.
+// armedRandom starts apply at the first 32-byte read, the session
+// identifier, drawn after step 7 and before the session opens, and gives it
+// up to raceWait to finish before the reopening goes on: an answer that can
+// apply there does, and one that waits for the store's lock does not.
 type armedRandom struct {
 	apply func()
 	done  chan struct{}
 }
+
+const raceWait = 200 * time.Millisecond
 
 func (a *armedRandom) Read(p []byte) (int, error) {
 	if len(p) == 32 && a.apply != nil {
@@ -345,6 +349,10 @@ func (a *armedRandom) Read(p []byte) (int, error) {
 			defer close(a.done)
 			apply()
 		}()
+		select {
+		case <-a.done:
+		case <-time.After(raceWait):
+		}
 	}
 	for i := range p {
 		p[i] = byte(i)
@@ -388,8 +396,11 @@ func TestAnswersRacingAReopeningEndIt(t *testing.T) {
 			t.Fatal("issue")
 		}
 	}
-	// The answers wait for the reopening, which opens its session.
-	if got := outcomeName(s.admitProduct(sessionBody(t, corpus.Fixtures.ProductSessionProof), presenter, appKey, now)); got != "accept" {
+	// The answers wait for the reopening, which opens its session; were they
+	// applied first, the reopening would open a session from an ended
+	// redemption that neither answer destroys.
+	got := outcomeName(s.admitProduct(sessionBody(t, corpus.Fixtures.ProductSessionProof), presenter, appKey, now))
+	if got != "accept" {
 		t.Fatalf("got %s", got)
 	}
 	select {
