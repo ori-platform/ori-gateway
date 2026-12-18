@@ -335,3 +335,20 @@ func TestARetiredFirmwareRegistrationIsAHandoff(t *testing.T) {
 		t.Fatalf("envelope attempted %d times, want 2", got)
 	}
 }
+
+// Courier opacity (gateway-evidence-carriage/v2): the type is never judged
+// against the topic. A firmware registration a runtime publishes under its own
+// identity is admitted into that runtime's registration lane, taking its
+// registration reserve, for the authority to refuse.
+func TestAFirmwareRegistrationUnderARuntimeIDTakesTheRuntimesLane(t *testing.T) {
+	q, err := openFirmwareQueue(t, filepath.Join(t.TempDir(), "q"), 100, 1<<26, fwDevice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := q.Enqueue(ArtifactFirmwareAnchorRegistration, firmwareRegistration(fwRuntime, 1)); err != nil {
+		t.Fatalf("a firmware registration under a runtime ID = %v", err)
+	}
+	if q.LenLane(LaneKey{Device: fwRuntime, Lane: LaneRegistration}) != 1 || q.LenLane(fwRegLane) != 0 {
+		t.Fatal("the registration did not take the runtime's registration lane")
+	}
+}

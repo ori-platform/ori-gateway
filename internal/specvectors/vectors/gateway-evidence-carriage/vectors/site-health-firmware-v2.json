@@ -96,7 +96,7 @@
     },
     {
       "name": "firmware_evidence_lane_backing_off",
-      "note": "A firmware device's evidence lane, backing off with no held head. Conforming traffic never puts an entry there; an envelope published under the firmware identity does, by courier opacity, and the projection reports it truthfully until the authority refuses it (evidence-transport/v3 *Delivery order*).",
+      "note": "A firmware device's evidence lane, backing off with no held head. Conforming traffic never puts an entry there; an envelope published under the firmware identity does, by courier opacity, where it is admitted, as in this configuration, whose shares are not reserved, and the projection reports it truthfully until the authority refuses it. Where the firmware share is the registration reserve alone it is answered queue_full instead (evidence-transport/v3 *Delivery order*).",
       "configuration": {
         "device_ids": [
           "site-a-edge-01"
@@ -170,7 +170,7 @@
     },
     {
       "name": "firmware_registration_in_runtime_lane",
-      "note": "A firmware registration heading a runtime's registration lane.",
+      "note": "A firmware registration published on a runtime's own topic heads that runtime's registration lane. Conforming traffic never does this; the gateway does not judge types by topic (*Courier opacity*), so it reports the lane truthfully until the authority refuses it 422 binding_mismatch.",
       "configuration": {
         "device_ids": [
           "site-a-edge-01"
@@ -191,12 +191,11 @@
           }
         ]
       },
-      "valid": false,
-      "rule": "firmware_lane"
+      "valid": true
     },
     {
       "name": "firmware_incident_under_runtime_id",
-      "note": "A firmware registration incident under a runtime's device_id.",
+      "note": "A firmware registration published on a runtime's own topic, refused by the authority, archives under that runtime's device_id. Conforming traffic never does this; the gateway reports it truthfully (*Courier opacity*).",
       "configuration": {
         "device_ids": [
           "site-a-edge-01"
@@ -213,8 +212,7 @@
           }
         ]
       },
-      "valid": false,
-      "rule": "firmware_lane"
+      "valid": true
     },
     {
       "name": "firmware_stopped_custody",

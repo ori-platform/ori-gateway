@@ -23,9 +23,10 @@ import (
 // contract's Firmware devices and Site Health sections independently of the
 // code under test: every device_id names a configured runtime or a mapped
 // firmware device; a held head's type is in the closed outbound vocabulary
-// and a registration of either type exactly in the registration lane; a
-// firmware_anchor_registration heads, or is an incident of, only a mapped
-// firmware device; and no mapped firmware device holds stopped custody.
+// and a registration of either type exactly in the registration lane; and no
+// mapped firmware device holds stopped custody. Under Courier opacity a
+// firmware_anchor_registration a runtime publishes on its own topic heads that
+// runtime's registration lane, so the projection reports it there.
 func validateFirmwareFragment(runtimes []string, firmware map[string]string, p map[string]any) error {
 	known := map[string]bool{}
 	for _, device := range runtimes {
@@ -62,9 +63,6 @@ func validateFirmwareFragment(runtimes []string, firmware map[string]string, p m
 		if (lane == "registration") != projectionRegistrations[kind] {
 			return refuse("lane", "%s cannot head the %s lane", kind, lane)
 		}
-		if kind == "firmware_anchor_registration" && firmware[device] == "" {
-			return refuse("firmware_lane", "a firmware registration heads %q, no mapped firmware device", device)
-		}
 	}
 	incidents, _ := p["incidents"].([]any)
 	for _, raw := range incidents {
@@ -73,9 +71,6 @@ func validateFirmwareFragment(runtimes []string, firmware map[string]string, p m
 		kind, _ := entry["artifact_type"].(string)
 		if err := typed(device, kind); err != nil {
 			return err
-		}
-		if kind == "firmware_anchor_registration" && firmware[device] == "" {
-			return refuse("firmware_lane", "a firmware registration incident under %q, no mapped firmware device", device)
 		}
 	}
 	stopped, _ := p["stopped_custody"].([]any)
