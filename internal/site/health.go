@@ -180,10 +180,31 @@ type GatewayView struct {
 	// volume since it started: counts only, never a sender or content.
 	WebhookBridgeRefused WebhookBridgeRefused         `json:"webhook_bridge_refused"`
 	EvidenceDelivery     *GatewayEvidenceDeliveryView `json:"evidence_delivery,omitempty"`
+	// AppNotices holds one member per configured device while lan_app is
+	// enabled, and is absent otherwise (app-notice/v1 Site health).
+	AppNotices map[string]AppNoticeStore `json:"app_notices,omitempty"`
 	// MQTTIngress holds one member per topic family the gateway receives,
 	// named by the family; Project fills every family and drops any other key
 	// (gateway-api/v2 Site Health HTTP Projection).
 	MQTTIngress map[string]MQTTIngressCount `json:"mqtt_ingress"`
+}
+
+// AppNoticeState is a device's app-notice store state: the first of
+// unavailable, full and available that holds.
+type AppNoticeState string
+
+// The app-notice store states (app-notice/v1 Site health). Only unavailable
+// degrades the gateway.
+const (
+	AppNoticeUnavailable AppNoticeState = "unavailable"
+	AppNoticeFull        AppNoticeState = "full"
+	AppNoticeAvailable   AppNoticeState = "available"
+)
+
+// AppNoticeStore is one device's member of app_notices: exactly its state,
+// with no count, alert_id, seq or notice content.
+type AppNoticeStore struct {
+	State AppNoticeState `json:"state"`
 }
 
 // WebhookBridgeRefused is the bridge's volume refusals: by one sender's rate,
@@ -395,6 +416,11 @@ func (p *Projector) Project(now time.Time, gateway GatewayView) SiteHealth {
 	if gateway.EvidenceDelivery != nil &&
 		(gateway.EvidenceDelivery.Degraded || gateway.EvidenceDelivery.Blocked) {
 		status = max(status, severityDegraded)
+	}
+	for _, store := range gateway.AppNotices {
+		if store.State == AppNoticeUnavailable {
+			status = max(status, severityDegraded)
+		}
 	}
 	for _, n := range nodes {
 		status = max(status, projectedSeverity(n.Status))

@@ -938,6 +938,7 @@ func TestHeartbeatIsDegradedWhileAStateStoreIsUnavailable(t *testing.T) {
 		"posture":           func(o *Options, f func() bool) { o.PostureStoreUnavailable = f },
 		"retained-critical": func(o *Options, f func() bool) { o.RetainedCriticalStoreUnavailable = f },
 		"alert-delivery":    func(o *Options, f func() bool) { o.AlertDeliveryStoreUnavailable = f },
+		"app-notice":        func(o *Options, f func() bool) { o.AppNoticeStoreUnavailable = f },
 	} {
 		t.Run(name, func(t *testing.T) { testHeartbeatDegradedWhileUnavailable(t, set) })
 	}

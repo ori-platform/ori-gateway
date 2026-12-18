@@ -137,31 +137,13 @@ var decimalForm = regexp.MustCompile(`^(0|[1-9][0-9]*)$`)
 // (knownDevice), so no request without one learns gateway.device_ids.
 func (s *Server) parseReadingsQuery(rawQuery string) (readingsQuery, bool) {
 	var q readingsQuery
-	values := make(map[string]string, len(readingsParameters))
-	for pair := range strings.SplitSeq(rawQuery, "&") {
-		rawName, rawValue, ok := strings.Cut(pair, "=")
-		if !ok {
-			return q, false
-		}
-		name, err1 := url.PathUnescape(rawName)
-		value, err2 := url.PathUnescape(rawValue)
-		if err1 != nil || err2 != nil || !utf8.ValidString(name) || !utf8.ValidString(value) {
-			return q, false
-		}
-		if _, repeated := values[name]; repeated {
-			return q, false
-		}
-		values[name] = value
-	}
-	if len(values) != len(readingsParameters) {
+	values, ok := exactQuery(rawQuery, readingsParameters)
+	if !ok {
 		return q, false
 	}
 	numbers := make(map[string]int64, 3)
 	for _, name := range readingsParameters {
-		value, ok := values[name]
-		if !ok {
-			return q, false
-		}
+		value := values[name]
 		if name == "device_id" || name == "sensor_id" {
 			continue
 		}
@@ -183,6 +165,37 @@ func (s *Server) parseReadingsQuery(rawQuery string) (readingsQuery, bool) {
 		return readingsQuery{}, false
 	}
 	return q, true
+}
+
+// exactQuery reads a raw query that holds exactly names, each once and
+// nothing else, names and values compared after percent-decoding alone (a
+// literal + is a plus sign), each valid UTF-8.
+func exactQuery(rawQuery string, names []string) (map[string]string, bool) {
+	values := make(map[string]string, len(names))
+	for pair := range strings.SplitSeq(rawQuery, "&") {
+		rawName, rawValue, ok := strings.Cut(pair, "=")
+		if !ok {
+			return nil, false
+		}
+		name, err1 := url.PathUnescape(rawName)
+		value, err2 := url.PathUnescape(rawValue)
+		if err1 != nil || err2 != nil || !utf8.ValidString(name) || !utf8.ValidString(value) {
+			return nil, false
+		}
+		if _, repeated := values[name]; repeated {
+			return nil, false
+		}
+		values[name] = value
+	}
+	if len(values) != len(names) {
+		return nil, false
+	}
+	for _, name := range names {
+		if _, ok := values[name]; !ok {
+			return nil, false
+		}
+	}
+	return values, true
 }
 
 // knownDevice reports whether deviceID is one of gateway.device_ids.

@@ -4,8 +4,9 @@
 // Package gatewaystate owns the gateway's own durable state directory,
 // gateway.state_directory (gateway-config/v2). It holds the mark of the clock
 // the gateway's message envelopes are signed from, independent of evidence
-// forwarding, the posture store of runtime-posture/v1, and the
-// retained-critical store of gateway-api/v2 Site Health. It confers no
+// forwarding, the posture store of runtime-posture/v1, the
+// retained-critical store of gateway-api/v2 Site Health, the LAN reply
+// outbox and pairing store, and the app-notice/v1 notice store. It confers no
 // authority, and any further state kept here needs its own contract and
 // reason.
 package gatewaystate
@@ -464,6 +465,18 @@ const lanReplyOutboxName = "lan-reply-outbox"
 // lanrelay package's; they are written only under the run's exclusive lock.
 func (o *Owner) LanReplyOutboxDirectory() (string, error) {
 	return PrivateDirectory(filepath.Join(o.dir, lanReplyOutboxName), "LAN reply outbox")
+}
+
+// appNoticeStoreName is the app-notice store's directory in the state
+// directory.
+const appNoticeStoreName = "app-notice-store"
+
+// AppNoticeStoreDirectory opens the run's app-notice store directory in the
+// state directory, under rule 2 of the start requirements, as
+// PrivateDirectory does, and returns its path. The store's files are the
+// appnotice package's; they are written only under the run's exclusive lock.
+func (o *Owner) AppNoticeStoreDirectory() (string, error) {
+	return PrivateDirectory(filepath.Join(o.dir, appNoticeStoreName), "app-notice store")
 }
 
 // readStore reads a store file under the posture store's storage rules: never

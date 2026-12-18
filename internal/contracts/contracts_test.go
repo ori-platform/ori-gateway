@@ -364,3 +364,32 @@ func TestHeartbeatWebhookBridgePostureJSON(t *testing.T) {
 		t.Fatalf("posture did not round-trip: %#v", decoded.WebhookBridge)
 	}
 }
+
+// TestAppNoticeTopicsMatchTheContract holds app-notice/v1's two topics and
+// message types exactly, and reads a notice topic's device back.
+func TestAppNoticeTopicsMatchTheContract(t *testing.T) {
+	notice, err := RuntimeAppNoticeTopic("site-a")
+	if err != nil || notice != "ori/site-a/runtime/app-notice" {
+		t.Fatalf("notice topic %q, %v", notice, err)
+	}
+	ack, err := RuntimeAppNoticeAckTopic("site-a")
+	if err != nil || ack != "ori/site-a/runtime/app-notice/ack" {
+		t.Fatalf("ack topic %q, %v", ack, err)
+	}
+	if AppNoticeMessageType != "app_notice" || AppNoticeAckMessageType != "app_notice_ack" {
+		t.Fatalf("message types %q, %q", AppNoticeMessageType, AppNoticeAckMessageType)
+	}
+	if device, err := DeviceIDFromRuntimeAppNoticeTopic(notice); err != nil || device != "site-a" {
+		t.Fatalf("device %q, %v", device, err)
+	}
+	for _, topic := range []string{ack, "ori/site-a/runtime/alert-delivery", "ori/+/runtime/app-notice", "x/site-a/runtime/app-notice"} {
+		if _, err := DeviceIDFromRuntimeAppNoticeTopic(topic); err == nil {
+			t.Errorf("%q read as a notice topic", topic)
+		}
+	}
+	for family, want := range map[string]int{FamilyRuntimeAppNotice: 4096, FamilyRuntimeAppNoticeAck: 4096} {
+		if PayloadMaxima[family] != want {
+			t.Errorf("%s maximum %d, want %d", family, PayloadMaxima[family], want)
+		}
+	}
+}

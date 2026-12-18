@@ -30,6 +30,11 @@ const (
 	// FamilyRuntimeAlertDeliveryAck the gateway's custody acknowledgements.
 	FamilyRuntimeAlertDelivery    = "ori/{device_id}/runtime/alert-delivery"
 	FamilyRuntimeAlertDeliveryAck = "ori/{device_id}/runtime/alert-delivery/ack"
+	// FamilyRuntimeAppNotice carries app-notice/v1 notices, and
+	// FamilyRuntimeAppNoticeAck the gateway's acknowledgements of them; that
+	// contract applies this table's rule to both, with these maxima.
+	FamilyRuntimeAppNotice    = "ori/{device_id}/runtime/app-notice"
+	FamilyRuntimeAppNoticeAck = "ori/{device_id}/runtime/app-notice/ack"
 	// FamilyLanProposal carries the runtime's LAN proposal projections,
 	// FamilyLanReply the application replies the gateway relays, and
 	// FamilyLanDisclosureRequest and FamilyLanDisclosureResponse the
@@ -60,6 +65,8 @@ var PayloadMaxima = map[string]int{
 	FamilyRuntimeNodeState:        49152,
 	FamilyRuntimeAlertDelivery:    4096,
 	FamilyRuntimeAlertDeliveryAck: 4096,
+	FamilyRuntimeAppNotice:        4096,
+	FamilyRuntimeAppNoticeAck:     4096,
 	FamilyLanProposal:             16384,
 	FamilyLanReply:                16384,
 	FamilyLanDisclosureRequest:    16384,
@@ -78,6 +85,7 @@ var ReceivedFamilies = []string{
 	FamilyRuntimePosture,
 	FamilyRuntimeNodeState,
 	FamilyRuntimeAlertDelivery,
+	FamilyRuntimeAppNotice,
 	FamilyLanProposal,
 	FamilyLanDisclosureResponse,
 }

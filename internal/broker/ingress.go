@@ -83,6 +83,10 @@ var IngressRates = map[string]IngressRate{
 	// exactly: a bucket of 10 records gaining one a second, with a byte
 	// budget of 10 maxima gaining one maximum a second.
 	contracts.FamilyRuntimeAlertDelivery: {PerSecond: 1, Burst: 10, BytesPerSecond: 4096, BurstBytes: 10 * 4096},
+	// app-notice/v1's volume bound for notices, exactly: a bucket of 10
+	// notices gaining one a second, with a byte budget of 10 maxima gaining
+	// one maximum a second.
+	contracts.FamilyRuntimeAppNotice: {PerSecond: 1, Burst: 10, BytesPerSecond: 4096, BurstBytes: 10 * 4096},
 	// A runtime projects a proposal when it opens and when it closes; Tier
 	// C proposals are operator-paced. A dropped projection is not retried,
 	// and the proposal it named expires.

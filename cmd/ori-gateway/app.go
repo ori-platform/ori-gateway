@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/ori-platform/ori-gateway/internal/alertdelivery"
+	"github.com/ori-platform/ori-gateway/internal/appnotice"
 	"github.com/ori-platform/ori-gateway/internal/asynclog"
 	"github.com/ori-platform/ori-gateway/internal/broker"
 	"github.com/ori-platform/ori-gateway/internal/cloudhop"
@@ -481,8 +482,23 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 			return fmt.Errorf("open lan reply outbox: %w", err)
 		}
 	}
+	// The app-notice store lives in the state directory and is read once
+	// here, under the lock, only while the LAN surface is enabled; otherwise
+	// nothing of it is read or written. One whose notices cannot be read
+	// opens unavailable and is read again at the next notice or LAN read;
+	// the gateway still starts (app-notice/v1 The store).
+	var appNotices *appnotice.Store
+	if cfg.LanApp.Enabled {
+		dir, err := owner.AppNoticeStoreDirectory()
+		if err != nil {
+			signingClock.Stop()
+			_ = owner.Close()
+			return fmt.Errorf("open app-notice store: %w", err)
+		}
+		appNotices = appnotice.Open(dir, deps.now)
+	}
 	// Deciding to stop stops the clock and the writes of the posture,
-	// retained-critical and LAN reply outbox stores at once, and the quiescence bound runs from
+	// retained-critical, LAN reply outbox, LAN pairing and app-notice stores at once, and the quiescence bound runs from
 	// that decision, once for the whole stop: past it with a write of any of
 	// them outstanding, the process ends even while callbacks are still being
 	// joined.
@@ -503,6 +519,9 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 			}
 			if lanPairing != nil {
 				idles = append(idles, lanPairing.Stop())
+			}
+			if appNotices != nil {
+				idles = append(idles, appNotices.Stop())
 			}
 			idle := allClosed(idles...)
 			go func() {
@@ -711,6 +730,7 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 					return lanTimeAssertion(ctx, nonce)
 				}),
 			Pairing: lanPairing,
+			Notices: appNotices,
 		})
 		if err != nil {
 			return fmt.Errorf("lan application surface: %w", err)
@@ -1055,6 +1075,7 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 			PostureStoreUnavailable:          postureService.Unavailable,
 			RetainedCriticalStoreUnavailable: retained.Unavailable,
 			AlertDeliveryStoreUnavailable:    alertDeliveryUnavailable(alertStore),
+			AppNoticeStoreUnavailable:        appNoticeUnavailable(appNotices),
 		},
 	)
 	if err != nil {
@@ -1290,6 +1311,38 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 		}
 	}
 
+	// Each configured device's app-notice topic, only while the LAN surface
+	// is enabled (app-notice/v1 Judging a notice). A notice is committed and
+	// acknowledged off the client's delivery, one device's notices in the
+	// order they arrived.
+	if appNotices != nil {
+		noticeReceiver, err := appnotice.NewReceiver(appnotice.Options{
+			Store: appNotices, Devices: cfg.Gateway.DeviceIDs,
+			Secret: gatewaySecrets.CurrentSecret, PreviousSecret: gatewaySecrets.PreviousSecret,
+			Clock: signingClock, Publish: client.Publish, Now: deps.now, Logger: deps.logger,
+		})
+		if err != nil {
+			shutdownRunners()
+			return fmt.Errorf("construct app-notice receiver: %w", err)
+		}
+		notices := newOrderedRequestPool(cfg.Gateway.DeviceIDs, callbacks, ingress, deps.logger, contracts.FamilyRuntimeAppNotice)
+		for _, deviceID := range cfg.Gateway.DeviceIDs {
+			topic, err := contracts.RuntimeAppNoticeTopic(deviceID)
+			if err != nil {
+				shutdownRunners()
+				return fmt.Errorf("runtime app-notice topic: %w", err)
+			}
+			if err := notices.subscribe(runCtx, client, topic, broker.QoSAppNotice, func(topic string, payload []byte) {
+				if err := noticeReceiver.Handle(runCtx, topic, payload); err != nil {
+					deps.logger.Warn("app-notice acknowledgement not published")
+				}
+			}); err != nil {
+				shutdownRunners()
+				return stopCause(fmt.Errorf("subscribe runtime app notices: %w", err))
+			}
+		}
+	}
+
 	// The LAN relay's two runtime families, for the lan_app device alone.
 	if lanRelay != nil {
 		proposalTopic, err := contracts.LanProposalTopic(cfg.LanApp.DeviceID)
@@ -1367,7 +1420,7 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 			status := site.SiteStatusHealthy
 			evidenceDelivery := evidenceDeliveryView(evidenceWorker)
 			if !providerStatus.Healthy(runCtx) || signingClock.Degraded() || !hb.Publishing() || postureService.Unavailable() || retained.Unavailable() ||
-				(alertStore != nil && !alertStore.Available()) ||
+				(alertStore != nil && !alertStore.Available()) || (appNotices != nil && !appNotices.Available()) ||
 				(evidenceDelivery != nil && (evidenceDelivery.Degraded || evidenceDelivery.Blocked)) {
 				status = site.SiteStatusDegraded
 			}
@@ -1381,6 +1434,7 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 					Sender: webhookBridgeRefusals.Sender(), Global: webhookBridgeRefusals.Global(),
 				},
 				EvidenceDelivery: evidenceDelivery,
+				AppNotices:       siteAppNotices(cfg.Gateway.DeviceIDs, appNotices),
 				MQTTIngress:      mqttIngressView(ingress),
 			}
 		}
@@ -2217,6 +2271,28 @@ func alertDeliveryUnavailable(store *alertdelivery.Store) func() bool {
 		return nil
 	}
 	return func() bool { return !store.Available() }
+}
+
+// appNoticeUnavailable is the heartbeat's reading of the app-notice store:
+// nil, read as available, while lan_app is disabled.
+func appNoticeUnavailable(store *appnotice.Store) func() bool {
+	if store == nil {
+		return nil
+	}
+	return func() bool { return !store.Available() }
+}
+
+// siteAppNotices is each configured device's app-notice store state, or nil,
+// carrying no app_notices member, while lan_app is disabled.
+func siteAppNotices(devices []string, store *appnotice.Store) map[string]site.AppNoticeStore {
+	if store == nil {
+		return nil
+	}
+	out := make(map[string]site.AppNoticeStore, len(devices))
+	for _, deviceID := range devices {
+		out[deviceID] = site.AppNoticeStore{State: site.AppNoticeState(store.State(deviceID))}
+	}
+	return out
 }
 
 // siteAlertDelivery is each configured device's alert-delivery custody, every

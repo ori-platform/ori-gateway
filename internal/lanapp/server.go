@@ -40,6 +40,7 @@ const (
 	PathSiteHealth        = "/lan/v1/site/health"
 	PathReadings          = "/lan/v1/readings"
 	PathProposals         = "/lan/v1/proposals"
+	PathNotices           = "/lan/v1/notices"
 )
 
 // The local session proofs' signing domains: the endpoint that receives a
@@ -98,6 +99,9 @@ type Options struct {
 	// Clock is the gateway's qualified time; nil never qualifies, so every
 	// pairing that reaches the clock is refused no_trusted_time.
 	Clock TrustedClock
+	// Notices is the app-notice store the notices read pages; nil answers
+	// every notices read that reaches it with a bare 503.
+	Notices NoticeStore
 	// Pairing is the durable store of wrong codes, redemptions, each client
 	// key's redemption and the latest stored site_binding answer, which
 	// every revocation check reads; nil is an unavailable store, so pairing
@@ -280,6 +284,8 @@ func (s *Server) dispatch(w http.ResponseWriter, r *http.Request) {
 		s.readingsRead(w, r)
 	case PathProposals:
 		s.proposalsRead(w, r)
+	case PathNotices:
+		s.noticesRead(w, r)
 	default:
 		if id, ok := replyPathID(path); ok {
 			s.proposalReply(w, r, id)
@@ -483,12 +489,23 @@ func readBody(r *http.Request, limit int64) ([]byte, bool) {
 }
 
 func writeJSON(w http.ResponseWriter, body map[string]any) {
-	raw, err := json.Marshal(body)
-	if err != nil {
+	raw, ok := encodeJSON(body)
+	if !ok {
 		// A fault of the gateway's own is a bare 503.
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}
+	writeEncoded(w, raw)
+}
+
+// encodeJSON encodes an answer's body.
+func encodeJSON(body map[string]any) ([]byte, bool) {
+	raw, err := json.Marshal(body)
+	return raw, err == nil
+}
+
+// writeEncoded writes an encoded answer with HTTP 200.
+func writeEncoded(w http.ResponseWriter, raw []byte) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(raw)

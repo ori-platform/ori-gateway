@@ -301,6 +301,7 @@ func TestUnknownPathsAndMethods(t *testing.T) {
 		{http.MethodGet, PathPair, http.StatusMethodNotAllowed},
 		{http.MethodGet, "/lan/v1/posture", http.StatusNotFound},
 		{http.MethodPost, PathProposals, http.StatusMethodNotAllowed},
+		{http.MethodPost, PathNotices, http.StatusMethodNotAllowed},
 		{http.MethodGet, "/lan/v1/proposals/AB12CD34/replies", http.StatusMethodNotAllowed},
 		{http.MethodPost, "/lan/v1/proposals/AB12CD34/replies/x", http.StatusNotFound},
 		{http.MethodPost, "/lan/v1/proposals/AB12CD34/reply", http.StatusNotFound},
