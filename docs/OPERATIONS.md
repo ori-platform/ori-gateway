@@ -1771,7 +1771,7 @@ access only. It confers no Tier C approval, and every proposal still needs the
 runtime's own disclosure and reply checks.
 
 What the gateway keeps for this lives in its pairing store,
-`.ori-lan-pairing-v1` in `gateway.state_directory`:
+`.ori-lan-pairing-v2` in `gateway.state_directory`:
 
 - **Each paired app key's redemption.** This is the customer, role and grant
   time of the pairing that last bound the key. A pairing lasts until it is
@@ -1801,9 +1801,10 @@ the gateway's identity at the time of pairing: `lan_app.site_id`,
 `lan_app.gateway_id`, `lan_app.device_id` and the gateway's TLS key. Changing
 any of these unbinds every paired app, and each must pair again.
 
-**At most 1024 app keys** stay paired. Once they are reached, pairing a new key
-is refused with a bare 429, unless some held keys have been revoked: those
-are dropped to make room.
+**At most 1024 distinct app keys** can be paired over the store's life, since
+a pairing is never dropped, revoked ones included. Once they are reached,
+pairing a new key is refused with a bare 429; a key already held can always
+pair again. Deleting the pairing store, below, starts the count again.
 
 **Deleting the pairing store** forgets every pairing and the held answer.
 Every app must pair again, and no pairing succeeds until the cloud hop stores

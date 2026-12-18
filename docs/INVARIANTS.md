@@ -2037,7 +2037,7 @@ incomplete) and no proposal session. A grant is redeemed only while a session
 can follow: its session's slot is reserved, against the 256 live sessions,
 before the redemption is written and given back if the write fails, so the
 session bound never burns one. The
-pairing store is `.ori-lan-pairing-v1` in `gateway.state_directory`, written
+pairing store is `.ori-lan-pairing-v2` in `gateway.state_directory`, written
 whole under the posture store's storage rules, each change before it applies,
 read at the first use and again after a failed read. It holds one record per
 grant, under the SHA-256 of its `grant_id`, of its wrong-code count, its
@@ -2046,8 +2046,9 @@ SPKI digest, of the grant's customer, role, `issued_at_ms` and the identities
 it named; and the latest stored `site_binding` answer. A grant record is
 dropped once qualified time passes its `expires_at_ms` by a day, and at most
 1024 are held. A key's redemption has no expiry: a later pairing of the key
-replaces it, a complete answer covering it ends it, and at most 1024 are held;
-past them a new key first drops the ended ones, and is otherwise a bare 429. A
+replaces it, a complete answer covering it ends it, none is ever dropped, and
+at most 1024 are held: past them a pairing of a new key is a bare 429, while a
+held key may always pair again. A
 document missing a member, or with any member out of its form or bound, is
 unreadable; an unreadable or unwritable store, or one stopped by the stop
 decision, is a bare 503. Pairing attempts are bounded before the body
@@ -2080,14 +2081,16 @@ SPKI digest are those its grant named (`unauthenticated`); then the held answer
 (`revoked`: no complete answer held, a held set covering the redemption, or a
 redemption a complete set ended, which no later answer or restart restores).
 An unavailable store is a bare 503. The session opened is a v1 product session
-with the redemption's customer, role and `issued_at_ms`, the revocation read
-again under the sessions' lock as it opens; a restart destroys it, as every
-session. Verified by `TestProductSessionCorpus`,
+with the redemption's customer, role and `issued_at_ms`. The store's lock is
+held from the redemption's read until the session opens, as for pairing, so an
+answer arriving meanwhile applies after it opens and destroys it; a restart
+destroys it, as every session. Verified by `TestProductSessionCorpus`,
 `TestAPairedKeyReopensAfterARestart`,
 `TestAChallengeIsUsedOnceAcrossBothSessions`,
 `TestAReopenedSessionFollowsRevocation`,
 `TestARedemptionBindsOnlyItsGrantsIdentities`,
-`TestAnAnswerAfterStepSevenOpensNothing`,
+`TestAnswersRacingAReopeningEndIt`,
+`TestNoRedemptionIsJudgedBeforeTheAnswer`,
 `TestAHeldAnswerAdmitsNoPairingAfterARestart`,
 `TestAnUnavailableStoreReopensNothing` and
 `TestACoveredRedemptionStaysEnded`.

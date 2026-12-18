@@ -212,12 +212,13 @@ func TestCloudHopEnabledWiresEachKind(t *testing.T) {
 
 // TestCloudHopWithLanAppSendsTheBinding: with lan_app also enabled the hop
 // reports lan_app's gateway, server key and device, and hands each stored
-// answer's revocations to the gateway's set.
+// answer's revocations to the pairing store.
 func TestCloudHopWithLanAppSendsTheBinding(t *testing.T) {
 	setHopEnv(t)
 	cfg := cloudHopConfig()
 	certFile, keyFile := lanAppFiles(t)
 	cfg.LanApp = lanAppConfig(certFile, keyFile)
+	cfg.Gateway.StateDirectory = filepath.Join(t.TempDir(), "gateway-state")
 	fb := newFakeBroker()
 	deps := baseDeps(t, cfg, fb, &fakeProvider{healthy: true}, newFakeHeartbeat())
 	deps.newRuntimeClient = func(brokerClient, ...runtimeclient.MQTTClientOption) (runtimeclient.Client, error) {
@@ -229,7 +230,15 @@ func TestCloudHopWithLanAppSendsTheBinding(t *testing.T) {
 		hop.opts = opts
 		return hop, nil
 	}
-	startUntilSubscribed(t, deps, fb, nil)
+	// A stored answer, handed on while the gateway runs, reaches the
+	// pairing store in the state directory before it applies
+	// (lan-app-api/v2 *Revocation across restart*).
+	var held []byte
+	var heldErr error
+	startUntilSubscribed(t, deps, fb, func() {
+		hop.opts.Binding.OnRevocations([]cloudhop.Revocation{{CustomerID: "customer-a", IssuedBeforeMS: 1000}}, true)
+		held, heldErr = os.ReadFile(filepath.Join(cfg.Gateway.StateDirectory, ".ori-lan-pairing-v2"))
+	})
 	identity, err := lanapp.LoadIdentity(cfg.LanApp)
 	if err != nil {
 		t.Fatal(err)
@@ -237,6 +246,9 @@ func TestCloudHopWithLanAppSendsTheBinding(t *testing.T) {
 	b := hop.opts.Binding
 	if b == nil || b.GatewayID != "gateway-a" || b.DeviceID != "device-1" || b.GatewaySPKISHA256 != identity.SPKISHA256 || b.OnRevocations == nil {
 		t.Fatalf("binding %+v", b)
+	}
+	if heldErr != nil || !strings.Contains(string(held), `"answer":{"revocations_complete":true,"revocations":{"customer-a":1000}}`) {
+		t.Fatalf("the pairing store after a stored answer: %q %v", held, heldErr)
 	}
 }
 

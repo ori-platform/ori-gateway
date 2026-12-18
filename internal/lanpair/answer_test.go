@@ -211,8 +211,16 @@ func TestAnAnswerThatCannotBeWrittenRevokesEverything(t *testing.T) {
 	if !s.Revoked("customer-b", 1) || !s.PairingRevoked("customer-b", 1) {
 		t.Fatal("a grant read unrevoked after an answer failed to be written")
 	}
-	if NewStore(file).ApplyAnswer(nil, true); file.data == nil {
-		t.Fatal("setup")
+	// The disk still holds the earlier answer, the empty complete set.
+	reread := NewStore(&fileBacking{data: file.data})
+	reread.Lock()
+	if _, _, err := reread.Redemption(keyA); err != nil {
+		reread.Unlock()
+		t.Fatal(err)
+	}
+	reread.Unlock()
+	if reread.Revoked("customer-a", 999) {
+		t.Fatal("a failed write replaced the answer on disk")
 	}
 	file.writeErr = nil
 	if err := s.ApplyAnswer(cutoff("customer-a", 1000), true); err != nil {
@@ -224,7 +232,7 @@ func TestAnAnswerThatCannotBeWrittenRevokesEverything(t *testing.T) {
 
 	stopped := NewStore(&fileBacking{})
 	<-stopped.Stop()
-	if err := stopped.ApplyAnswer(nil, true); !errors.Is(err, ErrStoreUnavailable) || !stopped.Revoked("c", 1) {
+	if err := stopped.ApplyAnswer(nil, true); !errors.Is(err, ErrStoreStopped) || !stopped.Revoked("c", 1) {
 		t.Fatalf("an answer after Stop: %v", err)
 	}
 }
@@ -247,9 +255,9 @@ func TestAnUnchangedAnswerIsNotRewritten(t *testing.T) {
 	}
 }
 
-// TestRedemptionsAreBounded: past MaxRedemptions a new key is refused full
-// unless an ended redemption can be dropped; a held key is always replaced;
-// a refused redemption writes nothing.
+// TestRedemptionsAreBounded: past MaxRedemptions a new key is refused full,
+// ended redemptions included, since none is ever dropped; a held key is
+// always replaced; a refused redemption writes nothing.
 func TestRedemptionsAreBounded(t *testing.T) {
 	file := &fileBacking{}
 	s := NewStore(file)
@@ -265,6 +273,9 @@ func TestRedemptionsAreBounded(t *testing.T) {
 		s.held.Grants = map[string]Record{}
 	}
 	s.Unlock()
+	if err := s.ApplyAnswer(cutoff("customer-a", 101), true); err != nil {
+		t.Fatal(err)
+	}
 	written := string(file.data)
 	if err := redeem(t, s, "grant-new", keyN(MaxRedemptions), redemptionOf("customer-b", 100)); !errors.Is(err, ErrStoreFull) {
 		t.Fatalf("a new key past the bound: %v", err)
@@ -272,20 +283,14 @@ func TestRedemptionsAreBounded(t *testing.T) {
 	if string(file.data) != written {
 		t.Fatal("a refused redemption wrote the store")
 	}
+	if r, ok := redemption(t, s, keyN(1)); !ok || !r.Ended {
+		t.Fatal("an ended redemption was dropped")
+	}
 	if err := redeem(t, s, "grant-again", keyN(0), redemptionOf("customer-b", 300)); err != nil {
 		t.Fatalf("a held key past the bound: %v", err)
 	}
-	if err := s.ApplyAnswer(cutoff("customer-a", 101), true); err != nil {
-		t.Fatal(err)
-	}
-	if err := redeem(t, s, "grant-new", keyN(MaxRedemptions), redemptionOf("customer-b", 100)); err != nil {
-		t.Fatalf("a new key with ended redemptions to drop: %v", err)
-	}
-	if r, ok := redemption(t, s, keyN(0)); !ok || r.Ended {
-		t.Fatal("a redemption that was not ended was dropped")
-	}
-	if _, ok := redemption(t, s, keyN(1)); ok {
-		t.Fatal("ended redemptions were kept past the bound")
+	if r, _ := redemption(t, s, keyN(0)); r.Ended || r.IssuedAtMS != 300 {
+		t.Fatalf("a held key's new pairing: %+v", r)
 	}
 }
 

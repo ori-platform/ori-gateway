@@ -822,7 +822,7 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 				// revokes. One the store cannot take revokes every grant
 				// until one is written.
 				OnRevocations: func(revocations []cloudhop.Revocation, complete bool) {
-					if err := lanPairing.ApplyAnswer(revocations, complete); err != nil {
+					if err := lanPairing.ApplyAnswer(revocations, complete); err != nil && !errors.Is(err, lanpair.ErrStoreStopped) {
 						deps.logger.Warn("lan pairing store: a site_binding answer was not stored; every LAN grant reads revoked until one is", "error", err)
 					}
 					if lanApp != nil {

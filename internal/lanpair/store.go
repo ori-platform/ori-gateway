@@ -32,12 +32,10 @@ const (
 	// record.
 	MaxPairingRecords = 1024
 	// MaxRedemptions is the most client keys whose redemption is held. A
-	// redemption has no expiry (lan-app-api/v2 *The key's redemption*), so
-	// this bounds the site's paired keys over its life. Past it a pairing of
-	// a new key first drops the redemptions a complete revocation set ended,
-	// which reopen nothing either way, and is otherwise refused under the
-	// surface's own count bound; a held redemption that is not ended is
-	// never dropped.
+	// redemption has no expiry and is never dropped (lan-app-api/v2 *The
+	// key's redemption*), so this bounds the site's distinct paired keys over
+	// the store's life. Past it a pairing of a new key is refused under the
+	// surface's own count bound; a held key may always pair again.
 	MaxRedemptions = 1024
 	// maxCustomerID is the longest customer_id a site_binding answer names
 	// (gateway-cloud-hop/v1 *Site binding*).
@@ -51,6 +49,10 @@ var ErrStoreUnavailable = errors.New("lanpair: pairing store unavailable")
 // ErrStoreFull is a new grant's record, or a new key's redemption, refused at
 // its bound.
 var ErrStoreFull = errors.New("lanpair: pairing store full")
+
+// ErrStoreStopped is a write refused because the run's stop decision stopped
+// the store: the run's own stop, never a failure (GW-6).
+var ErrStoreStopped = errors.New("lanpair: pairing store stopped")
 
 // Backing is the store's file: gatewaystate's LAN pairing store.
 type Backing interface {
@@ -165,7 +167,8 @@ func (s *Store) load() error {
 		return ErrStoreUnavailable
 	}
 	// A store that does not exist holds nothing; one that does must hold
-	// every member, so a missing one is never read as empty.
+	// grants and keys, so neither missing is read as empty. A missing answer
+	// reads as none held, which revokes every grant.
 	held := contents{Grants: map[string]Record{}, Keys: map[string]Redemption{}}
 	if raw != nil {
 		held = contents{}
@@ -292,10 +295,7 @@ func (s *Store) Redeem(grantID string, record Record, appSPKI string, r Redempti
 	}
 	keys := maps.Clone(s.held.Keys)
 	if _, held := keys[appSPKI]; !held && len(keys) >= MaxRedemptions {
-		maps.DeleteFunc(keys, func(_ string, held Redemption) bool { return held.Ended })
-		if len(keys) >= MaxRedemptions {
-			return ErrStoreFull
-		}
+		return ErrStoreFull
 	}
 	keys[appSPKI] = r
 	return s.write(contents{Grants: grants, Keys: keys, Answer: s.held.Answer})
@@ -317,8 +317,8 @@ func (s *Store) Redemption(appSPKI string) (Redemption, bool, error) {
 // redemption it covers. The answer applies only once written, so after a
 // restart the gateway judges against an answer no older than the latest it
 // applied (lan-app-api/v2 *Revocation across restart*). An answer that cannot
-// be written leaves every grant reading revoked until one is. It takes the
-// lock itself.
+// be written leaves every grant reading revoked until one is; one refused
+// after Stop answers ErrStoreStopped. It takes the lock itself.
 func (s *Store) ApplyAnswer(entries []cloudhop.Revocation, complete bool) error {
 	next := &answer{Complete: complete, Before: make(map[string]int64, len(entries))}
 	for _, e := range entries {
@@ -339,7 +339,7 @@ func (s *Store) ApplyAnswer(entries []cloudhop.Revocation, complete bool) error 
 
 func (s *Store) applyLocked(next *answer) error {
 	if s.stopped {
-		return ErrStoreUnavailable
+		return ErrStoreStopped
 	}
 	if err := s.load(); err != nil {
 		return err

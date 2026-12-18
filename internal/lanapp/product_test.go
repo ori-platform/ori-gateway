@@ -330,16 +330,21 @@ func TestARedemptionBindsOnlyItsGrantsIdentities(t *testing.T) {
 	}
 }
 
-// armedRandom applies an answer at the first 32-byte read: the session
+// armedRandom starts apply at the first 32-byte read: the session
 // identifier, drawn after step 7 and before the session opens.
 type armedRandom struct {
 	apply func()
+	done  chan struct{}
 }
 
 func (a *armedRandom) Read(p []byte) (int, error) {
 	if len(p) == 32 && a.apply != nil {
-		a.apply()
+		apply := a.apply
 		a.apply = nil
+		go func() {
+			defer close(a.done)
+			apply()
+		}()
 	}
 	for i := range p {
 		p[i] = byte(i)
@@ -347,10 +352,12 @@ func (a *armedRandom) Read(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// TestAnAnswerAfterStepSevenOpensNothing: an answer revoking the redemption,
-// applied after step 7 passes and before the session opens, refuses the
-// session; nothing is left open or reserved.
-func TestAnAnswerAfterStepSevenOpensNothing(t *testing.T) {
+// TestAnswersRacingAReopeningEndIt: answers that arrive after step 7 passes
+// and before the session opens wait for it. A complete answer covering the
+// redemption, then one without the entry, each followed by the destruction
+// the hop runs, leave no session open and the redemption ended, so the key
+// reopens nothing.
+func TestAnswersRacingAReopeningEndIt(t *testing.T) {
 	corpus := readAdmission(t)
 	grant := readCorpusGrant(t)
 	appKey, _ := base64.StdEncoding.DecodeString(corpus.PublicKeys["app"])
@@ -359,7 +366,7 @@ func TestAnAnswerAfterStepSevenOpensNothing(t *testing.T) {
 	copy(presenter[:], raw)
 	now := time.Unix(1_787_000_000, 0)
 	store := completeOn(t, &memoryBacking{})
-	random := &armedRandom{}
+	random := &armedRandom{done: make(chan struct{})}
 	s, err := newServer(Options{
 		ListenAddr: "127.0.0.1:0", SiteID: "site-a", DeviceID: "edge-01", GatewayID: "gateway-a",
 		Identity: testIdentity(t), Now: func() time.Time { return now }, Pairing: store, Random: random,
@@ -369,21 +376,54 @@ func TestAnAnswerAfterStepSevenOpensNothing(t *testing.T) {
 	}
 	holdRedemption(t, store, grant.AppSPKISHA256, redemptionFor(s, grant.CustomerID, grant.Role, grant.IssuedAtMS))
 	random.apply = func() {
-		if err := store.ApplyAnswer([]cloudhop.Revocation{{CustomerID: grant.CustomerID, IssuedBeforeMS: grant.IssuedAtMS + 1}}, true); err != nil {
-			t.Error(err)
+		for _, entries := range [][]cloudhop.Revocation{{{CustomerID: grant.CustomerID, IssuedBeforeMS: grant.IssuedAtMS + 1}}, nil} {
+			if err := store.ApplyAnswer(entries, true); err != nil {
+				t.Error(err)
+			}
+			s.DestroyRevokedSessions()
 		}
 	}
-	if !s.challenges.issue("MDEyMzQ1Njc4OTo7PD0+Pw==", presenter, now) {
-		t.Fatal("issue")
+	for _, challenge := range []string{"MDEyMzQ1Njc4OTo7PD0+Pw==", "AAECAwQFBgcICQoLDA0ODw=="} {
+		if !s.challenges.issue(challenge, presenter, now) {
+			t.Fatal("issue")
+		}
 	}
-	if got := outcomeName(s.admitProduct(sessionBody(t, corpus.Fixtures.ProductSessionProof), presenter, appKey, now)); got != ReasonRevoked {
+	// The answers wait for the reopening, which opens its session.
+	if got := outcomeName(s.admitProduct(sessionBody(t, corpus.Fixtures.ProductSessionProof), presenter, appKey, now)); got != "accept" {
 		t.Fatalf("got %s", got)
 	}
-	if random.apply != nil {
-		t.Fatal("the answer was not applied between step 7 and the session")
+	select {
+	case <-random.done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the answers never applied")
 	}
 	if s.sessions.live(now) != 0 || s.sessions.reserved != 0 {
-		t.Fatalf("%d live, %d reserved", s.sessions.live(now), s.sessions.reserved)
+		t.Fatalf("%d live, %d reserved after the answers", s.sessions.live(now), s.sessions.reserved)
+	}
+	store.Lock()
+	held, _, _ := store.Redemption(grant.AppSPKISHA256)
+	store.Unlock()
+	if !held.Ended {
+		t.Fatal("the covered redemption was not ended")
+	}
+	if got := outcomeName(s.reopen(presenter, now)); got != ReasonRevoked {
+		t.Fatalf("an ended redemption reopened: %s", got)
+	}
+}
+
+// TestNoRedemptionIsJudgedBeforeTheAnswer: a key no redemption binds, while
+// no complete answer is held, is refused at step 6 (unauthenticated), not 7.
+func TestNoRedemptionIsJudgedBeforeTheAnswer(t *testing.T) {
+	signer := newGrantSigner(t)
+	const nowMS = 1_787_000_000_000
+	r := pairingServer(t, signer, nowMS, lanpair.NewStore(&memoryBacking{}))
+	app := newApp(t, r, nil)
+	if status, body := app.reopenSession(t, r); status != http.StatusUnauthorized || body["refusal"] != ReasonUnauthenticated {
+		t.Fatalf("%d %v", status, body)
+	}
+	holdRedemption(t, r.server.opts.Pairing, app.digest(), redemptionFor(r.server, "customer-a", "owner", nowMS))
+	if status, body := app.reopenSession(t, r); status != http.StatusForbidden || body["refusal"] != ReasonRevoked {
+		t.Fatalf("a held redemption with no answer: %d %v", status, body)
 	}
 }
 

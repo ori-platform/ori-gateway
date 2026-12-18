@@ -61,17 +61,18 @@ func (s *Server) admitProduct(body []byte, digest [sha256.Size]byte, key ed25519
 
 // reopen applies steps 6 and 7 to the client key whose SPKI digest is digest
 // and, when both pass, opens a product session with its redemption's
-// customer, role and grant issued_at_ms. The revocation is read again under
-// the sessions' lock, so an answer applied after step 7 either refuses the
-// session or destroys it once open.
+// customer, role and grant issued_at_ms. It holds the store's lock from the
+// redemption's read until the session opens, as pairing does, so no answer
+// applies in between: an answer that ends the redemption applies after the
+// session opens, and destroys it.
 func (s *Server) reopen(digest [sha256.Size]byte, now time.Time) pairOutcome {
 	store := s.opts.Pairing
 	if store == nil {
 		return pairOutcome{unavailable: true}
 	}
 	store.Lock()
+	defer store.Unlock()
 	redemption, held, err := store.Redemption("sha256:" + hex.EncodeToString(digest[:]))
-	store.Unlock()
 	if err != nil {
 		return pairOutcome{unavailable: true}
 	}
