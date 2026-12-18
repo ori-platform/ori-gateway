@@ -1159,7 +1159,11 @@ Verified by `TestFirmwareShareIsTheRegistrationReserve`,
 `TestAFirmwareRegistrationUnderARuntimeIDTakesTheRuntimesLane`,
 `TestAKeysArtifactTypeIsTheClosedOutboundVocabulary`,
 `TestRealProjectionOfAHeldFirmwareRegistration`,
-`TestFirmwareProjectionOracleAgreesWithTheVectors` and the
+`TestFirmwareProjectionOracleAgreesWithTheVectors`,
+`TestTheFirmwareOracleRefusesAnIncidentUnderAnUnknownDevice`,
+`TestFirmwareDevicesAreAMapOfStringsAsWritten`,
+`TestFirmwareDeviceDeclarationIsItsManagers`,
+`TestAFirmwareDeviceIDWithAnAuthDelimiterIsRefused` and the
 gateway-config/v3 evidence corpus (`TestEvidenceConfigVectors`).
 
 ## GW-20: Contract vectors are vendored, and an unmet case is pinned, never skipped

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -75,7 +76,13 @@ func TestAFirmwareDeviceKeepsItsOwnIngressRateThroughTheRealGate(t *testing.T) {
 		FirmwareDevices: map[string]string{wiringFirmware: "dev-01"},
 	}
 	deps := baseDeps(t, cfg, newFakeBroker(), &fakeProvider{healthy: true}, newFakeHeartbeat())
-	deps.newBroker = func(opts broker.Options) (brokerClient, error) { return broker.New(opts) }
+	evidenceDevices := make(chan []string, 1)
+	deps.newBroker = func(opts broker.Options) (brokerClient, error) {
+		if opts.ClientID == defaultEvidenceClientID {
+			evidenceDevices <- slices.Clone(opts.Devices)
+		}
+		return broker.New(opts)
+	}
 	deps.newRuntimeClient = func(brokerClient, ...runtimeclient.MQTTClientOption) (runtimeclient.Client, error) {
 		return &runtimeclient.FakeClient{}, nil
 	}
@@ -84,6 +91,11 @@ func TestAFirmwareDeviceKeepsItsOwnIngressRateThroughTheRealGate(t *testing.T) {
 	go func() { done <- runGateway(ctx, "gateway.yaml", deps) }()
 	t.Cleanup(func() { cancel(); <-done })
 	waitUntil(t, "site health", func() bool { ingress, _ := siteIngress(t, siteAddr); return ingress != nil })
+	// The evidence client's ingress gate holds the firmware device as its own
+	// device; the run below is the behavioural check through that gate.
+	if devices := <-evidenceDevices; !slices.Contains(devices, wiringFirmware) {
+		t.Fatalf("evidence client ingress devices %v, want %s among them", devices, wiringFirmware)
+	}
 
 	ackTopic := "ori/" + wiringFirmware + "/evidence/outbound/ack"
 	peer := newRuntimePeer(t, brokerURL, ackTopic)
@@ -93,8 +105,9 @@ func TestAFirmwareDeviceKeepsItsOwnIngressRateThroughTheRealGate(t *testing.T) {
 		"artifact_b64": base64.StdEncoding.EncodeToString([]byte(registration)),
 	})
 	// The registration follows the flood on the same connection with no wait
-	// between them, so the shared allowance (refilling at 20 a second) has no
-	// time to regain a message: only the device's own allowance admits it.
+	// between them. The shared allowance refills at 20 a second, so it stays
+	// exhausted at the registration only while that gap is under one refill
+	// period; the device list check above is what decides the binding.
 	for i := range 600 {
 		peer.publish(t, fmt.Sprintf("ori/unconfigured-%d/evidence/outbound", i), []byte("{}"))
 	}

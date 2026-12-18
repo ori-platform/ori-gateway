@@ -104,7 +104,7 @@ device whose evidence is waiting on an unconfirmed epoch can always admit the
 registration that confirms it. A device past its own share is refused
 `queue_full` at admission, so a held or flooded device cannot take another
 device's capacity. A `gateway.device_ids` entry carrying a control character
-(NUL among them) is always refused at startup. With the courier enabled, each
+(NUL among them), `/`, `+`, `#` or `|` is always refused at startup. With the courier enabled, each
 entry must also be 1 to 128 Unicode characters with no whitespace, `/`, `+` or
 `#`; the configuration is refused at startup otherwise, since every artifact of
 such a device would be refused at admission.

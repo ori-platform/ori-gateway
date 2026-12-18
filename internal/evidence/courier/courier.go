@@ -191,8 +191,9 @@ func validateArtifactRoutingFields(kind ArtifactType, payload []byte, domain fun
 	if err := decodeRouting(payload, &routing); err != nil {
 		return fmt.Errorf("evidence: artifact routing fields are missing or unparseable: %w", err)
 	}
-	// anchor_epoch_id is part of the stable routing projection of the three
-	// device artifacts (evidence-exchange/v2): present, and sha256: with 64
+	// anchor_epoch_id is part of the stable routing projection of the device
+	// artifacts and of the firmware anchor registration (evidence-exchange/v4):
+	// present, and sha256: with 64
 	// lowercase hex. Only its form is checked; it is never used to judge the
 	// artifact.
 	if routing.AnchorEpochID == nil || !validAnchorEpochID(*routing.AnchorEpochID) {
