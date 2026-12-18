@@ -24,8 +24,21 @@ var configPinRequirement = regexp.MustCompile(`^missing_requirement:[a-z0-9]+(-[
 var configPinIssue = regexp.MustCompile(`^https://github\.com/ori-platform/ori-gateway/issues/[1-9][0-9]*$`)
 
 // evidenceConfigPins are the evidence-config cases the loader does not yet
-// satisfy.
-var evidenceConfigPins = map[string]configPin{}
+// satisfy. The firmware anchor carriage map, gateway-config/v3
+// evidence.firmware_devices, is not loaded yet.
+var evidenceConfigPins = map[string]configPin{
+	"a firmware device mapped to its managing runtime on an opted-in site":                   {Requirement: "missing_requirement:firmware-anchor-carriage", Issue: "https://github.com/ori-platform/ori-gateway/issues/339", Observed: "firmware_devices not loaded, corpus = map[ori-fw-7c9f2b3a:site-a-edge-01]"},
+	"a firmware device mapped on a site that declares no carriage":                           {Requirement: "missing_requirement:firmware-anchor-carriage", Issue: "https://github.com/ori-platform/ori-gateway/issues/339", Observed: "firmware_devices not loaded, corpus = map[ori-fw-7c9f2b3a:site-a-edge-01]"},
+	"one firmware reserve beside a runtime share that still holds two items":                 {Requirement: "missing_requirement:firmware-anchor-carriage", Issue: "https://github.com/ori-platform/ori-gateway/issues/339", Observed: "firmware_devices not loaded, corpus = map[ori-fw-7c9f2b3a:site-a-edge-01]"},
+	"a firmware map that is a list":                                                          {Requirement: "missing_requirement:firmware-anchor-carriage", Issue: "https://github.com/ori-platform/ori-gateway/issues/339", Observed: "accepted, rule firmware_devices expects a refusal"},
+	"a firmware map whose manager is not a string":                                           {Requirement: "missing_requirement:firmware-anchor-carriage", Issue: "https://github.com/ori-platform/ori-gateway/issues/339", Observed: "accepted, rule firmware_devices expects a refusal"},
+	"a firmware device that is also a configured runtime":                                    {Requirement: "missing_requirement:firmware-anchor-carriage", Issue: "https://github.com/ori-platform/ori-gateway/issues/339", Observed: "accepted, rule firmware_devices expects a refusal"},
+	"a firmware device mapped to a runtime the gateway does not serve":                       {Requirement: "missing_requirement:firmware-anchor-carriage", Issue: "https://github.com/ori-platform/ori-gateway/issues/339", Observed: "accepted, rule firmware_devices expects a refusal"},
+	"a firmware device ID with a topic separator":                                            {Requirement: "missing_requirement:firmware-anchor-carriage", Issue: "https://github.com/ori-platform/ori-gateway/issues/339", Observed: "accepted, rule firmware_devices expects a refusal"},
+	"a firmware device mapped to an unserved runtime on a site that declares no carriage":    {Requirement: "missing_requirement:firmware-anchor-carriage", Issue: "https://github.com/ori-platform/ori-gateway/issues/339", Observed: "accepted, rule firmware_devices expects a refusal"},
+	"the firmware reserve leaves one item for the runtime's share":                           {Requirement: "missing_requirement:firmware-anchor-carriage", Issue: "https://github.com/ori-platform/ori-gateway/issues/339", Observed: "accepted, rule share expects a refusal"},
+	"three firmware reserves leave less than two artifacts of bytes for the runtime's share": {Requirement: "missing_requirement:firmware-anchor-carriage", Issue: "https://github.com/ori-platform/ori-gateway/issues/339", Observed: "accepted, rule share expects a refusal"},
+}
 
 func checkConfigPin(t *testing.T, pins map[string]configPin, name, observed string) {
 	t.Helper()

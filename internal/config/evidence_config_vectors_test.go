@@ -30,6 +30,8 @@ var evidenceRuleMessages = map[string]string{
 	// A refusal must name its key.
 	"carriage": "evidence.device_carriage",
 	"stopped":  "evidence.stopped",
+	// gateway-config/v3 evidence.firmware_devices.
+	"firmware_devices": "evidence.firmware_devices",
 }
 
 // TestEvidenceConfigVectors loads every gateway-config/v3 evidence vector
@@ -65,6 +67,8 @@ func TestEvidenceConfigVectors(t *testing.T) {
 				StoppedMaxBytes       int64             `json:"stopped_max_bytes"`
 				StoppedDeviceMaxItems int               `json:"stopped_device_max_items"`
 				StoppedDeviceMaxBytes int64             `json:"stopped_device_max_bytes"`
+				// gateway-config/v3's firmware anchor carriage map.
+				FirmwareDevices map[string]string `json:"firmware_devices"`
 			} `json:"effective"`
 		} `json:"cases"`
 	}
@@ -152,6 +156,11 @@ func TestEvidenceConfigVectors(t *testing.T) {
 				report("stopped-custody bounds = %d, %d, %d, %d; corpus = %d, %d, %d, %d",
 					got.StoppedMaxItems, got.StoppedMaxBytes, got.StoppedDeviceMaxItems, got.StoppedDeviceMaxBytes,
 					e.StoppedMaxItems, e.StoppedMaxBytes, e.StoppedDeviceMaxItems, e.StoppedDeviceMaxBytes)
+				return
+			}
+			// The loader holds no firmware map yet, so a corpus map is unmet.
+			if len(e.FirmwareDevices) > 0 {
+				report("firmware_devices not loaded, corpus = %v", e.FirmwareDevices)
 				return
 			}
 			report("")
