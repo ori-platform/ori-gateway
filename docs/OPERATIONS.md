@@ -1760,6 +1760,56 @@ gateway's messages as `before_replay_floor` until its own clock passes that
 floor, at most 5 minutes.
 
 
+## A paired LAN application keeps reading offline
+
+With `lan_app` enabled, an app that paired with the gateway can open a new
+product session (site health and readings) at any later time, by a local
+challenge. It needs no internet, no new grant from the backend and no
+qualified time, and this still works after a gateway restart
+(lan-app-api/v2 *Offline product session*). A product session gives read
+access only. It confers no Tier C approval, and every proposal still needs the
+runtime's own disclosure and reply checks.
+
+What the gateway keeps for this lives in its pairing store,
+`.ori-lan-pairing-v1` in `gateway.state_directory`:
+
+- **Each paired app key's redemption.** This is the customer, role and grant
+  time of the pairing that last bound the key. A pairing lasts until it is
+  revoked: it does not end when a session does.
+- **The latest revocation answer the backend sent over the cloud hop.**
+
+**Revoking an app.** Remove or change the customer's role in the backend. The
+gateway applies it at its next `site_binding` answer, about once a minute
+while the cloud hop is up. That answer destroys the customer's product
+sessions, and refuses the key's later reopenings `revoked` for good; the key
+can come back only by pairing again. **A gateway that cannot reach the backend
+learns no revocation:** a paired app keeps reading until the gateway is back
+online and receives an answer that covers it.
+
+**After a restart.** Paired apps can reopen at once under the answer held
+from before the restart. New pairings are refused `revoked` until the cloud
+hop stores its first answer of the new run.
+
+**Every reopening refused `revoked`.** The latest answer was incomplete
+(`revocations_complete: false`), or the gateway has never stored a complete
+answer, or it could not write the latest one (the log says `lan pairing store:
+a site_binding answer was not stored`). Check the cloud hop, and that the
+state directory is writable.
+
+**An app refused `unauthenticated` that paired before.** Its redemption names
+the gateway's identity at the time of pairing: `lan_app.site_id`,
+`lan_app.gateway_id`, `lan_app.device_id` and the gateway's TLS key. Changing
+any of these unbinds every paired app, and each must pair again.
+
+**At most 1024 app keys** stay paired. Once they are reached, pairing a new key
+is refused with a bare 429, unless some held keys have been revoked: those
+are dropped to make room.
+
+**Deleting the pairing store** forgets every pairing and the held answer.
+Every app must pair again, and no pairing succeeds until the cloud hop stores
+an answer.
+
+
 ## Keeping site clocks in step
 
 Every signed message between a runtime and the gateway is refused when the

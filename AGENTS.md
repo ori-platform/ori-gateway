@@ -245,14 +245,19 @@ session is a transport credential, a proposal is listed only on the runtime's
 fresh disclosure decision for the presented key (never cached), a reply is
 relayed, never judged, through a durable outbox in `gateway.state_directory`,
 committed before `queued` and retired only at the broker's PUBACK, and every bound is a release constant applied before
-the work it protects. Qualified time and the revocation set live in memory in
-`internal/lanpair`: time is unqualified at every start, qualified only by a
-verified time assertion answering the gateway's own fresh nonce within 10 s,
-and lapses after 5 minutes; with no complete revocation set every grant reads
-revoked. Pairing is admitted in the contract's order, its wrong-code counts and
-redemptions written to a pairing store in `gateway.state_directory` before
-they apply, a product session issued only after the redemption commit, and
-each stored revocation set destroys every product session it revokes.
+the work it protects. Qualified time lives in memory in `internal/lanpair`:
+unqualified at every start, qualified only by a verified time assertion
+answering the gateway's own fresh nonce within 10 s, and lapsing after 5
+minutes. The latest stored `site_binding` answer and each client key's
+redemption live in the pairing store in `gateway.state_directory`, written
+before they apply and surviving a restart: with no complete answer held every
+grant reads revoked, and every pairing until an answer is stored in the run.
+Pairing is admitted in the contract's order, its wrong-code counts and
+redemption written to the pairing store before they apply, a product session
+issued only after the redemption commit. A paired key reopens a product
+session by local challenge under its redemption, with no grant, backend or
+trusted time; a complete answer covering a redemption ends it for good, and
+each stored answer destroys every product session it revokes.
 
 ## Verification
 
