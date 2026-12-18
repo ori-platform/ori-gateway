@@ -121,7 +121,6 @@ var spkiDigest = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 // without taking the store's.
 type view struct {
 	mu            sync.Mutex
-	loaded        bool
 	failed        bool
 	storedThisRun bool
 	held          *answer
@@ -178,7 +177,7 @@ func (s *Store) load() error {
 	}
 	s.held, s.loaded = held, true
 	s.view.mu.Lock()
-	s.view.loaded, s.view.held = true, held.Answer
+	s.view.held = held.Answer
 	s.view.mu.Unlock()
 	return nil
 }
@@ -298,7 +297,6 @@ func (s *Store) Redeem(grantID string, record Record, appSPKI string, r Redempti
 			return ErrStoreFull
 		}
 	}
-	r.Ended = false
 	keys[appSPKI] = r
 	return s.write(contents{Grants: grants, Keys: keys, Answer: s.held.Answer})
 }
@@ -331,7 +329,7 @@ func (s *Store) ApplyAnswer(entries []cloudhop.Revocation, complete bool) error 
 	err := s.applyLocked(next)
 	s.view.mu.Lock()
 	if err == nil {
-		s.view.loaded, s.view.failed, s.view.storedThisRun, s.view.held = true, false, true, s.held.Answer
+		s.view.failed, s.view.storedThisRun, s.view.held = false, true, s.held.Answer
 	} else {
 		s.view.failed = true
 	}
@@ -369,14 +367,14 @@ func (s *Store) applyLocked(next *answer) error {
 
 // Revoked reports whether a grant issued to customerID at issuedAtMS, on the
 // backend's clock, is revoked under the latest answer the store holds,
-// before or after a restart: always while the store has not been read, while
-// it failed to take the latest answer, and while the held answer is absent or
-// not complete; otherwise when the held set covers the grant. It reads only
+// before or after a restart: always while it holds no answer, which it does
+// until it is read, while it failed to take the latest answer, and while the
+// held answer is not complete; otherwise when the held set covers the grant. It reads only
 // the store's view, never its lock.
 func (s *Store) Revoked(customerID string, issuedAtMS int64) bool {
 	s.view.mu.Lock()
 	defer s.view.mu.Unlock()
-	if !s.view.loaded || s.view.failed || s.view.held == nil || !s.view.held.Complete {
+	if s.view.failed || s.view.held == nil || !s.view.held.Complete {
 		return true
 	}
 	return s.view.held.covers(customerID, issuedAtMS)

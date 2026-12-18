@@ -4,6 +4,7 @@
 package lanapp
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/base64"
@@ -302,5 +303,109 @@ func TestAnUnavailableStoreReopensNothing(t *testing.T) {
 				t.Fatalf("%d %v", status, body)
 			}
 		})
+	}
+}
+
+// TestARedemptionBindsOnlyItsGrantsIdentities: a redemption whose site,
+// gateway, device or gateway key is not the gateway's binds nothing.
+func TestARedemptionBindsOnlyItsGrantsIdentities(t *testing.T) {
+	signer := newGrantSigner(t)
+	const nowMS = 1_787_000_000_000
+	r := productServer(t, signer, nowMS, &memoryBacking{})
+	for name, change := range map[string]func(*lanpair.Redemption){
+		"site":        func(x *lanpair.Redemption) { x.SiteID = "site-b" },
+		"gateway":     func(x *lanpair.Redemption) { x.GatewayID = "gateway-b" },
+		"device":      func(x *lanpair.Redemption) { x.DeviceID = "edge-02" },
+		"gateway key": func(x *lanpair.Redemption) { x.GatewaySPKISHA256 = "sha256:" + strings.Repeat("0", 64) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			app := newApp(t, r, nil)
+			held := redemptionFor(r.server, "customer-a", "owner", nowMS)
+			change(&held)
+			holdRedemption(t, r.server.opts.Pairing, app.digest(), held)
+			if status, body := app.reopenSession(t, r); status != http.StatusUnauthorized || body["refusal"] != ReasonUnauthenticated {
+				t.Fatalf("%d %v", status, body)
+			}
+		})
+	}
+}
+
+// armedRandom applies an answer at the first 32-byte read: the session
+// identifier, drawn after step 7 and before the session opens.
+type armedRandom struct {
+	apply func()
+}
+
+func (a *armedRandom) Read(p []byte) (int, error) {
+	if len(p) == 32 && a.apply != nil {
+		a.apply()
+		a.apply = nil
+	}
+	for i := range p {
+		p[i] = byte(i)
+	}
+	return len(p), nil
+}
+
+// TestAnAnswerAfterStepSevenOpensNothing: an answer revoking the redemption,
+// applied after step 7 passes and before the session opens, refuses the
+// session; nothing is left open or reserved.
+func TestAnAnswerAfterStepSevenOpensNothing(t *testing.T) {
+	corpus := readAdmission(t)
+	grant := readCorpusGrant(t)
+	appKey, _ := base64.StdEncoding.DecodeString(corpus.PublicKeys["app"])
+	raw, _ := hex.DecodeString(strings.TrimPrefix(grant.AppSPKISHA256, "sha256:"))
+	var presenter [sha256.Size]byte
+	copy(presenter[:], raw)
+	now := time.Unix(1_787_000_000, 0)
+	store := completeOn(t, &memoryBacking{})
+	random := &armedRandom{}
+	s, err := newServer(Options{
+		ListenAddr: "127.0.0.1:0", SiteID: "site-a", DeviceID: "edge-01", GatewayID: "gateway-a",
+		Identity: testIdentity(t), Now: func() time.Time { return now }, Pairing: store, Random: random,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	holdRedemption(t, store, grant.AppSPKISHA256, redemptionFor(s, grant.CustomerID, grant.Role, grant.IssuedAtMS))
+	random.apply = func() {
+		if err := store.ApplyAnswer([]cloudhop.Revocation{{CustomerID: grant.CustomerID, IssuedBeforeMS: grant.IssuedAtMS + 1}}, true); err != nil {
+			t.Error(err)
+		}
+	}
+	if !s.challenges.issue("MDEyMzQ1Njc4OTo7PD0+Pw==", presenter, now) {
+		t.Fatal("issue")
+	}
+	if got := outcomeName(s.admitProduct(sessionBody(t, corpus.Fixtures.ProductSessionProof), presenter, appKey, now)); got != ReasonRevoked {
+		t.Fatalf("got %s", got)
+	}
+	if random.apply != nil {
+		t.Fatal("the answer was not applied between step 7 and the session")
+	}
+	if s.sessions.live(now) != 0 || s.sessions.reserved != 0 {
+		t.Fatalf("%d live, %d reserved", s.sessions.live(now), s.sessions.reserved)
+	}
+}
+
+// TestAHeldAnswerAdmitsNoPairingAfterARestart: an answer that survived a
+// restart reopens product sessions but admits no pairing until an answer is
+// stored in the new run (lan-app-api/v1's pairing rule, kept by v2).
+func TestAHeldAnswerAdmitsNoPairingAfterARestart(t *testing.T) {
+	signer := newGrantSigner(t)
+	const nowMS = 1_787_000_000_000
+	digest := sha256.Sum256([]byte("app"))
+	backing := &memoryBacking{}
+	completeOn(t, backing)
+	restarted := lanpair.NewStore(backing)
+	s := pairingAt(t, signer, nowMS, restarted)
+	body := pairBodyFor(signer.grant(t, "grant-1", "customer-a", "sha256:"+hex.EncodeToString(digest[:]), s.opts.Identity.SPKISHA256, nowMS, nil), testCode)
+	if got := outcomeName(s.admitPairing(context.Background(), body, digest)); got != ReasonRevoked {
+		t.Fatalf("before an answer in this run: %s", got)
+	}
+	if err := restarted.ApplyAnswer(nil, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := outcomeName(s.admitPairing(context.Background(), body, digest)); got != "accept" {
+		t.Fatalf("after an answer in this run: %s", got)
 	}
 }
