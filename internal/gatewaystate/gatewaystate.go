@@ -250,9 +250,12 @@ func adoptionLeftover(name string) bool {
 // so an interrupted write leaves the old file or the new one, never part of
 // one, and the rename is durable before it returns.
 func writeAtomically(dir, name, body string) error {
-	var before func() error
-	if commitHook != nil {
-		before = func() error { return commitHook(name) }
+	// commitHook is read once, at the commit point, as it always was.
+	before := func() error {
+		if hook := commitHook; hook != nil {
+			return hook(name)
+		}
+		return nil
 	}
 	return durable.WriteFile(dir, name+".*", filepath.Join(dir, name), []byte(body), durable.Labels{
 		Stage: "stage", Protect: "protect", Write: "write", Sync: "sync", Close: "close",

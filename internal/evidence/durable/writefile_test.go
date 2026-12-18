@@ -28,7 +28,14 @@ func TestWriteFileCommitsPrivatelyAndSyncsDirectory(t *testing.T) {
 	dir := t.TempDir()
 	dest := filepath.Join(dir, "state")
 	var synced string
-	err := WriteFile(dir, "state.*", dest, []byte("body\n"), Labels{}, Hooks{SyncDirectory: func(d string) error { synced = d; return nil }})
+	err := WriteFile(dir, "state.*", dest, []byte("body\n"), Labels{}, Hooks{SyncDirectory: func(d string) error {
+		// The rename is already in place when the directory is synced.
+		if got, err := os.ReadFile(dest); err != nil || string(got) != "body\n" {
+			t.Errorf("directory synced before the rename: %q, %v", got, err)
+		}
+		synced = d
+		return nil
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,5 +110,24 @@ func TestWriteFileStageFailureIsLabelled(t *testing.T) {
 	err := WriteFile(dir, "x.*", filepath.Join(dir, "x"), nil, Labels{Stage: "stage"}, Hooks{})
 	if err == nil || !strings.HasPrefix(err.Error(), "stage: ") {
 		t.Fatalf("%v", err)
+	}
+}
+
+// An empty label returns the cause itself, unwrapped, as the LAN reply outbox
+// relies on; a set label wraps it, so errors.Is still finds the cause.
+func TestWriteFileLabels(t *testing.T) {
+	dir := t.TempDir()
+	cause := errors.New("interrupted")
+	err := WriteFile(dir, "state.*", filepath.Join(dir, "state"), []byte("new"), Labels{}, Hooks{Rename: func(string, string) error { return cause }})
+	if err != cause {
+		t.Fatalf("empty label: %v, want the cause unchanged", err)
+	}
+	for _, l := range []string{"protect", "write", "sync", "close"} {
+		if got := label(l, cause); !errors.Is(got, cause) || got.Error() != l+": interrupted" {
+			t.Fatalf("label %q: %v", l, got)
+		}
+	}
+	if got := label("", cause); got != cause {
+		t.Fatalf("empty label wrapped: %v", got)
 	}
 }
