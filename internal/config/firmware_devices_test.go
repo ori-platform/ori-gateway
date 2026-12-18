@@ -52,13 +52,3 @@ func TestFirmwareDeviceDeclarationIsItsManagers(t *testing.T) {
 		t.Fatal("device_carriage names a firmware device")
 	}
 }
-
-// A firmware key is a device segment on the evidence topics, so it carries no
-// "|", the MQTT auth delimiter gateway.device_ids refuses too: refused at load,
-// never at the start's subscription.
-func TestAFirmwareDeviceIDWithAnAuthDelimiterIsRefused(t *testing.T) {
-	_, err := loadDocument(t, enabledEvidence+"  firmware_devices: {\"ori-fw|01\": dev-01}\n")
-	if err == nil || !strings.Contains(err.Error(), "evidence.firmware_devices") {
-		t.Fatalf("Load = %v", err)
-	}
-}

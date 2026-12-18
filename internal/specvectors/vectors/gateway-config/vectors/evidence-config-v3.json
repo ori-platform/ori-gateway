@@ -1239,6 +1239,29 @@
       "rule": "firmware_devices"
     },
     {
+      "name": "a firmware device ID with an auth delimiter",
+      "device_ids": [
+        "site-a-edge-01"
+      ],
+      "evidence": {
+        "enabled": true,
+        "queue_directory": "/var/lib/ori-gateway/evidence-outbound",
+        "return_queue_directory": "/var/lib/ori-gateway/evidence-return",
+        "endpoint_env": "ORI_EVIDENCE_ENDPOINT",
+        "client_id_env": "ORI_EVIDENCE_CLIENT_ID",
+        "secret_env": "ORI_EVIDENCE_INGEST_SECRET",
+        "store_probe_interval_s": 300,
+        "device_carriage": {
+          "site-a-edge-01": "gateway-evidence-carriage/v1"
+        },
+        "firmware_devices": {
+          "ori-fw|7c9f2b3a": "site-a-edge-01"
+        }
+      },
+      "valid": false,
+      "rule": "firmware_devices"
+    },
+    {
       "name": "a firmware device mapped to an unserved runtime on a site that declares no carriage",
       "device_ids": [
         "site-a-edge-01"
