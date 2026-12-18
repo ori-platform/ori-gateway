@@ -70,7 +70,24 @@ func checkEvidenceTypes(doc *yaml.Node) (bool, error) {
 			return true, evidenceTypeMismatch("evidence." + key + " must be an integer")
 		}
 	}
+	if node := resolveAlias(mappingValue(section, "firmware_devices")); node != nil && !stringMapOf(node) {
+		return true, fmt.Errorf("evidence.firmware_devices must be a map from firmware device IDs to runtime device IDs, each a string")
+	}
 	return true, nil
+}
+
+// stringMapOf reports whether the document gives node a mapping whose keys
+// and values are all strings, as written: an explicit null is no map.
+func stringMapOf(node *yaml.Node) bool {
+	if node.Kind != yaml.MappingNode {
+		return false
+	}
+	for _, entry := range node.Content {
+		if !scalarOf(resolveAlias(entry), "!!str") {
+			return false
+		}
+	}
+	return true
 }
 
 // withDisabledEvidence returns the tree to decode for a document whose

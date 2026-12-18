@@ -29,13 +29,17 @@ import (
 type ArtifactType string
 
 const (
-	ArtifactDeliveryEnvelope       ArtifactType = "delivery_envelope"
-	ArtifactAnchorRegistration     ArtifactType = "anchor_registration"
-	ArtifactCheckpoint             ArtifactType = "checkpoint"
-	artifactDeliveryReceipt        ArtifactType = "delivery_receipt"
-	artifactEpochConfirmation      ArtifactType = "epoch_confirmation"
-	artifactCustodyAcknowledgement ArtifactType = "custody_acknowledgement"
-	artifactEvidenceDisposition    ArtifactType = "evidence_disposition"
+	ArtifactDeliveryEnvelope   ArtifactType = "delivery_envelope"
+	ArtifactAnchorRegistration ArtifactType = "anchor_registration"
+	// ArtifactFirmwareAnchorRegistration is a firmware device's anchor
+	// registration, carried by its managing runtime on the firmware device's
+	// own topics (gateway-evidence-carriage/v2, Firmware devices).
+	ArtifactFirmwareAnchorRegistration ArtifactType = "firmware_anchor_registration"
+	ArtifactCheckpoint                 ArtifactType = "checkpoint"
+	artifactDeliveryReceipt            ArtifactType = "delivery_receipt"
+	artifactEpochConfirmation          ArtifactType = "epoch_confirmation"
+	artifactCustodyAcknowledgement     ArtifactType = "custody_acknowledgement"
+	artifactEvidenceDisposition        ArtifactType = "evidence_disposition"
 
 	queueRecordVersion = 1
 	queueFileSuffix    = ".json"
@@ -113,6 +117,12 @@ type QueueOptions struct {
 	// return store they are the configured devices whose lane carries an
 	// evidence disposition.
 	VersionedDevices []string
+	// FirmwareDevices are the mapped firmware devices (gateway-config/v3
+	// evidence.firmware_devices). Each is a configured device for admission
+	// and lanes, never one of Devices. With ReserveDeviceShares its share is
+	// the registration reserve alone, taken before the runtimes' equal shares
+	// (RuntimeShare), so its evidence lane admits nothing.
+	FirmwareDevices []string
 	// Faults, when set, records store_unavailable under FaultSource while a
 	// durable write, removal or directory sync fails, and clears it on the
 	// next that succeeds.
@@ -140,6 +150,8 @@ type DurableQueue struct {
 	maxBytes int64
 	// reserved is whether capacity is reserved per configured device.
 	reserved bool
+	// firmware is the set of mapped firmware devices, each configured.
+	firmware map[string]bool
 	// versioned is the set of devices held to the v2 routing domain.
 	versioned map[string]bool
 	now       func() time.Time
@@ -300,10 +312,18 @@ func openDurableQueue(opts QueueOptions, returnStore bool) (*DurableQueue, error
 		stoppedBounds:      newStoppedBounds(opts),
 	}
 	if len(opts.Devices) > 0 {
-		q.configured = make(map[string]bool, len(opts.Devices))
+		q.configured = make(map[string]bool, len(opts.Devices)+len(opts.FirmwareDevices))
 		for _, device := range opts.Devices {
 			q.configured[device] = true
 		}
+	}
+	q.firmware = make(map[string]bool, len(opts.FirmwareDevices))
+	for _, device := range opts.FirmwareDevices {
+		if q.configured == nil || q.configured[device] {
+			return nil, fmt.Errorf("evidence: a firmware device needs configured runtimes and is never one of them")
+		}
+		q.firmware[device] = true
+		q.configured[device] = true
 	}
 	q.versioned = make(map[string]bool, len(opts.VersionedDevices))
 	for _, device := range opts.VersionedDevices {
@@ -314,11 +334,10 @@ func openDurableQueue(opts QueueOptions, returnStore bool) (*DurableQueue, error
 			return nil, fmt.Errorf("evidence: per-device queue shares require the configured devices")
 		}
 		q.reserved = true
-		q.shareItems = opts.MaxItems / len(q.configured)
-		q.shareBytes = opts.MaxBytes / int64(len(q.configured))
+		q.shareItems, q.shareBytes = RuntimeShare(opts.MaxItems, opts.MaxBytes, len(opts.Devices), len(q.firmware))
 		if q.shareItems < MinDeviceShareItems || q.shareBytes < MinDeviceShareBytes {
-			return nil, fmt.Errorf("evidence: per-device queue share (%d items, %d bytes over %d devices) cannot hold the registration reserve and one maximum-size evidence record",
-				q.shareItems, q.shareBytes, len(q.configured))
+			return nil, fmt.Errorf("evidence: per-device queue share (%d items, %d bytes over %d devices, less %d firmware registration reserves) cannot hold the registration reserve and one maximum-size evidence record",
+				q.shareItems, q.shareBytes, len(opts.Devices), len(q.firmware))
 		}
 	}
 	if returnStore {
@@ -377,13 +396,20 @@ type LaneKey struct {
 }
 
 // LaneOf is the lane an artifact of the given carriage type travels in. It is
-// derived, never stored: an anchor registration is in the registration lane,
-// and every other artifact in the evidence lane.
+// derived, never stored: an anchor registration of either type is in the
+// registration lane, and every other artifact in the evidence lane
+// (evidence-transport/v3, Delivery order).
 func LaneOf(kind ArtifactType) Lane {
-	if kind == ArtifactAnchorRegistration {
+	if isRegistration(kind) {
 		return LaneRegistration
 	}
 	return LaneEvidence
+}
+
+// isRegistration is the one test of whether a carriage type is an anchor
+// registration: a runtime's or a firmware device's.
+func isRegistration(kind ArtifactType) bool {
+	return kind == ArtifactAnchorRegistration || kind == ArtifactFirmwareAnchorRegistration
 }
 
 func recordLane(record queueRecord) LaneKey {
@@ -643,16 +669,24 @@ func (q *DurableQueue) insertStoppedLocked(kind ArtifactType, payload []byte, id
 // unreserved share. With size 0 it checks items; with a record's encoded size
 // it checks bytes.
 func (q *DurableQueue) laneShareRefusalLocked(key LaneKey, size int64) error {
+	shareItems, shareBytes := q.shareItems, q.shareBytes
 	reserved := q.reserved && key.Lane != LaneRegistration
+	if q.reserved && q.firmware[key.Device] {
+		// A firmware device's share is the registration reserve alone, which
+		// evidence admission never takes: its evidence lane has no capacity,
+		// and an entry for it is refused queue_full (gateway-config/v3, Its
+		// share; evidence-transport/v2, Delivery order).
+		shareItems, shareBytes = firmwareShareItems, firmwareShareBytes
+	}
 	if size == 0 {
-		if q.deviceItems[key.Device] >= q.shareItems ||
-			(reserved && q.laneItems[key] >= q.shareItems-1) {
+		if q.deviceItems[key.Device] >= shareItems ||
+			(reserved && q.laneItems[key] >= shareItems-1) {
 			return &QueueFullError{Limit: "device item"}
 		}
 		return nil
 	}
-	if q.deviceBytes[key.Device]+size > q.shareBytes ||
-		(reserved && q.laneBytes[key]+size > q.shareBytes-maxQueueRecordBytes) {
+	if q.deviceBytes[key.Device]+size > shareBytes ||
+		(reserved && q.laneBytes[key]+size > shareBytes-maxQueueRecordBytes) {
 		return &QueueFullError{Limit: "device byte"}
 	}
 	return nil
@@ -839,7 +873,7 @@ func (q *DurableQueue) removeLocked(id string, handoff bool) error {
 			break
 		}
 	}
-	if handoff && record.Type == ArtifactAnchorRegistration {
+	if handoff && isRegistration(record.Type) {
 		q.handoffLocked(recordDevice(record.Payload))
 	}
 	return nil
@@ -1259,7 +1293,7 @@ func writeQueueMarker(dir string) error {
 
 func validOutboundArtifactType(kind ArtifactType) bool {
 	switch kind {
-	case ArtifactDeliveryEnvelope, ArtifactAnchorRegistration, ArtifactCheckpoint:
+	case ArtifactDeliveryEnvelope, ArtifactAnchorRegistration, ArtifactFirmwareAnchorRegistration, ArtifactCheckpoint:
 		return true
 	default:
 		return false

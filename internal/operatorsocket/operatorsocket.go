@@ -65,6 +65,13 @@ type Key struct {
 	Reason        string `json:"reason"`
 }
 
+// outboundTypes is gateway-operator-socket/v1's artifact_type domain: the
+// closed outbound carriage vocabulary of gateway-evidence-carriage/v2.
+var outboundTypes = map[string]bool{
+	"anchor_registration": true, "firmware_anchor_registration": true,
+	"delivery_envelope": true, "checkpoint": true,
+}
+
 // Compare orders keys as the contract orders incidents: by device_id, then
 // anchor_epoch_id, then artifact_type, then refusal_status as a number, then
 // reason, each string by its UTF-8 bytes.
@@ -380,7 +387,7 @@ func keyOf(members map[string]json.RawMessage) (Key, error) {
 			}
 		case "artifact_type":
 			err = decodeString(value, &key.ArtifactType)
-			if err == nil && key.ArtifactType != "anchor_registration" && key.ArtifactType != "delivery_envelope" && key.ArtifactType != "checkpoint" {
+			if err == nil && !outboundTypes[key.ArtifactType] {
 				err = errArguments
 			}
 		case "refusal_status":

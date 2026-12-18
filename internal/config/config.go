@@ -6,6 +6,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/netip"
 	"net/url"
@@ -206,6 +207,12 @@ type EvidenceConfig struct {
 	StoppedMaxBytes       int64
 	StoppedDeviceMaxItems int
 	StoppedDeviceMaxBytes int64
+	// FirmwareDevices maps each firmware device whose evidence a configured
+	// runtime carries to that runtime (gateway-config/v3
+	// evidence.firmware_devices). A firmware device is never a configured
+	// runtime and has no entry in DeviceCarriage. Nil while the courier is
+	// disabled.
+	FirmwareDevices map[string]string
 }
 
 // The two evidence-carriage contracts a device may declare in
@@ -227,8 +234,11 @@ func (c EvidenceConfig) DeclaresVersionedCarriage() bool {
 	return false
 }
 
-// VersionedDevices lists the configured devices that declare
-// gateway-evidence-carriage/v1.
+// VersionedDevices lists the evidence devices whose inbound carriage is
+// gateway-evidence-carriage/v1: each configured runtime that declares it, and
+// each mapped firmware device whose managing runtime does, since a firmware
+// device's declaration is its manager's (gateway-config/v3
+// evidence.firmware_devices).
 func (c EvidenceConfig) VersionedDevices() []string {
 	var out []string
 	for device, carriage := range c.DeviceCarriage {
@@ -236,8 +246,18 @@ func (c EvidenceConfig) VersionedDevices() []string {
 			out = append(out, device)
 		}
 	}
+	for device, manager := range c.FirmwareDevices {
+		if c.DeviceCarriage[manager] == CarriageEvidenceCarriageV1 {
+			out = append(out, device)
+		}
+	}
 	slices.Sort(out)
 	return out
+}
+
+// FirmwareDeviceIDs lists the mapped firmware devices, sorted.
+func (c EvidenceConfig) FirmwareDeviceIDs() []string {
+	return slices.Sorted(maps.Keys(c.FirmwareDevices))
 }
 
 // StoreProbeInterval is the interval each durable evidence store is probed
@@ -437,6 +457,9 @@ type fileEvidenceConfig struct {
 	StoppedMaxBytes       *strictInt64      `yaml:"stopped_max_bytes"`
 	StoppedDeviceMaxItems *strictInt        `yaml:"stopped_device_max_items"`
 	StoppedDeviceMaxBytes *strictInt64      `yaml:"stopped_device_max_bytes"`
+	// FirmwareDevices is held to a map of strings on the document tree before
+	// it is decoded (checkEvidenceTypes).
+	FirmwareDevices map[string]string `yaml:"firmware_devices"`
 }
 
 // Load reads and validates gateway configuration from path.
@@ -779,6 +802,7 @@ func normalizeEvidence(raw fileEvidenceConfig, devices int) EvidenceConfig {
 		SecretEnv:             strings.TrimSpace(raw.SecretEnv),
 		AuthorityCAFile:       raw.AuthorityCAFile,
 		DeviceCarriage:        raw.DeviceCarriage,
+		FirmwareDevices:       raw.FirmwareDevices,
 	}
 }
 
@@ -793,6 +817,7 @@ func normalizeEvidence(raw fileEvidenceConfig, devices int) EvidenceConfig {
 func validateEvidence(cfg *EvidenceConfig, deviceIDs []string) error {
 	if !cfg.Enabled {
 		cfg.DeviceCarriage = nil
+		cfg.FirmwareDevices = nil
 		return nil
 	}
 	if !filepath.IsAbs(cfg.QueueDirectory) || !filepath.IsAbs(cfg.ReturnQueueDirectory) {
@@ -831,6 +856,9 @@ func validateEvidence(cfg *EvidenceConfig, deviceIDs []string) error {
 		return err
 	}
 	cfg.DeviceCarriage = carriage
+	if err := validateFirmwareDevices(cfg.FirmwareDevices, deviceIDs); err != nil {
+		return err
+	}
 	if !cfg.DeclaresVersionedCarriage() {
 		return nil
 	}
@@ -840,11 +868,13 @@ func validateEvidence(cfg *EvidenceConfig, deviceIDs []string) error {
 			cfg.BackoffMaxS, cfg.BackoffBaseS, cfg.RetryIntervalS)
 	}
 	// Capacity is shared across every configured device, legacy lanes
-	// included: each consumes its share.
+	// included: each consumes its share. Each mapped firmware device's
+	// registration reserve is taken first (gateway-config/v3, Its share).
 	devices := len(deviceIDs)
-	if devices > 0 && (cfg.MaxItems/devices < courier.MinDeviceShareItems || cfg.MaxBytes/int64(devices) < courier.MinDeviceShareBytes) {
-		return fmt.Errorf("evidence.max_items and evidence.max_bytes are shared equally across %d devices; each share must be at least %d items and %d bytes (a registration reserve and one evidence record)",
-			devices, courier.MinDeviceShareItems, courier.MinDeviceShareBytes)
+	shareItems, shareBytes := courier.RuntimeShare(cfg.MaxItems, cfg.MaxBytes, devices, len(cfg.FirmwareDevices))
+	if devices > 0 && (shareItems < courier.MinDeviceShareItems || shareBytes < courier.MinDeviceShareBytes) {
+		return fmt.Errorf("evidence.max_items and evidence.max_bytes, less %d firmware registration reserves, are shared equally across %d devices; each share must be at least %d items and %d bytes (a registration reserve and one evidence record)",
+			len(cfg.FirmwareDevices), devices, courier.MinDeviceShareItems, courier.MinDeviceShareBytes)
 	}
 	if cfg.StoreProbeIntervalS < MinEvidenceStoreProbeIntervalS || cfg.StoreProbeIntervalS > MaxEvidenceStoreProbeIntervalS {
 		return fmt.Errorf("evidence.store_probe_interval_s must be %d through %d seconds (got %d)",
@@ -857,6 +887,30 @@ func validateEvidence(cfg *EvidenceConfig, deviceIDs []string) error {
 	if cfg.StoppedDeviceMaxItems > cfg.StoppedMaxItems || cfg.StoppedDeviceMaxBytes > cfg.StoppedMaxBytes {
 		return fmt.Errorf("evidence.stopped_device_max_items and evidence.stopped_device_max_bytes must each be at most its total (got %d of %d, %d of %d)",
 			cfg.StoppedDeviceMaxItems, cfg.StoppedMaxItems, cfg.StoppedDeviceMaxBytes, cfg.StoppedMaxBytes)
+	}
+	return nil
+}
+
+// validateFirmwareDevices holds evidence.firmware_devices to its load rules
+// (gateway-config/v3): every key is in the evidence routing domain and is not
+// a configured runtime, and every value is one. An absent map is the empty map.
+func validateFirmwareDevices(firmware map[string]string, deviceIDs []string) error {
+	configured := make(map[string]bool, len(deviceIDs))
+	for _, deviceID := range deviceIDs {
+		configured[deviceID] = true
+	}
+	for _, device := range slices.Sorted(maps.Keys(firmware)) {
+		manager := firmware[device]
+		switch {
+		case !contracts.ValidEvidenceRoutingDeviceID(device) || strings.Contains(device, "|"):
+			// The routing domain, and no "|": a key is a device segment on
+			// the evidence topics, held to gateway.device_ids' rule there.
+			return fmt.Errorf("evidence.firmware_devices: firmware device ID %q must be 1 to 128 Unicode characters with no control character, whitespace, \"/\", \"+\", \"#\" or \"|\"", device)
+		case configured[device]:
+			return fmt.Errorf("evidence.firmware_devices: firmware device %q is a configured runtime in gateway.device_ids", device)
+		case !configured[manager]:
+			return fmt.Errorf("evidence.firmware_devices[%q] names runtime %q, which gateway.device_ids does not configure", device, manager)
+		}
 	}
 	return nil
 }

@@ -1125,6 +1125,46 @@ things are outside it: what another package does inside its own code
 `[]byte` by `encoding/json`, whose only such field is the courier's own queue
 record, which is not contract input.
 
+Firmware devices (gateway-evidence-carriage/v2 *Firmware devices*,
+gateway-config/v3 `evidence.firmware_devices`). A firmware device mapped to a
+configured runtime is a configured device on its four evidence topics only:
+the runtime's principal carries its `firmware_anchor_registration` on
+`ori/{device_id}/evidence/outbound` and takes its authority artifacts on its
+return lane, authenticated under the same secrets. A registration of either
+type travels the device's registration lane (`isRegistration`, the one test
+of the type, in `internal/evidence/courier`); the type is never judged against
+the topic beyond the closed outbound vocabulary. Where shares are reserved, a
+firmware device's share is the registration reserve alone (one item and one
+maximum registration record, now the firmware type's), taken before the
+runtimes' equal shares (`courier.RuntimeShare`), so evidence under its
+identity is refused `queue_full`; where they are not, it shares the one
+gateway-wide share like any device. Its return declaration is its managing
+runtime's. A firmware device removed from the map is a removed device; the
+loader refuses a key whose runtime is not configured, so removing a runtime
+removes or remaps its keys in the same change. One mapped to another runtime
+keeps its lanes, under the new manager's declaration. Each mapped firmware
+device has its own ingress rate on the evidence client (GW-21). Retiring a
+firmware registration is a handoff for its device's evidence lane.
+Verified by `TestFirmwareShareIsTheRegistrationReserve`,
+`TestFirmwareEvidenceIsAdmittedWhereSharesAreNotReserved`,
+`TestFirmwareRegistrationTravelsItsDevicesRegistrationLane`,
+`TestFirmwareDeviceRemovedFromTheMapIsARemovedDevice`,
+`TestFirmwareReturnDeclarationIsItsManagers`,
+`TestFirmwareReassignmentFollowsTheNewManagersDeclaration`,
+`TestARetiredFirmwareRegistrationIsAHandoff`,
+`TestRunningGatewayCarriesAMappedFirmwareDevice`,
+`TestRunningGatewayServesAFirmwareDevicesReturnLane`,
+`TestTheReturnStoreCarriesAMappedFirmwareDevicesDisposition`,
+`TestAFirmwareDeviceKeepsItsOwnIngressRateThroughTheRealGate`,
+`TestAFirmwareRegistrationUnderARuntimeIDTakesTheRuntimesLane`,
+`TestAKeysArtifactTypeIsTheClosedOutboundVocabulary`,
+`TestRealProjectionOfAHeldFirmwareRegistration`,
+`TestFirmwareProjectionOracleAgreesWithTheVectors`,
+`TestTheFirmwareOracleRefusesAnIncidentUnderAnUnknownDevice`,
+`TestFirmwareDevicesAreAMapOfStringsAsWritten`,
+`TestFirmwareDeviceDeclarationIsItsManagers` and the
+gateway-config/v3 evidence corpus (`TestEvidenceConfigVectors`).
+
 ## GW-20: Contract vectors are vendored, and an unmet case is pinned, never skipped
 
 Every `ori-specs` vector a test reads is vendored in `internal/specvectors`,
@@ -1600,6 +1640,9 @@ Verified by `TestNodeStateRecordVectors`,
 `TestNodeStateBacksOffByDoubling`,
 `TestNodeStateHoldsItsOwnCopy` and
 `TestNodeStateOverTheBoundOrDisabledIsNotHeld`.
+
+A mapped firmware device (GW-19) is no runtime node: no posture or node-state
+record is pinned, subscribed or held for it.
 
 ## GW-26: Every gateway TLS client takes the release's transport policy
 

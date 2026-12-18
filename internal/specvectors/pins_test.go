@@ -19,9 +19,7 @@ import (
 // requirementIssues is the owned disposition of every missing requirement a
 // pin may name: exactly one issue for each, and an issue serves only the
 // requirements listed against it here.
-var requirementIssues = []struct{ Requirement, Issue string }{
-	{Requirement: "missing_requirement:firmware-anchor-carriage", Issue: "https://github.com/ori-platform/ori-gateway/issues/339"},
-}
+var requirementIssues = []struct{ Requirement, Issue string }{}
 
 var (
 	requirementForm = regexp.MustCompile(`^missing_requirement:[a-z0-9]+(-[a-z0-9]+)*$`)

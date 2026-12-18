@@ -319,7 +319,7 @@ func (l *deliveryLane) head() (QueuedArtifact, uint64, bool) { return l.w.queue.
 // lane may be waiting on the epoch it confirmed. The registration lane itself
 // is already draining.
 func (l *deliveryLane) retired(queued QueuedArtifact) {
-	if queued.Type == ArtifactAnchorRegistration {
+	if isRegistration(queued.Type) {
 		l.w.lane(LaneKey{Device: l.device, Lane: LaneEvidence}).notify()
 	}
 }

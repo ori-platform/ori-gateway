@@ -166,7 +166,11 @@ classifies an artifact by its declared `v`; an artifact over 1,048,576 bytes
 is refused `malformed` at admission, before custody. Only a verified stop
 projection naming an evidence disposition the same response carries moves
 entries into stopped custody, which is bounded apart from active capacity and
-never sent, retired, archived or evicted. The
+never sent, retired, archived or evicted. A firmware device mapped under
+`evidence.firmware_devices` is a configured device on its four evidence topics
+only: its managing runtime carries its `firmware_anchor_registration` in its
+registration lane, and with reserved shares its share is the registration
+reserve alone. The
 evidence channel shares nothing with fleet, and transport errors are reduced
 before logs or status.
 
@@ -211,7 +215,8 @@ pinned device reads `unknown(store_unavailable)` and the gateway reports
 `degraded`, but still starts. Each node-state/v1 record is judged in
 `internal/nodestate` alone, under the same pinned key, only while the cloud
 hop sends the `node_state` kind; the accepted record is held in memory only
-and sent as its exact bytes, never answered.
+and sent as its exact bytes, never answered. A mapped firmware device is no
+runtime node and has no posture or node-state record.
 
 26. `GW-26` Every gateway TLS client takes the release's transport policy
 from `internal/transportsec`: the groups X25519MLKEM768, x25519 and
