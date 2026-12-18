@@ -902,8 +902,10 @@ func validateFirmwareDevices(firmware map[string]string, deviceIDs []string) err
 	for _, device := range slices.Sorted(maps.Keys(firmware)) {
 		manager := firmware[device]
 		switch {
-		case !contracts.ValidEvidenceRoutingDeviceID(device):
-			return fmt.Errorf("evidence.firmware_devices: firmware device ID %q must be 1 to 128 Unicode characters with no control character, whitespace, \"/\", \"+\" or \"#\"", device)
+		case !contracts.ValidEvidenceRoutingDeviceID(device) || strings.Contains(device, "|"):
+			// The routing domain, and no "|": a key is a device segment on
+			// the evidence topics, held to gateway.device_ids' rule there.
+			return fmt.Errorf("evidence.firmware_devices: firmware device ID %q must be 1 to 128 Unicode characters with no control character, whitespace, \"/\", \"+\", \"#\" or \"|\"", device)
 		case configured[device]:
 			return fmt.Errorf("evidence.firmware_devices: firmware device %q is a configured runtime in gateway.device_ids", device)
 		case !configured[manager]:
