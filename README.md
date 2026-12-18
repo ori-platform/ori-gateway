@@ -51,16 +51,22 @@ flowchart LR
     end
     P["📱 Ori app<br/>(on the LAN)"] -- "TLS 1.3, paired" --> G
     S["✉️ SMS provider"] -- "webhook" --> G
+    R1 -- "alerts, WhatsApp replies" --> W["📨 SMS and WhatsApp<br/>providers"]
     G -- "evidence, HTTPS" --> A["🔏 Evidence authority"]
     G -. "opt-in cloud hop" .-> C["☁️ Cloud service"]
+    R1 -- "DevicePolicy fetch" --> C
 
     classDef runtime fill:#1E6B4A,stroke:#14482F,color:#fff
     classDef gateway fill:#C8A951,stroke:#8A7330,color:#1b1b1b
     classDef outside fill:#F4F1E8,stroke:#8A7330,color:#1b1b1b
     class R1,R2 runtime
     class G gateway
-    class A,C,P,S,M,B outside
+    class A,C,P,S,W,M,B outside
 ```
+
+**The target architecture.** Every piece of data the evidence authority or the cloud service needs from a runtime travels through the gateway. A running runtime talks to the outside world directly in two ways only. It sends alerts to its SMS and WhatsApp providers and polls them for WhatsApp replies. It also fetches its DevicePolicy, the cloud-signed record of the customer's subscription, from the cloud service, including a policy fetched by reference for a remote command; that fetch carries no runtime data out, and the gateway has no part in it. The diagram draws these two paths for device 1 only, but every runtime has them. Apart from those, the one intended direct path is commissioning, where an operator downloads the runtime's configuration under a provisioning token that expires and cannot be used twice.
+
+**Today, the code does not yet match.** A runtime still sends telemetry, sensor status and install status to the cloud service directly, bypassing the gateway. They are planned to move through the gateway; until they do, runtime data reaches the cloud by a second path.
 
 Each layer has its own job, and none takes over another's:
 
