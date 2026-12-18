@@ -31,8 +31,9 @@ const (
 	recordSuffix = ".record"
 	// holdSuffix ends a held record's hold file, beside its record.
 	holdSuffix = ".hold"
-	// stagedPrefix begins a record not yet committed; one found at open is
-	// removed, since nothing acknowledged it.
+	// stagedPrefix begins a staged file not yet committed (a record, hold,
+	// rejected record or counters); one found when a store is read is
+	// removed, since nothing relied on it.
 	stagedPrefix = ".staged-"
 	// probeName is the file a read and a write of the store are proved on.
 	probeName = ".probe"
@@ -304,7 +305,9 @@ func (s *Store) Commit(device string, payload []byte) (verdict, digest string) {
 	if s.perDevice[device] >= s.maxRecord {
 		return ReasonQueueFull, digest
 	}
-	if err := s.write(digest, payload); err != nil {
+	// The record is a staged file written and synced, renamed over the
+	// record's name, then the directory synced.
+	if _, err := s.writeFile(s.dir, digest, filepath.Join(s.dir, digest+recordSuffix), payload); err != nil {
 		s.available.Store(false)
 		return ReasonStoreUnavailable, digest
 	}
@@ -313,19 +316,28 @@ func (s *Store) Commit(device string, payload []byte) (verdict, digest string) {
 	return VerdictQueued, digest
 }
 
-// write commits payload as digest's record: a staged file written and synced,
-// renamed over the record's name, then the directory synced.
-func (s *Store) write(digest string, payload []byte) error {
-	staged := filepath.Join(s.dir, stagedPrefix+digest)
-	if err := writeSynced(staged, payload); err != nil {
-		_ = os.Remove(staged)
-		return err
-	}
-	if err := os.Rename(staged, filepath.Join(s.dir, digest+recordSuffix)); err != nil {
-		_ = os.Remove(staged)
-		return err
-	}
-	return s.syncDir(s.dir)
+// stagedPattern is the os.CreateTemp pattern a write of name stages under: it
+// begins with stagedPrefix, which every read of either store removes.
+func stagedPattern(name string) string { return stagedPrefix + name + "-*" }
+
+// writeFile writes body to dest through durable.WriteFile, staged in dir
+// under stagedPrefix (so a staged file left by a crash is removed when the
+// store is next read) and synced with s.syncDir. It is the stores' only
+// staged write. renamed reports whether dest was replaced: an error with
+// renamed set is the directory sync's, and dest is visible but perhaps not
+// durable.
+func (s *Store) writeFile(dir, name, dest string, body []byte) (renamed bool, err error) {
+	err = durable.WriteFile(dir, stagedPattern(name), dest, body, durable.Labels{}, durable.Hooks{
+		Rename: func(oldpath, newpath string) error {
+			if err := os.Rename(oldpath, newpath); err != nil {
+				return err
+			}
+			renamed = true
+			return nil
+		},
+		SyncDirectory: s.syncDir,
+	})
+	return renamed, err
 }
 
 // Custody is one device's custody as site health reports it.
@@ -561,23 +573,15 @@ func (s *Store) Hold(digest, reason string) (ended bool, err error) {
 		next = holdState{firstMS: h.hold.firstMS, lastMS: s.holdNowLocked(*h.hold), reason: reason, seen: s.mono()}
 	}
 	body := fmt.Appendf(nil, "%d %d %s\n", next.firstMS, next.lastMS, next.reason)
-	staged := filepath.Join(s.dir, stagedPrefix+digest+holdSuffix)
-	if err := writeSynced(staged, body); err != nil {
-		_ = os.Remove(staged)
-		s.available.Store(false)
-		return false, errStore
+	renamed, err := s.writeFile(s.dir, digest+holdSuffix, filepath.Join(s.dir, digest+holdSuffix), body)
+	if renamed {
+		// Visible once renamed: the hold in memory is the hold on disk from
+		// here, whether or not the sync that makes it durable succeeds, so a
+		// failed sync never lets a later answer start it again.
+		h.hold = &next
+		s.held[digest] = h
 	}
-	if err := os.Rename(staged, filepath.Join(s.dir, digest+holdSuffix)); err != nil {
-		_ = os.Remove(staged)
-		s.available.Store(false)
-		return false, errStore
-	}
-	// Visible once renamed: the hold in memory is the hold on disk from
-	// here, whether or not the sync that makes it durable succeeds, so a
-	// failed sync never lets a later answer start it again.
-	h.hold = &next
-	s.held[digest] = h
-	if err := s.syncDir(s.dir); err != nil {
+	if err != nil {
 		s.available.Store(false)
 		return false, errStore
 	}

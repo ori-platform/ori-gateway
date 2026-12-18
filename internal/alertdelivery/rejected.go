@@ -251,16 +251,7 @@ func (s *Store) writeCounters(c counters) error {
 	if err != nil {
 		return errStore
 	}
-	staged := filepath.Join(s.rejDir, stagedPrefix+countersName)
-	if err := writeSynced(staged, body); err != nil {
-		_ = os.Remove(staged)
-		return errStore
-	}
-	if err := os.Rename(staged, filepath.Join(s.rejDir, countersName)); err != nil {
-		_ = os.Remove(staged)
-		return errStore
-	}
-	if err := s.syncDir(s.rejDir); err != nil {
+	if _, err := s.writeFile(s.rejDir, countersName, filepath.Join(s.rejDir, countersName), body); err != nil {
 		return errStore
 	}
 	return nil
@@ -347,23 +338,14 @@ func (s *Store) Reject(digest, reason string, status int) error {
 		return errStore
 	}
 	body := append(rejectedHeader(h.device, reason, status, now), payload...)
-	staged := filepath.Join(s.rejDir, stagedPrefix+name)
-	if err := writeSynced(staged, body); err != nil {
-		_ = os.Remove(staged)
+	if renamed, err := s.writeFile(s.rejDir, name, filepath.Join(s.rejDir, name), body); err != nil {
 		s.rejAvailable.Store(false)
-		_ = s.undoMoveLocked(digest)
-		return errStore
-	}
-	if err := os.Rename(staged, filepath.Join(s.rejDir, name)); err != nil {
-		_ = os.Remove(staged)
-		s.rejAvailable.Store(false)
-		_ = s.undoMoveLocked(digest)
-		return errStore
-	}
-	if err := s.syncDir(s.rejDir); err != nil {
-		// Visible but perhaps not durable: the record stays, mid-move, until
-		// the rejected store is read again and finishes or undoes it.
-		s.rejAvailable.Store(false)
+		if !renamed {
+			_ = s.undoMoveLocked(digest)
+		}
+		// Renamed: visible but perhaps not durable, the record stays,
+		// mid-move, until the rejected store is read again and finishes or
+		// undoes it.
 		return errStore
 	}
 	// Committed. The count follows; a count lost to a failure here is made
