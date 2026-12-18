@@ -338,11 +338,16 @@ func TestARetiredFirmwareRegistrationIsAHandoff(t *testing.T) {
 
 // Courier opacity (gateway-evidence-carriage/v2): the type is never judged
 // against the topic. A firmware registration a runtime publishes under its own
-// identity is admitted into that runtime's registration lane, taking its
-// registration reserve, for the authority to refuse.
+// identity is admitted into that runtime's registration lane and takes its
+// registration reserve, for the authority to refuse: with the runtime's
+// evidence lane full, it is admitted, and the runtime's own registration is
+// then refused queue_full.
 func TestAFirmwareRegistrationUnderARuntimeIDTakesTheRuntimesLane(t *testing.T) {
-	q, err := openFirmwareQueue(t, filepath.Join(t.TempDir(), "q"), 100, 1<<26, fwDevice)
+	q, err := openFirmwareQueue(t, filepath.Join(t.TempDir(), "q"), 1+MinDeviceShareItems, firmwareShareBytes+MinDeviceShareBytes, fwDevice)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := q.Enqueue(ArtifactDeliveryEnvelope, deviceEnvelope(fwRuntime, 1)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := q.Enqueue(ArtifactFirmwareAnchorRegistration, firmwareRegistration(fwRuntime, 1)); err != nil {
@@ -350,5 +355,9 @@ func TestAFirmwareRegistrationUnderARuntimeIDTakesTheRuntimesLane(t *testing.T) 
 	}
 	if q.LenLane(LaneKey{Device: fwRuntime, Lane: LaneRegistration}) != 1 || q.LenLane(fwRegLane) != 0 {
 		t.Fatal("the registration did not take the runtime's registration lane")
+	}
+	var full *QueueFullError
+	if _, err := q.Enqueue(ArtifactAnchorRegistration, deviceRegistration(fwRuntime, 1)); !errors.As(err, &full) {
+		t.Fatalf("the runtime's own registration after the reserve was taken = %v, want queue_full", err)
 	}
 }

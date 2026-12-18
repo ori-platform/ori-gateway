@@ -87,21 +87,23 @@ func TestAFirmwareDeviceKeepsItsOwnIngressRateThroughTheRealGate(t *testing.T) {
 
 	ackTopic := "ori/" + wiringFirmware + "/evidence/outbound/ack"
 	peer := newRuntimePeer(t, brokerURL, ackTopic)
-	for i := range 600 {
-		peer.publish(t, fmt.Sprintf("ori/unconfigured-%d/evidence/outbound", i), []byte("{}"))
-	}
-	waitUntil(t, "the flood dropped for volume", func() bool {
-		ingress, _ := siteIngress(t, siteAddr)
-		dropped, _ := ingress[contracts.FamilyEvidenceOutbound]["volume_dropped"].(float64)
-		return dropped >= 300
-	})
 	registration := fmt.Sprintf(`{"v":1,"device_id":%q,"anchor_epoch_id":"sha256:%064x","capability_manifest":{"manifest":{},"manifest_hash":"h","signature":"s"},"commissioning_digest":"sha256:%064x"}`, wiringFirmware, 1, 1)
 	raw, _ := json.Marshal(map[string]string{
 		"device_id": wiringFirmware, "artifact_type": "firmware_anchor_registration",
 		"artifact_b64": base64.StdEncoding.EncodeToString([]byte(registration)),
 	})
+	// The registration follows the flood on the same connection with no wait
+	// between them, so the shared allowance (refilling at 20 a second) has no
+	// time to regain a message: only the device's own allowance admits it.
+	for i := range 600 {
+		peer.publish(t, fmt.Sprintf("ori/unconfigured-%d/evidence/outbound", i), []byte("{}"))
+	}
 	peer.publish(t, "ori/"+wiringFirmware+"/evidence/outbound", raw)
 	waitUntil(t, "the firmware carriage acknowledgement", func() bool { return len(peer.received(ackTopic)) > 0 })
+	ingress, _ := siteIngress(t, siteAddr)
+	if dropped, _ := ingress[contracts.FamilyEvidenceOutbound]["volume_dropped"].(float64); dropped < 300 {
+		t.Fatalf("the flood was not dropped for volume (%v), so the shared allowance was never exhausted", dropped)
+	}
 	var ack struct {
 		Outcome string `json:"outcome"`
 	}

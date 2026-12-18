@@ -126,8 +126,9 @@ evidence:
     ori-fw-7c9f2b3a: site-a-edge-01
 ```
 
-Each key is a firmware device ID: in the same routing domain as a runtime's
-and never an entry of `gateway.device_ids`. Each value must be an entry of
+Each key is a firmware device ID: 1 to 128 Unicode characters with no control
+character, whitespace, `/`, `+`, `#` or `|`, and never an entry of
+`gateway.device_ids`. Each value must be an entry of
 `gateway.device_ids`. The gateway then serves that device's four evidence
 topics (`ori/{device_id}/evidence/outbound`, `.../outbound/ack`,
 `.../inbound` and `.../inbound/ack`), and no other topic, for the managing

@@ -194,3 +194,15 @@ func TestRealProjectionOfAHeldFirmwareRegistration(t *testing.T) {
 		t.Fatalf("projection = %s", raw)
 	}
 }
+
+// The device_id rule holds for incidents too: an incident under a device that
+// is neither a configured runtime nor a mapped firmware device is refused.
+// The firmware corpus has no such incident case, so this holds the oracle to
+// the rule directly.
+func TestTheFirmwareOracleRefusesAnIncidentUnderAnUnknownDevice(t *testing.T) {
+	err := validateFirmwareFragment([]string{"site-a-edge-01"}, map[string]string{"ori-fw-7c9f2b3a": "site-a-edge-01"},
+		decodeProjection(t, []byte(`{"incidents":[{"device_id":"ori-fw-99999999","artifact_type":"firmware_anchor_registration"}]}`)))
+	if refusal, ok := err.(*projectionRefusal); !ok || refusal.rule != "device_id" {
+		t.Fatalf("an incident under an unknown device = %v, want device_id", err)
+	}
+}
