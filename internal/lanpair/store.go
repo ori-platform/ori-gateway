@@ -35,7 +35,8 @@ const (
 	// redemption has no expiry and is never dropped (lan-app-api/v2 *The
 	// key's redemption*), so this bounds the site's distinct paired keys over
 	// the store's life. Past it a pairing of a new key is refused under the
-	// surface's own count bound; a held key may always pair again.
+	// surface's own count bound, at the redemption's commit; a held key's
+	// pairing is never refused by it.
 	MaxRedemptions = 1024
 	// maxCustomerID is the longest customer_id a site_binding answer names
 	// (gateway-cloud-hop/v1 *Site binding*).

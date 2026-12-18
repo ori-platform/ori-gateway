@@ -256,7 +256,8 @@ Pairing is admitted in the contract's order, its wrong-code counts and
 redemption written to the pairing store before they apply, a product session
 issued only after the redemption commit. A paired key reopens a product
 session by local challenge under its redemption, with no grant, backend or
-trusted time; a complete answer covering a redemption ends it for good, and
+trusted time; a complete answer covering a redemption, once written, ends it
+for good, and
 each stored answer destroys every product session it revokes.
 
 ## Verification

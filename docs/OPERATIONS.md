@@ -1781,8 +1781,9 @@ What the gateway keeps for this lives in its pairing store,
 **Revoking an app.** Remove or change the customer's role in the backend. The
 gateway applies it at its next `site_binding` answer, about once a minute
 while the cloud hop is up. That answer destroys the customer's product
-sessions, and refuses the key's later reopenings `revoked` for good; the key
-can come back only by pairing again. **A gateway that cannot reach the backend
+sessions, and once the gateway has written it, refuses the key's later
+reopenings `revoked` for good; the key can come back only by pairing again. An
+answer the gateway cannot write revokes every key until one is written. **A gateway that cannot reach the backend
 learns no revocation:** a paired app keeps reading until the gateway is back
 online and receives an answer that covers it.
 
@@ -1803,12 +1804,21 @@ any of these unbinds every paired app, and each must pair again.
 
 **At most 1024 distinct app keys** can be paired over the store's life, since
 a pairing is never dropped, revoked ones included. Once they are reached,
-pairing a new key is refused with a bare 429; a key already held can always
-pair again. Deleting the pairing store, below, starts the count again.
+pairing a new key is refused with a bare 429; this bound never refuses a key
+already held. Deleting the pairing store, below, starts the count again.
 
 **Deleting the pairing store** forgets every pairing and the held answer.
 Every app must pair again, and no pairing succeeds until the cloud hop stores
 an answer.
+
+**Upgrading from a build that wrote `.ori-lan-pairing-v1`.** Builds of main
+before offline product sessions kept pairing records in that file; this
+version reads only `.ori-lan-pairing-v2` and never the old one. Upgrade when no
+pairing has been attempted for the last 11 minutes, so every grant the old
+file counted has expired (a grant is valid for at most 10 minutes, with 30 s
+of tolerance) and none can be presented again. Then delete
+`.ori-lan-pairing-v1`. Apps paired under the old file pair again. No released
+version wrote it.
 
 
 ## Keeping site clocks in step

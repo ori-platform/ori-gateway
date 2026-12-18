@@ -2047,8 +2047,9 @@ it named; and the latest stored `site_binding` answer. A grant record is
 dropped once qualified time passes its `expires_at_ms` by a day, and at most
 1024 are held. A key's redemption has no expiry: a later pairing of the key
 replaces it, a complete answer covering it ends it, none is ever dropped, and
-at most 1024 are held: past them a pairing of a new key is a bare 429, while a
-held key may always pair again. A
+at most 1024 are held: past them a pairing of a new key is a bare 429 at the
+redemption's commit, after every earlier admission step, while a held key's
+pairing is never refused by this bound. A
 document missing a member, or with any member out of its form or bound, is
 unreadable; an unreadable or unwritable store, or one stopped by the stop
 decision, is a bare 503. Pairing attempts are bounded before the body
@@ -2083,8 +2084,11 @@ redemption a complete set ended, which no later answer or restart restores).
 An unavailable store is a bare 503. The session opened is a v1 product session
 with the redemption's customer, role and `issued_at_ms`. The store's lock is
 held from the redemption's read until the session opens, as for pairing, so an
-answer arriving meanwhile applies after it opens and destroys it; a restart
-destroys it, as every session. Verified by `TestProductSessionCorpus`,
+answer arriving meanwhile applies after it opens, and destroys it if it
+revokes it; a restart destroys it, as every session. A redemption ends only
+when a covering answer is written: one the store cannot write revokes every
+grant until an answer is written, and the ending then rests on the backend
+keeping the entry, as gateway-cloud-hop/v1 *Site binding* requires. Verified by `TestProductSessionCorpus`,
 `TestAPairedKeyReopensAfterARestart`,
 `TestAChallengeIsUsedOnceAcrossBothSessions`,
 `TestAReopenedSessionFollowsRevocation`,
