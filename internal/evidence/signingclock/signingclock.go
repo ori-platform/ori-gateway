@@ -103,36 +103,10 @@ func (c *Clock) Next() (int64, error) {
 
 func (c *Clock) persist(at int64) error {
 	dir := filepath.Dir(c.path)
-	tmp, err := os.CreateTemp(dir, filepath.Base(c.path)+".*")
-	if err != nil {
-		return fmt.Errorf("evidence: stage acknowledgement clock: %w", err)
-	}
-	tmpName := tmp.Name()
-	committed := false
-	defer func() {
-		_ = tmp.Close()
-		if !committed {
-			_ = os.Remove(tmpName)
-		}
-	}()
-	if err := tmp.Chmod(0o600); err != nil {
-		return fmt.Errorf("evidence: protect acknowledgement clock: %w", err)
-	}
-	if _, err := tmp.WriteString(strconv.FormatInt(at, 10) + "\n"); err != nil {
-		return fmt.Errorf("evidence: write acknowledgement clock: %w", err)
-	}
-	if err := tmp.Sync(); err != nil {
-		return fmt.Errorf("evidence: sync acknowledgement clock: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("evidence: close acknowledgement clock: %w", err)
-	}
-	if err := os.Rename(tmpName, c.path); err != nil {
-		return fmt.Errorf("evidence: commit acknowledgement clock: %w", err)
-	}
-	if err := durable.SyncDirectory(dir); err != nil {
-		return fmt.Errorf("evidence: persist acknowledgement clock: %w", err)
-	}
-	committed = true
-	return nil
+	return durable.WriteFile(dir, filepath.Base(c.path)+".*", c.path, []byte(strconv.FormatInt(at, 10)+"\n"), durable.Labels{
+		Stage: "evidence: stage acknowledgement clock", Protect: "evidence: protect acknowledgement clock",
+		Write: "evidence: write acknowledgement clock", Sync: "evidence: sync acknowledgement clock",
+		Close: "evidence: close acknowledgement clock", Commit: "evidence: commit acknowledgement clock",
+		SyncDirectory: "evidence: persist acknowledgement clock",
+	}, durable.Hooks{})
 }

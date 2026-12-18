@@ -1009,47 +1009,23 @@ func (q *DurableQueue) writeFileAtomic(name string, encoded []byte) error {
 }
 
 func (q *DurableQueue) writeFileAtomicRaw(name string, encoded []byte) error {
-	tmp, err := os.CreateTemp(q.dir, queueTempPrefix)
-	if err != nil {
-		return fmt.Errorf("evidence: create queue record: %w", err)
-	}
-	tmpName := tmp.Name()
-	committed := false
-	defer func() {
-		_ = tmp.Close()
-		if !committed {
-			_ = os.Remove(tmpName)
-		}
-	}()
-	if err := tmp.Chmod(0o600); err != nil {
-		return fmt.Errorf("evidence: protect queue record: %w", err)
-	}
-	if _, err := tmp.Write(encoded); err != nil {
-		return fmt.Errorf("evidence: write queue record: %w", err)
-	}
-	if err := tmp.Sync(); err != nil {
-		return fmt.Errorf("evidence: sync queue record: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("evidence: close queue record: %w", err)
-	}
-	rename, syncDirectory := os.Rename, durable.SyncDirectory
-	if q.renameFile != nil {
-		rename = q.renameFile
-	}
+	syncDirectory := durable.SyncDirectory
 	if q.syncDirectory != nil {
 		syncDirectory = q.syncDirectory
 	}
-	if err := rename(tmpName, filepath.Join(q.dir, name)); err != nil {
-		return fmt.Errorf("evidence: commit queue record: %w", err)
-	}
-	committed = true
-	if err := syncDirectory(q.dir); err != nil {
+	return durable.WriteFile(q.dir, queueTempPrefix, filepath.Join(q.dir, name), encoded, durable.Labels{
+		Stage: "evidence: create queue record", Protect: "evidence: protect queue record",
+		Write: "evidence: write queue record", Sync: "evidence: sync queue record",
+		Close: "evidence: close queue record", Commit: "evidence: commit queue record",
 		// The file is in place, and its directory entry may not survive a
 		// crash.
-		return fmt.Errorf("evidence: persist queue commit: %w", errors.Join(errRenamedUnsynced, err))
-	}
-	return nil
+		SyncDirectory: "evidence: persist queue commit",
+	}, durable.Hooks{Rename: q.renameFile, SyncDirectory: func(dir string) error {
+		if err := syncDirectory(dir); err != nil {
+			return errors.Join(errRenamedUnsynced, err)
+		}
+		return nil
+	}})
 }
 
 func (q *DurableQueue) sortOrder() {
@@ -1275,38 +1251,10 @@ func queueMarkerStaged(name string) bool {
 // writeQueueMarker writes the marker through a staged file in dir and a
 // rename, and makes the rename durable before it returns.
 func writeQueueMarker(dir string) error {
-	tmp, err := os.CreateTemp(dir, queueMarkerName+".*")
-	if err != nil {
-		return fmt.Errorf("stage: %w", err)
-	}
-	tmpName := tmp.Name()
-	committed := false
-	defer func() {
-		_ = tmp.Close()
-		if !committed {
-			_ = os.Remove(tmpName)
-		}
-	}()
-	if err := tmp.Chmod(0o600); err != nil {
-		return fmt.Errorf("protect: %w", err)
-	}
-	if _, err := tmp.WriteString(queueMarkerBody); err != nil {
-		return fmt.Errorf("write: %w", err)
-	}
-	if err := tmp.Sync(); err != nil {
-		return fmt.Errorf("sync: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("close: %w", err)
-	}
-	if err := os.Rename(tmpName, filepath.Join(dir, queueMarkerName)); err != nil {
-		return fmt.Errorf("commit: %w", err)
-	}
-	committed = true
-	if err := durable.SyncDirectory(dir); err != nil {
-		return fmt.Errorf("sync directory: %w", err)
-	}
-	return nil
+	return durable.WriteFile(dir, queueMarkerName+".*", filepath.Join(dir, queueMarkerName), []byte(queueMarkerBody), durable.Labels{
+		Stage: "stage", Protect: "protect", Write: "write", Sync: "sync", Close: "close",
+		Commit: "commit", SyncDirectory: "sync directory",
+	}, durable.Hooks{})
 }
 
 func validOutboundArtifactType(kind ArtifactType) bool {
