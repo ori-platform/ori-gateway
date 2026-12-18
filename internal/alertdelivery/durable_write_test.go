@@ -130,8 +130,16 @@ func TestAHoldWhoseRenameFailsIsNotHeld(t *testing.T) {
 }
 
 // writeFile is the stores' only staged write, so every staged file carries
-// the prefix a read removes: no other function in the package stages a file.
+// the prefix a read removes: nowhere else in the package, in a function or at
+// package level and under any import name, is durable.WriteFile,
+// os.CreateTemp or os.MkdirTemp referred to, and writeSynced, which writes in
+// place, is referred to only by the probe.
 func TestOnlyWriteFileStagesAFile(t *testing.T) {
+	const durablePath = "github.com/ori-platform/ori-gateway/internal/evidence/durable"
+	staging := map[string]map[string]bool{
+		durablePath: {"WriteFile": true},
+		"os":        {"CreateTemp": true, "MkdirTemp": true},
+	}
 	fset := token.NewFileSet()
 	files, err := filepath.Glob("*.go")
 	if err != nil {
@@ -145,24 +153,31 @@ func TestOnlyWriteFileStagesAFile(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, decl := range f.Decls {
-			fn, ok := decl.(*ast.FuncDecl)
-			if !ok || fn.Body == nil {
-				continue
+		imports := map[string]string{} // local name to import path
+		for _, imp := range f.Imports {
+			path := strings.Trim(imp.Path.Value, `"`)
+			local := path[strings.LastIndex(path, "/")+1:]
+			if imp.Name != nil {
+				local = imp.Name.Name
 			}
-			ast.Inspect(fn.Body, func(n ast.Node) bool {
-				sel, ok := n.(*ast.SelectorExpr)
-				if !ok {
-					return true
-				}
-				pkg, ok := sel.X.(*ast.Ident)
-				if !ok {
-					return true
-				}
-				staging := (pkg.Name == "durable" && sel.Sel.Name == "WriteFile") ||
-					(pkg.Name == "os" && (sel.Sel.Name == "CreateTemp" || sel.Sel.Name == "MkdirTemp"))
-				if staging && fn.Name.Name != "writeFile" {
-					t.Errorf("%s: %s.%s in %s; stage only through writeFile", fset.Position(sel.Pos()), pkg.Name, sel.Sel.Name, fn.Name.Name)
+			imports[local] = path
+		}
+		for _, decl := range f.Decls {
+			owner := "package level"
+			if fn, ok := decl.(*ast.FuncDecl); ok {
+				owner = fn.Name.Name
+			}
+			ast.Inspect(decl, func(n ast.Node) bool {
+				switch n := n.(type) {
+				case *ast.SelectorExpr:
+					pkg, ok := n.X.(*ast.Ident)
+					if ok && staging[imports[pkg.Name]][n.Sel.Name] && owner != "writeFile" {
+						t.Errorf("%s: %s.%s in %s; stage only through writeFile", fset.Position(n.Pos()), imports[pkg.Name], n.Sel.Name, owner)
+					}
+				case *ast.Ident:
+					if n.Name == "writeSynced" && owner != "probe" && owner != "writeSynced" {
+						t.Errorf("%s: writeSynced in %s; it is the probe's in-place write", fset.Position(n.Pos()), owner)
+					}
 				}
 				return true
 			})
