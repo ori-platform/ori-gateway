@@ -173,13 +173,14 @@ func TestPairingCorpus(t *testing.T) {
 			identity.SPKISHA256 = ctx["gateway_spki_sha256"].(string)
 			backing := &memoryBacking{}
 			store := lanpair.NewStore(backing)
-			revocations := &lanpair.Revocations{}
 			var entries []cloudhop.Revocation
 			for _, e := range ctx["revocations"].([]any) {
 				entry := e.(map[string]any)
 				entries = append(entries, cloudhop.Revocation{CustomerID: entry["customer_id"].(string), IssuedBeforeMS: int64(entry["issued_before_ms"].(float64))})
 			}
-			revocations.Apply(entries, ctx["revocations_complete"].(bool))
+			if err := store.ApplyAnswer(entries, ctx["revocations_complete"].(bool)); err != nil {
+				t.Fatal(err)
+			}
 			nowMS := int64(ctx["now_ms"].(float64))
 			var clock TrustedClock = &fixedClock{ms: nowMS, trusted: ctx["trusted_time"].(bool)}
 			if c.TimeAssertion != nil {
@@ -192,7 +193,7 @@ func TestPairingCorpus(t *testing.T) {
 			s, err := newServer(Options{
 				ListenAddr: "127.0.0.1:0", SiteID: ctx["site_id"].(string), DeviceID: ctx["device_id"].(string),
 				GatewayID: ctx["gateway_id"].(string), Identity: identity, Now: func() time.Time { return now },
-				PairingGrantKey: grantAnchor, Clock: clock, Pairing: store, Revoked: revocations.Revoked,
+				PairingGrantKey: grantAnchor, Clock: clock, Pairing: store,
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -267,19 +268,30 @@ func (g grantSigner) grant(t *testing.T, grantID, customerID, appDigest, gateway
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
 
 // pairingServer is a TLS server that admits pairing at nowMS.
-func pairingServer(t *testing.T, signer grantSigner, nowMS int64, backing lanpair.Backing, revocations *lanpair.Revocations) running {
+func pairingServer(t *testing.T, signer grantSigner, nowMS int64, store *lanpair.Store) running {
 	t.Helper()
 	return startServer(t, Options{
 		GatewayID: "gateway-a", PairingGrantKey: signer.anchor, Clock: &fixedClock{ms: nowMS, trusted: true},
-		Pairing: lanpair.NewStore(backing), Revoked: revocations.Revoked,
+		Pairing:    store,
 		SiteHealth: func() ([]site.DeviceHealth, bool) { return nil, true },
 	})
 }
 
-func complete(entries ...cloudhop.Revocation) *lanpair.Revocations {
-	r := &lanpair.Revocations{}
-	r.Apply(entries, true)
-	return r
+// completeOn is a pairing store over backing holding a complete answer with
+// entries, stored in this run.
+func completeOn(t *testing.T, backing lanpair.Backing, entries ...cloudhop.Revocation) *lanpair.Store {
+	t.Helper()
+	s := lanpair.NewStore(backing)
+	if err := s.ApplyAnswer(entries, true); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// complete is completeOn a store of its own.
+func complete(t *testing.T, entries ...cloudhop.Revocation) *lanpair.Store {
+	t.Helper()
+	return completeOn(t, &memoryBacking{}, entries...)
 }
 
 // TestPairingOverTLS: a pairing opens a product session that reads site
@@ -288,7 +300,7 @@ func TestPairingOverTLS(t *testing.T) {
 	signer := newGrantSigner(t)
 	const nowMS = 1_787_000_000_000
 	backing := &memoryBacking{}
-	r := pairingServer(t, signer, nowMS, backing, complete())
+	r := pairingServer(t, signer, nowMS, completeOn(t, backing))
 	app := newApp(t, r, nil)
 	grant := signer.grant(t, "grant-1", "customer-a", app.digest(), r.pin, nowMS, nil)
 
@@ -335,8 +347,8 @@ func (a appClient) read(t *testing.T, r running, path, session string) int {
 func TestRevocationDestroysProductSessions(t *testing.T) {
 	signer := newGrantSigner(t)
 	const nowMS = 1_787_000_000_000
-	revocations := complete()
-	r := pairingServer(t, signer, nowMS, &memoryBacking{}, revocations)
+	revocations := complete(t)
+	r := pairingServer(t, signer, nowMS, revocations)
 	appA, appB := newApp(t, r, nil), newApp(t, r, nil)
 	pair := func(app appClient, grantID, customer string) string {
 		_, _, body := app.do(t, r, http.MethodPost, PathPair, pairBodyFor(signer.grant(t, grantID, customer, app.digest(), r.pin, nowMS, nil), testCode))
@@ -353,7 +365,9 @@ func TestRevocationDestroysProductSessions(t *testing.T) {
 		t.Fatalf("proposal session: %v", proposal)
 	}
 
-	revocations.Apply([]cloudhop.Revocation{{CustomerID: "customer-a", IssuedBeforeMS: nowMS + 1}}, true)
+	if err := revocations.ApplyAnswer([]cloudhop.Revocation{{CustomerID: "customer-a", IssuedBeforeMS: nowMS + 1}}, true); err != nil {
+		t.Fatal(err)
+	}
 	r.server.DestroyRevokedSessions()
 	if status := appA.read(t, r, PathSiteHealth, sessionA); status != http.StatusUnauthorized {
 		t.Fatalf("the revoked customer's session reads %d", status)
@@ -361,7 +375,9 @@ func TestRevocationDestroysProductSessions(t *testing.T) {
 	if status := appB.read(t, r, PathSiteHealth, sessionB); status != http.StatusOK {
 		t.Fatalf("another customer's session reads %d", status)
 	}
-	revocations.Apply(nil, false)
+	if err := revocations.ApplyAnswer(nil, false); err != nil {
+		t.Fatal(err)
+	}
 	r.server.DestroyRevokedSessions()
 	if status := appB.read(t, r, PathSiteHealth, sessionB); status != http.StatusUnauthorized {
 		t.Fatalf("an incomplete set left a product session: %d", status)
@@ -405,7 +421,7 @@ func TestWrongCodesBurnTheGrantDurably(t *testing.T) {
 		s, err := newServer(Options{
 			ListenAddr: "127.0.0.1:0", SiteID: "site-a", DeviceID: "edge-01", GatewayID: "gateway-a",
 			Identity: identity, Now: func() time.Time { return now }, PairingGrantKey: signer.anchor,
-			Clock: &fixedClock{ms: nowMS, trusted: true}, Pairing: lanpair.NewStore(backing), Revoked: complete().Revoked,
+			Clock: &fixedClock{ms: nowMS, trusted: true}, Pairing: completeOn(t, backing),
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -442,8 +458,10 @@ func TestWrongCodesBurnTheGrantDurably(t *testing.T) {
 func TestRedemptionIsCommittedBeforeTheSession(t *testing.T) {
 	signer := newGrantSigner(t)
 	const nowMS = 1_787_000_000_000
-	backing := &memoryBacking{failWrites: true}
-	r := pairingServer(t, signer, nowMS, backing, complete())
+	backing := &memoryBacking{}
+	store := completeOn(t, backing)
+	backing.failWrites = true
+	r := pairingServer(t, signer, nowMS, store)
 	app := newApp(t, r, nil)
 	grant := signer.grant(t, "grant-1", "customer-a", app.digest(), r.pin, nowMS, nil)
 	if status, _, body := app.do(t, r, http.MethodPost, PathPair, pairBodyFor(grant, testCode)); status != http.StatusServiceUnavailable || body != nil {
@@ -468,11 +486,11 @@ func TestPairingRefusalsByOrder(t *testing.T) {
 	digest := sha256.Sum256([]byte("app"))
 	appDigest := "sha256:" + hex.EncodeToString(digest[:])
 	now := time.Unix(1_787_000_000, 0)
-	build := func(clock TrustedClock, revoked *lanpair.Revocations, key *config.LanAppAnchor) *Server {
+	build := func(clock TrustedClock, store *lanpair.Store, key *config.LanAppAnchor) *Server {
 		s, err := newServer(Options{
 			ListenAddr: "127.0.0.1:0", SiteID: "site-a", DeviceID: "edge-01", GatewayID: "gateway-a",
 			Identity: testIdentity(t), Now: func() time.Time { return now }, PairingGrantKey: key,
-			Clock: clock, Pairing: lanpair.NewStore(&memoryBacking{}), Revoked: revoked.Revoked,
+			Clock: clock, Pairing: store,
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -532,7 +550,7 @@ func TestPairingRefusalsByOrder(t *testing.T) {
 			case c.clock != nil:
 				clock = c.clock
 			}
-			s := build(clock, complete(), key)
+			s := build(clock, complete(t), key)
 			grant := signer.grant(t, "grant-1", "customer-a", appDigest, s.opts.Identity.SPKISHA256, nowMS, c.change)
 			body := pairBodyFor(grant, testCode)
 			if c.body != nil {
@@ -562,13 +580,13 @@ func TestPairingAttemptsAreBoundedPerSource(t *testing.T) {
 
 // pairingAt is an admission-level server with revocations and a store of the
 // test's own.
-func pairingAt(t *testing.T, signer grantSigner, nowMS int64, revoked func(string, int64) bool) *Server {
+func pairingAt(t *testing.T, signer grantSigner, nowMS int64, store *lanpair.Store) *Server {
 	t.Helper()
 	now := time.Unix(nowMS/1000, 0)
 	s, err := newServer(Options{
 		ListenAddr: "127.0.0.1:0", SiteID: "site-a", DeviceID: "edge-01", GatewayID: "gateway-a",
 		Identity: testIdentity(t), Now: func() time.Time { return now }, PairingGrantKey: signer.anchor,
-		Clock: &fixedClock{ms: nowMS, trusted: true}, Pairing: lanpair.NewStore(&memoryBacking{}), Revoked: revoked,
+		Clock: &fixedClock{ms: nowMS, trusted: true}, Pairing: store,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -585,18 +603,20 @@ func TestARefusedPairingRedeemsNothing(t *testing.T) {
 	digest := sha256.Sum256([]byte("app"))
 	appDigest := "sha256:" + hex.EncodeToString(digest[:])
 
-	revocations := &lanpair.Revocations{}
-	s := pairingAt(t, signer, nowMS, revocations.Revoked)
+	revocations := lanpair.NewStore(&memoryBacking{})
+	s := pairingAt(t, signer, nowMS, revocations)
 	body := pairBodyFor(signer.grant(t, "grant-1", "customer-a", appDigest, s.opts.Identity.SPKISHA256, nowMS, nil), testCode)
 	if got := outcomeName(s.admitPairing(context.Background(), body, digest)); got != ReasonRevoked {
 		t.Fatalf("with no complete set: %s", got)
 	}
-	revocations.Apply(nil, true)
+	if err := revocations.ApplyAnswer(nil, true); err != nil {
+		t.Fatal(err)
+	}
 	if got := outcomeName(s.admitPairing(context.Background(), body, digest)); got != "accept" {
 		t.Fatalf("once the set is complete: %s", got)
 	}
 
-	s = pairingAt(t, signer, nowMS, complete().Revoked)
+	s = pairingAt(t, signer, nowMS, complete(t))
 	for i := range MaxSessions {
 		if !s.sessions.open([]byte{byte(i), byte(i >> 8)}, SessionProposal, "site-a", [sha256.Size]byte{}, s.now()) {
 			t.Fatal("filling the sessions")
@@ -627,9 +647,8 @@ func TestTheSessionSlotIsHeldThroughTheRedemptionCommit(t *testing.T) {
 	const nowMS = 1_787_000_000_000
 	digest := sha256.Sum256([]byte("app"))
 	appDigest := "sha256:" + hex.EncodeToString(digest[:])
-	s := pairingAt(t, signer, nowMS, complete().Revoked)
 	backing := &memoryBacking{}
-	s.opts.Pairing = lanpair.NewStore(backing)
+	s := pairingAt(t, signer, nowMS, completeOn(t, backing))
 	for i := range MaxSessions - 1 {
 		if !s.sessions.open([]byte{byte(i), byte(i >> 8)}, SessionProposal, "site-a", [sha256.Size]byte{}, s.now()) {
 			t.Fatal("filling the sessions")
@@ -691,13 +710,13 @@ func TestAReservedSlotIsCounted(t *testing.T) {
 	}
 }
 
-// TestNoRevocationSourceRevokesEveryGrant: a server given no revocation set
-// reads every grant revoked.
-func TestNoRevocationSourceRevokesEveryGrant(t *testing.T) {
+// TestNoStoredAnswerRevokesEveryGrant: a server whose store holds no answer
+// stored in this run reads every grant revoked.
+func TestNoStoredAnswerRevokesEveryGrant(t *testing.T) {
 	signer := newGrantSigner(t)
 	const nowMS = 1_787_000_000_000
 	digest := sha256.Sum256([]byte("app"))
-	s := pairingAt(t, signer, nowMS, nil)
+	s := pairingAt(t, signer, nowMS, lanpair.NewStore(&memoryBacking{}))
 	body := pairBodyFor(signer.grant(t, "grant-1", "customer-a", "sha256:"+hex.EncodeToString(digest[:]), s.opts.Identity.SPKISHA256, nowMS, nil), testCode)
 	if got := outcomeName(s.admitPairing(context.Background(), body, digest)); got != ReasonRevoked {
 		t.Fatalf("got %s", got)

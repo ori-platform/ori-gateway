@@ -1,6 +1,6 @@
 {
   "contract": "gateway-config/v3 evidence",
-  "note": "Each case is a gateway.device_ids list and an evidence block. A valid case names the effective values after defaults, including `authority_ca_file`, whose default is empty, or null for a disabled courier; a refused case names the rule it breaks. A valid case's effective values include each configured device's declared inbound carriage contract, `gateway-api/v1` where none is declared, and the stopped-custody bounds, whose per-device defaults divide the totals equally across the configured devices. The routing domain applies to every configured device whenever the courier is enabled. The back-off inequality, the share rule, the store-probe range and the stopped-custody bounds apply only when a configured device declares gateway-evidence-carriage/v1; a site declaring none is validated by the courier's own rules and the routing domain alone, and every such refusal disappears with the declaration.",
+  "note": "Each case is a gateway.device_ids list and an evidence block. A valid case names the effective values after defaults, including `authority_ca_file`, whose default is empty, or null for a disabled courier; a refused case names the rule it breaks. A valid case's effective values include each configured device's declared inbound carriage contract, `gateway-api/v1` where none is declared, and the stopped-custody bounds, whose per-device defaults divide the totals equally across the configured devices. The routing domain applies to every configured device whenever the courier is enabled. The back-off inequality, the share rule, the store-probe range and the stopped-custody bounds apply only when a configured device declares gateway-evidence-carriage/v1; a site declaring none is validated by the courier's own rules and the routing domain alone, and every such refusal disappears with the declaration. A case may also map firmware devices to their managing runtimes in `evidence.firmware_devices`. Its rules are refused as `firmware_devices` whenever the courier is enabled, and on an opted-in site each mapped device's registration reserve, one item and one maximum artifact, is taken from the totals before the configured devices' equal shares are computed.",
   "cases": [
     {
       "name": "a disabled courier is accepted without validation",
@@ -42,7 +42,8 @@
         "stopped_max_bytes": 268435456,
         "stopped_device_max_items": 10000,
         "stopped_device_max_bytes": 268435456,
-        "authority_ca_file": ""
+        "authority_ca_file": "",
+        "firmware_devices": {}
       }
     },
     {
@@ -73,7 +74,8 @@
         "stopped_max_bytes": 268435456,
         "stopped_device_max_items": 10000,
         "stopped_device_max_bytes": 268435456,
-        "authority_ca_file": ""
+        "authority_ca_file": "",
+        "firmware_devices": {}
       }
     },
     {
@@ -104,7 +106,8 @@
         "stopped_max_bytes": 268435456,
         "stopped_device_max_items": 10000,
         "stopped_device_max_bytes": 268435456,
-        "authority_ca_file": ""
+        "authority_ca_file": "",
+        "firmware_devices": {}
       }
     },
     {
@@ -136,7 +139,8 @@
         "stopped_max_bytes": 268435456,
         "stopped_device_max_items": 10000,
         "stopped_device_max_bytes": 268435456,
-        "authority_ca_file": ""
+        "authority_ca_file": "",
+        "firmware_devices": {}
       }
     },
     {
@@ -168,7 +172,8 @@
         "stopped_max_bytes": 268435456,
         "stopped_device_max_items": 10000,
         "stopped_device_max_bytes": 268435456,
-        "authority_ca_file": ""
+        "authority_ca_file": "",
+        "firmware_devices": {}
       }
     },
     {
@@ -203,7 +208,8 @@
         "backoff_base_s": 5,
         "backoff_max_s": 300,
         "store_probe_interval_s": 300,
-        "authority_ca_file": ""
+        "authority_ca_file": "",
+        "firmware_devices": {}
       }
     },
     {
@@ -237,7 +243,8 @@
         "backoff_base_s": 5,
         "backoff_max_s": 300,
         "store_probe_interval_s": 900,
-        "authority_ca_file": ""
+        "authority_ca_file": "",
+        "firmware_devices": {}
       }
     },
     {
@@ -530,7 +537,8 @@
         "stopped_max_bytes": 268435456,
         "stopped_device_max_items": 5000,
         "stopped_device_max_bytes": 134217728,
-        "authority_ca_file": ""
+        "authority_ca_file": "",
+        "firmware_devices": {}
       }
     },
     {
@@ -570,7 +578,8 @@
         "backoff_base_s": 5,
         "backoff_max_s": 300,
         "store_probe_interval_s": 900,
-        "authority_ca_file": ""
+        "authority_ca_file": "",
+        "firmware_devices": {}
       }
     },
     {
@@ -681,7 +690,8 @@
         "backoff_base_s": 5,
         "backoff_max_s": 300,
         "store_probe_interval_s": 900,
-        "authority_ca_file": ""
+        "authority_ca_file": "",
+        "firmware_devices": {}
       }
     },
     {
@@ -714,7 +724,8 @@
         "backoff_base_s": 60,
         "backoff_max_s": 30,
         "store_probe_interval_s": 900,
-        "authority_ca_file": ""
+        "authority_ca_file": "",
+        "firmware_devices": {}
       }
     },
     {
@@ -746,7 +757,8 @@
         "backoff_base_s": 5,
         "backoff_max_s": 300,
         "store_probe_interval_s": 60,
-        "authority_ca_file": ""
+        "authority_ca_file": "",
+        "firmware_devices": {}
       }
     },
     {
@@ -825,7 +837,8 @@
         "backoff_base_s": 5,
         "backoff_max_s": 300,
         "store_probe_interval_s": 900,
-        "authority_ca_file": ""
+        "authority_ca_file": "",
+        "firmware_devices": {}
       }
     },
     {
@@ -876,7 +889,8 @@
         "stopped_max_bytes": 268435456,
         "stopped_device_max_items": 10000,
         "stopped_device_max_bytes": 268435456,
-        "authority_ca_file": "/etc/ori-gateway/authority-ca.pem"
+        "authority_ca_file": "/etc/ori-gateway/authority-ca.pem",
+        "firmware_devices": {}
       }
     },
     {
@@ -1029,6 +1043,311 @@
       },
       "valid": false,
       "rule": "directories"
+    },
+    {
+      "name": "a firmware device mapped to its managing runtime on an opted-in site",
+      "device_ids": [
+        "site-a-edge-01"
+      ],
+      "evidence": {
+        "enabled": true,
+        "queue_directory": "/var/lib/ori-gateway/evidence-outbound",
+        "return_queue_directory": "/var/lib/ori-gateway/evidence-return",
+        "endpoint_env": "ORI_EVIDENCE_ENDPOINT",
+        "client_id_env": "ORI_EVIDENCE_CLIENT_ID",
+        "secret_env": "ORI_EVIDENCE_INGEST_SECRET",
+        "store_probe_interval_s": 300,
+        "device_carriage": {
+          "site-a-edge-01": "gateway-evidence-carriage/v1"
+        },
+        "firmware_devices": {
+          "ori-fw-7c9f2b3a": "site-a-edge-01"
+        }
+      },
+      "valid": true,
+      "effective": {
+        "device_carriage": {
+          "site-a-edge-01": "gateway-evidence-carriage/v1"
+        },
+        "stopped_max_items": 10000,
+        "stopped_max_bytes": 268435456,
+        "stopped_device_max_items": 10000,
+        "stopped_device_max_bytes": 268435456,
+        "max_items": 10000,
+        "max_bytes": 268435456,
+        "retry_interval_s": 5,
+        "backoff_base_s": 5,
+        "backoff_max_s": 300,
+        "store_probe_interval_s": 300,
+        "authority_ca_file": "",
+        "firmware_devices": {
+          "ori-fw-7c9f2b3a": "site-a-edge-01"
+        }
+      }
+    },
+    {
+      "name": "a firmware device mapped on a site that declares no carriage",
+      "device_ids": [
+        "site-a-edge-01"
+      ],
+      "evidence": {
+        "enabled": true,
+        "queue_directory": "/var/lib/ori-gateway/evidence-outbound",
+        "return_queue_directory": "/var/lib/ori-gateway/evidence-return",
+        "endpoint_env": "ORI_EVIDENCE_ENDPOINT",
+        "client_id_env": "ORI_EVIDENCE_CLIENT_ID",
+        "secret_env": "ORI_EVIDENCE_INGEST_SECRET",
+        "firmware_devices": {
+          "ori-fw-7c9f2b3a": "site-a-edge-01"
+        }
+      },
+      "valid": true,
+      "effective": {
+        "max_items": 10000,
+        "max_bytes": 268435456,
+        "retry_interval_s": 5,
+        "backoff_base_s": 5,
+        "backoff_max_s": 300,
+        "store_probe_interval_s": 900,
+        "device_carriage": {
+          "site-a-edge-01": "gateway-api/v1"
+        },
+        "stopped_max_items": 10000,
+        "stopped_max_bytes": 268435456,
+        "stopped_device_max_items": 10000,
+        "stopped_device_max_bytes": 268435456,
+        "authority_ca_file": "",
+        "firmware_devices": {
+          "ori-fw-7c9f2b3a": "site-a-edge-01"
+        }
+      }
+    },
+    {
+      "name": "a firmware map that is a list",
+      "device_ids": [
+        "site-a-edge-01"
+      ],
+      "evidence": {
+        "enabled": true,
+        "queue_directory": "/var/lib/ori-gateway/evidence-outbound",
+        "return_queue_directory": "/var/lib/ori-gateway/evidence-return",
+        "endpoint_env": "ORI_EVIDENCE_ENDPOINT",
+        "client_id_env": "ORI_EVIDENCE_CLIENT_ID",
+        "secret_env": "ORI_EVIDENCE_INGEST_SECRET",
+        "store_probe_interval_s": 300,
+        "device_carriage": {
+          "site-a-edge-01": "gateway-evidence-carriage/v1"
+        },
+        "firmware_devices": [
+          "ori-fw-7c9f2b3a"
+        ]
+      },
+      "valid": false,
+      "rule": "firmware_devices"
+    },
+    {
+      "name": "a firmware map whose manager is not a string",
+      "device_ids": [
+        "site-a-edge-01"
+      ],
+      "evidence": {
+        "enabled": true,
+        "queue_directory": "/var/lib/ori-gateway/evidence-outbound",
+        "return_queue_directory": "/var/lib/ori-gateway/evidence-return",
+        "endpoint_env": "ORI_EVIDENCE_ENDPOINT",
+        "client_id_env": "ORI_EVIDENCE_CLIENT_ID",
+        "secret_env": "ORI_EVIDENCE_INGEST_SECRET",
+        "store_probe_interval_s": 300,
+        "device_carriage": {
+          "site-a-edge-01": "gateway-evidence-carriage/v1"
+        },
+        "firmware_devices": {
+          "ori-fw-7c9f2b3a": 7
+        }
+      },
+      "valid": false,
+      "rule": "firmware_devices"
+    },
+    {
+      "name": "a firmware device that is also a configured runtime",
+      "device_ids": [
+        "site-a-edge-01",
+        "ori-fw-7c9f2b3a"
+      ],
+      "evidence": {
+        "enabled": true,
+        "queue_directory": "/var/lib/ori-gateway/evidence-outbound",
+        "return_queue_directory": "/var/lib/ori-gateway/evidence-return",
+        "endpoint_env": "ORI_EVIDENCE_ENDPOINT",
+        "client_id_env": "ORI_EVIDENCE_CLIENT_ID",
+        "secret_env": "ORI_EVIDENCE_INGEST_SECRET",
+        "store_probe_interval_s": 300,
+        "device_carriage": {
+          "site-a-edge-01": "gateway-evidence-carriage/v1"
+        },
+        "firmware_devices": {
+          "ori-fw-7c9f2b3a": "site-a-edge-01"
+        }
+      },
+      "valid": false,
+      "rule": "firmware_devices"
+    },
+    {
+      "name": "a firmware device mapped to a runtime the gateway does not serve",
+      "device_ids": [
+        "site-a-edge-01"
+      ],
+      "evidence": {
+        "enabled": true,
+        "queue_directory": "/var/lib/ori-gateway/evidence-outbound",
+        "return_queue_directory": "/var/lib/ori-gateway/evidence-return",
+        "endpoint_env": "ORI_EVIDENCE_ENDPOINT",
+        "client_id_env": "ORI_EVIDENCE_CLIENT_ID",
+        "secret_env": "ORI_EVIDENCE_INGEST_SECRET",
+        "store_probe_interval_s": 300,
+        "device_carriage": {
+          "site-a-edge-01": "gateway-evidence-carriage/v1"
+        },
+        "firmware_devices": {
+          "ori-fw-7c9f2b3a": "site-b-edge-01"
+        }
+      },
+      "valid": false,
+      "rule": "firmware_devices"
+    },
+    {
+      "name": "a firmware device ID with a topic separator",
+      "device_ids": [
+        "site-a-edge-01"
+      ],
+      "evidence": {
+        "enabled": true,
+        "queue_directory": "/var/lib/ori-gateway/evidence-outbound",
+        "return_queue_directory": "/var/lib/ori-gateway/evidence-return",
+        "endpoint_env": "ORI_EVIDENCE_ENDPOINT",
+        "client_id_env": "ORI_EVIDENCE_CLIENT_ID",
+        "secret_env": "ORI_EVIDENCE_INGEST_SECRET",
+        "store_probe_interval_s": 300,
+        "device_carriage": {
+          "site-a-edge-01": "gateway-evidence-carriage/v1"
+        },
+        "firmware_devices": {
+          "ori-fw/7c9f2b3a": "site-a-edge-01"
+        }
+      },
+      "valid": false,
+      "rule": "firmware_devices"
+    },
+    {
+      "name": "a firmware device mapped to an unserved runtime on a site that declares no carriage",
+      "device_ids": [
+        "site-a-edge-01"
+      ],
+      "evidence": {
+        "enabled": true,
+        "queue_directory": "/var/lib/ori-gateway/evidence-outbound",
+        "return_queue_directory": "/var/lib/ori-gateway/evidence-return",
+        "endpoint_env": "ORI_EVIDENCE_ENDPOINT",
+        "client_id_env": "ORI_EVIDENCE_CLIENT_ID",
+        "secret_env": "ORI_EVIDENCE_INGEST_SECRET",
+        "firmware_devices": {
+          "ori-fw-7c9f2b3a": "site-z-edge-09"
+        }
+      },
+      "valid": false,
+      "rule": "firmware_devices"
+    },
+    {
+      "name": "the firmware reserve leaves one item for the runtime's share",
+      "device_ids": [
+        "site-a-edge-01"
+      ],
+      "evidence": {
+        "enabled": true,
+        "queue_directory": "/var/lib/ori-gateway/evidence-outbound",
+        "return_queue_directory": "/var/lib/ori-gateway/evidence-return",
+        "endpoint_env": "ORI_EVIDENCE_ENDPOINT",
+        "client_id_env": "ORI_EVIDENCE_CLIENT_ID",
+        "secret_env": "ORI_EVIDENCE_INGEST_SECRET",
+        "store_probe_interval_s": 300,
+        "device_carriage": {
+          "site-a-edge-01": "gateway-evidence-carriage/v1"
+        },
+        "firmware_devices": {
+          "ori-fw-7c9f2b3a": "site-a-edge-01"
+        },
+        "max_items": 2
+      },
+      "valid": false,
+      "rule": "share"
+    },
+    {
+      "name": "three firmware reserves leave less than two artifacts of bytes for the runtime's share",
+      "device_ids": [
+        "site-a-edge-01"
+      ],
+      "evidence": {
+        "enabled": true,
+        "queue_directory": "/var/lib/ori-gateway/evidence-outbound",
+        "return_queue_directory": "/var/lib/ori-gateway/evidence-return",
+        "endpoint_env": "ORI_EVIDENCE_ENDPOINT",
+        "client_id_env": "ORI_EVIDENCE_CLIENT_ID",
+        "secret_env": "ORI_EVIDENCE_INGEST_SECRET",
+        "store_probe_interval_s": 300,
+        "device_carriage": {
+          "site-a-edge-01": "gateway-evidence-carriage/v1"
+        },
+        "firmware_devices": {
+          "ori-fw-00000001": "site-a-edge-01",
+          "ori-fw-00000002": "site-a-edge-01",
+          "ori-fw-00000003": "site-a-edge-01"
+        },
+        "max_bytes": 4194304
+      },
+      "valid": false,
+      "rule": "share"
+    },
+    {
+      "name": "one firmware reserve beside a runtime share that still holds two items",
+      "device_ids": [
+        "site-a-edge-01"
+      ],
+      "evidence": {
+        "enabled": true,
+        "queue_directory": "/var/lib/ori-gateway/evidence-outbound",
+        "return_queue_directory": "/var/lib/ori-gateway/evidence-return",
+        "endpoint_env": "ORI_EVIDENCE_ENDPOINT",
+        "client_id_env": "ORI_EVIDENCE_CLIENT_ID",
+        "secret_env": "ORI_EVIDENCE_INGEST_SECRET",
+        "store_probe_interval_s": 300,
+        "device_carriage": {
+          "site-a-edge-01": "gateway-evidence-carriage/v1"
+        },
+        "firmware_devices": {
+          "ori-fw-7c9f2b3a": "site-a-edge-01"
+        },
+        "max_items": 3
+      },
+      "valid": true,
+      "effective": {
+        "device_carriage": {
+          "site-a-edge-01": "gateway-evidence-carriage/v1"
+        },
+        "stopped_max_items": 10000,
+        "stopped_max_bytes": 268435456,
+        "stopped_device_max_items": 10000,
+        "stopped_device_max_bytes": 268435456,
+        "max_items": 3,
+        "max_bytes": 268435456,
+        "retry_interval_s": 5,
+        "backoff_base_s": 5,
+        "backoff_max_s": 300,
+        "store_probe_interval_s": 300,
+        "authority_ca_file": "",
+        "firmware_devices": {
+          "ori-fw-7c9f2b3a": "site-a-edge-01"
+        }
+      }
     }
   ]
 }

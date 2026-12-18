@@ -658,11 +658,10 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 	// client, bound once it is built.
 	var lanRelay *lanrelay.Relay
 	var lanRelayPublish lanrelay.PublishFunc
-	// lanRevocations is the site's revocation set of lan-app-api/v1, from the
-	// cloud hop's site_binding answers; it holds no complete set until one
-	// arrives, and none ever without the hop.
+	// The site's revocation set is the latest site_binding answer the LAN
+	// pairing store holds (lan-app-api/v2 *Revocation across restart*); none
+	// is ever stored without the hop.
 	var lanIdentity lanapp.Identity
-	lanRevocations := &lanpair.Revocations{}
 	// lanTimeAssertion is the cloud hop's time_assertion exchange, bound once
 	// the hop is built; nil while it is not.
 	var lanTimeAssertion lanpair.Exchange
@@ -711,7 +710,6 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 					return lanTimeAssertion(ctx, nonce)
 				}),
 			Pairing: lanPairing,
-			Revoked: lanRevocations.Revoked,
 		})
 		if err != nil {
 			return fmt.Errorf("lan application surface: %w", err)
@@ -819,10 +817,12 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 				GatewayID:         cfg.LanApp.GatewayID,
 				GatewaySPKISHA256: lanIdentity.SPKISHA256,
 				DeviceID:          cfg.LanApp.DeviceID,
-				// Each stored answer replaces the set, then destroys every
-				// product session it revokes.
+				// Each stored answer is written to the pairing store and
+				// replaces the set, then destroys every product session it
+				// revokes. One the store cannot take revokes every grant
+				// until one is written.
 				OnRevocations: func(revocations []cloudhop.Revocation, complete bool) {
-					lanRevocations.Apply(revocations, complete)
+					applyLanAnswer(lanPairing, deps.logger, revocations, complete)
 					if lanApp != nil {
 						lanApp.DestroyRevokedSessions()
 					}
@@ -2249,4 +2249,14 @@ func sitePostureRecords(views map[string]posture.View) map[string]site.PostureRe
 		}
 	}
 	return out
+}
+
+// applyLanAnswer writes a stored site_binding answer to the LAN pairing store.
+// One the store cannot take is logged, since every LAN grant then reads
+// revoked until one is written; one refused because the run's own stop
+// stopped the store is not a failure (GW-6) and is not logged.
+func applyLanAnswer(store *lanpair.Store, logger *slog.Logger, revocations []cloudhop.Revocation, complete bool) {
+	if err := store.ApplyAnswer(revocations, complete); err != nil && !errors.Is(err, lanpair.ErrStoreStopped) {
+		logger.Warn("lan pairing store: a site_binding answer was not stored; every LAN grant reads revoked until one is", "error", err)
+	}
 }

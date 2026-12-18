@@ -22,15 +22,33 @@ const admissionCorpus = "lan-app-api/vectors/admission.json"
 type admission struct {
 	PublicKeys map[string]string `json:"public_keys"`
 	Fixtures   struct {
-		AppSPKIB64   string         `json:"app_spki_b64"`
-		SessionProof map[string]any `json:"session_proof"`
+		AppSPKIB64          string   `json:"app_spki_b64"`
+		SessionProof        rawProof `json:"session_proof"`
+		ProductSessionProof rawProof `json:"product_session_proof"`
 	} `json:"fixtures"`
-	SessionCases []struct {
-		Name    string         `json:"name"`
-		Expect  string         `json:"expect"`
-		Context map[string]any `json:"context"`
-		Proof   map[string]any `json:"proof"`
-	} `json:"session_cases"`
+	SessionCases        []sessionCase `json:"session_cases"`
+	ProductSessionCases []sessionCase `json:"product_session_cases"`
+}
+
+// rawProof is a corpus proof with each member's bytes as the corpus writes
+// them, so a member such as 1.0 reaches the gateway unchanged.
+type rawProof map[string]json.RawMessage
+
+// text is a member holding a JSON string.
+func (p rawProof) text(t *testing.T, name string) string {
+	t.Helper()
+	var out string
+	if err := json.Unmarshal(p[name], &out); err != nil {
+		t.Fatalf("corpus proof %s: %v", name, err)
+	}
+	return out
+}
+
+type sessionCase struct {
+	Name    string         `json:"name"`
+	Expect  string         `json:"expect"`
+	Context map[string]any `json:"context"`
+	Proof   rawProof       `json:"proof"`
 }
 
 func readAdmission(t *testing.T) admission {
@@ -48,9 +66,9 @@ func readAdmission(t *testing.T) admission {
 
 // sessionBody is the HTTP body for a corpus proof: the proof without its
 // signature, and the signature beside it.
-func sessionBody(t *testing.T, proof map[string]any) []byte {
+func sessionBody(t *testing.T, proof rawProof) []byte {
 	t.Helper()
-	inner := map[string]any{}
+	inner := rawProof{}
 	for k, v := range proof {
 		if k != "signature" {
 			inner[k] = v
@@ -88,8 +106,8 @@ func TestSessionCorpus(t *testing.T) {
 	}
 	spki, _ := base64.StdEncoding.DecodeString(corpus.Fixtures.AppSPKIB64)
 	appDigest := sha256.Sum256(spki)
-	if want := "sha256:" + hex.EncodeToString(appDigest[:]); corpus.Fixtures.SessionProof["app_spki_sha256"] != want {
-		t.Fatalf("the corpus proof does not name the corpus key: %v", corpus.Fixtures.SessionProof["app_spki_sha256"])
+	if want := "sha256:" + hex.EncodeToString(appDigest[:]); corpus.Fixtures.SessionProof.text(t, "app_spki_sha256") != want {
+		t.Fatalf("the corpus proof does not name the corpus key: %s", corpus.Fixtures.SessionProof["app_spki_sha256"])
 	}
 	if len(corpus.SessionCases) == 0 {
 		t.Fatal("no session cases")
@@ -97,7 +115,7 @@ func TestSessionCorpus(t *testing.T) {
 	for _, c := range corpus.SessionCases {
 		t.Run(c.Name, func(t *testing.T) {
 			ctx := map[string]any{
-				"challenge": "MDEyMzQ1Njc4OTo7PD0+Pw==", "app_spki_sha256": corpus.Fixtures.SessionProof["app_spki_sha256"],
+				"challenge": "MDEyMzQ1Njc4OTo7PD0+Pw==", "app_spki_sha256": corpus.Fixtures.SessionProof.text(t, "app_spki_sha256"),
 				"age_ms": 100.0, "used": false, "restarted": false,
 			}
 			maps.Copy(ctx, c.Context)
@@ -124,7 +142,7 @@ func TestSessionCorpus(t *testing.T) {
 			if proof == nil {
 				proof = corpus.Fixtures.SessionProof
 			}
-			got := s.judgeSession(sessionBody(t, proof), presenter, appKey, now)
+			got := s.judgeSession(sessionBody(t, proof), presenter, appKey, now, sessionProofDomain)
 			if got == "" {
 				got = "session"
 			}
@@ -176,7 +194,7 @@ func TestSessionPresentationUsesUpTheChallenge(t *testing.T) {
 			if tc.device != "" {
 				s.opts.DeviceID = tc.device
 			}
-			if got := s.judgeSession([]byte(tc.body), tc.presenter, appKey, now); got != tc.first {
+			if got := s.judgeSession([]byte(tc.body), tc.presenter, appKey, now, sessionProofDomain); got != tc.first {
 				t.Fatalf("first presentation: %q, want %q", got, tc.first)
 			}
 			s.opts.DeviceID = "edge-01"
@@ -184,7 +202,7 @@ func TestSessionPresentationUsesUpTheChallenge(t *testing.T) {
 			if tc.usesUp {
 				want = ReasonNonceReused
 			}
-			if got := s.judgeSession([]byte(good), digest, appKey, now); got != want {
+			if got := s.judgeSession([]byte(good), digest, appKey, now, sessionProofDomain); got != want {
 				t.Fatalf("the right proof afterwards: %q, want %q", got, want)
 			}
 		})
@@ -229,7 +247,7 @@ func TestSessionShape(t *testing.T) {
 				// judgeSession is never reached. Its read is held below.
 				return
 			}
-			if got := s.judgeSession([]byte(body), digest, appKey, now); got != ReasonMalformed {
+			if got := s.judgeSession([]byte(body), digest, appKey, now, sessionProofDomain); got != ReasonMalformed {
 				t.Fatalf("got %q, want malformed", got)
 			}
 		})

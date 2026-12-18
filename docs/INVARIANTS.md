@@ -1808,11 +1808,13 @@ own public key and no attributes) with nothing after it, a certificate that is
 not exactly one X.509 certificate of that key, or an anchor that is that key
 refuses the start before the broker is constructed, naming no path or key.
 This version serves `POST /lan/v1/pair`, `GET /lan/v1/proposal-challenge`,
-`POST /lan/v1/proposal-session`, `GET /lan/v1/site/health`,
+`POST /lan/v1/proposal-session`, `POST /lan/v1/product-session`,
+`GET /lan/v1/site/health`,
 `GET /lan/v1/readings`, `GET /lan/v1/proposals` and
 `POST /lan/v1/proposals/{proposal_id}/replies`, matched as the request target sends them,
 with nothing cleaned or redirected; every other target is a bare 404. A challenge is
-16 random bytes bound to the presenting client key, accepted at most once,
+16 random bytes bound to the presenting client key, accepted at most once
+across both session endpoints,
 within 30 s of issue on the monotonic clock, and never after a restart: no
 challenge or session is durable. A proposal-session body is judged in the
 contract's order (shape, key proof, binding, live, unused), and a presentation
@@ -1988,14 +1990,22 @@ gateway. The estimate is `utc_ms` plus the monotonic time since receipt, and
 names the assertion (its SHA-256) that qualified it. It lapses after 5 minutes
 of monotonic age. Without the anchor or the hop it never qualifies. **The
 revocation set** is the latest stored `site_binding` answer's, replaced
-whole. While no complete set is held, from the start and from an answer with
-`revocations_complete` `false`, every grant reads revoked; otherwise a
-customer's grant issued before its entry's `issued_before_ms` does, compared on
-the backend's clock alone. Verified by `TestTheCorpusTimeAssertionVerifies`,
+whole, and held in the pairing store, so it survives a restart
+(lan-app-api/v2 *Revocation across restart*). An answer applies only once
+written; one the store cannot write leaves every grant reading revoked until
+one is, and an unchanged answer is not written again. While no complete set is
+held, from the first start, from an answer with `revocations_complete`
+`false`, and while the store has not been read, every grant reads revoked;
+otherwise a customer's grant issued before its entry's `issued_before_ms`
+does, compared on the backend's clock alone. A pairing also reads revoked from
+each start until an answer is stored in that run, whatever answer survived the
+restart. Verified by `TestTheCorpusTimeAssertionVerifies`,
 `TestTimeAssertionRefusals`,
 `TestTheClockQualifiesOnAnAnsweredChallenge`,
 `TestTheClockRefusesWhatItCannotTrust`, `TestEachChallengeSendsAFreshNonce`,
-`TestRevocations`, `TestSiteBindingBodyIsTheCorpusBody`,
+`TestRevokedReadsTheHeldAnswer`, `TestTheAnswerAndRedemptionsSurviveARestart`,
+`TestAnAnswerThatCannotBeWrittenRevokesEverything`,
+`TestAnUnchangedAnswerIsNotRewritten`, `TestSiteBindingBodyIsTheCorpusBody`,
 `TestSiteBindingIsSentAndItsRevocationsHandedOn`,
 `TestANotStoredBindingHandsNothingOn`,
 `TestRetryLaterIsJudgedWithoutAddedMembers` and
@@ -2017,8 +2027,9 @@ most 10 minutes), all `malformed`; the grant's signature under
 lock, five wrong codes (`code_attempts_exhausted`), the code compared in
 constant time (`code_mismatch`, its count written first), a redeemed grant
 (`already_redeemed`) and the revocation set (`revoked`). Only then is the
-redemption written, naming the time assertion that qualified the decision, and
-only after that write is a product session issued, keeping the grant's
+redemption written, naming the time assertion that qualified the decision, in
+the same write as the client key's redemption (lan-app-api/v2 *The key's
+redemption*), and only after that write is a product session issued, keeping the grant's
 customer, role and `issued_at_ms`. The revocation set is read again under the
 sessions' lock as the session opens, and each stored `site_binding` answer
 destroys every product session its set revokes (every one while the set is
@@ -2026,14 +2037,22 @@ incomplete) and no proposal session. A grant is redeemed only while a session
 can follow: its session's slot is reserved, against the 256 live sessions,
 before the redemption is written and given back if the write fails, so the
 session bound never burns one. The
-pairing store is `.ori-lan-pairing-v1` in `gateway.state_directory`, written
-under the posture store's storage rules: one record per grant, under the
-SHA-256 of its `grant_id`, of its wrong-code count, its redemption and its
-`expires_at_ms`, read at the first pairing and again after a failed read, and
-each change written before it applies; a record is dropped once qualified time
-passes its `expires_at_ms` by a day, at most 1024 are held (a new grant past
-them is a bare 429), and an unreadable or unwritable store, or one stopped by
-the stop decision, is a bare 503. Pairing attempts are bounded before the body
+pairing store is `.ori-lan-pairing-v2` in `gateway.state_directory`, written
+whole under the posture store's storage rules, each change before it applies,
+read at the first use and again after a failed read. It holds one record per
+grant, under the SHA-256 of its `grant_id`, of its wrong-code count, its
+redemption and its `expires_at_ms`; one redemption per client key, under its
+SPKI digest, of the grant's customer, role, `issued_at_ms` and the identities
+it named; and the latest stored `site_binding` answer. A grant record is
+dropped once qualified time passes its `expires_at_ms` by a day, and at most
+1024 are held. A key's redemption has no expiry: a later pairing of the key
+replaces it, a complete answer covering it ends it, none is ever dropped, and
+at most 1024 are held: past them a pairing of a new key is a bare 429 at the
+redemption's commit, after every earlier admission step, while a held key's
+pairing is never refused by this bound. A
+document missing a member, or with any member out of its form or bound, is
+unreadable; an unreadable or unwritable store, or one stopped by the stop
+decision, is a bare 503. Pairing attempts are bounded before the body
 is read: 3 per source, regaining one every 5 s, and 10 across sources,
 regaining one a second, each beyond them a bare 429; the body is at most 4096
 bytes. A set stored before a later revocation is held until the next stored
@@ -2047,4 +2066,35 @@ answer, as lan-app-api/v1 states; the gateway sets no age on it. Verified by
 `TestAReservedSlotIsCounted`, `TestARefusedPairingRedeemsNothing`,
 `TestPairingAttemptsAreBoundedPerSource`, `TestTheStoreSurvivesARestart`,
 `TestRecordsAreDroppedOnlyADayPastExpiry`, `TestTheStoreIsBounded`,
-`TestAnUnavailableStoreChangesNothing` and `TestStopRefusesLaterWrites`.
+`TestAnUnavailableStoreChangesNothing`, `TestStopRefusesLaterWrites`,
+`TestARedemptionCommitsWithItsGrant`, `TestRedemptionsAreBounded` and
+`TestNoStoredAnswerRevokesEveryGrant`.
+
+**Offline product session** (`POST /lan/v1/product-session`, lan-app-api/v2
+*Offline product session*): a paired client key reopens a product session
+after `GET /lan/v1/proposal-challenge`, with no product grant, backend contact
+or trusted time. It is judged in the contract's seven steps, the first failing
+answering: the proposal session's shape, key proof (signed under
+`ori.lan.product-session.v1`; neither endpoint tries the other's domain),
+binding, live and unused checks, the challenge used up as there; then the
+key's redemption, which binds only while the site, gateway, device and gateway
+SPKI digest are those its grant named (`unauthenticated`); then the held answer
+(`revoked`: no complete answer held, a held set covering the redemption, or a
+redemption a complete set ended, which no later answer or restart restores).
+An unavailable store is a bare 503. The session opened is a v1 product session
+with the redemption's customer, role and `issued_at_ms`. The store's lock is
+held from the redemption's read until the session opens, as for pairing, so an
+answer arriving meanwhile applies after it opens, and destroys it if it
+revokes it; a restart destroys it, as every session. A redemption ends only
+when a covering answer is written: one the store cannot write revokes every
+grant until an answer is written, and the ending then rests on the backend
+keeping the entry, as gateway-cloud-hop/v1 *Site binding* requires. Verified by `TestProductSessionCorpus`,
+`TestAPairedKeyReopensAfterARestart`,
+`TestAChallengeIsUsedOnceAcrossBothSessions`,
+`TestAReopenedSessionFollowsRevocation`,
+`TestARedemptionBindsOnlyItsGrantsIdentities`,
+`TestAnswersRacingAReopeningEndIt`,
+`TestNoRedemptionIsJudgedBeforeTheAnswer`,
+`TestAHeldAnswerAdmitsNoPairingAfterARestart`,
+`TestAnUnavailableStoreReopensNothing` and
+`TestACoveredRedemptionStaysEnded`.

@@ -36,9 +36,10 @@ const (
 	// The retained-critical store), bounded as the posture store is.
 	retainedCriticalName = ".ori-retained-critical-v1"
 	// lanPairingName is the LAN pairing store: lan-app-api/v1's durable
-	// wrong-code counts and single redemptions, whose layout is the
+	// wrong-code counts and single redemptions, and lan-app-api/v2's key
+	// redemptions and latest stored site_binding answer, whose layout is the
 	// lanpair package's (gateway-config/v3 gateway.state_directory).
-	lanPairingName = ".ori-lan-pairing-v1"
+	lanPairingName = ".ori-lan-pairing-v2"
 	// PostureMaxBytes is the longest posture store: a longer one is
 	// unavailable, decided by reading at most one byte more, and a write that
 	// would make it longer fails.
