@@ -6,8 +6,12 @@
 package alertdelivery
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 )
@@ -46,9 +50,10 @@ func TestAStagedFileLeftInEitherStoreIsRemovedOnRead(t *testing.T) {
 	}
 }
 
-// Every file the stores write is mode 0600, whatever the process umask: a
-// record, its hold, a rejected record and the rejected store's counters.
-func TestEveryFileTheStoresWriteIsMode0600(t *testing.T) {
+// Every staged write is mode 0600, whatever the process umask: a record, its
+// hold, a rejected record and the rejected store's counters. The probe keeps
+// its in-place write, and the lock is gatewaystate's.
+func TestEveryStagedWriteIsMode0600(t *testing.T) {
 	record := []byte(loadCorpus(t).CarriageSequences[0].Events[0].Message)
 	dir := filepath.Join(t.TempDir(), "q")
 	s := openStore(t, dir, 4)
@@ -75,4 +80,92 @@ func TestEveryFileTheStoresWriteIsMode0600(t *testing.T) {
 	}
 	mode(filepath.Join(dir, rejectedDirName, "1-"+digest+rejectedSuffix))
 	mode(filepath.Join(dir, rejectedDirName, countersName))
+}
+
+// blockRename makes a rename onto path fail: path is a non-empty directory.
+func blockRename(t *testing.T, path string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Join(path, "child"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A rejected record whose rename fails is not in the rejected store, so the
+// move is undone: the record is back in custody under its own name.
+func TestARejectWhoseRenameFailsReturnsTheRecordToCustody(t *testing.T) {
+	record := []byte(loadCorpus(t).CarriageSequences[0].Events[0].Message)
+	dir := filepath.Join(t.TempDir(), "q")
+	s := openStore(t, dir, 4)
+	_, digest := s.Commit("site-a-edge-01", record)
+	blockRename(t, filepath.Join(dir, rejectedDirName, "1-"+digest+rejectedSuffix))
+	if err := s.Reject(digest, "malformed", 400); err == nil {
+		t.Fatal("Reject succeeded over a blocked rename")
+	}
+	if _, err := os.Stat(filepath.Join(dir, digest+recordSuffix)); err != nil {
+		t.Fatalf("the record is not back in custody: %v", err)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if h := s.held[digest]; h.rejectingSeq != 0 {
+		t.Fatalf("the record is still mid-move (seq %d)", h.rejectingSeq)
+	}
+}
+
+// A hold whose rename fails is not on disk, so it is not held in memory
+// either: the next held-back answer starts it.
+func TestAHoldWhoseRenameFailsIsNotHeld(t *testing.T) {
+	record := []byte(loadCorpus(t).CarriageSequences[0].Events[0].Message)
+	dir := filepath.Join(t.TempDir(), "q")
+	s := openStore(t, dir, 4)
+	_, digest := s.Commit("site-a-edge-01", record)
+	blockRename(t, filepath.Join(dir, digest+holdSuffix))
+	if _, err := s.Hold(digest, "not_owned"); err == nil {
+		t.Fatal("Hold succeeded over a blocked rename")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if h := s.held[digest]; h.hold != nil {
+		t.Fatalf("hold %+v is held in memory but never reached disk", *h.hold)
+	}
+}
+
+// writeFile is the stores' only staged write, so every staged file carries
+// the prefix a read removes: no other function in the package stages a file.
+func TestOnlyWriteFileStagesAFile(t *testing.T) {
+	fset := token.NewFileSet()
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(fset, name, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, decl := range f.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Body == nil {
+				continue
+			}
+			ast.Inspect(fn.Body, func(n ast.Node) bool {
+				sel, ok := n.(*ast.SelectorExpr)
+				if !ok {
+					return true
+				}
+				pkg, ok := sel.X.(*ast.Ident)
+				if !ok {
+					return true
+				}
+				staging := (pkg.Name == "durable" && sel.Sel.Name == "WriteFile") ||
+					(pkg.Name == "os" && (sel.Sel.Name == "CreateTemp" || sel.Sel.Name == "MkdirTemp"))
+				if staging && fn.Name.Name != "writeFile" {
+					t.Errorf("%s: %s.%s in %s; stage only through writeFile", fset.Position(sel.Pos()), pkg.Name, sel.Sel.Name, fn.Name.Name)
+				}
+				return true
+			})
+		}
+	}
 }

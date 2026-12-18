@@ -31,8 +31,9 @@ const (
 	recordSuffix = ".record"
 	// holdSuffix ends a held record's hold file, beside its record.
 	holdSuffix = ".hold"
-	// stagedPrefix begins a record not yet committed; one found at open is
-	// removed, since nothing acknowledged it.
+	// stagedPrefix begins a staged file not yet committed (a record, hold,
+	// rejected record or counters); one found when a store is read is
+	// removed, since nothing relied on it.
 	stagedPrefix = ".staged-"
 	// probeName is the file a read and a write of the store are proved on.
 	probeName = ".probe"
@@ -304,7 +305,9 @@ func (s *Store) Commit(device string, payload []byte) (verdict, digest string) {
 	if s.perDevice[device] >= s.maxRecord {
 		return ReasonQueueFull, digest
 	}
-	if err := s.write(digest, payload); err != nil {
+	// The record is a staged file written and synced, renamed over the
+	// record's name, then the directory synced.
+	if _, err := s.writeFile(s.dir, digest, filepath.Join(s.dir, digest+recordSuffix), payload); err != nil {
 		s.available.Store(false)
 		return ReasonStoreUnavailable, digest
 	}
@@ -313,29 +316,26 @@ func (s *Store) Commit(device string, payload []byte) (verdict, digest string) {
 	return VerdictQueued, digest
 }
 
-// write commits payload as digest's record: a staged file written and synced,
-// renamed over the record's name, then the directory synced.
-func (s *Store) write(digest string, payload []byte) error {
-	_, err := s.writeFile(s.dir, digest, filepath.Join(s.dir, digest+recordSuffix), payload)
-	return err
-}
-
 // stagedPattern is the os.CreateTemp pattern a write of name stages under: it
 // begins with stagedPrefix, which every read of either store removes.
 func stagedPattern(name string) string { return stagedPrefix + name + "-*" }
 
 // writeFile writes body to dest through durable.WriteFile, staged in dir
 // under stagedPrefix (so a staged file left by a crash is removed when the
-// store is next read) and synced with s.syncDir. renamed reports whether dest
-// was replaced: an error with renamed set is the directory sync's, and dest
-// is visible but perhaps not durable.
+// store is next read) and synced with s.syncDir. It is the stores' only
+// staged write. renamed reports whether dest was replaced: an error with
+// renamed set is the directory sync's, and dest is visible but perhaps not
+// durable.
 func (s *Store) writeFile(dir, name, dest string, body []byte) (renamed bool, err error) {
 	err = durable.WriteFile(dir, stagedPattern(name), dest, body, durable.Labels{}, durable.Hooks{
-		SyncDirectory: func(d string) error {
-			// Called only once the rename has succeeded.
+		Rename: func(oldpath, newpath string) error {
+			if err := os.Rename(oldpath, newpath); err != nil {
+				return err
+			}
 			renamed = true
-			return s.syncDir(d)
+			return nil
 		},
+		SyncDirectory: s.syncDir,
 	})
 	return renamed, err
 }
