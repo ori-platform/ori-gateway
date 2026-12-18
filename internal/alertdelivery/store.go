@@ -320,13 +320,17 @@ func (s *Store) write(digest string, payload []byte) error {
 	return err
 }
 
+// stagedPattern is the os.CreateTemp pattern a write of name stages under: it
+// begins with stagedPrefix, which every read of either store removes.
+func stagedPattern(name string) string { return stagedPrefix + name + "-*" }
+
 // writeFile writes body to dest through durable.WriteFile, staged in dir
 // under stagedPrefix (so a staged file left by a crash is removed when the
 // store is next read) and synced with s.syncDir. renamed reports whether dest
 // was replaced: an error with renamed set is the directory sync's, and dest
 // is visible but perhaps not durable.
 func (s *Store) writeFile(dir, name, dest string, body []byte) (renamed bool, err error) {
-	err = durable.WriteFile(dir, stagedPrefix+name+"-*", dest, body, durable.Labels{}, durable.Hooks{
+	err = durable.WriteFile(dir, stagedPattern(name), dest, body, durable.Labels{}, durable.Hooks{
 		SyncDirectory: func(d string) error {
 			// Called only once the rename has succeeded.
 			renamed = true
