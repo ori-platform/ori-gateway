@@ -54,6 +54,7 @@ flowchart LR
     R1 -- "alerts, WhatsApp replies" --> W["📨 SMS and WhatsApp<br/>providers"]
     G -- "evidence, HTTPS" --> A["🔏 Evidence authority"]
     G -. "opt-in cloud hop" .-> C["☁️ Cloud service"]
+    R1 -- "DevicePolicy fetch" --> C
 
     classDef runtime fill:#1E6B4A,stroke:#14482F,color:#fff
     classDef gateway fill:#C8A951,stroke:#8A7330,color:#1b1b1b
@@ -63,14 +64,9 @@ flowchart LR
     class A,C,P,S,W,M,B outside
 ```
 
-**The target architecture.** Every piece of data the evidence authority or the cloud service needs from a runtime travels through the gateway. A runtime talks to the outside world directly only to its SMS and WhatsApp providers. It sends alerts to them and polls them for WhatsApp replies. The diagram draws this path for device 1 only, but every runtime has it. The one other direct path is intended, and permanent: commissioning, where an operator downloads the runtime's configuration under a provisioning token that expires and cannot be used twice.
+**The target architecture.** Every piece of data the evidence authority or the cloud service needs from a runtime travels through the gateway. A runtime talks to the outside world directly in two ways only. It sends alerts to its SMS and WhatsApp providers and polls them for WhatsApp replies; the diagram draws this path for device 1 only, but every runtime has it. It also fetches its DevicePolicy, the cloud-signed record of the customer's subscription, from the cloud service, including a policy fetched by reference for a remote command; that fetch carries no runtime data out, and the gateway has no part in it. Apart from those, the one intended direct path is commissioning, where an operator downloads the runtime's configuration under a provisioning token that expires and cannot be used twice.
 
-**Today, the code does not yet match.** A runtime still reaches the cloud service directly, bypassing the gateway, for:
-
-- telemetry, sensor status and install status;
-- the DevicePolicy fetch, including a policy fetched by reference for a remote command.
-
-Both are planned to move through the gateway. Until they do, the gateway is not the site's only path to the cloud.
+**Today, the code does not yet match.** A runtime still sends telemetry, sensor status and install status to the cloud service directly, bypassing the gateway. They are planned to move through the gateway; until they do, runtime data reaches the cloud by a second path.
 
 Each layer has its own job, and none takes over another's:
 
