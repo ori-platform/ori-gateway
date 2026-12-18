@@ -1902,6 +1902,58 @@ offline-token expiry against its wall clock, so a runtime booting behind can
 accept a grant that has expired, for Tiers A to C only. Tier D never consults
 expiry.
 
+
+## Sites with no network of their own
+
+A remote site may have no LAN or Wi-Fi. There the Ori site kit supplies a
+router that does networking only, and the gateway host joins the network it
+makes.
+
+**The site network.** The router provides a 2.4 GHz access point (the firmware
+nodes support 2.4 GHz only), DHCP, a firewall, an isolated Ori VLAN and,
+optionally, a cellular data uplink. It runs no Ori software and holds no
+authority: it is outside every authority boundary the gateway enforces.
+
+**Where the gateway sits.** The gateway host and the MQTT broker sit on the
+Ori VLAN. Bind the LAN application surface (`lan_app.listen_addr`) and the
+time service to the Ori VLAN only, and set `allow` in
+[`packaging/chrony/ori-site-time.conf`](../packaging/chrony/ori-site-time.conf)
+to the Ori VLAN's subnet. The runtimes take their time from the same host, as
+in [Keeping site clocks in step](#keeping-site-clocks-in-step); the runtime's
+install guide
+([Keeping the clock in step with the site](https://github.com/ori-platform/ori-runtime/blob/main/docs/linux-install.md#keeping-the-clock-in-step-with-the-site))
+covers the runtime's side.
+
+**The uplink.** It reaches nothing on the site inbound. The cloud hop, when
+enabled (it is opt-in), leaves over the router's data uplink. With the uplink
+down, the site keeps running: the gateway, the broker and the time service
+need no internet, the runtimes keep agreeing on one clock, and a paired LAN
+application keeps reading (see [A paired LAN application keeps reading
+offline](#a-paired-lan-application-keeps-reading-offline)). What waits for the
+uplink is what needs the backend: the cloud hop, and a revocation answer.
+
+**VLAN isolation is defence in depth only.** No gateway authentication,
+signing or TLS requirement is relaxed because a device is on the Ori VLAN. A
+device on the VLAN is still refused unless it authenticates, and every signed
+message still has to verify.
+
+**Router credentials.** The router's admin and Wi-Fi credentials are secrets,
+class K under data-at-rest/v1. They never go in the gateway's configuration
+or in this repository.
+
+**SMS stays on the runtime host's modem.** Tier C approvals and alerts by SMS
+go through the runtime host's own serial GSM modem, never through the router.
+The router's cellular carries data only and never replaces that modem. This is
+a runtime concern: the runtime's own documentation covers the modem, and the
+gateway has no part in it.
+
+**Power.** Power the router from the same battery-backed supply as the
+gateway host, so that a power cut does not take the site network down, and
+count its draw when sizing the site's power. The battery-backed real-time
+clock is still required on the gateway host: see [Keeping site clocks in
+step](#keeping-site-clocks-in-step).
+
+
 ## A runtime's posture record reads unknown or stale
 
 Each node in site health carries `posture_record`, the gateway's view of the
