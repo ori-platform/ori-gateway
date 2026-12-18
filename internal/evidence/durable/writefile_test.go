@@ -114,8 +114,12 @@ func TestWriteFileStageFailureIsLabelled(t *testing.T) {
 }
 
 // An empty label returns the cause itself, unwrapped, as the LAN reply outbox
-// relies on; a set label wraps it, so errors.Is still finds the cause.
-func TestWriteFileLabels(t *testing.T) {
+// relies on: proven through WriteFile's commit step. A set label wraps the
+// cause, so errors.Is still finds it: proven of label's formatting only.
+// Which Labels field the protect, write, sync and close steps pass is not
+// reached by any hook, so it is not proven here; each caller's error strings
+// are.
+func TestEmptyLabelKeepsTheCauseAndALabelWrapsIt(t *testing.T) {
 	dir := t.TempDir()
 	cause := errors.New("interrupted")
 	err := WriteFile(dir, "state.*", filepath.Join(dir, "state"), []byte("new"), Labels{}, Hooks{Rename: func(string, string) error { return cause }})
