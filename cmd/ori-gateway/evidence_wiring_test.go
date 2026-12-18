@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -233,5 +234,127 @@ func TestRunningGatewayReservesARegistrationSlotPerDevice(t *testing.T) {
 	}
 	if outcome, reason := handOff("dev-02", "checkpoint", checkpoint("dev-02", 1)); outcome != "queued" {
 		t.Fatalf("another device's share = %s %s", outcome, reason)
+	}
+}
+
+// TestRunningGatewayCarriesAMappedFirmwareDevice drives the running gateway's
+// real construction and outbound subscription with one runtime managing one
+// mapped firmware device (gateway-evidence-carriage/v2, Firmware devices).
+// The firmware device's outbound topic is admitted and answered on its own
+// acknowledgement topic; its share is the registration reserve alone, so a
+// second registration and any evidence under its identity are refused
+// queue_full; the runtime keeps its own share of two; and an unmapped
+// identity is refused unanswered as an unconfigured device.
+func TestRunningGatewayCarriesAMappedFirmwareDevice(t *testing.T) {
+	t.Setenv("GATEWAY_ENVELOPE", "runtime-gateway-envelope-secret")
+	t.Setenv("GATEWAY_CUSTODY", "gateway-custody-secret-with-at-least-32-bytes")
+	// Unreachable, so nothing admitted is retired during the test.
+	t.Setenv("EVIDENCE_ENDPOINT", "https://127.0.0.1:1/v1/evidence/artifacts")
+	t.Setenv("EVIDENCE_CLIENT", "site-gateway-a")
+	t.Setenv("EVIDENCE_SECRET", "evidence-ingest-secret-with-at-least-32-bytes")
+
+	cfg := validConfig()
+	cfg.Gateway.DeviceIDs = []string{"dev-01"}
+	cfg.Gateway.Auth = config.GatewayAuthConfig{SharedSecretEnv: "GATEWAY_ENVELOPE"}
+	cfg.Gateway.StateDirectory = filepath.Join(t.TempDir(), "gateway-state")
+	cfg.Gateway.Custody = config.GatewayCustodyConfig{SecretEnv: "GATEWAY_CUSTODY"}
+	cfg.Evidence = config.EvidenceConfig{
+		Enabled: true, QueueDirectory: filepath.Join(t.TempDir(), "outbound"),
+		ReturnQueueDirectory: filepath.Join(t.TempDir(), "returned"), MaxItems: 3,
+		MaxBytes: 8 << 20, RetryIntervalS: 60, BackoffBaseS: 60, BackoffMaxS: 60, StoreProbeIntervalS: 900,
+		EndpointEnv: "EVIDENCE_ENDPOINT", ClientIDEnv: "EVIDENCE_CLIENT", SecretEnv: "EVIDENCE_SECRET",
+		DeviceCarriage:  map[string]string{"dev-01": config.CarriageEvidenceCarriageV1},
+		FirmwareDevices: map[string]string{"ori-fw-7c9f2b3a": "dev-01"},
+	}
+	mainBroker := newFakeBroker()
+	evidenceBroker := newFakeBroker()
+	deps := baseDeps(t, cfg, mainBroker, &fakeProvider{healthy: true}, newFakeHeartbeat())
+	deps.newBroker = func(opts broker.Options) (brokerClient, error) {
+		if opts.ClientID == defaultEvidenceClientID {
+			return evidenceBroker, nil
+		}
+		return mainBroker, nil
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- runGateway(ctx, "gateway.yaml", deps) }()
+	t.Cleanup(func() { cancel(); <-done })
+
+	deadline := time.Now().Add(eventBound)
+	for evidenceBroker.handlerFor(contracts.EvidenceOutboundTopicFilter) == nil {
+		if time.Now().After(deadline) {
+			t.Fatal("outbound evidence subscription never started")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	handle := evidenceBroker.handlerFor(contracts.EvidenceOutboundTopicFilter)
+	// handOff publishes one carriage and returns the acknowledgement's
+	// outcome and reason.
+	handOff := func(device, kind, artifact string) (string, string) {
+		t.Helper()
+		raw, _ := json.Marshal(map[string]string{
+			"device_id": device, "artifact_type": kind,
+			"artifact_b64": base64.StdEncoding.EncodeToString([]byte(artifact)),
+		})
+		evidenceBroker.mu.Lock()
+		before := len(evidenceBroker.published)
+		evidenceBroker.mu.Unlock()
+		handle("ori/"+device+"/evidence/outbound", raw)
+		deadline := time.Now().Add(eventBound)
+		for {
+			evidenceBroker.mu.Lock()
+			for _, msg := range evidenceBroker.published[before:] {
+				if msg.topic == "ori/"+device+"/evidence/outbound/ack" {
+					var ack struct {
+						Outcome string `json:"outcome"`
+						Reason  string `json:"reason"`
+					}
+					_ = json.Unmarshal(msg.payload, &ack)
+					evidenceBroker.mu.Unlock()
+					return ack.Outcome, ack.Reason
+				}
+			}
+			evidenceBroker.mu.Unlock()
+			if time.Now().After(deadline) {
+				t.Fatalf("no acknowledgement for %s %s", device, kind)
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	const fw = "ori-fw-7c9f2b3a"
+	fwRegistration := func(n int) string {
+		return fmt.Sprintf(`{"v":1,"device_id":%q,"anchor_epoch_id":"sha256:%064x","capability_manifest":{"manifest":{},"manifest_hash":"h","signature":"s"},"commissioning_digest":"sha256:%064x"}`, fw, n, n)
+	}
+	envelope := `{"v":1,"anchor_epoch_id":"sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a","device_id":"` + fw + `","local_seq":1,"signature":"ed25519:opaque"}`
+	if outcome, reason := handOff(fw, "delivery_envelope", envelope); outcome != "refused" || reason != "queue_full" {
+		t.Fatalf("an envelope under the firmware identity = %s %s, want refused queue_full", outcome, reason)
+	}
+	if outcome, reason := handOff(fw, "firmware_anchor_registration", fwRegistration(1)); outcome != "queued" {
+		t.Fatalf("the firmware registration = %s %s", outcome, reason)
+	}
+	if outcome, reason := handOff(fw, "firmware_anchor_registration", fwRegistration(2)); outcome != "refused" || reason != "queue_full" {
+		t.Fatalf("a second firmware registration = %s %s, want refused queue_full", outcome, reason)
+	}
+	registration := `{"v":1,"device_id":"dev-01","anchor_epoch_id":"sha256:7f1b65b8b24f69807441d80c8901207cf22657a9630b12901418a99efbd36f0a","signature":"ed25519:opaque"}`
+	if outcome, reason := handOff("dev-01", "anchor_registration", registration); outcome != "queued" {
+		t.Fatalf("the runtime's registration = %s %s", outcome, reason)
+	}
+	evidenceBroker.mu.Lock()
+	before := len(evidenceBroker.published)
+	evidenceBroker.mu.Unlock()
+	raw, _ := json.Marshal(map[string]string{
+		"device_id": "ori-fw-00000000", "artifact_type": "firmware_anchor_registration",
+		"artifact_b64": base64.StdEncoding.EncodeToString([]byte(strings.ReplaceAll(fwRegistration(3), fw, "ori-fw-00000000"))),
+	})
+	handle("ori/ori-fw-00000000/evidence/outbound", raw)
+	time.Sleep(50 * time.Millisecond)
+	evidenceBroker.mu.Lock()
+	after := len(evidenceBroker.published)
+	evidenceBroker.mu.Unlock()
+	if after != before {
+		t.Fatalf("an unmapped firmware identity was answered (%d publishes)", after-before)
+	}
+	if evidenceBroker.handlerFor("ori/"+fw+"/evidence/inbound/ack") == nil {
+		t.Fatal("the firmware device's inbound acknowledgement topic is not subscribed")
 	}
 }

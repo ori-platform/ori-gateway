@@ -95,7 +95,7 @@ evidence:
   # and its other artifacts, so one device cannot exhaust another's capacity.
   # Each share reserves one item and one maximum-size registration record for
   # registrations only. When a device declares gateway-evidence-carriage/v1
-  # below, each share must be at least 2 items and 2,796,604 bytes (one
+  # below, each share must be at least 2 items and 2,796,613 bytes (one
   # maximum-size registration record plus one maximum-size evidence record).
   max_items: 10000
   max_bytes: 268435456
@@ -141,6 +141,12 @@ evidence:
   # This gateway implements it partially: no incident can be acknowledged.
   # device_carriage:
   #   site-a-edge-01: gateway-evidence-carriage/v1
+  # Each firmware device whose anchor registration a runtime carries, mapped to
+  # that runtime (an entry of gateway.device_ids). A firmware device is never
+  # one of gateway.device_ids. With reserved shares, each takes one
+  # registration's worth of max_items and max_bytes first.
+  # firmware_devices:
+  #   ori-fw-7c9f2b3a: site-a-edge-01
 
 provider:
   name: "echo" # echo | llama_cpp | cloud_llm

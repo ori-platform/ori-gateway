@@ -158,9 +158,10 @@ func TestEvidenceConfigVectors(t *testing.T) {
 					e.StoppedMaxItems, e.StoppedMaxBytes, e.StoppedDeviceMaxItems, e.StoppedDeviceMaxBytes)
 				return
 			}
-			// The loader holds no firmware map yet, so a corpus map is unmet.
-			if len(e.FirmwareDevices) > 0 {
-				report("firmware_devices not loaded, corpus = %v", e.FirmwareDevices)
+			// An absent map is the empty map: maps.Equal reads nil and empty
+			// alike.
+			if !maps.Equal(got.FirmwareDevices, e.FirmwareDevices) {
+				report("firmware_devices = %v, corpus = %v", got.FirmwareDevices, e.FirmwareDevices)
 				return
 			}
 			report("")

@@ -18,6 +18,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -968,7 +969,7 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 			return fmt.Errorf("construct evidence return publisher: %w", err)
 		}
 		returnPublisher.SetLogger(deps.logger)
-		returnPublisher.SetDevices(cfg.Gateway.DeviceIDs)
+		returnPublisher.SetDevices(evidenceDevices(cfg))
 		evidenceIngress.SetReturnNotifier(returnPublisher.Notify)
 		evidenceIngress.SetHandoff(courier.Handoff(evidenceWorker, returnPublisher))
 		evidenceIngress.SetFaultRecorder(evidenceFaults)
@@ -1149,15 +1150,19 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 	}
 
 	if evidenceIngress != nil {
-		allowedDevices := make(map[string]bool, len(cfg.Gateway.DeviceIDs))
-		for _, deviceID := range cfg.Gateway.DeviceIDs {
+		// A mapped firmware device is a configured device on its four
+		// evidence topics, and on no other (gateway-evidence-carriage/v2,
+		// Firmware devices).
+		carriageDevices := evidenceDevices(cfg)
+		allowedDevices := make(map[string]bool, len(carriageDevices))
+		for _, deviceID := range carriageDevices {
 			allowedDevices[deviceID] = true
 		}
 		// Each carriage's acknowledgement waits for its PUBACK, so carriages
 		// are handled off the evidence client's delivery. Carriages and inbound
 		// acknowledgements share one queue per device, so each device's are
 		// handled in the order they arrived, as on the client.
-		evidenceTraffic := newEvidencePool(cfg.Gateway.DeviceIDs, callbacks, ingress, deps.logger)
+		evidenceTraffic := newEvidencePool(carriageDevices, callbacks, ingress, deps.logger)
 		if err := evidenceTraffic.subscribe(runCtx, evidenceBroker, contracts.EvidenceOutboundTopicFilter, broker.QoSReasoning, func(topic string, payload []byte) {
 			deviceID, parseErr := contracts.DeviceIDFromEvidenceOutboundTopic(topic)
 			if parseErr != nil {
@@ -1183,7 +1188,7 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 			shutdownRunners()
 			return stopCause(fmt.Errorf("subscribe outbound evidence: %w", err))
 		}
-		for _, deviceID := range cfg.Gateway.DeviceIDs {
+		for _, deviceID := range carriageDevices {
 			ackTopic, err := contracts.EvidenceInboundAckTopic(deviceID)
 			if err != nil {
 				shutdownRunners()
@@ -1569,8 +1574,8 @@ func outboundQueueOptions(cfg config.Config, recorder *faults.Recorder, now func
 	return courier.QueueOptions{
 		Directory: cfg.Evidence.QueueDirectory, MaxItems: cfg.Evidence.MaxItems, MaxBytes: cfg.Evidence.MaxBytes,
 		Devices: cfg.Gateway.DeviceIDs, ReserveDeviceShares: cfg.Evidence.DeclaresVersionedCarriage(),
-		VersionedDevices: cfg.Evidence.VersionedDevices(),
-		Faults:           recorder, FaultSource: "outbound", Now: now,
+		VersionedDevices: cfg.Evidence.VersionedDevices(), FirmwareDevices: cfg.Evidence.FirmwareDeviceIDs(),
+		Faults: recorder, FaultSource: "outbound", Now: now,
 		StoppedMaxItems: cfg.Evidence.StoppedMaxItems, StoppedMaxBytes: cfg.Evidence.StoppedMaxBytes,
 		StoppedDeviceMaxItems: cfg.Evidence.StoppedDeviceMaxItems, StoppedDeviceMaxBytes: cfg.Evidence.StoppedDeviceMaxBytes,
 	}
@@ -1584,8 +1589,16 @@ func returnQueueOptions(cfg config.Config, recorder *faults.Recorder, now func()
 	return courier.QueueOptions{
 		Directory: cfg.Evidence.ReturnQueueDirectory, MaxItems: cfg.Evidence.MaxItems, MaxBytes: cfg.Evidence.MaxBytes,
 		Devices: cfg.Gateway.DeviceIDs, VersionedDevices: cfg.Evidence.VersionedDevices(),
-		Faults: recorder, FaultSource: "return", Now: now,
+		FirmwareDevices: cfg.Evidence.FirmwareDeviceIDs(),
+		Faults:          recorder, FaultSource: "return", Now: now,
 	}
+}
+
+// evidenceDevices are the devices the evidence carriage serves: every
+// configured runtime, then every mapped firmware device (gateway-config/v3
+// evidence.firmware_devices).
+func evidenceDevices(cfg config.Config) []string {
+	return append(slices.Clone(cfg.Gateway.DeviceIDs), cfg.Evidence.FirmwareDeviceIDs()...)
 }
 
 func webhookBridgePostureProbe(cfg config.WebhookBridgeConfig, ready func() bool) func() *contracts.WebhookBridgePosture {

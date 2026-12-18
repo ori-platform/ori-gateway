@@ -1,0 +1,268 @@
+{
+  "contract": "gateway-evidence-carriage/v2",
+  "comment": "Projection fragments for a gateway that maps firmware devices under gateway-config/v3 evidence.firmware_devices. configuration is gateway.device_ids and the firmware_devices map; projection carries only the members the firmware rules read: devices entries (device_id, lane, state, held.artifact_type), incidents (device_id, artifact_type) and stopped_custody (device_id, lane). valid says whether the fragment holds to v2; rule names the rule a refused one breaks. Written by hand; checked by scripts/check-gateway-site-health-firmware-vectors-v2.",
+  "cases": [
+    {
+      "name": "firmware_registration_held",
+      "note": "A firmware registration the authority holds, at the head of that device's registration lane, under its own device_id and type.",
+      "configuration": {
+        "device_ids": [
+          "site-a-edge-01"
+        ],
+        "firmware_devices": {
+          "ori-fw-7c9f2b3a": "site-a-edge-01"
+        }
+      },
+      "projection": {
+        "devices": [
+          {
+            "device_id": "ori-fw-7c9f2b3a",
+            "lane": "registration",
+            "state": "held",
+            "held": {
+              "artifact_type": "firmware_anchor_registration"
+            }
+          }
+        ]
+      },
+      "valid": true
+    },
+    {
+      "name": "firmware_registration_archived",
+      "note": "A terminal refusal of a firmware registration, archived as an incident under the firmware device_id with its own type.",
+      "configuration": {
+        "device_ids": [
+          "site-a-edge-01"
+        ],
+        "firmware_devices": {
+          "ori-fw-7c9f2b3a": "site-a-edge-01"
+        }
+      },
+      "projection": {
+        "incidents": [
+          {
+            "device_id": "ori-fw-7c9f2b3a",
+            "artifact_type": "firmware_anchor_registration"
+          }
+        ]
+      },
+      "valid": true
+    },
+    {
+      "name": "runtime_registration_held",
+      "note": "A runtime's anchor registration held, unchanged from v1.",
+      "configuration": {
+        "device_ids": [
+          "site-a-edge-01"
+        ],
+        "firmware_devices": {
+          "ori-fw-7c9f2b3a": "site-a-edge-01"
+        }
+      },
+      "projection": {
+        "devices": [
+          {
+            "device_id": "site-a-edge-01",
+            "lane": "registration",
+            "state": "held",
+            "held": {
+              "artifact_type": "anchor_registration"
+            }
+          }
+        ]
+      },
+      "valid": true
+    },
+    {
+      "name": "runtime_stopped_custody",
+      "note": "Stopped custody for a runtime lane.",
+      "configuration": {
+        "device_ids": [
+          "site-a-edge-01"
+        ],
+        "firmware_devices": {
+          "ori-fw-7c9f2b3a": "site-a-edge-01"
+        }
+      },
+      "projection": {
+        "stopped_custody": [
+          {
+            "device_id": "site-a-edge-01",
+            "lane": "evidence"
+          }
+        ]
+      },
+      "valid": true
+    },
+    {
+      "name": "firmware_evidence_lane_backing_off",
+      "note": "A firmware device's evidence lane, backing off with no held head. Conforming traffic never puts an entry there; an envelope published under the firmware identity does, by courier opacity, and the projection reports it truthfully until the authority refuses it (evidence-transport/v3 *Delivery order*).",
+      "configuration": {
+        "device_ids": [
+          "site-a-edge-01"
+        ],
+        "firmware_devices": {
+          "ori-fw-7c9f2b3a": "site-a-edge-01"
+        }
+      },
+      "projection": {
+        "devices": [
+          {
+            "device_id": "ori-fw-7c9f2b3a",
+            "lane": "evidence",
+            "state": "backing_off"
+          }
+        ]
+      },
+      "valid": true
+    },
+    {
+      "name": "unknown_device",
+      "note": "A device_id neither a configured runtime nor a mapped firmware device.",
+      "configuration": {
+        "device_ids": [
+          "site-a-edge-01"
+        ],
+        "firmware_devices": {
+          "ori-fw-7c9f2b3a": "site-a-edge-01"
+        }
+      },
+      "projection": {
+        "devices": [
+          {
+            "device_id": "ori-fw-99999999",
+            "lane": "registration",
+            "state": "held",
+            "held": {
+              "artifact_type": "firmware_anchor_registration"
+            }
+          }
+        ]
+      },
+      "valid": false,
+      "rule": "device_id"
+    },
+    {
+      "name": "firmware_registration_in_evidence_lane",
+      "note": "A firmware registration at the head of the evidence lane.",
+      "configuration": {
+        "device_ids": [
+          "site-a-edge-01"
+        ],
+        "firmware_devices": {
+          "ori-fw-7c9f2b3a": "site-a-edge-01"
+        }
+      },
+      "projection": {
+        "devices": [
+          {
+            "device_id": "ori-fw-7c9f2b3a",
+            "lane": "evidence",
+            "state": "held",
+            "held": {
+              "artifact_type": "firmware_anchor_registration"
+            }
+          }
+        ]
+      },
+      "valid": false,
+      "rule": "lane"
+    },
+    {
+      "name": "firmware_registration_in_runtime_lane",
+      "note": "A firmware registration heading a runtime's registration lane.",
+      "configuration": {
+        "device_ids": [
+          "site-a-edge-01"
+        ],
+        "firmware_devices": {
+          "ori-fw-7c9f2b3a": "site-a-edge-01"
+        }
+      },
+      "projection": {
+        "devices": [
+          {
+            "device_id": "site-a-edge-01",
+            "lane": "registration",
+            "state": "held",
+            "held": {
+              "artifact_type": "firmware_anchor_registration"
+            }
+          }
+        ]
+      },
+      "valid": false,
+      "rule": "firmware_lane"
+    },
+    {
+      "name": "firmware_incident_under_runtime_id",
+      "note": "A firmware registration incident under a runtime's device_id.",
+      "configuration": {
+        "device_ids": [
+          "site-a-edge-01"
+        ],
+        "firmware_devices": {
+          "ori-fw-7c9f2b3a": "site-a-edge-01"
+        }
+      },
+      "projection": {
+        "incidents": [
+          {
+            "device_id": "site-a-edge-01",
+            "artifact_type": "firmware_anchor_registration"
+          }
+        ]
+      },
+      "valid": false,
+      "rule": "firmware_lane"
+    },
+    {
+      "name": "firmware_stopped_custody",
+      "note": "Stopped custody for a mapped firmware device: no stop projection names one.",
+      "configuration": {
+        "device_ids": [
+          "site-a-edge-01"
+        ],
+        "firmware_devices": {
+          "ori-fw-7c9f2b3a": "site-a-edge-01"
+        }
+      },
+      "projection": {
+        "stopped_custody": [
+          {
+            "device_id": "ori-fw-7c9f2b3a",
+            "lane": "registration"
+          }
+        ]
+      },
+      "valid": false,
+      "rule": "stopped_firmware"
+    },
+    {
+      "name": "unknown_artifact_type",
+      "note": "A held head of a type outside the outbound vocabulary.",
+      "configuration": {
+        "device_ids": [
+          "site-a-edge-01"
+        ],
+        "firmware_devices": {
+          "ori-fw-7c9f2b3a": "site-a-edge-01"
+        }
+      },
+      "projection": {
+        "devices": [
+          {
+            "device_id": "ori-fw-7c9f2b3a",
+            "lane": "registration",
+            "state": "held",
+            "held": {
+              "artifact_type": "commissioning_authorization"
+            }
+          }
+        ]
+      },
+      "valid": false,
+      "rule": "artifact_type"
+    }
+  ]
+}

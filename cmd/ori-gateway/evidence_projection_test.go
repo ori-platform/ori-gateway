@@ -41,8 +41,11 @@ func (r *projectionRefusal) Error() string { return r.rule + ": " + r.detail }
 // code under test.
 var (
 	projectionStates = map[string]bool{"held": true, "waiting_handoff": true, "backing_off": true}
-	projectionTypes  = map[string]bool{"anchor_registration": true, "delivery_envelope": true, "checkpoint": true}
-	projectionHeldAt = map[int]map[string]bool{400: {"malformed": true, "unrecognised": true}, 409: {"conflict": true, "unrecognised": true}, 422: {"bad_authenticator": true, "binding_mismatch": true, "commissioning_digest_mismatch": true, "unrecognised": true}, 507: {"retention_capacity_exhausted": true, "unrecognised": true}}
+	projectionTypes  = map[string]bool{"anchor_registration": true, "firmware_anchor_registration": true, "delivery_envelope": true, "checkpoint": true}
+	// projectionRegistrations are the types that travel the registration
+	// lane (gateway-evidence-carriage/v2).
+	projectionRegistrations = map[string]bool{"anchor_registration": true, "firmware_anchor_registration": true}
+	projectionHeldAt        = map[int]map[string]bool{400: {"malformed": true, "unrecognised": true}, 409: {"conflict": true, "unrecognised": true}, 422: {"bad_authenticator": true, "binding_mismatch": true, "commissioning_digest_mismatch": true, "unrecognised": true}, 507: {"retention_capacity_exhausted": true, "unrecognised": true}}
 	// projectionArchivedAt is where a retained terminal refusal archives:
 	// never an unrecognised reason, and never a 507.
 	projectionArchivedAt = map[int]map[string]bool{400: {"malformed": true}, 409: {"conflict": true}, 422: {"bad_authenticator": true, "binding_mismatch": true, "commissioning_digest_mismatch": true}}
@@ -230,9 +233,9 @@ func validateProjection(p map[string]any) error {
 		if !projectionTypes[kind] {
 			return refuse("artifact_type", "artifact_type %v", held["artifact_type"])
 		}
-		// The held head is an anchor_registration in the registration lane
-		// and never in the evidence lane.
-		if (lane == "registration") != (kind == "anchor_registration") {
+		// The held head is a registration of either type in the
+		// registration lane and never in the evidence lane.
+		if (lane == "registration") != projectionRegistrations[kind] {
 			return refuse("lane", "%s cannot head the %s lane", kind, lane)
 		}
 		status, ok := intValue(held["refusal_status"], 0)
@@ -460,7 +463,7 @@ func (a *projectionAuthority) RoundTrip(req *http.Request) (*http.Response, erro
 	// A device's registrations are answered under "<device>:registration",
 	// its other artifacts under the device alone.
 	key := routing.DeviceID
-	if req.Header.Get("X-Ori-Evidence-Artifact-Type") == "anchor_registration" {
+	if projectionRegistrations[req.Header.Get("X-Ori-Evidence-Artifact-Type")] {
 		key += ":registration"
 	}
 	answer, ok := a.answer[key]

@@ -24,10 +24,11 @@ const (
 	maxArtifactBytes = 1 << 20
 	// maxQueueRecordBytes is the exact encoded size of the largest outbound
 	// queue record: a maximum-size artifact under the longest outbound type
-	// (anchor_registration), with the largest queue_seq and enqueued_at_ms a
-	// positive int64 can hold. It is the maximum encoded registration record,
-	// and no evidence record is larger.
-	maxQueueRecordBytes = maxRecordOverhead + int64(len(ArtifactAnchorRegistration))
+	// (firmware_anchor_registration), with the largest queue_seq and
+	// enqueued_at_ms a positive int64 can hold. It is the maximum encoded
+	// registration record of either type (gateway-config/v3, Its share), and
+	// no evidence record is larger.
+	maxQueueRecordBytes = maxRecordOverhead + int64(len(ArtifactFirmwareAnchorRegistration))
 	// maxEvidenceRecordBytes is the exact encoded size of the largest
 	// non-registration record: the longer of delivery_envelope and checkpoint,
 	// which is delivery_envelope.
@@ -42,12 +43,30 @@ const (
 		len(`,"payload":"`) + 4*((maxArtifactBytes+2)/3) + len(`"}`))
 
 	// MinDeviceShareItems and MinDeviceShareBytes are the least one device's
-	// share may hold: the registration reserve (one anchor_registration slot
-	// and one maximum encoded registration record) plus one maximum encoded
-	// evidence record (evidence-transport/v2, gateway-config/v2).
+	// share may hold: the registration reserve (one registration slot and one
+	// maximum encoded registration record) plus one maximum encoded evidence
+	// record (evidence-transport/v3, gateway-config/v3).
 	MinDeviceShareItems = 2
 	MinDeviceShareBytes = maxQueueRecordBytes + maxEvidenceRecordBytes
+	// firmwareShareItems and firmwareShareBytes are a mapped firmware
+	// device's whole share: the registration reserve alone (gateway-config/v3,
+	// Its share).
+	firmwareShareItems = 1
+	firmwareShareBytes = maxQueueRecordBytes
 )
+
+// RuntimeShare is each configured runtime's share of the outbound queue when
+// capacity is reserved per device: what remains of maxItems and maxBytes once
+// every mapped firmware device's registration reserve is taken, divided
+// equally across the runtimes (gateway-config/v3, Its share). A result below
+// MinDeviceShareItems or MinDeviceShareBytes cannot hold a share.
+func RuntimeShare(maxItems int, maxBytes int64, runtimes, firmware int) (int, int64) {
+	if runtimes <= 0 {
+		return 0, 0
+	}
+	return (maxItems - firmware*firmwareShareItems) / runtimes,
+		(maxBytes - int64(firmware)*firmwareShareBytes) / int64(runtimes)
+}
 
 var (
 	errChannelUnavailable      = errors.New("evidence channel unavailable")

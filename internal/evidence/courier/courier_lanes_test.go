@@ -65,10 +65,7 @@ func (a *laneAuthority) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, err
 	}
 	kind := req.Header.Get("X-Ori-Evidence-Artifact-Type")
-	lane := LaneEvidence
-	if kind == "anchor_registration" {
-		lane = LaneRegistration
-	}
+	lane := LaneOf(ArtifactType(kind))
 	var routing struct {
 		DeviceID string `json:"device_id"`
 		LocalSeq int    `json:"local_seq"`

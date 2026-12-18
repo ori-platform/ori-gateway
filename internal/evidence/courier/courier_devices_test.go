@@ -270,11 +270,12 @@ func TestQueueRefusesAShareWithoutRoomForTheReserveAndOneRecord(t *testing.T) {
 }
 
 // TestMaxQueueRecordBytesIsExact: the largest record the queue can write is
-// exactly maxQueueRecordBytes: a maximum-size registration with the largest
-// queue_seq and enqueued_at_ms. No evidence record is larger.
+// exactly maxQueueRecordBytes: a maximum-size firmware registration, the
+// longer registration type, with the largest queue_seq and enqueued_at_ms. No
+// runtime registration or evidence record is larger.
 func TestMaxQueueRecordBytesIsExact(t *testing.T) {
 	payload := bytes.Repeat([]byte("x"), maxArtifactBytes)
-	for _, kind := range []ArtifactType{ArtifactAnchorRegistration, ArtifactDeliveryEnvelope, ArtifactCheckpoint} {
+	for _, kind := range []ArtifactType{ArtifactFirmwareAnchorRegistration, ArtifactAnchorRegistration, ArtifactDeliveryEnvelope, ArtifactCheckpoint} {
 		encoded, err := json.Marshal(queueRecord{
 			V: queueRecordVersion, ID: artifactID(kind, payload), Type: kind,
 			QueueSeq: math.MaxInt64, EnqueuedAtMS: math.MaxInt64, Payload: payload,
@@ -284,9 +285,13 @@ func TestMaxQueueRecordBytesIsExact(t *testing.T) {
 		}
 		n := int64(len(encoded))
 		switch kind {
-		case ArtifactAnchorRegistration:
+		case ArtifactFirmwareAnchorRegistration:
 			if n != maxQueueRecordBytes {
 				t.Fatalf("maximum registration record is %d bytes, bound %d", n, maxQueueRecordBytes)
+			}
+		case ArtifactAnchorRegistration:
+			if n >= maxQueueRecordBytes || n <= maxEvidenceRecordBytes {
+				t.Fatalf("runtime registration record is %d bytes, outside (%d, %d)", n, maxEvidenceRecordBytes, maxQueueRecordBytes)
 			}
 		case ArtifactDeliveryEnvelope:
 			if n != maxEvidenceRecordBytes {
@@ -303,8 +308,8 @@ func TestMaxQueueRecordBytesIsExact(t *testing.T) {
 	if MinDeviceShareBytes != maxQueueRecordBytes+maxEvidenceRecordBytes {
 		t.Fatalf("the least byte share %d is not one registration plus one evidence record", MinDeviceShareBytes)
 	}
-	if MinDeviceShareBytes != 2796604 {
-		t.Fatalf("the least byte share is %d; docs/OPERATIONS.md and gateway.yaml.example state 2,796,604 and must change with it", MinDeviceShareBytes)
+	if MinDeviceShareBytes != 2796613 {
+		t.Fatalf("the least byte share is %d; docs/OPERATIONS.md and gateway.yaml.example state 2,796,613 and must change with it", MinDeviceShareBytes)
 	}
 }
 

@@ -110,11 +110,41 @@ entry must also be 1 to 128 Unicode characters with no whitespace, `/`, `+` or
 such a device would be refused at admission.
 The configuration is refused at startup if a share is under two items or the
 encoded bytes of one maximum-size registration record plus one maximum-size
-evidence record (2,796,604 bytes).
+evidence record (2,796,613 bytes).
 With the defaults (`max_items: 10000`, `max_bytes: 268435456`) and four devices,
 each device has 2,500 records and 64 MiB. A queue written while capacity was
 gateway-wide opens unchanged even if one device holds more than its new share;
 that device's admissions are refused until it drains below it.
+
+**Firmware devices.** A firmware node has no principal on the evidence topics.
+To carry its anchor registration, map it to the runtime that manages it under
+`evidence.firmware_devices` (gateway-config/v3):
+
+```yaml
+evidence:
+  firmware_devices:
+    ori-fw-7c9f2b3a: site-a-edge-01
+```
+
+Each key is a firmware device ID: in the same routing domain as a runtime's
+and never an entry of `gateway.device_ids`. Each value must be an entry of
+`gateway.device_ids`. The gateway then serves that device's four evidence
+topics (`ori/{device_id}/evidence/outbound`, `.../outbound/ack`,
+`.../inbound` and `.../inbound/ack`), and no other topic, for the managing
+runtime's broker principal. Give that principal access to those topics on the
+broker before the change takes effect. The device is not a runtime node: it has
+no posture, heartbeat or other topic family.
+
+When a device declares `gateway-evidence-carriage/v1`, so that shares are
+reserved, each firmware device takes one item and one maximum registration
+record before the runtimes' shares are divided. Its share holds only its
+registration: a second registration, or any envelope or checkpoint published
+under its identity, is refused `queue_full`. The configuration is refused at
+startup if what remains leaves a runtime share under the minimum above.
+Removing a key, or removing its managing runtime, makes the firmware device a
+removed device: its carriage is refused as unconfigured, and its lanes are
+kept. Changing a key's value moves the device to another runtime. It keeps its
+lanes, under the new runtime's carriage declaration.
 
 An artifact larger than 1,048,576 bytes is refused `malformed` at admission,
 before custody, because no evidence authority accepts it. A carriage whose
