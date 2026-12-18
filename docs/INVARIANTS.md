@@ -1147,6 +1147,7 @@ Verified by `TestFirmwareShareIsTheRegistrationReserve`,
 `TestFirmwareDeviceRemovedFromTheMapIsARemovedDevice`,
 `TestFirmwareReturnDeclarationIsItsManagers`,
 `TestRunningGatewayCarriesAMappedFirmwareDevice`,
+`TestRunningGatewayServesAFirmwareDevicesReturnLane`,
 `TestRealProjectionOfAHeldFirmwareRegistration`,
 `TestFirmwareProjectionOracleAgreesWithTheVectors` and the
 gateway-config/v3 evidence corpus (`TestEvidenceConfigVectors`).
