@@ -275,3 +275,30 @@ func mustJSON(t *testing.T, v any) []byte {
 	}
 	return raw
 }
+
+// Check 3 alone refuses a device outside gateway.device_ids: a notice signed
+// under the shared secret for that device, on its own topic, with its own
+// device_id, is not answered and not held.
+func TestANoticeFromAnUnconfiguredDeviceIsNotAnswered(t *testing.T) {
+	const other = "site-z-edge-09"
+	rig := newReceiverRig(t)
+	m := withMember(example(t), "device_id", other)
+	alertID := m["alert_id"].(string)
+	auth, err := mqttauth.Sign(m, contracts.AppNoticeMessageType, other, alertID, 1787000000600, currentSecret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(withMember(m, "auth", auth))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := rig.r.Handle(t.Context(), "ori/"+other+"/runtime/app-notice", raw); err != nil {
+		t.Fatal(err)
+	}
+	if acks := rig.acks(); len(acks) != 0 {
+		t.Fatalf("%d acknowledgements", len(acks))
+	}
+	if page, _ := rig.store.Page(other, 0, pageBound); len(page.Notices) != 0 {
+		t.Fatalf("held %+v", page)
+	}
+}

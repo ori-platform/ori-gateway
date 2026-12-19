@@ -411,3 +411,22 @@ func TestOnlyWriteFileWrites(t *testing.T) {
 		}
 	}
 }
+
+// A device holding more than MaxPerDevice notices on disk leaves the store
+// unavailable: the read never drops a notice it cannot hold.
+func TestADeviceOverItsBoundOnDiskIsUnavailable(t *testing.T) {
+	dir := t.TempDir()
+	for i := range MaxPerDevice + 1 {
+		n := testNotice(seedAlertID(int64(i + 1)))
+		body, err := recordBody(corpusDevice, Held{Seq: int64(i + 1), Notice: n, ReceivedAtMS: 1787000000700})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, slotName(i)), body, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if s := Open(dir, time.Now); s.Available() || s.State(corpusDevice) != StateUnavailable {
+		t.Fatal("a device over its bound on disk is available")
+	}
+}
