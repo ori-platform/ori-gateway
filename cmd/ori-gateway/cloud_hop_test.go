@@ -126,6 +126,39 @@ func TestCloudHopDisabledBuildsNothing(t *testing.T) {
 	startUntilSubscribed(t, deps, fb, nil)
 }
 
+// TestATierCOnlyHopReadsThroughTheRuntimeExportClient: a hop that sends
+// tier_c_decisions alone, with site health and the LAN surface off, still
+// builds the runtime export client its Tier C rows are read through.
+func TestATierCOnlyHopReadsThroughTheRuntimeExportClient(t *testing.T) {
+	setHopEnv(t)
+	cfg := cloudHopConfig()
+	cfg.CloudHop.SiteHealth = false
+	fb := newFakeBroker()
+	deps := baseDeps(t, cfg, fb, &fakeProvider{healthy: true}, newFakeHeartbeat())
+	exports := &runtimeclient.FakeClient{TierCDecisionItemRows: []map[string]any{{"proposal_id": "p-1"}}}
+	built := false
+	deps.newRuntimeClient = func(brokerClient, ...runtimeclient.MQTTClientOption) (runtimeclient.Client, error) {
+		built = true
+		return exports, nil
+	}
+	hop := &fakeCloudHop{started: make(chan struct{})}
+	deps.newCloudHop = func(opts cloudhop.Options) (cloudHopSender, error) {
+		hop.opts = opts
+		return hop, nil
+	}
+	startUntilSubscribed(t, deps, fb, func() {
+		<-hop.started
+		var items []map[string]any
+		err := hop.opts.TierC(context.Background(), "dev-01", 5, func(page []map[string]any, _ bool) bool { items = append(items, page...); return true })
+		if err != nil || len(items) != 1 {
+			t.Fatalf("Tier C items %v: %v", items, err)
+		}
+	})
+	if !built || hop.opts.SiteHealth != nil {
+		t.Fatalf("runtime client built %t, site health %v", built, hop.opts.SiteHealth != nil)
+	}
+}
+
 // TestCloudHopEnabledWiresEachKind: enabled, the hop is built from its
 // variables' values, runs under the supervisor, builds the site-health
 // projection with the loopback server off, and reads Tier C items from the runtime export client.

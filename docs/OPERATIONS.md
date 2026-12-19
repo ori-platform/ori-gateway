@@ -2265,7 +2265,9 @@ and an empty mapping included, and whether or not the hop is enabled. The
 refusal names the key, `reporting.weekly_report` or `cloud_hop.weekly_report`.
 
 Delete the key and start again. `reporting.provider` and `reporting.gemini`
-stay, for Tier C enrichment, and the cloud hop's other kinds are unchanged. A
+stay in the configuration, for Tier C enrichment; this release wires no
+enrichment provider, so nothing connects with them. The cloud hop's other
+kinds are unchanged. A
 local report directory that file delivery wrote into is no longer written;
 its files are yours to keep or remove.
 
@@ -2333,7 +2335,7 @@ adopts transport-security/v1. The gateway is the client on each link class:
 | `gateway.alert_delivery` | The report receiver | `alert_delivery.enabled`, once the gateway forwards; this version takes custody only and opens no connection |
 | `gateway.cloud_hop` | The cloud receiver, under gateway-cloud-hop/v1 | `cloud_hop.enabled`; this version sends `site_health`, `tier_c_decisions` and `node_state`, each node-state/v1 record it accepts from a runtime |
 | `gateway.cloud_llm` | The model vendor's endpoint | `provider.cloud_llm` is used |
-| `gateway.gemini` | The Gemini endpoint | `reporting.gemini` is used |
+| `gateway.gemini` | The Gemini endpoint | `reporting.gemini` is used; this release wires no client that uses it |
 | `gateway.llama_cpp` | The llama.cpp completion server | `provider.llama_cpp.url` uses `https://` |
 | `gateway.webhook_forward` | The runtime's SMS webhook | `webhook_bridge.target_url` uses `https://` |
 

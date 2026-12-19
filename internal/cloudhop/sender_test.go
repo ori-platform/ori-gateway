@@ -717,6 +717,11 @@ func TestNodeStateIsSentAsItsBytesUntilStored(t *testing.T) {
 	if first.path != KindNodeState.Path() || !bytes.Equal(first.body, record) || !bytes.Equal(second.body, record) {
 		t.Fatalf("sent %s %q, then %q", first.path, first.body, second.body)
 	}
+	// A retry is a new request: a fresh nonce, signed again
+	// (gateway-cloud-hop/v1 Client authentication).
+	if first.header.Get(HeaderNonce) == second.header.Get(HeaderNonce) {
+		t.Fatalf("a retry reused its nonce %q", first.header.Get(HeaderNonce))
+	}
 	select {
 	case r := <-rc.reqs:
 		t.Fatalf("a stored record was sent again: %q", r.body)

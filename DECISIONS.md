@@ -253,6 +253,8 @@ security for product features.
 
 Status: Accepted
 
+> **Status (2026-12-20):** Superseded. The weekly report is retired: gateway-config/v3 refuses `reporting.weekly_report` and `cloud_hop.weekly_report` (`weekly_report_removed`), gateway-cloud-hop/v1 has no `weekly_report` kind, and `internal/reporting` is deleted. The customer weekly report is the cloud service's.
+
 > **Status (2026-10-28):** Report delivery is no longer unimplemented: log, file and cloud deliverers exist (`internal/reporting/delivery.go`; the 2026-06-15 delivery entries).
 
 The gateway owns single-site weekly report generation. A scheduled weekly report
@@ -316,6 +318,8 @@ fixed-size result buffers or call-site drain counters.
 ## 2026-06-15 — Weekly Reports Surface Non-Secret Runtime Posture
 
 Status: Accepted
+
+> **Status (2026-12-20):** Superseded. The weekly report is retired: gateway-config/v3 refuses `reporting.weekly_report` and `cloud_hop.weekly_report` (`weekly_report_removed`), gateway-cloud-hop/v1 has no `weekly_report` kind, and `internal/reporting` is deleted. The customer weekly report is the cloud service's.
 
 Weekly report generation may include runtime health posture fields that are safe
 for customer-facing operational summaries: gateway broker hardening posture,
@@ -381,6 +385,8 @@ and makes the secrets boundary explicit and testable.
 
 **Status:** Accepted
 
+> **Status (2026-12-20):** Superseded. The weekly report is retired: gateway-config/v3 refuses `reporting.weekly_report` and `cloud_hop.weekly_report` (`weekly_report_removed`), gateway-cloud-hop/v1 has no `weekly_report` kind, and `internal/reporting` is deleted. The customer weekly report is the cloud service's.
+
 > **Status (2026-10-28):** There is no `output_dir`: the file channel is `reporting.weekly_report.delivery.file.{enabled,path}` (`internal/config/config.go`, gateway-config/v2), and the cloud deliverer is implemented. The `Deliverer` design and file name are unchanged.
 
 Report delivery is separated from report generation via a narrow `Deliverer`
@@ -422,6 +428,8 @@ all callers that pre-date delivery config.
 ## 2026-06-15 — Weekly Report Delivery Config Shape
 
 **Status:** Accepted
+
+> **Status (2026-12-20):** Superseded. The weekly report is retired: gateway-config/v3 refuses `reporting.weekly_report` and `cloud_hop.weekly_report` (`weekly_report_removed`), gateway-cloud-hop/v1 has no `weekly_report` kind, and `internal/reporting` is deleted. The customer weekly report is the cloud service's.
 
 > **Status (2026-12-14):** Superseded for the cloud channel. gateway-config/v3 removes `delivery.cloud` and refuses a file that sets it (`weekly_report_cloud_removed`); the report reaches the cloud receiver only as the `weekly_report` kind of gateway-cloud-hop/v1, over `cloud_hop`, with the same customer-safe payload. `CloudDeliverer` and its Bearer token are deleted. `log` and `file` are unchanged.
 

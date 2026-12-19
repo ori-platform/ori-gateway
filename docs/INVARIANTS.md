@@ -174,6 +174,8 @@ keeping durable reasoning stores out of the gateway request path.
 The Tier C enrichment provider, `reporting.provider`, uses reporting-specific
 config and must not be wired into the Tier 3 reasoning provider factory.
 `reporting.provider: echo` needs no key and no `reporting.gemini` section.
+This release wires no enrichment provider: the keys are loaded and checked,
+and nothing connects with them.
 The gateway builds no weekly report. gateway-config/v3 *Removed sections*
 refuses a configuration that sets `reporting.weekly_report` or
 `cloud_hop.weekly_report`, whatever its value and whatever `cloud_hop.enabled`
