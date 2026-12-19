@@ -14,6 +14,8 @@ where.
 
 **Status:** Accepted
 
+> **Status (2026-12-20):** The weekly report is retired (gateway-config/v3 `weekly_report_removed`); of the features below, only Tier C explanation enrichment remains, and this release wires no provider for it.
+
 Gemini belongs in the gateway and product layer for reporting and enrichment,
 not in the runtime safety core.
 
@@ -286,6 +288,8 @@ local runtime data while preserving runtime ownership of state and actuation.
 
 Status: Accepted
 
+> **Status (2026-12-20):** The weekly report runner is gone with the weekly report; the supervisor and its rules are unchanged.
+
 > **Status (2026-10-28):** The supervisor stands, inside the ordered stop of AGENTS.md GW-15: one decision to stop refuses later callbacks, webhook requests and posture fetches, stops the signing clock and cancels the runners, and admitted work is joined before the state directory is released.
 
 The gateway process now supervises heartbeat, webhook bridge, weekly report, and
@@ -468,6 +472,8 @@ a local debug artifact, `cloud` is the authoritative persistence path.
 
 **Status:** Accepted (provisional)
 
+> **Status (2026-12-20):** Superseded. `customer_name` and `site_name` lived in `reporting.weekly_report`, which gateway-config/v3 now refuses (`weekly_report_removed`); the gateway carries neither label.
+
 `customer_name` and `site_name` in `reporting.weekly_report` are local display
 labels copied into the gateway config at install time. They are **not** the
 long-term identity authority and must not be used as persistence or routing keys.
@@ -510,6 +516,8 @@ Deferred to cloud integration:
 ## 2026-06-15 — Site Node Runtime Posture Projection
 
 **Status:** Accepted
+
+> **Status (2026-12-20):** The runtime export client is now built when the site-health projection (`site_health.enabled` or `cloud_hop.site_health`), `cloud_hop.tier_c_decisions` or `lan_app.enabled` needs it; the weekly report no longer exists.
 
 > **Status (2026-10-28):** Posture fetches are no longer fire-and-forget: they are still debounced per device, but none starts once the gateway decides to stop, and `runGateway` joins a running one (AGENTS.md GW-15).
 

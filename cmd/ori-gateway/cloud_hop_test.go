@@ -147,7 +147,11 @@ func TestATierCOnlyHopReadsThroughTheRuntimeExportClient(t *testing.T) {
 		return hop, nil
 	}
 	startUntilSubscribed(t, deps, fb, func() {
-		<-hop.started
+		select {
+		case <-hop.started:
+		case <-time.After(eventBound):
+			t.Fatal("the cloud hop did not start")
+		}
 		var items []map[string]any
 		err := hop.opts.TierC(context.Background(), "dev-01", 5, func(page []map[string]any, _ bool) bool { items = append(items, page...); return true })
 		if err != nil || len(items) != 1 {
