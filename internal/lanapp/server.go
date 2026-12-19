@@ -504,9 +504,13 @@ func encodeJSON(body map[string]any) ([]byte, bool) {
 	return raw, err == nil
 }
 
-// writeEncoded writes an encoded answer with HTTP 200.
-func writeEncoded(w http.ResponseWriter, raw []byte) {
+// writeEncoded writes an encoded answer with HTTP 200 and flushes it to the
+// connection, reporting whether the whole answer was written without error.
+func writeEncoded(w http.ResponseWriter, raw []byte) bool {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(raw)
+	if n, err := w.Write(raw); err != nil || n != len(raw) {
+		return false
+	}
+	return http.NewResponseController(w).Flush() == nil
 }

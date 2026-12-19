@@ -68,8 +68,9 @@ func (s *Server) noticesRead(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	page, ok := s.opts.Notices.Page(q.deviceID, q.after, MaxNoticesPage)
-	if !ok {
-		// A store that cannot be read: a bare 503, serving nothing.
+	if !ok || r.Context().Err() != nil {
+		// A store that cannot be read, or a stop decided during the read: a
+		// bare 503, serving nothing.
 		s.refuseUnavailable(w)
 		return
 	}
@@ -89,7 +90,9 @@ func (s *Server) noticesRead(w http.ResponseWriter, r *http.Request) {
 		s.refuseUnavailable(w)
 		return
 	}
-	// The notices are served once the 200 is answered, never before.
-	writeEncoded(w, raw)
-	s.opts.Notices.Serve(q.deviceID, page.Notices)
+	// The notices are served once the whole 200 is written and flushed,
+	// never before and never for an answer that failed to go out.
+	if writeEncoded(w, raw) {
+		s.opts.Notices.Serve(q.deviceID, page.Notices)
+	}
 }

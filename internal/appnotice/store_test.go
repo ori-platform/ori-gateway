@@ -333,6 +333,25 @@ func TestStopRefusesLaterWrites(t *testing.T) {
 	}
 }
 
+// Stop refuses an available store too: a page is refused, and a notice
+// whose alert_id the store holds is store_unavailable, never accepted.
+func TestStopRefusesAnAvailableStore(t *testing.T) {
+	s := openTestStore(t, t.TempDir())
+	if outcome, _, _ := s.Commit(corpusDevice, testNotice("first-notice-0000001")); outcome != OutcomeAccepted {
+		t.Fatal(outcome)
+	}
+	<-s.Stop()
+	if !s.Available() {
+		t.Fatal("the store reads unavailable only because it stopped")
+	}
+	if _, ok := s.Page(corpusDevice, 0, pageBound); ok {
+		t.Fatal("a stopped store answered a page")
+	}
+	if outcome, reason, _ := s.Commit(corpusDevice, testNotice("first-notice-0000001")); outcome != OutcomeRefused || reason != ReasonStoreUnavailable {
+		t.Fatalf("a held alert_id after stop: %s %q", outcome, reason)
+	}
+}
+
 // A write outstanding at Stop holds its idle channel until it ends.
 func TestStopWaitsForTheWriteOutstanding(t *testing.T) {
 	s := openTestStore(t, t.TempDir())

@@ -5,8 +5,10 @@ package lanapp
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"sync"
 	"testing"
@@ -59,17 +61,23 @@ type recordingNotices struct {
 	served  [][]int64
 	refuse  bool
 	devices []string
+	// during runs after the page is read, before it is answered.
+	during func()
 }
 
 func (n *recordingNotices) Page(deviceID string, after int64, limit int) (appnotice.Page, bool) {
 	n.mu.Lock()
-	refuse := n.refuse
+	refuse, during := n.refuse, n.during
 	n.devices = append(n.devices, deviceID)
 	n.mu.Unlock()
 	if refuse {
 		return appnotice.Page{}, false
 	}
-	return n.Store.Page(deviceID, after, limit)
+	page, ok := n.Store.Page(deviceID, after, limit)
+	if during != nil {
+		during()
+	}
+	return page, ok
 }
 
 func (n *recordingNotices) Serve(deviceID string, held []appnotice.Held) {
@@ -241,5 +249,48 @@ func TestARefusedNoticesReadServesNothing(t *testing.T) {
 	}
 	if served := notices.servedSoFar(); len(served) != 0 {
 		t.Fatalf("served %v", served)
+	}
+}
+
+// A stop decided while the page is read is a bare 503 that serves nothing.
+func TestStopDuringANoticesReadIsABare503(t *testing.T) {
+	f, notices := startNotices(t, 3)
+	bearer := f.session(t, SessionProduct)
+	notices.mu.Lock()
+	notices.during = f.r.decide
+	notices.mu.Unlock()
+	status, _, raw := f.notices(t, "device_id=edge-01&after=0", bearer)
+	if status != http.StatusServiceUnavailable || len(raw) != 0 {
+		t.Fatalf("status %d body %s, want a bare 503", status, raw)
+	}
+	if served := notices.servedSoFar(); len(served) != 0 {
+		t.Fatalf("served %v", served)
+	}
+}
+
+// failingWriter is a ResponseWriter whose body write fails.
+type failingWriter struct{ header http.Header }
+
+func (w *failingWriter) Header() http.Header       { return w.header }
+func (w *failingWriter) WriteHeader(int)           {}
+func (w *failingWriter) Write([]byte) (int, error) { return 0, errors.New("connection reset") }
+
+// shortWriter writes only part of the body.
+type shortWriter struct{ failingWriter }
+
+func (w *shortWriter) Write(p []byte) (int, error) { return len(p) / 2, nil }
+
+// writeEncoded reports an answer as written only when the whole body went
+// out and flushed, so a failed or partial write serves nothing.
+func TestWriteEncodedReportsOnlyAWholeWrite(t *testing.T) {
+	if writeEncoded(&failingWriter{header: http.Header{}}, []byte(`{"v":1}`)) {
+		t.Fatal("a failed write reported written")
+	}
+	if writeEncoded(&shortWriter{failingWriter{header: http.Header{}}}, []byte(`{"v":1}`)) {
+		t.Fatal("a partial write reported written")
+	}
+	rec := httptest.NewRecorder()
+	if !writeEncoded(rec, []byte(`{"v":1}`)) || rec.Body.String() != `{"v":1}` {
+		t.Fatal("a whole write reported failed")
 	}
 }

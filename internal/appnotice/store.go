@@ -182,9 +182,16 @@ func (s *Store) endWrite() {
 	}
 }
 
-// Stop refuses every later write, a read of the store from disk included,
-// and returns a channel closed once no write is outstanding. It never waits
-// itself.
+// isStopping reports whether Stop has been called.
+func (s *Store) isStopping() bool {
+	s.stopMu.Lock()
+	defer s.stopMu.Unlock()
+	return s.stopping
+}
+
+// Stop refuses every later commit and page, and every read of the store
+// from disk, and returns a channel closed once no write is outstanding. It
+// never waits itself.
 func (s *Store) Stop() <-chan struct{} {
 	s.stopMu.Lock()
 	defer s.stopMu.Unlock()
@@ -199,9 +206,14 @@ func (s *Store) Stop() <-chan struct{} {
 // fault.
 func (s *Store) Available() bool { return s.available.Load() }
 
-// readyLocked reads the store again when it is unavailable, as a write: a
-// store whose read fails, or that is stopping, stays unavailable.
+// readyLocked reports whether the store may be used: never once it is
+// stopping, so after the stop decision no commit, held-alert_id answer or
+// page is given; otherwise it reads the store again when it is unavailable,
+// as a write, and a store whose read fails stays unavailable.
 func (s *Store) readyLocked() bool {
+	if s.isStopping() {
+		return false
+	}
 	if s.available.Load() {
 		return true
 	}
