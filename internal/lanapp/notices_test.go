@@ -268,29 +268,48 @@ func TestStopDuringANoticesReadIsABare503(t *testing.T) {
 	}
 }
 
-// failingWriter is a ResponseWriter whose body write fails.
-type failingWriter struct{ header http.Header }
+// testWriter is a ResponseWriter whose body write and flush each fail, or
+// write short, as set; each fault is apart from the others.
+type testWriter struct {
+	writeErr, flushErr error
+	short              bool
+}
 
-func (w *failingWriter) Header() http.Header       { return w.header }
-func (w *failingWriter) WriteHeader(int)           {}
-func (w *failingWriter) Write([]byte) (int, error) { return 0, errors.New("connection reset") }
-
-// shortWriter writes only part of the body.
-type shortWriter struct{ failingWriter }
-
-func (w *shortWriter) Write(p []byte) (int, error) { return len(p) / 2, nil }
-
-// writeEncoded reports an answer as written only when the whole body went
-// out and flushed, so a failed or partial write serves nothing.
-func TestWriteEncodedReportsOnlyAWholeWrite(t *testing.T) {
-	if writeEncoded(&failingWriter{header: http.Header{}}, []byte(`{"v":1}`)) {
-		t.Fatal("a failed write reported written")
+func (w *testWriter) Header() http.Header { return http.Header{} }
+func (w *testWriter) WriteHeader(int)     {}
+func (w *testWriter) Write(p []byte) (int, error) {
+	if w.writeErr != nil {
+		return 0, w.writeErr
 	}
-	if writeEncoded(&shortWriter{failingWriter{header: http.Header{}}}, []byte(`{"v":1}`)) {
-		t.Fatal("a partial write reported written")
+	if w.short {
+		return len(p) / 2, nil
+	}
+	return len(p), nil
+}
+func (w *testWriter) FlushError() error { return w.flushErr }
+
+// A notices answer serves its notices only when the whole body is written
+// and flushed: a failed write, a short write or a failed flush serves
+// nothing.
+func TestANoticesAnswerServesOnlyAWholeFlushedWrite(t *testing.T) {
+	fault := errors.New("connection reset")
+	for name, c := range map[string]struct {
+		w     *testWriter
+		serve bool
+	}{
+		"whole":        {&testWriter{}, true},
+		"failed write": {&testWriter{writeErr: fault}, false},
+		"short write":  {&testWriter{short: true}, false},
+		"failed flush": {&testWriter{flushErr: fault}, false},
+	} {
+		served := false
+		answerThenServe(c.w, []byte(`{"v":1}`), func() { served = true })
+		if served != c.serve {
+			t.Errorf("%s: served %v", name, served)
+		}
 	}
 	rec := httptest.NewRecorder()
-	if !writeEncoded(rec, []byte(`{"v":1}`)) || rec.Body.String() != `{"v":1}` {
-		t.Fatal("a whole write reported failed")
+	if !writeEncoded(rec, []byte(`{"v":1}`)) || rec.Body.String() != `{"v":1}` || !rec.Flushed {
+		t.Fatal("a whole write to a recorder reported failed")
 	}
 }

@@ -90,9 +90,14 @@ func (s *Server) noticesRead(w http.ResponseWriter, r *http.Request) {
 		s.refuseUnavailable(w)
 		return
 	}
-	// The notices are served once the whole 200 is written and flushed,
-	// never before and never for an answer that failed to go out.
+	answerThenServe(w, raw, func() { s.opts.Notices.Serve(q.deviceID, page.Notices) })
+}
+
+// answerThenServe writes a notices answer, and serves its notices only once
+// the whole 200 is written and flushed: never before, and never for an
+// answer that failed to go out.
+func answerThenServe(w http.ResponseWriter, raw []byte, serve func()) {
 	if writeEncoded(w, raw) {
-		s.opts.Notices.Serve(q.deviceID, page.Notices)
+		serve()
 	}
 }
