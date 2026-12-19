@@ -40,10 +40,34 @@ func loadMemberCorpus(t *testing.T) memberCorpus {
 	return corpus
 }
 
+// appNoticeMembers are app-notice/v1's two topics' defined members, from its
+// corpus: that contract applies gateway-api/v2's Payload Member Rule to them.
+func appNoticeMembers(t *testing.T) map[string][]string {
+	t.Helper()
+	raw, err := specvectors.Read("app-notice/vectors/app-notice-v1.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var corpus struct {
+		DefinedMembers map[string][]string `json:"defined_members"`
+	}
+	if err := json.Unmarshal(raw, &corpus); err != nil || len(corpus.DefinedMembers) != 2 {
+		t.Fatalf("app-notice defined members: %v", err)
+	}
+	return corpus.DefinedMembers
+}
+
 // TestDefinedMembersMatchTheCorpus holds the gateway's member table equal to
-// the corpus's list of every topic's defined members.
+// the corpora's lists of every topic's defined members: gateway-api/v2's,
+// and app-notice/v1's for its two topics.
 func TestDefinedMembersMatchTheCorpus(t *testing.T) {
 	corpus := loadMemberCorpus(t)
+	for family, members := range appNoticeMembers(t) {
+		if _, clash := corpus.Families[family]; clash {
+			t.Fatalf("%s is in both corpora", family)
+		}
+		corpus.Families[family] = members
+	}
 	families := map[string]string{}
 	for family := range corpus.Families {
 		families[family] = family

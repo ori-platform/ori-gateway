@@ -1854,6 +1854,48 @@ of tolerance) and none can be presented again. Then delete
 version wrote it.
 
 
+## App notices
+
+With `lan_app` enabled, the gateway holds the runtime's app notices
+(app-notice/v1) for the operators' application to read over the LAN
+(`GET /lan/v1/notices`, lan-app-api/v2). A notice is an extra copy of an
+alert for the app. It never replaces an SMS or WhatsApp message, and the
+runtime never counts an accepted notice as the alert delivered.
+
+**Where they are held.** The store is `app-notice-store` in
+`gateway.state_directory`, one file per notice, at most 500 notices per
+device. Back it up or move it only with the gateway stopped. Do not edit it.
+A file the gateway cannot read, or a device holding more than 500, makes the
+whole store unavailable, so the gateway never silently forgets a notice it
+accepted.
+
+**What site health shows.** `gateway.app_notices` has one `state` per
+configured device:
+
+- `available`: notices are being taken.
+- `full`: the device holds 500 notices and no application has read any of
+  them. Each new notice is refused `store_full` until an application reads.
+  The site is not degraded: other channels are unaffected. At a site where
+  nobody uses the app, this is the expected steady state. Read the notices,
+  or turn the `app_notices` switch off in the device's policy.
+- `unavailable`: the gateway cannot read or write the store, and the gateway
+  reports `degraded`. Check the state directory's disk, ownership and free
+  space. The gateway reads the store again at the next notice or app read;
+  no restart is needed once the disk is healthy.
+
+**What is not shown.** Nothing says that a person saw a notice. "Served"
+means only that some application's read included it, and a served notice is
+the first evicted when a device's 500 are full. Served marks are kept in
+memory only, so after a gateway restart every held notice reads as unserved
+again.
+
+**With `lan_app` disabled** the gateway does not subscribe to notices. The
+runtime sees no acknowledgement and records its app attempts `unconfirmed`.
+
+**If the store is lost** (a new disk, or a deleted state directory), its
+notices are gone and numbering starts again at 1. An application notices only
+when the new store's highest number is below the last one it read.
+
 ## Keeping site clocks in step
 
 Every signed message between a runtime and the gateway is refused when the

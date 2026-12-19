@@ -1,10 +1,11 @@
 {
   "source_repository": "ori-platform/ori-specs",
-  "source_commit": "0bdf727264e8463696fac0bde92c8e66321d164a",
+  "source_commit": "c200fde9f47cf0465da1fc8d30f93a039e88604d",
   "note": "Vendored copies of the ori-specs vectors the gateway's tests read, in whole or in part, each at its path in the source repository. Digests detect a local edit; the source commit is the provenance trail. Re-vendor from the source commit rather than editing a copy.",
   "files": {
     "alert-delivery-transport/vectors/alert-delivery-transport-v1.json": "126ad3f7ae37a13ecc16719721ece598120c81d7855bb8b5b4c79f03e6555781",
     "alert-delivery/vectors/alert-delivery-v1.json": "864547880d3552f294305abdcf647dac5024d3e07319f3f54196fe83c33865e0",
+    "app-notice/vectors/app-notice-v1.json": "00314f8eb4cef988b1cc2d74b9313facd423976299afb7d6d174a2527aa3092e",
     "ed25519-key-admission/vectors-v1.json": "61417302b3b22ee298c3f060b89085dd7c10ef33d500f9c69e82f4294d1a716b",
     "evidence-exchange/vectors/anchor-registration-v2.json": "c8c56f2d8ab1a316724f3f6487359c1e39035ce5207af956ec583086a4b94f62",
     "evidence-exchange/vectors/checkpoint.json": "642ef97c5f7cc41401d0d3d262fa34c50359ca897457ab2bd78bdb89bd444a03",

@@ -114,6 +114,15 @@ const (
 	MaxReadingsInteger   = 9007199254740991
 )
 
+// The contract's own numbers (lan-app-api/v2 App notices).
+const (
+	// MaxNoticesPage is the most notices one notices answer carries: the
+	// lowest after the cursor when more are held.
+	MaxNoticesPage = 50
+	// MaxNoticesAfter is the largest after a notices query names.
+	MaxNoticesAfter = 9007199254740991
+)
+
 // bucket is a token bucket judged at each arrival. Its clock is the
 // monotonic reading time.Time carries.
 type bucket struct {

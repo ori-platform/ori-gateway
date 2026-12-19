@@ -32,6 +32,7 @@ var ingressTopics = map[string]string{
 	contracts.FamilyRuntimePosture:        "ori/dev-secret-7/runtime/posture",
 	contracts.FamilyRuntimeNodeState:      "ori/dev-secret-7/runtime/node-state",
 	contracts.FamilyRuntimeAlertDelivery:  "ori/dev-secret-7/runtime/alert-delivery",
+	contracts.FamilyRuntimeAppNotice:      "ori/dev-secret-7/runtime/app-notice",
 	contracts.FamilyLanProposal:           "ori/dev-secret-7/lan/proposal",
 	contracts.FamilyLanDisclosureResponse: "ori/dev-secret-7/lan/disclosure/response/req-1",
 }
@@ -243,7 +244,15 @@ func TestPayloadSizeVectorCases(t *testing.T) {
 		}
 		seen[c.Topic]++
 	}
+	notices := appNoticeMembers(t)
 	for family := range received {
+		if _, ok := notices[family]; ok {
+			// app-notice/v1 applies this rule to its own topics with its own
+			// maxima; gateway-api/v2's corpus has no case for them, and
+			// TestAPayloadOverItsTopicMaximumIsRefusedBeforeParsing drives
+			// them at and over the maximum.
+			continue
+		}
 		if seen[family] < 4 {
 			t.Errorf("%s: %d table cases driven, want the at, over, four-times and invalid_utf8 cases", family, seen[family])
 		}
@@ -566,6 +575,7 @@ func TestAMessageTheMemberRuleRefusesFreesItsPlace(t *testing.T) {
 func TestRuntimeRecordBoundsAdmitAtLeastTheContracts(t *testing.T) {
 	for family, floor := range map[string]IngressRate{
 		contracts.FamilyRuntimeAlertDelivery: {PerSecond: 1, Burst: 10, BytesPerSecond: 4096, BurstBytes: 10 * 4096},
+		contracts.FamilyRuntimeAppNotice:     {PerSecond: 1, Burst: 10, BytesPerSecond: 4096, BurstBytes: 10 * 4096},
 		contracts.FamilyRuntimePosture:       {PerSecond: 0.1, Burst: 5, BytesPerSecond: 4096.0 / 10, BurstBytes: 5 * 4096},
 		contracts.FamilyRuntimeNodeState:     {PerSecond: 0.1, Burst: 5, BytesPerSecond: 49152.0 / 10, BurstBytes: 5 * 49152},
 	} {

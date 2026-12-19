@@ -149,6 +149,18 @@ var definedMembers = map[string][]string{
 		"encryption", "format", "key_id", "nonce", "outcome", "reason",
 		"record_digest", "scheme", "signature", "signed_at_ms",
 	},
+	// app-notice/v1 The notice and The acknowledgement, with the Envelope
+	// Members keys; the app-notice corpus lists the same sets.
+	FamilyRuntimeAppNotice: {
+		"alert_id", "auth", "ciphertext", "class", "created_at_ms", "device_id",
+		"encrypted", "encryption", "format", "key_id", "message_type", "nonce",
+		"notice", "scheme", "signature", "signed_at_ms", "text", "v",
+	},
+	FamilyRuntimeAppNoticeAck: {
+		"acknowledged_at_ms", "alert_id", "auth", "ciphertext", "device_id",
+		"encrypted", "encryption", "format", "key_id", "message_type", "nonce",
+		"outcome", "reason", "scheme", "signature", "signed_at_ms", "v",
+	},
 	// The four LAN families share one section, so one set.
 	FamilyLanProposal:           lanRelayMembers,
 	FamilyLanReply:              lanRelayMembers,

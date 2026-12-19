@@ -51,6 +51,7 @@ type Publisher struct {
 	posture      func() bool
 	retained     func() bool
 	alerts       func() bool
+	notices      func() bool
 
 	mu            sync.Mutex
 	everPublished bool
@@ -88,6 +89,10 @@ type Options struct {
 	// degraded (gateway-config/v2 alert_delivery Start requirements). Nil
 	// when alert delivery is disabled.
 	AlertDeliveryStoreUnavailable func() bool
+	// AppNoticeStoreUnavailable reports whether the app-notice store cannot
+	// be read or written; while it cannot, the heartbeat reports degraded
+	// (app-notice/v1 Site health). Nil when lan_app is disabled.
+	AppNoticeStoreUnavailable func() bool
 }
 
 // NewPublisher constructs a supervised heartbeat publisher.
@@ -152,6 +157,7 @@ func NewPublisher(publish PublishFunc, prov ProviderStatus, opts Options) (*Publ
 		posture:      opts.PostureStoreUnavailable,
 		retained:     opts.RetainedCriticalStoreUnavailable,
 		alerts:       opts.AlertDeliveryStoreUnavailable,
+		notices:      opts.AppNoticeStoreUnavailable,
 	}, nil
 }
 
@@ -334,6 +340,10 @@ func (p *Publisher) status(ctx context.Context) string {
 	}
 	// And an unavailable alert-delivery custody store.
 	if p.alerts != nil && p.alerts() {
+		return StatusDegraded
+	}
+	// And an unavailable app-notice store.
+	if p.notices != nil && p.notices() {
 		return StatusDegraded
 	}
 	if !everPublished {

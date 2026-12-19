@@ -28,6 +28,8 @@ const (
 	EvidenceOutboundAckMessageType     = "evidence_outbound_ack"
 	EvidenceInboundMessageType         = "evidence_inbound"
 	AlertDeliveryAckMessageType        = "alert_delivery_ack"
+	AppNoticeMessageType               = "app_notice"
+	AppNoticeAckMessageType            = "app_notice_ack"
 	LanProposalMessageType             = "lan_proposal"
 	LanDisclosureRequestMessageType    = "lan_disclosure_request"
 	LanDisclosureResponseMessageType   = "lan_disclosure_response"
@@ -240,6 +242,35 @@ func DeviceIDFromRuntimeAlertDeliveryTopic(topic string) (string, error) {
 	parts := strings.Split(topic, "/")
 	if len(parts) != 4 || parts[0] != "ori" || parts[2] != "runtime" || parts[3] != "alert-delivery" {
 		return "", fmt.Errorf("invalid runtime alert-delivery topic %q", topic)
+	}
+	if err := validateMQTTDeviceID(parts[1]); err != nil {
+		return "", err
+	}
+	return parts[1], nil
+}
+
+// RuntimeAppNoticeTopic is the device's app-notice/v1 notice topic.
+func RuntimeAppNoticeTopic(deviceID string) (string, error) {
+	if err := validateMQTTDeviceID(deviceID); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("ori/%s/runtime/app-notice", deviceID), nil
+}
+
+// RuntimeAppNoticeAckTopic is the topic of the gateway's app-notice/v1
+// acknowledgements to the device.
+func RuntimeAppNoticeAckTopic(deviceID string) (string, error) {
+	if err := validateMQTTDeviceID(deviceID); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("ori/%s/runtime/app-notice/ack", deviceID), nil
+}
+
+// DeviceIDFromRuntimeAppNoticeTopic is the device of an app-notice topic.
+func DeviceIDFromRuntimeAppNoticeTopic(topic string) (string, error) {
+	parts := strings.Split(topic, "/")
+	if len(parts) != 4 || parts[0] != "ori" || parts[2] != "runtime" || parts[3] != "app-notice" {
+		return "", fmt.Errorf("invalid runtime app-notice topic %q", topic)
 	}
 	if err := validateMQTTDeviceID(parts[1]); err != nil {
 		return "", err

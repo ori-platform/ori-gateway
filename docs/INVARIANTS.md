@@ -271,7 +271,7 @@ runtime writes as the triggering event's device. Verified by
 Startup order is config, the gateway state directory (in every configuration,
 gateway-config/v2 `gateway.state_directory` rule `required`, with the
 retained-critical store, the posture store when a posture key is pinned,
-and the LAN reply outbox when `lan_app` is enabled,
+and the LAN reply outbox and the app-notice store when `lan_app` is enabled,
 each read once under its lock), the evidence stores (when evidence is
 enabled), the alert-delivery custody store (when alert delivery is enabled,
 its forwarding secret checked first), provider, broker
@@ -304,7 +304,8 @@ posture receiver, which from then on admits no record and starts no read or
 write of the posture store, stops the retained-critical store, which from
 then on starts no read or write, stops the LAN reply outbox, which from then on
 starts no commit or removal, stops the LAN pairing store, which from then on
-starts no write, refuses every later operator-socket request
+starts no write, stops the app-notice store, which from then on starts no
+read or write, refuses every later operator-socket request
 `stopping`, and cancels the run. It is taken where the stop happens: when the supervised runners' context ends, on the
 parent's cancellation or a runner's failure, and in the callback that reaches
 the request failure limit, as well as on every other stop path; it always
@@ -316,8 +317,8 @@ fails, or a caller that cancels before it is noticed, reports the request
 failure escalation, not its own cancellation;
 callbacks, webhook requests and fetches already admitted are joined after
 that. The state directory is released only once no write of the mark, of
-the posture store, of the retained-critical store, of the LAN reply outbox or
-of the LAN pairing store is outstanding; when one still is at the quiescence bound, 5 seconds measured once
+the posture store, of the retained-critical store, of the LAN reply outbox,
+of the LAN pairing store or of the app-notice store is outstanding; when one still is at the quiescence bound, 5 seconds measured once
 from the decision to stop, the process ends with status 1 without releasing it,
 and no further run begins in that process. A start refused while its first
 write is outstanding ends the same way. Quiescence is awaited for the whole
@@ -361,7 +362,7 @@ Verified by `TestMainStartupMissingConfig`,
 `TestTheFailureLimitIsReportedWhenTheCallerCancelsLater`,
 `TestShutdownJoinsAnAdmittedWebhookRequest` and
 `TestARequestTheGatewayNoLongerAdmitsIsNeverReadOrForwarded`,
-`TestStopWaitsForTheOutstandingWrite`.
+`TestStopWaitsForTheOutstandingWrite`, `TestStopWaitsForTheWriteOutstanding`.
 
 ## GW-16: Public SMS provider ingress must be signed before it reaches runtime
 
@@ -1853,7 +1854,7 @@ refuses the start before the broker is constructed, naming no path or key.
 This version serves `POST /lan/v1/pair`, `GET /lan/v1/proposal-challenge`,
 `POST /lan/v1/proposal-session`, `POST /lan/v1/product-session`,
 `GET /lan/v1/site/health`,
-`GET /lan/v1/readings`, `GET /lan/v1/proposals` and
+`GET /lan/v1/readings`, `GET /lan/v1/notices`, `GET /lan/v1/proposals` and
 `POST /lan/v1/proposals/{proposal_id}/replies`, matched as the request target sends them,
 with nothing cleaned or redirected; every other target is a bare 404. A challenge is
 16 random bytes bound to the presenting client key, accepted at most once
@@ -2141,3 +2142,78 @@ keeping the entry, as gateway-cloud-hop/v1 *Site binding* requires. Verified by 
 `TestAHeldAnswerAdmitsNoPairingAfterARestart`,
 `TestAnUnavailableStoreReopensNothing` and
 `TestACoveredRedemptionStaysEnded`.
+
+**App notices** (app-notice/v1, lan-app-api/v2 *App notices*, in
+`internal/appnotice`): while `lan_app` is enabled, and only then, the gateway
+subscribes at QoS 1 to `ori/{device_id}/runtime/app-notice` for each of
+`gateway.device_ids`, a Payload Size family whose volume bound is the
+contract's exactly (a bucket of 10 notices gaining one a second, a byte budget
+of 10 maxima gaining one a second, GW-21). Notices are handled off the
+client's ordered delivery, one device's one at a time in the order they
+arrived, and judged in the contract's order: size and volume, the member rule,
+the configured device, the envelope (the runtime-gateway secret, its
+`device_id` the topic's, freshness and replay, under the `alert_id` as its
+`request_id`), then the form (an `alert_id` out of its form unanswered, a `v`
+other than 1 `unsupported_version`, anything else `malformed`), then the
+store. A notice refused before its form is judged is not answered; every other
+is answered on `.../app-notice/ack` at QoS 1, signed from the shared signing
+clock under its `alert_id`. A notice is display text the runtime vouches for:
+the gateway holds it and judges nothing else of it, and `accepted` never
+counts as the alert delivered. The store is `app-notice-store` in
+`gateway.state_directory`, one file per held notice, read whole at start under
+the run's lock. A notice is answered `accepted` only once its file is written,
+synced, renamed into place and its directory synced; a notice already held for
+its device and `alert_id` is `accepted` and changes nothing. Each device holds
+at most 500 (a release constant); a 501st evicts the device's served notice of
+lowest `seq` by writing over its file in one rename, and is `store_full` when
+none is served. `seq` is one above the device's highest held, so no counter is
+kept and none is given twice. A commit whose directory sync fails after its
+rename is refused `store_unavailable` and changes nothing: the slot's earlier
+content is put back, or the file removed. While that undo is not known
+durable the notice is not answered at all, so the runtime sees silence and
+republishes; the next read of the store in the run finishes the undo before
+it reads. An undo still pending at a stop or a crash is not finished, and the
+notice can be held after the restart. The publication whose commit failed is
+never answered `refused`. A republication handled while the undo is pending,
+or after the stop decision, may be refused `store_unavailable`; only a
+runtime that has recorded `unconfirmed` can receive it, and app-notice/v1 has
+it not record a refusal of a republication. A later republication is answered
+from what the store then holds.
+While the store cannot be read or written every notice is
+`store_unavailable`, the gateway's heartbeat and site health report
+`degraded`, and the store is read again at the next notice or read; the
+gateway still starts. After the stop decision the store gives no page and no
+answer, an available store included, and a read whose stop is decided while
+its page is read is a bare 503. A served mark is held in memory only, set
+once a `GET /lan/v1/notices` answer holding the notice has been written whole
+and flushed with 200 (a failed or short write, or a failed flush, serves
+nothing), so a mark lost at a restart leaves its notice unserved and never
+evictable. The
+read takes a product session, exactly `device_id` and `after` (no sign or
+leading zero, at most 2^53 − 1), checks `device_id` against
+`gateway.device_ids` only after the session, answers at most 50 notices above
+`after` in ascending `seq` with `highest_seq`, and is a bare 503 while the
+store cannot be read, serving nothing. Site health carries `app_notices`, one
+`state` per configured device (`unavailable`, `full` or `available`), only
+while `lan_app` is enabled; only `unavailable` degrades. Verified by
+`TestTheStoreBoundsAreTheContracts`, `TestNoticeCases`,
+`TestNoticeCasesAreJudgedOnTheTopicsDevice`, `TestStoreSequences`,
+`TestCursorCases`, `TestASignedNoticeIsAcceptedAndAcknowledged`,
+`TestARefusalBeforeTheEnvelopeIsTrustedIsNotAnswered`,
+`TestAFormRefusalIsAnsweredRefused`, `TestAnAcceptedNoticeSurvivesARestart`,
+`TestEachDeviceHasItsOwnBound`, `TestAnEvictionReplacesTheEvictedFile`,
+`TestALostServedMarkLeavesTheNoticeUnserved`,
+`TestServeMarksOnlyTheNoticeRead`, `TestAStoreThatCannotBeReadIsUnavailable`,
+`TestAFailedCommitLeavesTheStoreUnavailableAndChangesNothing`,
+`TestARefusedCommitsFileIsRemovedByTheNextRead`,
+`TestARefusedEvictionPutsTheEvictedNoticeBack`, `TestNoSeqAboveTheBoundIsGiven`,
+`TestARefusalIsWithheldWhileTheDiskStillFails`,
+`TestAWithheldRefusalIsAnsweredTruthfullyAfterARestart`,
+`TestARefusalNotYetUndoneIsNotAnswered`,
+`TestOnlyWriteFileWrites`,
+`TestNoticesQueryForms`, `TestNoticesPageInAscendingSeq`,
+`TestARefusedNoticesReadServesNothing`, `TestStopDuringANoticesReadIsABare503`,
+`TestANoticesAnswerServesOnlyAWholeFlushedWrite`,
+`TestStopRefusesAnAvailableStore`, `TestAppNoticesMemberAndSeverity`,
+`TestAnAppNoticeIsHeldAndAcknowledged`, `TestDisabledLanAppHoldsNoNotices` and
+`TestAnUnreadableAppNoticeStoreDegradesTheGateway`.
