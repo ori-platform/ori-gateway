@@ -67,9 +67,6 @@ type Options struct {
 	Secret string
 	// SiteHealth builds the current site-health projection's bytes.
 	SiteHealth func() ([]byte, error)
-	// WeeklyReport enables the weekly_report kind; reports arrive through
-	// SubmitWeeklyReport.
-	WeeklyReport bool
 	// TierC reads a device's rows, for each of Devices.
 	TierC   TierCSource
 	Devices []string
@@ -124,19 +121,12 @@ type Sender struct {
 	deadline time.Duration
 
 	siteHealth func() ([]byte, error)
-	weekly     bool
 	tierC      TierCSource
 	devices    []string
 
 	slots chan struct{}
 
 	mu sync.Mutex
-	// report is the weekly report waiting to be stored, and reportGen its
-	// generation, so a stored answer for a replaced report clears nothing.
-	report    []byte
-	reportGen uint64
-	reportSig chan struct{}
-
 	// nodeState holds each device's latest accepted node-state record not
 	// yet stored, and nodeGen its generation, so a stored answer for a
 	// replaced record clears nothing.
@@ -188,9 +178,9 @@ func NewSender(opts Options) (*Sender, error) {
 	s := &Sender{
 		origin: origin, clientID: opts.ClientID, keyID: keyID, secret: opts.Secret,
 		client: &clientCopy, now: now, logger: logger, deadline: Deadline,
-		stored:     logpace.New(logger, "cloud hop log lines dropped behind a logger that blocked"),
-		siteHealth: opts.SiteHealth, weekly: opts.WeeklyReport,
-		slots: make(chan struct{}, MaxRequests), reportSig: make(chan struct{}, 1),
+		stored:      logpace.New(logger, "cloud hop log lines dropped behind a logger that blocked"),
+		siteHealth:  opts.SiteHealth,
+		slots:       make(chan struct{}, MaxRequests),
 		nodeStateOn: opts.NodeState, nodeState: map[string]nodeStateItem{}, nodeSig: make(chan struct{}, 1),
 	}
 	if b := opts.Binding; b != nil {
@@ -223,8 +213,7 @@ func Origin(endpoint string) (string, error) {
 
 // Run sends until ctx ends, then waits for the requests in flight, which ctx
 // cancels. It returns only when ctx ends, also when no kind it sends is
-// active (weekly_report with reporting disabled): an inert hop is never a
-// stopped one.
+// active: an inert hop is never a stopped one.
 func (s *Sender) Run(ctx context.Context) error {
 	var wg sync.WaitGroup
 	start := func(loop func(context.Context)) {
@@ -232,9 +221,6 @@ func (s *Sender) Run(ctx context.Context) error {
 	}
 	if s.siteHealth != nil {
 		start(s.runSiteHealth)
-	}
-	if s.weekly {
-		start(s.runWeeklyReport)
 	}
 	if s.tierC != nil {
 		start(s.runTierC)
@@ -248,29 +234,6 @@ func (s *Sender) Run(ctx context.Context) error {
 	<-ctx.Done()
 	wg.Wait()
 	return nil
-}
-
-// SubmitWeeklyReport makes payload the report to send, replacing any not yet
-// stored. A report over the body bound is not sent, and still replaces the
-// one before it.
-func (s *Sender) SubmitWeeklyReport(payload []byte) {
-	if s == nil || !s.weekly {
-		return
-	}
-	s.mu.Lock()
-	s.reportGen++
-	if len(payload) > MaxBodyBytes {
-		s.report = nil
-		s.mu.Unlock()
-		s.logger.Warn("cloud hop: the weekly report is over the body bound and is not sent", "kind", string(KindWeeklyReport))
-		return
-	}
-	s.report = append([]byte(nil), payload...)
-	s.mu.Unlock()
-	select {
-	case s.reportSig <- struct{}{}:
-	default:
-	}
 }
 
 type nodeStateItem struct {
@@ -467,63 +430,6 @@ func (s *Sender) runSiteHealth(ctx context.Context) {
 		}
 		if !wait(ctx, next) {
 			return
-		}
-	}
-}
-
-func (s *Sender) runWeeklyReport(ctx context.Context) {
-	var r retry
-	for {
-		s.mu.Lock()
-		report, gen := s.report, s.reportGen
-		s.mu.Unlock()
-		if report == nil {
-			r = retry{}
-			select {
-			case <-ctx.Done():
-				return
-			case <-s.reportSig:
-			}
-			continue
-		}
-		v, sent := s.send(ctx, KindWeeklyReport, report)
-		if sent && v.Stored {
-			s.mu.Lock()
-			if s.reportGen == gen {
-				s.report = nil
-			}
-			s.mu.Unlock()
-			r = retry{}
-			continue
-		}
-		if !s.waitReport(ctx, &r, r.after(v, sent, 0), gen) {
-			return
-		}
-	}
-}
-
-// waitReport waits d before the report of generation gen is sent again, and
-// reports whether to go on. A newer generation ends the wait at once, with a
-// back-off of its own, by resetting r; a notification for gen itself, such as
-// the one its submission left queued, neither ends the wait nor resets the
-// back-off.
-func (s *Sender) waitReport(ctx context.Context, r *retry, d time.Duration, gen uint64) bool {
-	t := time.NewTimer(d)
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return false
-		case <-t.C:
-			return true
-		case <-s.reportSig:
-			s.mu.Lock()
-			newer := s.reportGen != gen
-			s.mu.Unlock()
-			if newer {
-				*r = retry{}
-				return true
-			}
 		}
 	}
 }

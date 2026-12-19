@@ -21,7 +21,6 @@ import (
 	"github.com/ori-platform/ori-gateway/internal/contracts"
 	"github.com/ori-platform/ori-gateway/internal/exportseal"
 	"github.com/ori-platform/ori-gateway/internal/mqttauth"
-	"github.com/ori-platform/ori-gateway/internal/reporting"
 	"github.com/ori-platform/ori-gateway/internal/runtimeclient"
 	"github.com/ori-platform/ori-gateway/internal/site"
 	"github.com/ori-platform/ori-gateway/internal/specvectors"
@@ -162,16 +161,15 @@ func decodeVectorItem(t *testing.T, raw json.RawMessage) any {
 	return item
 }
 
-// TestHealthTransitionReachesSiteHealthAndTheWeeklyReport reads every case of
+// TestHealthTransitionReachesSiteHealth reads every case of
 // the gateway-api/v2 health transition corpus, and each producer baseline,
 // through the runtime export client the gateway builds from its secrets, with
 // message encryption off and on: a verified health export read by
 // runtimeclient.MQTTClient.Health, then into the site posture fetch and the
-// site health projection, and into the weekly report's input. Each consumer
-// reads the case's severity: site health raises the node, never lowers it,
-// critical to critical and anything but ok to degraded, and the weekly
-// report's runtime health carries it as read.
-func TestHealthTransitionReachesSiteHealthAndTheWeeklyReport(t *testing.T) {
+// site health projection. Site health reads the case's severity: it raises
+// the node, never lowers it, critical to critical and anything but ok to
+// degraded.
+func TestHealthTransitionReachesSiteHealth(t *testing.T) {
 	raw, err := specvectors.Read("gateway-api/vectors/health-transition-v2.json")
 	if err != nil {
 		t.Fatal(err)
@@ -257,20 +255,6 @@ func TestHealthTransitionReachesSiteHealthAndTheWeeklyReport(t *testing.T) {
 					t.Fatalf("site health carries export content: %s", encoded)
 				}
 
-				provider := &fakeReportingProvider{}
-				generator, err := reporting.NewWeeklyReportGenerator(rc, provider, reporting.WithNow(func() time.Time { return now }))
-				if err != nil {
-					t.Fatal(err)
-				}
-				if _, err := generator.Generate(context.Background(), reporting.WeeklyReportRequest{
-					DeviceID: tc.RequestedDeviceID, CustomerName: "Site A Ltd", SiteName: "Site A",
-					Timezone: "Africa/Lagos", SensorIDs: []string{"current-main"},
-				}); err != nil {
-					t.Fatal(err)
-				}
-				if len(provider.inputs) != 1 || provider.inputs[0].Health.Status != tc.Expect.Severity {
-					t.Fatalf("%s: weekly report input %#v, want severity %q", tc.Name, provider.inputs, tc.Expect.Severity)
-				}
 			})
 		}
 	}

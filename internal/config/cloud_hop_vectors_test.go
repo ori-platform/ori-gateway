@@ -18,8 +18,8 @@ import (
 )
 
 // judgeCloudHopDocument applies, to a document as written, the rules the
-// corpus judges and in Load's order: the removed weekly-report cloud key,
-// then cloud_hop rules 1 to 5.
+// corpus judges and in Load's order: the removed sections, weekly_report's
+// among them, then cloud_hop rules 1 to 5.
 func judgeCloudHopDocument(t *testing.T, document string) (CloudHopConfig, error) {
 	t.Helper()
 	var doc yaml.Node

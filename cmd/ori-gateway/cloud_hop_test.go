@@ -19,7 +19,6 @@ import (
 	"github.com/ori-platform/ori-gateway/internal/cloudhop"
 	"github.com/ori-platform/ori-gateway/internal/config"
 	"github.com/ori-platform/ori-gateway/internal/posture"
-	"github.com/ori-platform/ori-gateway/internal/reporting"
 	"github.com/ori-platform/ori-gateway/internal/runtimeclient"
 	"github.com/ori-platform/ori-gateway/internal/specvectors"
 )
@@ -29,7 +28,6 @@ import (
 type fakeCloudHop struct {
 	mu         sync.Mutex
 	opts       cloudhop.Options
-	reports    [][]byte
 	nodeStates []submittedNodeState
 	started    chan struct{}
 	once       sync.Once
@@ -39,12 +37,6 @@ func (f *fakeCloudHop) Run(ctx context.Context) error {
 	f.once.Do(func() { close(f.started) })
 	<-ctx.Done()
 	return nil
-}
-
-func (f *fakeCloudHop) SubmitWeeklyReport(payload []byte) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.reports = append(f.reports, payload)
 }
 
 type submittedNodeState struct {
@@ -73,22 +65,13 @@ func cloudHopConfig() config.Config {
 	cfg := validConfig()
 	cfg.CloudHop = config.CloudHopConfig{
 		Enabled: true, EndpointEnv: "TEST_HOP_ENDPOINT", ClientIDEnv: "TEST_HOP_CLIENT", SecretEnv: "TEST_HOP_SECRET",
-		SiteHealth: true, WeeklyReport: true, TierCDecisions: true,
-	}
-	cfg.Reporting = config.ReportingConfig{
-		Provider: config.ReportingProviderGemini,
-		Gemini:   config.ReportingGeminiConfig{APIKeyEnv: "GEMINI_API_KEY", Model: "gemini-2.5-flash"},
-		WeeklyReport: config.WeeklyReportConfig{
-			Enabled: true, Day: "monday", Time: "08:00", Timezone: "Africa/Lagos",
-			DeviceID: "dev-01", SensorIDs: []string{"current-main"},
-		},
+		SiteHealth: true, TierCDecisions: true,
 	}
 	return cfg
 }
 
 func setHopEnv(t *testing.T) {
 	t.Helper()
-	t.Setenv("GEMINI_API_KEY", "gemini-key")
 	t.Setenv("TEST_HOP_ENDPOINT", "https://cloud.example")
 	t.Setenv("TEST_HOP_CLIENT", "gateway-site-a")
 	t.Setenv("TEST_HOP_SECRET", "hop-secret-0123456789abcdef0123456789abcdef")
@@ -144,9 +127,8 @@ func TestCloudHopDisabledBuildsNothing(t *testing.T) {
 }
 
 // TestCloudHopEnabledWiresEachKind: enabled, the hop is built from its
-// variables' values, runs under the supervisor, receives each weekly report
-// as the file channel's bytes, builds the site-health projection with the
-// loopback server off, and reads Tier C items from the runtime export client.
+// variables' values, runs under the supervisor, builds the site-health
+// projection with the loopback server off, and reads Tier C items from the runtime export client.
 func TestCloudHopEnabledWiresEachKind(t *testing.T) {
 	setHopEnv(t)
 	cfg := cloudHopConfig()
@@ -160,11 +142,6 @@ func TestCloudHopEnabledWiresEachKind(t *testing.T) {
 	deps.newCloudHop = func(opts cloudhop.Options) (cloudHopSender, error) {
 		hop.opts = opts
 		return hop, nil
-	}
-	var deliverers []reporting.Deliverer
-	deps.newWeeklyReportRunner = func(_ *reporting.WeeklyReportGenerator, _ reporting.WeeklyReportRequest, _ reporting.Schedule, opts reporting.RunnerOptions) (weeklyReportRunner, error) {
-		deliverers = opts.Deliverers
-		return newFakeWeeklyReportRunner(), nil
 	}
 	startUntilSubscribed(t, deps, fb, func() {
 		select {
@@ -191,22 +168,11 @@ func TestCloudHopEnabledWiresEachKind(t *testing.T) {
 	})
 	o := hop.opts
 	if o.Endpoint != "https://cloud.example" || o.ClientID != "gateway-site-a" || o.Secret != "hop-secret-0123456789abcdef0123456789abcdef" ||
-		!o.WeeklyReport || len(o.Devices) != 1 || o.Devices[0] != "dev-01" {
+		len(o.Devices) != 1 || o.Devices[0] != "dev-01" {
 		t.Fatalf("options %+v", o)
 	}
 	if o.Binding != nil {
 		t.Fatalf("a site binding with lan_app disabled: %+v", o.Binding)
-	}
-	if len(deliverers) != 2 {
-		t.Fatalf("deliverers %v, want the log and the hop", deliverers)
-	}
-	artifact := reporting.WeeklyReportArtifact{DeviceID: "dev-01", SiteName: "Site A", WindowEndMS: 1}
-	if err := deliverers[1].Deliver(context.Background(), artifact); err != nil {
-		t.Fatal(err)
-	}
-	want, _ := reporting.MarshalWeeklyReportPayload(artifact)
-	if len(hop.reports) != 1 || string(hop.reports[0]) != string(want) {
-		t.Fatalf("submitted %q, want %q", hop.reports, want)
 	}
 }
 
@@ -302,7 +268,6 @@ cloud_hop:
   endpoint_env: TEST_HOP_ENDPOINT
   client_id_env: TEST_HOP_CLIENT
   secret_env: TEST_HOP_SECRET
-  weekly_report: false
   tier_c_decisions: false
   node_state: false
 `
@@ -459,9 +424,8 @@ func TestCloudHopWithoutNodeStateSubscribesNoNodeStateTopic(t *testing.T) {
 }
 
 // TestAnInertCloudHopKeepsTheGatewayRunning: through config.Load and the real
-// sender, an enabled hop with no kind it sends (node_state alone, or
-// weekly_report with reporting disabled) runs until the gateway stops, and
-// never stops it.
+// sender, an enabled hop with no kind it sends (node_state alone, with no
+// record accepted) runs until the gateway stops, and never stops it.
 func TestAnInertCloudHopKeepsTheGatewayRunning(t *testing.T) {
 	const document = `gateway:
   broker_url: tcp://localhost:1883
@@ -476,28 +440,18 @@ cloud_hop:
   secret_env: TEST_HOP_SECRET
   site_health: false
   tier_c_decisions: false
-  weekly_report: WEEKLY
-  node_state: NODE
+  node_state: true
 `
-	for _, tc := range []struct{ name, weekly, node string }{
-		{"node_state alone", "false", "true"},
-		{"weekly_report with reporting disabled", "true", "false"},
-		{"both, with reporting disabled", "true", "true"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			setHopEnv(t)
-			path := filepath.Join(t.TempDir(), "gateway.yaml")
-			doc := strings.NewReplacer("WEEKLY", tc.weekly, "NODE", tc.node).Replace(document)
-			if err := os.WriteFile(path, []byte(withStateDirectory(t, doc)), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			fb := newFakeBroker()
-			deps := baseDeps(t, config.Config{}, fb, &fakeProvider{healthy: true}, newFakeHeartbeat())
-			deps.loadConfig = func(string) (config.Config, error) { return config.Load(path) }
-			deps.newCloudHop = defaultDependencies().newCloudHop
-			// The hop starts after the subscriptions; give it time to return
-			// if it would.
-			startUntilSubscribed(t, deps, fb, func() { time.Sleep(300 * time.Millisecond) })
-		})
+	setHopEnv(t)
+	path := filepath.Join(t.TempDir(), "gateway.yaml")
+	if err := os.WriteFile(path, []byte(withStateDirectory(t, document)), 0o600); err != nil {
+		t.Fatal(err)
 	}
+	fb := newFakeBroker()
+	deps := baseDeps(t, config.Config{}, fb, &fakeProvider{healthy: true}, newFakeHeartbeat())
+	deps.loadConfig = func(string) (config.Config, error) { return config.Load(path) }
+	deps.newCloudHop = defaultDependencies().newCloudHop
+	// The hop starts after the subscriptions; give it time to return if it
+	// would.
+	startUntilSubscribed(t, deps, fb, func() { time.Sleep(300 * time.Millisecond) })
 }

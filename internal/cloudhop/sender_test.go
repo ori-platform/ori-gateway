@@ -210,99 +210,6 @@ func TestSiteHealthIsSentSignedAndLatest(t *testing.T) {
 	}
 }
 
-// TestWeeklyReportIsResentUntilStoredThenDropped: a report not stored is
-// sent again as the same bytes, with back-off; once stored it is not sent
-// again.
-func TestWeeklyReportIsResentUntilStoredThenDropped(t *testing.T) {
-	var calls atomic.Int32
-	rc := newReceiver(t, func(r received) (int, http.Header, string) {
-		if calls.Add(1) == 1 {
-			return http.StatusServiceUnavailable, nil, `{"body_digest":"` + BodyDigest(r.body) + `","outcome":"retry_later","reason":"","v":1}`
-		}
-		return storedAnswer(r)
-	})
-	s := newTestSender(t, rc, Options{WeeklyReport: true})
-	runSender(t, s)
-	s.SubmitWeeklyReport([]byte(`{"site_name":"A"}`))
-	first, second := rc.next(t), rc.next(t)
-	if second.path != KindWeeklyReport.Path() || !bytes.Equal(first.body, second.body) {
-		t.Fatalf("resent %s %q after %q", second.path, second.body, first.body)
-	}
-	if first.header.Get(HeaderNonce) == second.header.Get(HeaderNonce) {
-		t.Fatal("a retry reused its nonce")
-	}
-	select {
-	case r := <-rc.reqs:
-		t.Fatalf("a stored report was sent again: %q", r.body)
-	case <-time.After(1500 * time.Millisecond):
-	}
-}
-
-// retryLaterAfter answers a bound 503 retry_later with one Retry-After of
-// seconds.
-func retryLaterAfter(seconds string) func(r received) (int, http.Header, string) {
-	return func(r received) (int, http.Header, string) {
-		return http.StatusServiceUnavailable, http.Header{"Retry-After": {seconds}},
-			`{"body_digest":"` + BodyDigest(r.body) + `","outcome":"retry_later","reason":"","v":1}`
-	}
-}
-
-// TestWeeklyReportRetryWaitsForRetryAfter: a report submitted before Run
-// leaves its notification queued; that notification names the generation
-// already in hand, so it neither ends the Retry-After wait nor resets the
-// back-off.
-func TestWeeklyReportRetryWaitsForRetryAfter(t *testing.T) {
-	var calls atomic.Int32
-	later := retryLaterAfter("2")
-	rc := newReceiver(t, func(r received) (int, http.Header, string) {
-		if calls.Add(1) == 1 {
-			return later(r)
-		}
-		return storedAnswer(r)
-	})
-	s := newTestSender(t, rc, Options{WeeklyReport: true})
-	s.SubmitWeeklyReport([]byte(`{"site_name":"A"}`))
-	runSender(t, s)
-	rc.next(t)
-	firstAt := time.Now()
-	second := rc.next(t)
-	if gap := time.Since(firstAt); gap < 1900*time.Millisecond {
-		t.Fatalf("the retry came %v after a Retry-After of 2 s", gap)
-	}
-	if string(second.body) != `{"site_name":"A"}` {
-		t.Fatalf("resent %q", second.body)
-	}
-}
-
-// TestNewerWeeklyReportEndsTheWait: a newer generation is sent at once, not
-// after the wait the report it replaces was given.
-func TestNewerWeeklyReportEndsTheWait(t *testing.T) {
-	rc := newReceiver(t, retryLaterAfter("3600"))
-	s := newTestSender(t, rc, Options{WeeklyReport: true})
-	s.SubmitWeeklyReport([]byte(`{"site_name":"A"}`))
-	runSender(t, s)
-	rc.next(t)
-	s.SubmitWeeklyReport([]byte(`{"site_name":"B"}`))
-	if r := rc.next(t); string(r.body) != `{"site_name":"B"}` {
-		t.Fatalf("sent %q, not the newer report", r.body)
-	}
-}
-
-// TestWeeklyReportOverTheBoundIsNotSent: it is logged and dropped, and
-// replaces the report before it.
-func TestWeeklyReportOverTheBoundIsNotSent(t *testing.T) {
-	rc := newReceiver(t, func(r received) (int, http.Header, string) { return http.StatusServiceUnavailable, nil, "" })
-	s := newTestSender(t, rc, Options{WeeklyReport: true})
-	s.SubmitWeeklyReport([]byte(`{"a":1}`))
-	s.SubmitWeeklyReport(bytes.Repeat([]byte("x"), MaxBodyBytes+1))
-	s.mu.Lock()
-	report := s.report
-	s.mu.Unlock()
-	if report != nil {
-		t.Fatalf("a report over the bound is held: %d bytes", len(report))
-	}
-}
-
 func tierCItem(proposal string, createdAt int64, itemDevice string) map[string]any {
 	return map[string]any{
 		"device_id":                        itemDevice,
@@ -425,6 +332,15 @@ func TestIntegerValueJudgesTheValue(t *testing.T) {
 	}
 }
 
+// retryLaterAfter answers a bound 503 retry_later with one Retry-After of
+// seconds.
+func retryLaterAfter(seconds string) func(r received) (int, http.Header, string) {
+	return func(r received) (int, http.Header, string) {
+		return http.StatusServiceUnavailable, http.Header{"Retry-After": {seconds}},
+			`{"body_digest":"` + BodyDigest(r.body) + `","outcome":"retry_later","reason":"","v":1}`
+	}
+}
+
 // TestNoRedirectAndNoLongAnswerIsStored: a redirect is not followed, and an
 // answer over 4096 bytes is no answer.
 func TestNoRedirectAndNoLongAnswerIsStored(t *testing.T) {
@@ -434,18 +350,17 @@ func TestNoRedirectAndNoLongAnswerIsStored(t *testing.T) {
 	var calls atomic.Int32
 	rc := newReceiver(t, func(r received) (int, http.Header, string) {
 		if calls.Add(1) == 1 {
-			return http.StatusTemporaryRedirect, http.Header{"Location": {target.URL + KindWeeklyReport.Path()}}, ""
+			return http.StatusTemporaryRedirect, http.Header{"Location": {target.URL + KindSiteHealth.Path()}}, ""
 		}
 		_, _, stored := storedAnswer(r)
 		return http.StatusOK, nil, stored + strings.Repeat(" ", MaxResponseBytes)
 	})
-	s := newTestSender(t, rc, Options{WeeklyReport: true})
-	s.SubmitWeeklyReport([]byte(`{}`))
-	v, sent := s.send(context.Background(), KindWeeklyReport, []byte(`{}`))
+	s := newTestSender(t, rc, Options{})
+	v, sent := s.send(context.Background(), KindSiteHealth, []byte(`{}`))
 	if !sent || v.Stored || v.Status != http.StatusTemporaryRedirect || redirected.Load() != 0 {
 		t.Fatalf("redirect: %+v sent=%t followed=%d", v, sent, redirected.Load())
 	}
-	if v, sent := s.send(context.Background(), KindWeeklyReport, []byte(`{}`)); sent || v.Stored {
+	if v, sent := s.send(context.Background(), KindSiteHealth, []byte(`{}`)); sent || v.Stored {
 		t.Fatalf("a long answer: %+v sent=%t", v, sent)
 	}
 }
@@ -456,14 +371,14 @@ func TestAtMostTwoRequestsAtOnce(t *testing.T) {
 	rc := newReceiver(t, storedAnswer)
 	rc.holdFor = 300 * time.Millisecond
 	s := newTestSender(t, rc, Options{
-		SiteHealth:   func() ([]byte, error) { return []byte(`{}`), nil },
-		WeeklyReport: true,
-		Devices:      []string{"d"},
+		SiteHealth: func() ([]byte, error) { return []byte(`{}`), nil },
+		NodeState:  true,
+		Devices:    []string{"d"},
 		TierC: fixedItems(1000, func(context.Context, string, int64) ([]map[string]any, error) {
 			return []map[string]any{tierCItem("p", time.Now().UnixMilli(), "d")}, nil
 		}),
 	})
-	s.SubmitWeeklyReport([]byte(`{"r":1}`))
+	s.SubmitNodeState("d", []byte(`{"r":1}`))
 	runSender(t, s)
 	for range 3 {
 		rc.next(t)
@@ -518,9 +433,9 @@ func TestNotStoredLogsNoResponseString(t *testing.T) {
 		return http.StatusBadRequest, nil, `{"body_digest":"` + BodyDigest(r.body) + `","outcome":"refused","reason":"canary-reason-7f3a","v":1}`
 	})
 	var logs bytes.Buffer
-	s := newTestSender(t, rc, Options{WeeklyReport: true})
+	s := newTestSender(t, rc, Options{})
 	s.logger = slog.New(slog.NewTextHandler(&logs, nil))
-	s.send(context.Background(), KindWeeklyReport, []byte(`{"secret-body":1}`))
+	s.send(context.Background(), KindSiteHealth, []byte(`{"secret-body":1}`))
 	out := logs.String()
 	if !strings.Contains(out, "status=400") || strings.Contains(out, "canary") || strings.Contains(out, "secret-body") || strings.Contains(out, testSecret) {
 		t.Fatalf("log %q", out)
@@ -737,13 +652,13 @@ func TestAStoredSendWritesOnePacedLine(t *testing.T) {
 	logger, queue := asynclog.New(slog.NewTextHandler(sink, nil), "test log lines dropped")
 	s, err := NewSender(Options{
 		Endpoint: rc.server.URL, ClientID: testClientID, Secret: testSecret, HTTPClient: rc.server.Client(),
-		WeeklyReport: true, Logger: logger,
+		Logger: logger,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for range 5 {
-		if v, ok := s.send(context.Background(), KindWeeklyReport, []byte(`{"secret-body":1}`)); !ok || !v.Stored {
+		if v, ok := s.send(context.Background(), KindSiteHealth, []byte(`{"secret-body":1}`)); !ok || !v.Stored {
 			t.Fatalf("send = %+v, %t", v, ok)
 		}
 	}
@@ -756,7 +671,7 @@ func TestAStoredSendWritesOnePacedLine(t *testing.T) {
 	if n := strings.Count(out, `msg="cloud hop: stored"`); n != 1 {
 		t.Fatalf("5 stored sends wrote %d lines, want 1:\n%s", n, out)
 	}
-	if !strings.Contains(out, "level=INFO") || !strings.Contains(out, "kind=weekly_report") || !strings.Contains(out, "status=200") || !strings.Contains(out, "outcome=stored") {
+	if !strings.Contains(out, "level=INFO") || !strings.Contains(out, "kind=site_health") || !strings.Contains(out, "status=200") || !strings.Contains(out, "outcome=stored") {
 		t.Fatalf("log %q", out)
 	}
 	for _, f := range []string{"secret-body", testSecret, testClientID, rc.server.URL} {

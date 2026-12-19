@@ -20,7 +20,7 @@ incoming request is valid enough to correlate. Verified by:
 
 Provider-specific settings belong in config, not in the provider interface.
 Tier 3 reasoning providers are selected through the reasoning provider factory
-only. Customer-reporting providers must not be routed through that factory.
+only. The Tier C enrichment provider must not be routed through that factory.
 Verified by `TestReportingProviderDoesNotAffectReasoningProvider`.
 
 ## GW-4: Gateway never changes action authority
@@ -169,36 +169,29 @@ in the gateway request proxy.
 No direct test currently enforces this; it is enforced by code review and by
 keeping durable reasoning stores out of the gateway request path.
 
-## GW-10: Product reporting providers are separate from Tier 3 reasoning providers
+## GW-10: The Tier C enrichment provider is separate from Tier 3 reasoning providers
 
-The gateway may own connected customer-reporting and enrichment providers, but
-those providers must use reporting-specific config and must not be wired into
-the Tier 3 reasoning provider factory. `reporting.provider: echo`, a
-deterministic test provider with no network connection and no credential, is
-built only by `reporting.NewProviderFromConfig`, and the start warns that it is
-never for production.
+The Tier C enrichment provider, `reporting.provider`, uses reporting-specific
+config and must not be wired into the Tier 3 reasoning provider factory.
+`reporting.provider: echo` needs no key and no `reporting.gemini` section.
+The gateway builds no weekly report. gateway-config/v3 *Removed sections*
+refuses a configuration that sets `reporting.weekly_report` or
+`cloud_hop.weekly_report`, whatever its value and whatever `cloud_hop.enabled`
+is, under `weekly_report_removed`, before any other load rule; the cloud hop
+has no `weekly_report` kind.
 Verified by `TestReportingProviderDoesNotAffectReasoningProvider`,
-`TestEchoProviderIsDeterministicAndNeedsNoKey`,
-`TestWeeklyReportAcceptsTheEchoProviderWithoutAGeminiSection` and
-`TestEchoReportingProviderWarnsAndReachesTheHop`.
+`TestReportingAcceptsTheEchoProviderWithoutAGeminiSection`,
+`TestRemovedSectionsAreRefused`,
+`TestWeeklyReportIsRefusedBeforeEveryOtherLoadRule` and
+`TestCloudHopConfigVectors`.
 
-## GW-11: Gateway reporting and enrichment never change action authority
+## GW-11: Gateway enrichment never changes action authority
 
-Customer-facing weekly reports and Tier C explanation enrichment are advisory.
-They must not promote, downgrade, approve, reject, bypass, or execute runtime
-action tiers. Runtime remains the physical action authority. Tier C enrichment
-is verified by `TestTierCEnrichmentCannotChangeActionAuthority` and
+Tier C explanation enrichment is advisory. It must not promote, downgrade,
+approve, reject, bypass, or execute runtime action tiers. Runtime remains the
+physical action authority. Verified by
+`TestTierCEnrichmentCannotChangeActionAuthority` and
 `TestTierCEnrichmentDropsInjectedAuthorityFields`.
-Weekly report generation must consume bounded runtime exports through
-`runtimeclient.Client` and must not read runtime SQLite directly. Runtime posture
-may be surfaced as non-secret customer-facing warnings, but reports must not leak
-remote-command sender identities, credentials, MQTT URLs, filesystem paths, or
-lockout risk details. Report output may be delivered or persisted by
-product/cloud layers, not by mutating runtime state. Weekly report boundaries are
-verified by
-`TestWeeklyReportBuildsInputFromRuntimeExports`,
-`TestGatewayConstructsSecureRuntimeClientForWeeklyReports`, and
-`TestWeeklyReportRunnerLogsFailureAndContinues`.
 
 ## GW-12: Reporting provider credentials stay out of runtime config
 
@@ -242,7 +235,7 @@ and must not add direct SQLite access.
 The severity of a runtime health export is read once, in
 `runtimeclient.MQTTClient.Health` after the export has verified, by
 gateway-api/v2's reading of `status` while runtimes adopt runtime-health/v4,
-and every consumer, site health and the weekly report among them, reads it
+and every consumer, site health among them, reads it
 from `HealthSnapshot.Status`: `ok`, `degraded`, `critical` or `unknown`.
 Critical is never read as less; `ok` comes only from an explicit `ok` in a
 marked projection or from an unmarked item well formed for the after-v2.5.0 or
@@ -254,8 +247,8 @@ runs; the device is the requested one, never the item's `device_id`.
 Verified by the `gateway-api/vectors/health-transition-v2.json` corpus and its
 baselines through `TestHealthTransitionCorpus` (the verified export path, with
 encryption off and on) and
-`TestHealthTransitionReachesSiteHealthAndTheWeeklyReport` (into the site
-posture, the site health projection and the weekly report input), and by
+`TestHealthTransitionReachesSiteHealth` (into the site posture and the site
+health projection), and by
 `TestALatchBelongsToTheRequestedDevice`, `TestAFaultIsLoggedOncePerEpisode`,
 `TestConcurrentReadingsShareOneReader` (under `-race`) and
 `TestSiteExportSeverityNeverReadsAnUnknownValueAsOK`.
@@ -1428,8 +1421,7 @@ more page of the same bounded loop and adds no wait. Verified by
 `TestASubscribeEndsWhenItsContextIsCancelled`,
 `TestWaitTokenEndsWhenItsContextIsCancelled`,
 `TestWaitTokenTakesATokenThatCompletedAsItsContextEnded`,
-`TestWaitTokenWithoutADeadlineIsBounded` and
-`TestAWeeklyReportForManySensorsStaysWithinTheRuntimeExportRate`.
+and `TestWaitTokenWithoutADeadlineIsBounded`.
 
 ## GW-24: Envelope freshness and replay follow gateway-api/v2
 
@@ -1706,7 +1698,6 @@ Verified by `TestEveryTLSClientTakesThePolicy`,
 `TestTheChannelMakesTheReleaseOffer`,
 `TestTheChannelWithoutABundleMakesTheReleaseOffer`,
 `TestTheReasoningProvidersMakeTheReleaseOffer`,
-`TestTheGeminiReportClientMakesTheReleaseOffer`,
 `TestTheSenderMakesTheReleaseOffer`,
 `TestTheForwardMakesTheReleaseOffer`,
 `TestAnMQTTSDialWithoutAConfigurationIsRefused`,

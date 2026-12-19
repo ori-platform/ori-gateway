@@ -822,7 +822,7 @@ While the gateway is stopped:
 - **The site view is gone until restart.** `GET /health` and the site
   projection stop. A device held `critical` is still `critical` after the
   restart, through the retained-critical store (GW-18).
-- **Evidence, alert delivery, the cloud hop and weekly reports wait.** What the
+- **Evidence, alert delivery and the cloud hop wait.** What the
   gateway holds is on disk and resumes after the restart; the runtime keeps
   re-offering what it has not yet handed over.
 - **Tier C replies through the gateway cannot arrive.** The SMS webhook bridge
@@ -1447,13 +1447,13 @@ before the runtime.
 
 ## Runtime exports time out or are not verified
 
-The gateway reads runtime data (site posture, weekly reports) through export
-requests over MQTT. Each request waits at most 30 seconds, from publishing it,
+The gateway reads runtime data (site posture, LAN readings, Tier C decision
+rows for the cloud hop) through export requests over MQTT. Each request waits at most 30 seconds, from publishing it,
 for a response it can verify, and one export reads at most 100 pages. Requests
 to each device are paced below the rate its runtime admits them (the runtime
 admits 2 a second in bursts of 10; the gateway sends at most 1.6 a second in
-bursts of 8, starting each device empty), so a weekly report for a device with
-many sensors takes longer, and delivery jitter or a gateway restart does not
+bursts of 8, starting each device empty), so an export of many pages takes
+longer, and delivery jitter or a gateway restart does not
 push a request past the runtime's limit. Pacing a request is bounded by the
 same 30 seconds.
 
@@ -1524,9 +1524,9 @@ upgrade, from a CSPRNG with at least 256 bits of entropy (for example
 
 ## A runtime's health export reads unknown
 
-The gateway reads the severity of a runtime's `health` export, for site health
-and the weekly report, by gateway-api/v2's reading of `status` while runtimes
-adopt runtime-health/v4: `ok`, `degraded`, `critical` or `unknown`. `critical`
+The gateway reads the severity of a runtime's `health` export, for site
+health, by gateway-api/v2's reading of `status` while runtimes adopt
+runtime-health/v4: `ok`, `degraded`, `critical` or `unknown`. `critical`
 always reads `critical`, from `critical: true` or a `critical` status, however
 the rest of the export looks. `ok` comes only from an export the gateway
 recognises as a runtime release's healthy snapshot, or from the projection's
@@ -2252,6 +2252,23 @@ a count still pending when the gateway stops is not written. A backlog
 therefore writes a bounded number of lines. No line carries the endpoint,
 client identifier, secret or any record or body content.
 
+## The gateway refuses a configuration that sets weekly_report
+
+```
+validate config "/etc/ori-gateway/gateway.yaml": weekly_report_removed: the reporting.weekly_report section is removed; delete it
+```
+
+The gateway no longer builds a weekly report; the customer weekly report is
+the cloud service's. A configuration that still sets `reporting.weekly_report`
+or `cloud_hop.weekly_report` is refused at load, whatever the value, `false`
+and an empty mapping included, and whether or not the hop is enabled. The
+refusal names the key, `reporting.weekly_report` or `cloud_hop.weekly_report`.
+
+Delete the key and start again. `reporting.provider` and `reporting.gemini`
+stay, for Tier C enrichment, and the cloud hop's other kinds are unchanged. A
+local report directory that file delivery wrote into is no longer written;
+its files are yours to keep or remove.
+
 ## The gateway refuses its broker configuration
 
 The broker connection follows gateway-config/v2 *Broker connection*. A
@@ -2314,7 +2331,7 @@ adopts transport-security/v1. The gateway is the client on each link class:
 | `gateway.broker` | The MQTT broker | `broker_url` uses `mqtts` |
 | `gateway.evidence_courier` | The evidence authority | `evidence.enabled` |
 | `gateway.alert_delivery` | The report receiver | `alert_delivery.enabled`, once the gateway forwards; this version takes custody only and opens no connection |
-| `gateway.cloud_hop` | The cloud receiver, under gateway-cloud-hop/v1 | `cloud_hop.enabled`; this version sends `site_health`, `weekly_report`, `tier_c_decisions` and `node_state`, each node-state/v1 record it accepts from a runtime |
+| `gateway.cloud_hop` | The cloud receiver, under gateway-cloud-hop/v1 | `cloud_hop.enabled`; this version sends `site_health`, `tier_c_decisions` and `node_state`, each node-state/v1 record it accepts from a runtime |
 | `gateway.cloud_llm` | The model vendor's endpoint | `provider.cloud_llm` is used |
 | `gateway.gemini` | The Gemini endpoint | `reporting.gemini` is used |
 | `gateway.llama_cpp` | The llama.cpp completion server | `provider.llama_cpp.url` uses `https://` |

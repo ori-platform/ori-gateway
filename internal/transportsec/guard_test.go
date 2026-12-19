@@ -121,10 +121,6 @@ var reviewedImports = map[string]map[string]string{
 		"net/http": "the reasoning providers, over transportsec.NewHTTPClient or an injected client",
 		"net/url":  "provider endpoints",
 	},
-	"internal/reporting": {
-		"net/http": "report generation through the Gemini provider, over transportsec.NewHTTPClient or an injected client",
-		"net/url":  "the Gemini endpoint",
-	},
 	"internal/runtimeclient": {"github.com/ori-platform/ori-canonicaljson": "canonical JSON; no I/O"},
 	"internal/lanapp": {
 		"github.com/ori-platform/ori-canonicaljson": "canonical JSON; no I/O",

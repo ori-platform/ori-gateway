@@ -45,7 +45,6 @@ import (
 	"github.com/ori-platform/ori-gateway/internal/operatorsocket"
 	"github.com/ori-platform/ori-gateway/internal/posture"
 	"github.com/ori-platform/ori-gateway/internal/provider"
-	"github.com/ori-platform/ori-gateway/internal/reporting"
 	"github.com/ori-platform/ori-gateway/internal/runtimeclient"
 	"github.com/ori-platform/ori-gateway/internal/site"
 	"github.com/ori-platform/ori-gateway/internal/transportsec"
@@ -78,13 +77,8 @@ type webhookBridgeRunner interface {
 	Run(ctx context.Context) error
 }
 
-type weeklyReportRunner interface {
-	Run(ctx context.Context) error
-}
-
 type cloudHopSender interface {
 	Run(ctx context.Context) error
-	SubmitWeeklyReport(payload []byte)
 	// SubmitNodeState takes each node-state/v1 record the gateway accepts.
 	SubmitNodeState(device string, record []byte)
 	// TimeAssertion is the hop's time_assertion exchange, which pairing's
@@ -96,15 +90,13 @@ type appDependencies struct {
 	loadConfig                 func(path string) (config.Config, error)
 	newProvider                func(cfg config.ProviderConfig) (provider.Provider, error)
 	newTierCEnrichmentProvider func(cfg config.ReportingConfig) (enrichment.Provider, error)
-	newReportingProvider       func(cfg config.ReportingConfig) (reporting.Provider, error)
 	newBroker                  func(opts broker.Options) (brokerClient, error)
 	newWebhookBridge           func(cfg config.WebhookBridgeConfig, opts webhookbridge.Options) (webhookBridgeRunner, error)
 	// listenLanApp opens the LAN application listener; nil is a TCP listen.
 	// Tests only.
-	listenLanApp          lanapp.ListenFunc
-	newRuntimeClient      func(b brokerClient, opts ...runtimeclient.MQTTClientOption) (runtimeclient.Client, error)
-	newWeeklyReportRunner func(generator *reporting.WeeklyReportGenerator, req reporting.WeeklyReportRequest, schedule reporting.Schedule, opts reporting.RunnerOptions) (weeklyReportRunner, error)
-	newSiteRegistry       func() *site.Registry
+	listenLanApp     lanapp.ListenFunc
+	newRuntimeClient func(b brokerClient, opts ...runtimeclient.MQTTClientOption) (runtimeclient.Client, error)
+	newSiteRegistry  func() *site.Registry
 	// newCloudHop builds the gateway-cloud-hop/v1 sender. It is called only
 	// while cloud_hop is enabled (GW-7).
 	newCloudHop  func(opts cloudhop.Options) (cloudHopSender, error)
@@ -140,9 +132,6 @@ func defaultDependencies() appDependencies {
 		newTierCEnrichmentProvider: func(config.ReportingConfig) (enrichment.Provider, error) {
 			return nil, fmt.Errorf("tier C enrichment reporting provider is not wired")
 		},
-		newReportingProvider: func(cfg config.ReportingConfig) (reporting.Provider, error) {
-			return reporting.NewProviderFromConfig(cfg, reporting.ProviderOptions{})
-		},
 		newBroker: func(opts broker.Options) (brokerClient, error) {
 			return broker.New(opts)
 		},
@@ -151,9 +140,6 @@ func defaultDependencies() appDependencies {
 		},
 		newRuntimeClient: func(b brokerClient, opts ...runtimeclient.MQTTClientOption) (runtimeclient.Client, error) {
 			return runtimeclient.NewMQTTClient(b, opts...)
-		},
-		newWeeklyReportRunner: func(generator *reporting.WeeklyReportGenerator, req reporting.WeeklyReportRequest, schedule reporting.Schedule, opts reporting.RunnerOptions) (weeklyReportRunner, error) {
-			return reporting.NewWeeklyReportRunner(generator, req, schedule, opts)
 		},
 		newSiteRegistry: site.NewRegistry,
 		newCloudHop: func(opts cloudhop.Options) (cloudHopSender, error) {
@@ -786,7 +772,7 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 	// The site-health projection is built for the loopback server and for the
 	// cloud hop's site_health kind, each on its own switch.
 	siteProjection := cfg.SiteHealth.Enabled || cfg.CloudHop.SiteHealth
-	if cfg.Reporting.WeeklyReport.Enabled || siteProjection || cfg.CloudHop.TierCDecisions || cfg.LanApp.Enabled {
+	if siteProjection || cfg.CloudHop.TierCDecisions || cfg.LanApp.Enabled {
 		runtimeClientOptions, err := runtimeClientOptionsFromSecrets(cfg.Gateway.Encryption, gatewaySecrets, deps.now)
 		if err != nil {
 			return fmt.Errorf("construct runtime export client options: %w", err)
@@ -813,13 +799,12 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 			return err
 		}
 		opts := cloudhop.Options{
-			Endpoint:     os.Getenv(cfg.CloudHop.EndpointEnv),
-			ClientID:     os.Getenv(cfg.CloudHop.ClientIDEnv),
-			Secret:       os.Getenv(cfg.CloudHop.SecretEnv),
-			WeeklyReport: cfg.CloudHop.WeeklyReport && cfg.Reporting.WeeklyReport.Enabled,
-			NodeState:    cfg.CloudHop.NodeState,
-			Now:          deps.now,
-			Logger:       deps.logger,
+			Endpoint:  os.Getenv(cfg.CloudHop.EndpointEnv),
+			ClientID:  os.Getenv(cfg.CloudHop.ClientIDEnv),
+			Secret:    os.Getenv(cfg.CloudHop.SecretEnv),
+			NodeState: cfg.CloudHop.NodeState,
+			Now:       deps.now,
+			Logger:    deps.logger,
 		}
 		if cfg.CloudHop.SiteHealth {
 			// Assigned once the projector is built, before the sender runs.
@@ -875,47 +860,6 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 		}
 	}
 
-	var weeklyReport weeklyReportRunner
-	if cfg.Reporting.WeeklyReport.Enabled {
-		reportingProvider, err := deps.newReportingProvider(cfg.Reporting)
-		if err != nil {
-			return fmt.Errorf("construct reporting provider: %w", err)
-		}
-		if cfg.Reporting.Provider == config.ReportingProviderEcho {
-			deps.logger.Warn("weekly report: reporting.provider echo is a test provider, not a model; its reports are for development and proofs only, never production")
-		}
-		weeklyGenerator, err := reporting.NewWeeklyReportGenerator(runtimeExportClient, reportingProvider, reporting.WithNow(deps.now))
-		if err != nil {
-			return fmt.Errorf("construct weekly report generator: %w", err)
-		}
-		weeklySchedule, err := reporting.NewSchedule(cfg.Reporting.WeeklyReport.Day, cfg.Reporting.WeeklyReport.Time, cfg.Reporting.WeeklyReport.Timezone)
-		if err != nil {
-			return fmt.Errorf("construct weekly report schedule: %w", err)
-		}
-		deliverers := []reporting.Deliverer{&reporting.LogDeliverer{Logger: deps.logger}}
-		if cfg.Reporting.WeeklyReport.Delivery.File.Enabled {
-			fd, err := reporting.NewFileDeliverer(cfg.Reporting.WeeklyReport.Delivery.File.Path)
-			if err != nil {
-				return fmt.Errorf("weekly report file deliverer: %w", err)
-			}
-			deliverers = append(deliverers, fd)
-		}
-		if hop != nil && cfg.CloudHop.WeeklyReport {
-			// The report reaches the cloud receiver only over the cloud hop
-			// (gateway-config/v3 reporting.weekly_report.delivery).
-			deliverers = append(deliverers, cloudHopReport{hop: hop})
-		}
-		weeklyReport, err = deps.newWeeklyReportRunner(
-			weeklyGenerator,
-			weeklyReportRequestFromConfig(cfg.Reporting.WeeklyReport),
-			weeklySchedule,
-			reporting.RunnerOptions{Logger: deps.logger, Now: deps.now, Deliverers: deliverers},
-		)
-		if err != nil {
-			return fmt.Errorf("construct weekly report runner: %w", err)
-		}
-	}
-
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	// Posture fetches run per device off the broker callback, and each signs
@@ -950,9 +894,6 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 		_ = runners.wait()
 	}
 
-	if weeklyReport != nil {
-		runners.start("weekly report runner", weeklyReport.Run)
-	}
 	var evidenceIngress *courier.RuntimeIngress
 	var returnPublisher *courier.ReturnPublisher
 	if evidenceWorker != nil {
@@ -1267,7 +1208,7 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 				deps.logger.Warn("runtime node heartbeat rejected", "topic", topic, "error", err)
 				return
 			}
-			if runtimeExportClient != nil && (siteProjection || cfg.Reporting.WeeklyReport.Enabled || cfg.LanApp.Enabled) {
+			if runtimeExportClient != nil && (siteProjection || cfg.LanApp.Enabled) {
 				if id, err := contracts.DeviceIDFromRuntimeNodeHeartbeatTopic(topic); err == nil {
 					if postureDebounce.tryStart(id) {
 						go func() {
@@ -1680,16 +1621,6 @@ func webhookBridgePostureProbe(cfg config.WebhookBridgeConfig, ready func() bool
 	}
 }
 
-func weeklyReportRequestFromConfig(cfg config.WeeklyReportConfig) reporting.WeeklyReportRequest {
-	return reporting.WeeklyReportRequest{
-		DeviceID:     cfg.DeviceID,
-		CustomerName: cfg.CustomerName,
-		SiteName:     cfg.SiteName,
-		Timezone:     cfg.Timezone,
-		SensorIDs:    append([]string(nil), cfg.SensorIDs...),
-	}
-}
-
 type gatewayAuthSecrets struct {
 	CurrentSecret  string
 	PreviousSecret string
@@ -1869,9 +1800,6 @@ func normalizeDependencies(deps appDependencies) appDependencies {
 	if deps.newTierCEnrichmentProvider == nil {
 		deps.newTierCEnrichmentProvider = defaults.newTierCEnrichmentProvider
 	}
-	if deps.newReportingProvider == nil {
-		deps.newReportingProvider = defaults.newReportingProvider
-	}
 	if deps.newBroker == nil {
 		deps.newBroker = defaults.newBroker
 	}
@@ -1886,9 +1814,6 @@ func normalizeDependencies(deps appDependencies) appDependencies {
 	}
 	if deps.exitProcess == nil {
 		deps.exitProcess = defaults.exitProcess
-	}
-	if deps.newWeeklyReportRunner == nil {
-		deps.newWeeklyReportRunner = defaults.newWeeklyReportRunner
 	}
 	if deps.newSiteRegistry == nil {
 		deps.newSiteRegistry = defaults.newSiteRegistry
@@ -2247,20 +2172,6 @@ func checkCloudHopSecret(cfg config.Config, getenv func(string) (string, bool)) 
 			}
 		}
 	}
-	return nil
-}
-
-// cloudHopReport hands each weekly report to the cloud hop as the bytes the
-// file channel writes. Sending is the hop's, latest-wins, so delivery never
-// waits on the cloud receiver.
-type cloudHopReport struct{ hop cloudHopSender }
-
-func (d cloudHopReport) Deliver(_ context.Context, artifact reporting.WeeklyReportArtifact) error {
-	payload, err := reporting.MarshalWeeklyReportPayload(artifact)
-	if err != nil {
-		return err
-	}
-	d.hop.SubmitWeeklyReport(payload)
 	return nil
 }
 
