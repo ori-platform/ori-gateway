@@ -305,12 +305,11 @@ type CloudLLMConfig struct {
 	BaseURL   string `yaml:"base_url"`
 }
 
-// ReportingConfig configures customer-facing report and enrichment providers.
+// ReportingConfig configures the advisory enrichment provider.
 // It is intentionally separate from ProviderConfig, which handles Tier 3 reasoning.
 type ReportingConfig struct {
 	Provider        string                `yaml:"provider"`
 	Gemini          ReportingGeminiConfig `yaml:"gemini"`
-	WeeklyReport    WeeklyReportConfig    `yaml:"weekly_report"`
 	TierCEnrichment TierCEnrichmentConfig `yaml:"tier_c_enrichment"`
 }
 
@@ -318,31 +317,6 @@ type ReportingGeminiConfig struct {
 	APIKeyEnv string `yaml:"api_key_env"`
 	Model     string `yaml:"model"`
 	BaseURL   string `yaml:"base_url"`
-}
-
-type WeeklyReportConfig struct {
-	Enabled      bool                       `yaml:"enabled"`
-	Day          string                     `yaml:"day"`
-	Time         string                     `yaml:"time"`
-	Timezone     string                     `yaml:"timezone"`
-	DeviceID     string                     `yaml:"device_id"`
-	SensorIDs    []string                   `yaml:"sensor_ids"`
-	CustomerName string                     `yaml:"customer_name"`
-	SiteName     string                     `yaml:"site_name"`
-	Delivery     WeeklyReportDeliveryConfig `yaml:"delivery"`
-}
-
-// WeeklyReportDeliveryConfig configures the output channels for completed
-// weekly reports. gateway-config/v2's cloud channel is removed: the report
-// reaches the cloud receiver over cloud_hop (gateway-config/v3).
-type WeeklyReportDeliveryConfig struct {
-	File WeeklyReportFileDeliveryConfig `yaml:"file"`
-}
-
-// WeeklyReportFileDeliveryConfig writes a customer-safe JSON artifact to a local directory.
-type WeeklyReportFileDeliveryConfig struct {
-	Enabled bool   `yaml:"enabled"`
-	Path    string `yaml:"path"`
 }
 
 type TierCEnrichmentConfig struct {
@@ -484,14 +458,10 @@ func Load(path string) (Config, error) {
 		return Config{}, fmt.Errorf("parse config %q: %w", path, err)
 	}
 	// A key repeated anywhere is a parse failure, refused before every load
-	// rule; then the removed weekly-report cloud key and the removed sim and
-	// fleet sections are refused before any other load rule (gateway-config/v3
-	// reporting.weekly_report.delivery and Removed sections).
+	// rule; then the removed sim, fleet and weekly_report sections are refused
+	// before any other load rule (gateway-config/v3 Removed sections).
 	if err := checkRepeatedKeys(&doc); err != nil {
 		return Config{}, fmt.Errorf("parse config %q: %w", path, err)
-	}
-	if err := checkWeeklyReportCloudRemoved(&doc); err != nil {
-		return Config{}, fmt.Errorf("validate config %q: %w", path, err)
 	}
 	if err := checkRemovedSections(&doc); err != nil {
 		return Config{}, fmt.Errorf("validate config %q: %w", path, err)
@@ -1264,16 +1234,6 @@ func normalizeReportingStrings(reporting ReportingConfig) ReportingConfig {
 	reporting.Gemini.APIKeyEnv = strings.TrimSpace(reporting.Gemini.APIKeyEnv)
 	reporting.Gemini.Model = strings.TrimSpace(reporting.Gemini.Model)
 	reporting.Gemini.BaseURL = strings.TrimSpace(reporting.Gemini.BaseURL)
-	reporting.WeeklyReport.Day = strings.TrimSpace(reporting.WeeklyReport.Day)
-	reporting.WeeklyReport.Time = strings.TrimSpace(reporting.WeeklyReport.Time)
-	reporting.WeeklyReport.Timezone = strings.TrimSpace(reporting.WeeklyReport.Timezone)
-	reporting.WeeklyReport.DeviceID = strings.TrimSpace(reporting.WeeklyReport.DeviceID)
-	reporting.WeeklyReport.CustomerName = strings.TrimSpace(reporting.WeeklyReport.CustomerName)
-	reporting.WeeklyReport.SiteName = strings.TrimSpace(reporting.WeeklyReport.SiteName)
-	reporting.WeeklyReport.Delivery.File.Path = strings.TrimSpace(reporting.WeeklyReport.Delivery.File.Path)
-	for i := range reporting.WeeklyReport.SensorIDs {
-		reporting.WeeklyReport.SensorIDs[i] = strings.TrimSpace(reporting.WeeklyReport.SensorIDs[i])
-	}
 	return reporting
 }
 
@@ -1285,7 +1245,7 @@ func validateReporting(reporting ReportingConfig) error {
 		)
 	}
 
-	if !reporting.WeeklyReport.Enabled && !reporting.TierCEnrichment.Enabled {
+	if !reporting.TierCEnrichment.Enabled {
 		return nil
 	}
 
@@ -1311,60 +1271,12 @@ func validateReporting(reporting ReportingConfig) error {
 		}
 	}
 
-	if reporting.WeeklyReport.Enabled {
-		if !isValidWeekday(reporting.WeeklyReport.Day) {
-			return fmt.Errorf("reporting.weekly_report.day must be a weekday name")
-		}
-		if _, err := time.Parse("15:04", reporting.WeeklyReport.Time); err != nil {
-			return fmt.Errorf("reporting.weekly_report.time must use HH:MM 24-hour format")
-		}
-		if reporting.WeeklyReport.Timezone == "" {
-			return fmt.Errorf("reporting.weekly_report.timezone must not be empty")
-		}
-		if _, err := time.LoadLocation(reporting.WeeklyReport.Timezone); err != nil {
-			return fmt.Errorf("reporting.weekly_report.timezone %q is invalid: %w", reporting.WeeklyReport.Timezone, err)
-		}
-		if reporting.WeeklyReport.DeviceID == "" {
-			return fmt.Errorf("reporting.weekly_report.device_id must not be empty")
-		}
-		if strings.ContainsAny(reporting.WeeklyReport.DeviceID, "/+#") {
-			return fmt.Errorf("reporting.weekly_report.device_id must not contain MQTT topic separators or wildcards")
-		}
-		if len(reporting.WeeklyReport.SensorIDs) == 0 {
-			return fmt.Errorf("reporting.weekly_report.sensor_ids must not be empty")
-		}
-		if slices.Contains(reporting.WeeklyReport.SensorIDs, "") {
-			return fmt.Errorf("reporting.weekly_report.sensor_ids must not contain empty values")
-		}
-		if reporting.WeeklyReport.Delivery.File.Enabled {
-			path := reporting.WeeklyReport.Delivery.File.Path
-			if path == "" {
-				return fmt.Errorf("reporting.weekly_report.delivery.file.path must not be empty when file delivery is enabled")
-			}
-			if !filepath.IsAbs(path) {
-				return fmt.Errorf("reporting.weekly_report.delivery.file.path must be an absolute path")
-			}
-			if slices.Contains(strings.Split(path, "/"), "..") {
-				return fmt.Errorf("reporting.weekly_report.delivery.file.path must not contain path traversal segments")
-			}
-		}
-	}
-
 	return nil
 }
 
 func isKnownReportingProvider(name string) bool {
 	switch name {
 	case ReportingProviderGemini, ReportingProviderEcho:
-		return true
-	default:
-		return false
-	}
-}
-
-func isValidWeekday(day string) bool {
-	switch strings.ToLower(day) {
-	case "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday":
 		return true
 	default:
 		return false

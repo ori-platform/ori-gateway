@@ -160,38 +160,23 @@ provider:
     base_url: "" # optional override; blank uses the vendor default endpoint
 
 reporting:
-  provider: "gemini" # gemini | echo (echo: deterministic test reports, no network, no key; never production)
+  provider: "gemini" # gemini | echo (echo: deterministic test output, no network, no key; never production)
   gemini:
     api_key_env: "GEMINI_API_KEY"
     model: "gemini-2.5-flash"
     base_url: "" # optional override; blank uses the Gemini default endpoint
-  weekly_report:
-    enabled: false
-    day: monday
-    time: "08:00"
-    timezone: Africa/Lagos
-    device_id: "ori-runtime-dev-01"
-    sensor_ids: ["current-main"]
-    customer_name: ""
-    site_name: ""
-    delivery:
-      file:
-        enabled: false
-        path: ""  # absolute path to write weekly-{slug}-{date}.json files
   tier_c_enrichment:
     enabled: false # advisory only; requests are verified and responses signed
 
 cloud_hop:
   # Sends site state to the cloud receiver under gateway-cloud-hop/v1. Disabled, the
-  # gateway does no network, DNS or credential work for it. The weekly report
-  # reaches the cloud receiver only here (weekly_report below).
+  # gateway does no network, DNS or credential work for it.
   enabled: false
   endpoint_env: "ORI_CLOUD_HOP_ENDPOINT"   # env var holding the cloud receiver's HTTPS origin
   client_id_env: "ORI_CLOUD_HOP_CLIENT_ID" # env var holding the hop client identifier
   secret_env: "ORI_CLOUD_HOP_SECRET"       # env var holding the gateway_cloud_sync secret
   # Each kind defaults to true while the hop is enabled.
   # site_health: true
-  # weekly_report: true
   # tier_c_decisions: true
   # node_state: true  # each pinned runtime's node-state/v1 record, latest per device
 

@@ -13,15 +13,13 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Load rules of gateway-config/v3 cloud_hop, in their order, and the refusal
-// of the removed reporting.weekly_report.delivery.cloud key.
+// Load rules of gateway-config/v3 cloud_hop, in their order.
 const (
 	CloudHopRuleTypeMismatch     = "type_mismatch"
 	CloudHopRuleIncomplete       = "cloud_hop_incomplete"
 	CloudHopRuleEnvNameMalformed = "env_name_malformed"
 	CloudHopRuleNoKindEnabled    = "no_kind_enabled"
 	CloudHopRuleSecretEnvShared  = "secret_env_shared"
-	RuleWeeklyReportCloudRemoved = "weekly_report_cloud_removed"
 )
 
 // CloudHopConfig is gateway-config/v3 cloud_hop: the gateway's sending of
@@ -42,14 +40,12 @@ type CloudHopConfig struct {
 	OtherSecretEnvs []string `yaml:"-"`
 	// The kind switches, each true by default while the hop is enabled.
 	SiteHealth     bool `yaml:"-"`
-	WeeklyReport   bool `yaml:"-"`
 	TierCDecisions bool `yaml:"-"`
 	NodeState      bool `yaml:"-"`
 }
 
-// CloudHopRuleError refuses a configuration under one cloud_hop load rule,
-// or the removed weekly-report cloud key. It names the rule and the key,
-// never a value.
+// CloudHopRuleError refuses a configuration under one cloud_hop load rule.
+// It names the rule and the key, never a value.
 type CloudHopRuleError struct {
 	Rule   string
 	Detail string
@@ -61,21 +57,6 @@ func (e *CloudHopRuleError) Error() string {
 
 func cloudHopRefusal(rule, detail string) error {
 	return &CloudHopRuleError{Rule: rule, Detail: detail}
-}
-
-// checkWeeklyReportCloudRemoved refuses a document that sets
-// reporting.weekly_report.delivery.cloud, with any value, null included
-// (gateway-config/v3 reporting.weekly_report.delivery).
-func checkWeeklyReportCloudRemoved(doc *yaml.Node) error {
-	node := documentRoot(doc)
-	for _, key := range []string{"reporting", "weekly_report", "delivery", "cloud"} {
-		node = resolveAlias(mappingValue(node, key))
-		if node == nil {
-			return nil
-		}
-	}
-	return cloudHopRefusal(RuleWeeklyReportCloudRemoved,
-		"reporting.weekly_report.delivery.cloud is removed; the weekly report reaches the cloud receiver over cloud_hop")
 }
 
 // checkRepeatedKeys refuses a mapping anywhere in the document that writes
@@ -186,13 +167,13 @@ func readCloudHop(doc *yaml.Node) (CloudHopConfig, error) {
 	if !cfg.Enabled {
 		return CloudHopConfig{}, nil
 	}
-	cfg.SiteHealth, cfg.WeeklyReport, cfg.TierCDecisions, cfg.NodeState = true, true, true, true
+	cfg.SiteHealth, cfg.TierCDecisions, cfg.NodeState = true, true, true
 	for _, b := range []struct {
 		name string
 		out  *bool
 	}{
-		{"site_health", &cfg.SiteHealth}, {"weekly_report", &cfg.WeeklyReport},
-		{"tier_c_decisions", &cfg.TierCDecisions}, {"node_state", &cfg.NodeState},
+		{"site_health", &cfg.SiteHealth}, {"tier_c_decisions", &cfg.TierCDecisions},
+		{"node_state", &cfg.NodeState},
 	} {
 		if err := readBool(b.name, b.out); err != nil {
 			return CloudHopConfig{}, err
@@ -227,7 +208,7 @@ func readCloudHop(doc *yaml.Node) (CloudHopConfig, error) {
 		}
 	}
 	// 4. no_kind_enabled.
-	if !cfg.SiteHealth && !cfg.WeeklyReport && !cfg.TierCDecisions && !cfg.NodeState {
+	if !cfg.SiteHealth && !cfg.TierCDecisions && !cfg.NodeState {
 		return CloudHopConfig{}, cloudHopRefusal(CloudHopRuleNoKindEnabled, "cloud_hop enables no kind")
 	}
 	// 5. secret_env_shared, by name only.

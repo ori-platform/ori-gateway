@@ -5,14 +5,16 @@ package config
 
 import (
 	"fmt"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
 
 // Load rules of gateway-config/v3 Removed sections.
 const (
-	RuleSIMRemoved   = "sim_removed"
-	RuleFleetRemoved = "fleet_removed"
+	RuleSIMRemoved          = "sim_removed"
+	RuleFleetRemoved        = "fleet_removed"
+	RuleWeeklyReportRemoved = "weekly_report_removed"
 )
 
 // RemovedSectionError refuses a configuration that carries a section
@@ -27,16 +29,26 @@ func (e *RemovedSectionError) Error() string {
 }
 
 // checkRemovedSections refuses a document with a top-level sim or fleet key,
-// whatever its value, false, null and an empty mapping included
-// (gateway-config/v3 Removed sections).
+// or a weekly_report key in reporting or in cloud_hop, whatever its value,
+// false, null and an empty mapping included, and whatever cloud_hop.enabled
+// is (gateway-config/v3 Removed sections).
 func checkRemovedSections(doc *yaml.Node) error {
 	root := documentRoot(doc)
-	for _, removed := range []struct{ section, rule string }{
-		{"sim", RuleSIMRemoved},
-		{"fleet", RuleFleetRemoved},
+	for _, removed := range []struct {
+		path []string
+		rule string
+	}{
+		{[]string{"sim"}, RuleSIMRemoved},
+		{[]string{"fleet"}, RuleFleetRemoved},
+		{[]string{"reporting", "weekly_report"}, RuleWeeklyReportRemoved},
+		{[]string{"cloud_hop", "weekly_report"}, RuleWeeklyReportRemoved},
 	} {
-		if mappingValue(root, removed.section) != nil {
-			return &RemovedSectionError{Rule: removed.rule, Section: removed.section}
+		node := root
+		for _, key := range removed.path {
+			node = mappingValue(node, key)
+		}
+		if node != nil {
+			return &RemovedSectionError{Rule: removed.rule, Section: strings.Join(removed.path, ".")}
 		}
 	}
 	return nil
