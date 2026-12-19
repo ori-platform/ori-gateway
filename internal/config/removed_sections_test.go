@@ -9,8 +9,9 @@ import (
 	"testing"
 )
 
-// TestRemovedSectionsAreRefused: a top-level sim or fleet key is refused
-// under its rule whatever its value, before any other load rule judges the
+// TestRemovedSectionsAreRefused: a top-level sim or fleet key, or a
+// weekly_report key in reporting or cloud_hop, is refused under its rule
+// whatever its value, before any other load rule judges the
 // file (gateway-config/v3 Removed sections).
 func TestRemovedSectionsAreRefused(t *testing.T) {
 	const valid = `
@@ -34,10 +35,16 @@ provider:
 		{"fleet null", valid + "fleet: ~\n", RuleFleetRemoved},
 		{"fleet empty mapping", valid + "fleet: {}\n", RuleFleetRemoved},
 		{"fleet through a merge key", "base: &base\n  fleet: {}\n<<: *base\n" + valid, RuleFleetRemoved},
+		{"weekly_report disabled", valid + "reporting:\n  weekly_report:\n    enabled: false\n", RuleWeeklyReportRemoved},
+		{"weekly_report null", valid + "reporting:\n  weekly_report:\n", RuleWeeklyReportRemoved},
+		{"weekly_report through an alias", valid + "base: &r\n  weekly_report: {}\nreporting: *r\n", RuleWeeklyReportRemoved},
+		{"cloud_hop weekly_report false", valid + "cloud_hop:\n  weekly_report: false\n", RuleWeeklyReportRemoved},
+		{"cloud_hop weekly_report with the hop absent", valid + "cloud_hop:\n  enabled: false\n  weekly_report: null\n", RuleWeeklyReportRemoved},
 		// Judged before every other load rule: the gateway section here
 		// breaks one.
 		{"before the gateway shape", "gateway:\n  broker_url: 7\nsim: {}\n", RuleSIMRemoved},
 		{"before evidence types", valid + "evidence:\n  enabled: \"yes\"\nfleet: {}\n", RuleFleetRemoved},
+		{"before the reporting rules", valid + "reporting:\n  provider: bogus\n  weekly_report: {}\n", RuleWeeklyReportRemoved},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

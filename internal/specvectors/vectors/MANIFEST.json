@@ -1,6 +1,6 @@
 {
   "source_repository": "ori-platform/ori-specs",
-  "source_commit": "c200fde9f47cf0465da1fc8d30f93a039e88604d",
+  "source_commit": "2b002dbfb75219e89dfc5a62082f41c679b05a08",
   "note": "Vendored copies of the ori-specs vectors the gateway's tests read, in whole or in part, each at its path in the source repository. Digests detect a local edit; the source commit is the provenance trail. Re-vendor from the source commit rather than editing a copy.",
   "files": {
     "alert-delivery-transport/vectors/alert-delivery-transport-v1.json": "126ad3f7ae37a13ecc16719721ece598120c81d7855bb8b5b4c79f03e6555781",
@@ -25,7 +25,7 @@
     "gateway-api/vectors/payload-members-v2.json": "6508f42b75320228fbb1d544ea83cf410727c3ea8ea17021591422e61ea7bc73",
     "gateway-api/vectors/payload-size-v2.json": "7c14090f26a270830c833e62872382ae4d04e710d25dd25a40c7a428c9efe563",
     "gateway-api/vectors/replay-v2.json": "8038ba42c8569e6ce26c29ea2473a5478f2b8032df143a6c9241d999a8144daf",
-    "gateway-cloud-hop/vectors/gateway-cloud-hop-v1.json": "4e92a16319bb89c048a48f9c15deae551975b3bc6ee5cbf951b552c6a74dc794",
+    "gateway-cloud-hop/vectors/gateway-cloud-hop-v1.json": "f295d9b13ae864bf05bf32ba721b3431bb76556c24261516c28779b85d554d80",
     "gateway-config/vectors/broker-connection-v2.json": "9b83331889bfa3344cdd8782bc94ee96f6e4e16e0fce23ad8ce81679bd3be6cb",
     "gateway-config/vectors/evidence-config-v3.json": "054137f2737e6c930ade021b917fcca9e6ad8e720ea546fc516fb24fd8238b82",
     "gateway-config/vectors/state-directory-v2.json": "49e44d2dd9dc8322aeab4432214cb2ceb7d2d308b75bfb8145f10120bbd1b4dc",

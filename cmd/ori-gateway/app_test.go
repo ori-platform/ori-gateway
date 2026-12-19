@@ -32,7 +32,6 @@ import (
 	"github.com/ori-platform/ori-gateway/internal/heartbeat"
 	"github.com/ori-platform/ori-gateway/internal/mqttauth"
 	"github.com/ori-platform/ori-gateway/internal/provider"
-	"github.com/ori-platform/ori-gateway/internal/reporting"
 	"github.com/ori-platform/ori-gateway/internal/runtimeclient"
 	"github.com/ori-platform/ori-gateway/internal/site"
 	"github.com/ori-platform/ori-gateway/internal/webhookbridge"
@@ -248,37 +247,6 @@ func (p *fakeTierCEnrichmentProvider) EnrichTierC(_ context.Context, req contrac
 	}, nil
 }
 
-type fakeReportingProvider struct {
-	mu     sync.Mutex
-	inputs []reporting.WeeklyReportInput
-}
-
-func (p *fakeReportingProvider) GenerateWeeklyReport(_ context.Context, input reporting.WeeklyReportInput) (reporting.ProviderReport, error) {
-	p.mu.Lock()
-	p.inputs = append(p.inputs, input)
-	p.mu.Unlock()
-	return reporting.ProviderReport{Text: "report", Provider: "fake", Model: "fake-model"}, nil
-}
-
-type fakeWeeklyReportRunner struct {
-	started chan struct{}
-	once    sync.Once
-	err     error
-}
-
-func newFakeWeeklyReportRunner() *fakeWeeklyReportRunner {
-	return &fakeWeeklyReportRunner{started: make(chan struct{})}
-}
-
-func (r *fakeWeeklyReportRunner) Run(ctx context.Context) error {
-	r.once.Do(func() { close(r.started) })
-	if r.err != nil {
-		return r.err
-	}
-	<-ctx.Done()
-	return ctx.Err()
-}
-
 type fakeHeartbeat struct {
 	started              chan struct{}
 	once                 sync.Once
@@ -405,9 +373,6 @@ func baseDeps(t *testing.T, cfg config.Config, fb *fakeBroker, fp *fakeProvider,
 		newTierCEnrichmentProvider: func(config.ReportingConfig) (enrichment.Provider, error) {
 			return &fakeTierCEnrichmentProvider{}, nil
 		},
-		newReportingProvider: func(config.ReportingConfig) (reporting.Provider, error) {
-			return &fakeReportingProvider{}, nil
-		},
 		newBroker: func(broker.Options) (brokerClient, error) {
 			return fb, nil
 		},
@@ -416,9 +381,6 @@ func baseDeps(t *testing.T, cfg config.Config, fb *fakeBroker, fp *fakeProvider,
 				return nil, errors.New("webhook bridge should not be constructed when disabled")
 			}
 			return newFakeWebhookBridge(), nil
-		},
-		newWeeklyReportRunner: func(*reporting.WeeklyReportGenerator, reporting.WeeklyReportRequest, reporting.Schedule, reporting.RunnerOptions) (weeklyReportRunner, error) {
-			return newFakeWeeklyReportRunner(), nil
 		},
 		newSiteRegistry: site.NewRegistry,
 		// Disabled, the cloud hop is never built (GW-7); a test that enables
@@ -1791,26 +1753,18 @@ func TestGatewayCleanShutdownWhenHeartbeatReturnsNilAfterCancel(t *testing.T) {
 	}
 }
 
-func TestGatewayConstructsSecureRuntimeClientForWeeklyReports(t *testing.T) {
-	t.Setenv("GATEWAY_SECRET_CURRENT", "weekly-report-current-secret-0123456789")
-	t.Setenv("GEMINI_API_KEY", "gemini-key")
+func TestGatewayConstructsSecureRuntimeClientForSiteHealth(t *testing.T) {
+	t.Setenv("GATEWAY_SECRET_CURRENT", "site-health-current-secret-0123456789")
 	cfg := validConfig()
 	cfg.Gateway.Auth = config.GatewayAuthConfig{SharedSecretEnv: "GATEWAY_SECRET_CURRENT"}
 	cfg.Gateway.StateDirectory = filepath.Join(t.TempDir(), "gateway-state")
 	cfg.Gateway.Encryption.Enabled = true
-	cfg.Reporting = config.ReportingConfig{
-		Provider:     config.ReportingProviderGemini,
-		Gemini:       config.ReportingGeminiConfig{APIKeyEnv: "GEMINI_API_KEY", Model: "gemini-2.5-flash"},
-		WeeklyReport: config.WeeklyReportConfig{Enabled: true, Day: "monday", Time: "08:00", Timezone: "Africa/Lagos", DeviceID: "site-a", SensorIDs: []string{"current-main"}},
-	}
+	cfg.SiteHealth = config.SiteHealthConfig{Enabled: true, ListenAddr: loopbackAddr(t)}
 	fb := newFakeBroker()
 	fp := &fakeProvider{healthy: true}
 	hb := newFakeHeartbeat()
 	deps := baseDeps(t, cfg, fb, fp, hb)
 	runtimeClientCalled := false
-	reportingProviderCalled := false
-	weeklyRunnerCalled := false
-	weeklyRunner := newFakeWeeklyReportRunner()
 	deps.newRuntimeClient = func(b brokerClient, opts ...runtimeclient.MQTTClientOption) (runtimeclient.Client, error) {
 		runtimeClientCalled = true
 		if b == nil {
@@ -1821,27 +1775,6 @@ func TestGatewayConstructsSecureRuntimeClientForWeeklyReports(t *testing.T) {
 		}
 		return runtimeclient.NewMQTTClient(b, append(opts, instantExportPacing())...)
 	}
-	deps.newReportingProvider = func(got config.ReportingConfig) (reporting.Provider, error) {
-		reportingProviderCalled = true
-		if got.Provider != config.ReportingProviderGemini {
-			t.Fatalf("unexpected reporting provider config: %#v", got)
-		}
-		return &fakeReportingProvider{}, nil
-	}
-	deps.newWeeklyReportRunner = func(generator *reporting.WeeklyReportGenerator, req reporting.WeeklyReportRequest, schedule reporting.Schedule, opts reporting.RunnerOptions) (weeklyReportRunner, error) {
-		weeklyRunnerCalled = true
-		if generator == nil || opts.Logger == nil || opts.Now == nil {
-			t.Fatal("weekly runner missing generator/options")
-		}
-		if req.DeviceID != "site-a" || len(req.SensorIDs) != 1 || req.SensorIDs[0] != "current-main" {
-			t.Fatalf("unexpected weekly request: %#v", req)
-		}
-		if schedule.Location == nil || schedule.Weekday != time.Monday {
-			t.Fatalf("unexpected schedule: %#v", schedule)
-		}
-		return weeklyRunner, nil
-	}
-
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- runGateway(ctx, "gateway.yaml", deps) }()
@@ -1860,24 +1793,13 @@ func TestGatewayConstructsSecureRuntimeClientForWeeklyReports(t *testing.T) {
 		t.Fatal("gateway did not stop")
 	}
 	if !runtimeClientCalled {
-		t.Fatal("weekly reporting did not construct runtime export client")
-	}
-	if !reportingProviderCalled {
-		t.Fatal("weekly reporting did not construct reporting provider")
-	}
-	if !weeklyRunnerCalled {
-		t.Fatal("weekly reporting did not construct runner")
+		t.Fatal("site health did not construct the runtime export client")
 	}
 }
 
-func TestGatewayWeeklyReportRuntimeClientFailureStopsStartup(t *testing.T) {
-	t.Setenv("GEMINI_API_KEY", "gemini-key")
+func TestGatewayRuntimeClientFailureStopsStartup(t *testing.T) {
 	cfg := validConfig()
-	cfg.Reporting = config.ReportingConfig{
-		Provider:     config.ReportingProviderGemini,
-		Gemini:       config.ReportingGeminiConfig{APIKeyEnv: "GEMINI_API_KEY", Model: "gemini-2.5-flash"},
-		WeeklyReport: config.WeeklyReportConfig{Enabled: true, Day: "monday", Time: "08:00", Timezone: "Africa/Lagos", DeviceID: "site-a", SensorIDs: []string{"current-main"}},
-	}
+	cfg.SiteHealth = config.SiteHealthConfig{Enabled: true, ListenAddr: loopbackAddr(t)}
 	fb := newFakeBroker()
 	fp := &fakeProvider{healthy: true}
 	hb := newFakeHeartbeat()
@@ -1889,128 +1811,6 @@ func TestGatewayWeeklyReportRuntimeClientFailureStopsStartup(t *testing.T) {
 	err := runGateway(context.Background(), "gateway.yaml", deps)
 	if err == nil || !strings.Contains(err.Error(), "construct runtime export client") {
 		t.Fatalf("unexpected error: %v", err)
-	}
-}
-
-func TestGatewayWeeklyReportWiresFileDelivererWhenOutputDirSet(t *testing.T) {
-	t.Setenv("GEMINI_API_KEY", "gemini-key")
-	outputDir := t.TempDir()
-	cfg := validConfig()
-	cfg.Reporting = config.ReportingConfig{
-		Provider: config.ReportingProviderGemini,
-		Gemini:   config.ReportingGeminiConfig{APIKeyEnv: "GEMINI_API_KEY", Model: "gemini-2.5-flash"},
-		WeeklyReport: config.WeeklyReportConfig{
-			Enabled: true, Day: "monday", Time: "08:00", Timezone: "Africa/Lagos",
-			DeviceID: "site-a", SensorIDs: []string{"current-main"},
-			Delivery: config.WeeklyReportDeliveryConfig{
-				File: config.WeeklyReportFileDeliveryConfig{Enabled: true, Path: outputDir},
-			},
-		},
-	}
-	fb := newFakeBroker()
-	fp := &fakeProvider{healthy: true}
-	hb := newFakeHeartbeat()
-	deps := baseDeps(t, cfg, fb, fp, hb)
-	weeklyRunner := newFakeWeeklyReportRunner()
-	var capturedDeliverers []reporting.Deliverer
-	deps.newWeeklyReportRunner = func(_ *reporting.WeeklyReportGenerator, _ reporting.WeeklyReportRequest, _ reporting.Schedule, opts reporting.RunnerOptions) (weeklyReportRunner, error) {
-		capturedDeliverers = opts.Deliverers
-		return weeklyRunner, nil
-	}
-
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- runGateway(ctx, "gateway.yaml", deps) }()
-	select {
-	case <-fb.subscribed:
-	case <-time.After(eventBound):
-		t.Fatal("gateway did not subscribe")
-	}
-	cancel()
-	if err := <-done; err != nil {
-		t.Fatalf("runGateway returned unexpected error: %v", err)
-	}
-
-	if len(capturedDeliverers) != 2 {
-		t.Fatalf("expected 2 deliverers (log + file), got %d", len(capturedDeliverers))
-	}
-	if _, ok := capturedDeliverers[0].(*reporting.LogDeliverer); !ok {
-		t.Errorf("expected first deliverer to be *reporting.LogDeliverer, got %T", capturedDeliverers[0])
-	}
-	fd, ok := capturedDeliverers[1].(*reporting.FileDeliverer)
-	if !ok {
-		t.Fatalf("expected second deliverer to be *reporting.FileDeliverer, got %T", capturedDeliverers[1])
-	}
-	if fd.Dir != outputDir {
-		t.Errorf("FileDeliverer.Dir = %q, want %q", fd.Dir, outputDir)
-	}
-}
-
-func TestGatewayWeeklyReportMissingOutputDirStopsStartup(t *testing.T) {
-	t.Setenv("GEMINI_API_KEY", "gemini-key")
-	cfg := validConfig()
-	cfg.Reporting = config.ReportingConfig{
-		Provider: config.ReportingProviderGemini,
-		Gemini:   config.ReportingGeminiConfig{APIKeyEnv: "GEMINI_API_KEY", Model: "gemini-2.5-flash"},
-		WeeklyReport: config.WeeklyReportConfig{
-			Enabled: true, Day: "monday", Time: "08:00", Timezone: "Africa/Lagos",
-			DeviceID: "site-a", SensorIDs: []string{"current-main"},
-			Delivery: config.WeeklyReportDeliveryConfig{
-				File: config.WeeklyReportFileDeliveryConfig{Enabled: true, Path: "/nonexistent/path/that/does/not/exist"},
-			},
-		},
-	}
-	fb := newFakeBroker()
-	fp := &fakeProvider{healthy: true}
-	hb := newFakeHeartbeat()
-	deps := baseDeps(t, cfg, fb, fp, hb)
-
-	err := runGateway(context.Background(), "gateway.yaml", deps)
-	if err == nil || !strings.Contains(err.Error(), "weekly report file deliverer") {
-		t.Fatalf("expected file deliverer startup error, got: %v", err)
-	}
-}
-
-func TestGatewayWeeklyReportOnlyLogDelivererWhenNoOutputDir(t *testing.T) {
-	t.Setenv("GEMINI_API_KEY", "gemini-key")
-	cfg := validConfig()
-	cfg.Reporting = config.ReportingConfig{
-		Provider: config.ReportingProviderGemini,
-		Gemini:   config.ReportingGeminiConfig{APIKeyEnv: "GEMINI_API_KEY", Model: "gemini-2.5-flash"},
-		WeeklyReport: config.WeeklyReportConfig{
-			Enabled: true, Day: "monday", Time: "08:00", Timezone: "Africa/Lagos",
-			DeviceID: "site-a", SensorIDs: []string{"current-main"},
-		},
-	}
-	fb := newFakeBroker()
-	fp := &fakeProvider{healthy: true}
-	hb := newFakeHeartbeat()
-	deps := baseDeps(t, cfg, fb, fp, hb)
-	weeklyRunner := newFakeWeeklyReportRunner()
-	var capturedDeliverers []reporting.Deliverer
-	deps.newWeeklyReportRunner = func(_ *reporting.WeeklyReportGenerator, _ reporting.WeeklyReportRequest, _ reporting.Schedule, opts reporting.RunnerOptions) (weeklyReportRunner, error) {
-		capturedDeliverers = opts.Deliverers
-		return weeklyRunner, nil
-	}
-
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- runGateway(ctx, "gateway.yaml", deps) }()
-	select {
-	case <-fb.subscribed:
-	case <-time.After(eventBound):
-		t.Fatal("gateway did not subscribe")
-	}
-	cancel()
-	if err := <-done; err != nil {
-		t.Fatalf("runGateway returned unexpected error: %v", err)
-	}
-
-	if len(capturedDeliverers) != 1 {
-		t.Fatalf("expected 1 deliverer (log only), got %d", len(capturedDeliverers))
-	}
-	if _, ok := capturedDeliverers[0].(*reporting.LogDeliverer); !ok {
-		t.Errorf("expected first deliverer to be *reporting.LogDeliverer, got %T", capturedDeliverers[0])
 	}
 }
 

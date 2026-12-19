@@ -18,15 +18,15 @@ import (
 )
 
 // judgeCloudHopDocument applies, to a document as written, the rules the
-// corpus judges and in Load's order: the removed weekly-report cloud key,
-// then cloud_hop rules 1 to 5.
+// corpus judges and in Load's order: the removed sections, weekly_report's
+// among them, then cloud_hop rules 1 to 5.
 func judgeCloudHopDocument(t *testing.T, document string) (CloudHopConfig, error) {
 	t.Helper()
 	var doc yaml.Node
 	if err := yaml.Unmarshal([]byte(document), &doc); err != nil {
 		t.Fatal(err)
 	}
-	if err := checkWeeklyReportCloudRemoved(&doc); err != nil {
+	if err := checkRemovedSections(&doc); err != nil {
 		return CloudHopConfig{}, err
 	}
 	return readCloudHop(&doc)
@@ -64,16 +64,16 @@ func TestCloudHopConfigVectors(t *testing.T) {
 	for _, tc := range corpus.Config {
 		t.Run(tc.Name, func(t *testing.T) {
 			cfg, err := judgeCloudHopDocument(t, string(tc.Document))
-			var refusal *CloudHopRuleError
+			rule := refusalRule(err)
 			switch {
 			case tc.Valid && err != nil:
 				t.Fatalf("refused, the corpus accepts it: %v", err)
 			case !tc.Valid && err == nil:
 				t.Fatalf("accepted, the corpus refuses it under %s", tc.Rule)
-			case !tc.Valid && !errors.As(err, &refusal):
+			case !tc.Valid && rule == "":
 				t.Fatalf("refused outside the cloud_hop rules: %v", err)
-			case !tc.Valid && refusal.Rule != tc.Rule:
-				t.Fatalf("refused under %s, want %s", refusal.Rule, tc.Rule)
+			case !tc.Valid && rule != tc.Rule:
+				t.Fatalf("refused under %s, want %s", rule, tc.Rule)
 			case !tc.Valid:
 				rules[tc.Rule] = true
 				if strings.Contains(err.Error(), "ORI_") {
@@ -89,8 +89,8 @@ func TestCloudHopConfigVectors(t *testing.T) {
 				on   bool
 				name string
 			}{
-				{cfg.SiteHealth, "site_health"}, {cfg.WeeklyReport, "weekly_report"},
-				{cfg.TierCDecisions, "tier_c_decisions"}, {cfg.NodeState, "node_state"},
+				{cfg.SiteHealth, "site_health"}, {cfg.TierCDecisions, "tier_c_decisions"},
+				{cfg.NodeState, "node_state"},
 			} {
 				if k.on {
 					kinds = append(kinds, k.name)
@@ -103,7 +103,7 @@ func TestCloudHopConfigVectors(t *testing.T) {
 	}
 	for _, rule := range []string{
 		CloudHopRuleTypeMismatch, CloudHopRuleIncomplete, CloudHopRuleEnvNameMalformed,
-		CloudHopRuleNoKindEnabled, CloudHopRuleSecretEnvShared, RuleWeeklyReportCloudRemoved,
+		CloudHopRuleNoKindEnabled, CloudHopRuleSecretEnvShared, RuleWeeklyReportRemoved,
 	} {
 		if !rules[rule] {
 			t.Errorf("no corpus case exercises %s", rule)
@@ -111,37 +111,62 @@ func TestCloudHopConfigVectors(t *testing.T) {
 	}
 }
 
-// TestWeeklyReportCloudIsRefusedBeforeEveryOtherLoadRule loads, through Load,
-// a document that sets the removed key and breaks the gateway section's own
-// rules: the removed key is the refusal. A repeated key still precedes it.
-func TestWeeklyReportCloudIsRefusedBeforeEveryOtherLoadRule(t *testing.T) {
-	_, err := Load(writeConfig(t, `
+// refusalRule names the load rule err refuses under: a cloud_hop rule or a
+// removed section's; "" for any other refusal.
+func refusalRule(err error) string {
+	if refusal, ok := errors.AsType[*CloudHopRuleError](err); ok {
+		return refusal.Rule
+	}
+	if refusal, ok := errors.AsType[*RemovedSectionError](err); ok {
+		return refusal.Rule
+	}
+	return ""
+}
+
+// TestWeeklyReportIsRefusedBeforeEveryOtherLoadRule loads, through Load,
+// documents that set either removed key and break other sections' rules,
+// cloud_hop's own included: the removed key is the refusal. A repeated key
+// still precedes it.
+func TestWeeklyReportIsRefusedBeforeEveryOtherLoadRule(t *testing.T) {
+	for _, document := range []string{`
 gateway:
   broker_url: "mqtt://user:pass@broker.example:1883"
   unknown_key: true
 reporting:
-  weekly_report:
-    delivery:
-      cloud: null
-`))
-	var refusal *CloudHopRuleError
-	if !errors.As(err, &refusal) || refusal.Rule != RuleWeeklyReportCloudRemoved {
-		t.Fatalf("Load = %v, want %s", err, RuleWeeklyReportCloudRemoved)
+  weekly_report: null
+`, `
+gateway:
+  broker_url: "mqtt://user:pass@broker.example:1883"
+  unknown_key: true
+cloud_hop:
+  enabled: "yes"
+  weekly_report: false
+`, `
+gateway:
+  broker_url: "mqtt://user:pass@broker.example:1883"
+base: &base
+  weekly_report: {}
+cloud_hop:
+  <<: *base
+  enabled: false
+`} {
+		_, err := Load(writeConfig(t, document))
+		if rule := refusalRule(err); rule != RuleWeeklyReportRemoved {
+			t.Fatalf("Load = %v, want %s", err, RuleWeeklyReportRemoved)
+		}
+		if strings.Contains(err.Error(), "pass") {
+			t.Fatalf("the refusal repeats the broker URL: %v", err)
+		}
 	}
-	if strings.Contains(err.Error(), "pass") {
-		t.Fatalf("the refusal repeats the broker URL: %v", err)
-	}
-	_, err = Load(writeConfig(t, `
+	_, err := Load(writeConfig(t, `
 gateway:
   broker_url: "tcp://localhost:1883"
 reporting:
-  weekly_report:
-    delivery:
-      cloud: {}
+  weekly_report: {}
 fleet: {}
 fleet: {}
 `))
-	if err == nil || errors.As(err, &refusal) || !strings.Contains(err.Error(), "parse config") {
+	if err == nil || refusalRule(err) != "" || !strings.Contains(err.Error(), "parse config") {
 		t.Fatalf("Load = %v, want a parse failure for the repeated key", err)
 	}
 }
@@ -163,14 +188,14 @@ cloud_hop:
   endpoint_env: ORI_CLOUD_HOP_ENDPOINT
   client_id_env: ORI_CLOUD_HOP_CLIENT_ID
   secret_env: ORI_CLOUD_HOP_SECRET
-  weekly_report: false
+  tier_c_decisions: false
 `))
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := CloudHopConfig{
 		Enabled: true, EndpointEnv: "ORI_CLOUD_HOP_ENDPOINT", ClientIDEnv: "ORI_CLOUD_HOP_CLIENT_ID",
-		SecretEnv: "ORI_CLOUD_HOP_SECRET", SiteHealth: true, TierCDecisions: true, NodeState: true,
+		SecretEnv: "ORI_CLOUD_HOP_SECRET", SiteHealth: true, NodeState: true,
 		OtherSecretEnvs: []string{DefaultGatewayAuthSecretEnv},
 	}
 	if !reflect.DeepEqual(cfg.CloudHop, want) {

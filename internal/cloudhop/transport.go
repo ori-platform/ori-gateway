@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package cloudhop is the gateway's sender for gateway-cloud-hop/v1: it sends
-// the cloud receiver the site-health projection, the weekly report and each device's
-// Tier C decision rows, under its own gateway_cloud_sync credential, with no
+// the cloud receiver the site-health projection, each device's Tier C decision
+// rows and each runtime's node-state record, under its own gateway_cloud_sync credential, with no
 // custody. It shares no client, credential, store, queue, retry state or
 // endpoint with the evidence courier or the alert-delivery forwarder, and
 // carries no authority: nothing it sends or receives approves, refuses,
@@ -38,7 +38,6 @@ type Kind string
 
 const (
 	KindSiteHealth     Kind = "site_health"
-	KindWeeklyReport   Kind = "weekly_report"
 	KindTierCDecisions Kind = "tier_c_decisions"
 	KindNodeState      Kind = "node_state"
 	// KindSiteBinding and KindTimeAssertion serve lan-app-api/v1 pairing,
@@ -52,8 +51,6 @@ func (k Kind) Path() string {
 	switch k {
 	case KindSiteHealth:
 		return "/v1/gateway/site-health"
-	case KindWeeklyReport:
-		return "/v1/gateway/weekly-reports"
 	case KindTierCDecisions:
 		return "/v1/gateway/tier-c-decisions"
 	case KindNodeState:

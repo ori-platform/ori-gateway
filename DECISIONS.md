@@ -14,6 +14,8 @@ where.
 
 **Status:** Accepted
 
+> **Status (2026-12-20):** The weekly report is retired (gateway-config/v3 `weekly_report_removed`); of the features below, only Tier C explanation enrichment remains, and this release wires no provider for it.
+
 Gemini belongs in the gateway and product layer for reporting and enrichment,
 not in the runtime safety core.
 
@@ -253,6 +255,8 @@ security for product features.
 
 Status: Accepted
 
+> **Status (2026-12-20):** Superseded. The weekly report is retired: gateway-config/v3 refuses `reporting.weekly_report` and `cloud_hop.weekly_report` (`weekly_report_removed`), gateway-cloud-hop/v1 has no `weekly_report` kind, and `internal/reporting` is deleted. The customer weekly report is the cloud service's.
+
 > **Status (2026-10-28):** Report delivery is no longer unimplemented: log, file and cloud deliverers exist (`internal/reporting/delivery.go`; the 2026-06-15 delivery entries).
 
 The gateway owns single-site weekly report generation. A scheduled weekly report
@@ -283,6 +287,8 @@ local runtime data while preserving runtime ownership of state and actuation.
 ## 2026-06-14 — Gateway Runner Supervision Is Centralized
 
 Status: Accepted
+
+> **Status (2026-12-20):** The weekly report runner is gone with the weekly report; the supervisor and its rules are unchanged.
 
 > **Status (2026-10-28):** The supervisor stands, inside the ordered stop of AGENTS.md GW-15: one decision to stop refuses later callbacks, webhook requests and posture fetches, stops the signing clock and cancels the runners, and admitted work is joined before the state directory is released.
 
@@ -316,6 +322,8 @@ fixed-size result buffers or call-site drain counters.
 ## 2026-06-15 — Weekly Reports Surface Non-Secret Runtime Posture
 
 Status: Accepted
+
+> **Status (2026-12-20):** Superseded. The weekly report is retired: gateway-config/v3 refuses `reporting.weekly_report` and `cloud_hop.weekly_report` (`weekly_report_removed`), gateway-cloud-hop/v1 has no `weekly_report` kind, and `internal/reporting` is deleted. The customer weekly report is the cloud service's.
 
 Weekly report generation may include runtime health posture fields that are safe
 for customer-facing operational summaries: gateway broker hardening posture,
@@ -381,6 +389,8 @@ and makes the secrets boundary explicit and testable.
 
 **Status:** Accepted
 
+> **Status (2026-12-20):** Superseded. The weekly report is retired: gateway-config/v3 refuses `reporting.weekly_report` and `cloud_hop.weekly_report` (`weekly_report_removed`), gateway-cloud-hop/v1 has no `weekly_report` kind, and `internal/reporting` is deleted. The customer weekly report is the cloud service's.
+
 > **Status (2026-10-28):** There is no `output_dir`: the file channel is `reporting.weekly_report.delivery.file.{enabled,path}` (`internal/config/config.go`, gateway-config/v2), and the cloud deliverer is implemented. The `Deliverer` design and file name are unchanged.
 
 Report delivery is separated from report generation via a narrow `Deliverer`
@@ -423,6 +433,8 @@ all callers that pre-date delivery config.
 
 **Status:** Accepted
 
+> **Status (2026-12-20):** Superseded. The weekly report is retired: gateway-config/v3 refuses `reporting.weekly_report` and `cloud_hop.weekly_report` (`weekly_report_removed`), gateway-cloud-hop/v1 has no `weekly_report` kind, and `internal/reporting` is deleted. The customer weekly report is the cloud service's.
+
 > **Status (2026-12-14):** Superseded for the cloud channel. gateway-config/v3 removes `delivery.cloud` and refuses a file that sets it (`weekly_report_cloud_removed`); the report reaches the cloud receiver only as the `weekly_report` kind of gateway-cloud-hop/v1, over `cloud_hop`, with the same customer-safe payload. `CloudDeliverer` and its Bearer token are deleted. `log` and `file` are unchanged.
 
 `reporting.weekly_report.delivery` is a nested block, not a flat field, because
@@ -459,6 +471,8 @@ a local debug artifact, `cloud` is the authoritative persistence path.
 ## 2026-06-15 — Site/Customer Identity is Provisional in Gateway Config
 
 **Status:** Accepted (provisional)
+
+> **Status (2026-12-20):** Superseded. `customer_name` and `site_name` lived in `reporting.weekly_report`, which gateway-config/v3 now refuses (`weekly_report_removed`); the gateway carries neither label.
 
 `customer_name` and `site_name` in `reporting.weekly_report` are local display
 labels copied into the gateway config at install time. They are **not** the
@@ -502,6 +516,8 @@ Deferred to cloud integration:
 ## 2026-06-15 — Site Node Runtime Posture Projection
 
 **Status:** Accepted
+
+> **Status (2026-12-20):** The runtime export client is now built when the site-health projection (`site_health.enabled` or `cloud_hop.site_health`), `cloud_hop.tier_c_decisions` or `lan_app.enabled` needs it; the weekly report no longer exists.
 
 > **Status (2026-10-28):** Posture fetches are no longer fire-and-forget: they are still debounced per device, but none starts once the gateway decides to stop, and `runGateway` joins a running one (AGENTS.md GW-15).
 

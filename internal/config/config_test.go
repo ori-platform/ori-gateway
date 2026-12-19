@@ -577,8 +577,6 @@ gateway:
 provider:
   name: echo
 reporting:
-  weekly_report:
-    enabled: false
   tier_c_enrichment:
     enabled: false
 `)
@@ -586,9 +584,6 @@ reporting:
 	cfg, err := Load(path)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if cfg.Reporting.WeeklyReport.Enabled {
-		t.Fatal("expected weekly report disabled")
 	}
 	if cfg.Reporting.TierCEnrichment.Enabled {
 		t.Fatal("expected tier C enrichment disabled")
@@ -598,7 +593,7 @@ reporting:
 	}
 }
 
-func TestWeeklyReportRequiresProviderConfigWhenEnabled(t *testing.T) {
+func TestReportingRequiresProviderConfigWhenEnabled(t *testing.T) {
 	base := `
 gateway:
   broker_url: "tcp://localhost:1883"
@@ -607,28 +602,22 @@ gateway:
 provider:
   name: echo
 reporting:
-  weekly_report:
+  tier_c_enrichment:
     enabled: true
-    day: monday
-    time: "08:00"
-    timezone: Africa/Lagos
 `
 	path := writeConfig(t, base)
 	_, err := Load(path)
 	if err == nil {
-		t.Fatal("expected enabled weekly report to require provider")
+		t.Fatal("expected enabled enrichment to require provider")
 	}
 	if !strings.Contains(err.Error(), "reporting.provider") {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	path = writeConfig(t, base+`  provider: gemini
-  gemini:
-    api_key_env: GEMINI_API_KEY
-`)
+	path = writeConfig(t, strings.Replace(base, "reporting:\n", "reporting:\n  provider: gemini\n  gemini:\n    api_key_env: GEMINI_API_KEY\n", 1))
 	_, err = Load(path)
 	if err == nil {
-		t.Fatal("expected enabled weekly report to require model")
+		t.Fatal("expected enabled enrichment to require model")
 	}
 	if !strings.Contains(err.Error(), "model") {
 		t.Fatalf("unexpected error: %v", err)
@@ -646,13 +635,8 @@ reporting:
   gemini:
     api_key_env: GEMINI_API_KEY
     model: gemini-2.5-flash
-  weekly_report:
+  tier_c_enrichment:
     enabled: true
-    day: monday
-    time: "08:00"
-    timezone: Africa/Lagos
-    device_id: dev-01
-    sensor_ids: [current-main]
 `)
 	cfg, err := Load(path)
 	if err != nil {
@@ -724,13 +708,8 @@ reporting:
   gemini:
     api_key_env: GEMINI_API_KEY
     model: gemini-2.5-flash
-  weekly_report:
+  tier_c_enrichment:
     enabled: true
-    day: monday
-    time: "08:00"
-    timezone: Africa/Lagos
-    device_id: dev-01
-    sensor_ids: [current-main]
 `)
 
 	cfg, err := Load(path)
@@ -745,143 +724,9 @@ reporting:
 	}
 }
 
-func TestWeeklyReportRequiresReportScope(t *testing.T) {
-	base := `
-gateway:
-  broker_url: "tcp://localhost:1883"
-  state_directory: "/var/lib/ori-gateway/state"
-  device_ids: ["dev-01"]
-provider:
-  name: echo
-reporting:
-  provider: gemini
-  gemini:
-    api_key_env: GEMINI_API_KEY
-    model: gemini-2.5-flash
-  weekly_report:
-    enabled: true
-    day: monday
-    time: "08:00"
-    timezone: Africa/Lagos
-`
-
-	cases := []struct {
-		name    string
-		content string
-		want    string
-	}{
-		{name: "missing device", content: base + `    sensor_ids: [current-main]
-`, want: "device_id"},
-		{name: "invalid device", content: base + `    device_id: dev/01
-    sensor_ids: [current-main]
-`, want: "device_id"},
-		{name: "missing sensors", content: base + `    device_id: dev-01
-`, want: "sensor_ids"},
-		{name: "blank sensor", content: base + `    device_id: dev-01
-    sensor_ids: [""]
-`, want: "sensor_ids"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			path := writeConfig(t, tc.content)
-			_, err := Load(path)
-			if err == nil || !strings.Contains(err.Error(), tc.want) {
-				t.Fatalf("got %v, want error containing %q", err, tc.want)
-			}
-		})
-	}
-}
-
-func TestWeeklyReportRejectsInvalidSchedule(t *testing.T) {
-	cases := []struct {
-		name    string
-		field   string
-		content string
-	}{
-		{
-			name:  "missing day",
-			field: "day",
-			content: `
-gateway:
-  broker_url: "tcp://localhost:1883"
-  state_directory: "/var/lib/ori-gateway/state"
-  device_ids: ["dev-01"]
-provider:
-  name: echo
-reporting:
-  provider: gemini
-  gemini:
-    api_key_env: GEMINI_API_KEY
-    model: gemini-2.5-flash
-  weekly_report:
-    enabled: true
-    time: "08:00"
-    timezone: Africa/Lagos
-`,
-		},
-		{
-			name:  "invalid time",
-			field: "time",
-			content: `
-gateway:
-  broker_url: "tcp://localhost:1883"
-  state_directory: "/var/lib/ori-gateway/state"
-  device_ids: ["dev-01"]
-provider:
-  name: echo
-reporting:
-  provider: gemini
-  gemini:
-    api_key_env: GEMINI_API_KEY
-    model: gemini-2.5-flash
-  weekly_report:
-    enabled: true
-    day: monday
-    time: "8am"
-    timezone: Africa/Lagos
-`,
-		},
-		{
-			name:  "invalid timezone",
-			field: "timezone",
-			content: `
-gateway:
-  broker_url: "tcp://localhost:1883"
-  state_directory: "/var/lib/ori-gateway/state"
-  device_ids: ["dev-01"]
-provider:
-  name: echo
-reporting:
-  provider: gemini
-  gemini:
-    api_key_env: GEMINI_API_KEY
-    model: gemini-2.5-flash
-  weekly_report:
-    enabled: true
-    day: monday
-    time: "08:00"
-    timezone: Not/AZone
-`,
-		},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			path := writeConfig(t, tc.content)
-			_, err := Load(path)
-			if err == nil {
-				t.Fatal("expected schedule validation error")
-			}
-			if !strings.Contains(err.Error(), tc.field) {
-				t.Fatalf("unexpected error: %v", err)
-			}
-		})
-	}
-}
-
-// TestWeeklyReportAcceptsTheEchoProviderWithoutAGeminiSection: echo is a
+// TestReportingAcceptsTheEchoProviderWithoutAGeminiSection: echo is a
 // contract value that needs no key and no reporting.gemini section.
-func TestWeeklyReportAcceptsTheEchoProviderWithoutAGeminiSection(t *testing.T) {
+func TestReportingAcceptsTheEchoProviderWithoutAGeminiSection(t *testing.T) {
 	path := writeConfig(t, `
 gateway:
   broker_url: "tcp://localhost:1883"
@@ -891,13 +736,8 @@ provider:
   name: echo
 reporting:
   provider: echo
-  weekly_report:
+  tier_c_enrichment:
     enabled: true
-    day: monday
-    time: "08:00"
-    timezone: Africa/Lagos
-    device_id: dev-01
-    sensor_ids: ["current-main"]
 `)
 	cfg, err := Load(path)
 	if err != nil {
@@ -918,8 +758,6 @@ provider:
   name: echo
 reporting:
   provider: bogus
-  weekly_report:
-    enabled: false
   tier_c_enrichment:
     enabled: false
 `)
@@ -1167,13 +1005,8 @@ reporting:
   gemini:
     api_key_env: GEMINI_API_KEY
     model: gemini-2.5-flash
-  weekly_report:
+  tier_c_enrichment:
     enabled: true
-    day: monday
-    time: "08:00"
-    timezone: Africa/Lagos
-    device_id: dev-01
-    sensor_ids: [current-main]
 `)
 
 	cfg, err := Load(path)

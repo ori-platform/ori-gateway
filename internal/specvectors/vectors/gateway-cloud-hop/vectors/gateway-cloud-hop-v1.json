@@ -5,13 +5,12 @@
     "requests": "Requests as an exact request line, every header received in order, and body (`body` as text, or `body_hex` where the bytes are not UTF-8), with the HMAC input as hex wherever every required header is present once and X-Ori-Hop-Sent-At-Ms carries an integer's own spelling, and the receiver's verdict at checks 1 to 6 of Order. `receiver` gives the receiver's clock, the (client_id, key_id) credentials it holds, and the (client_id, key_id, nonce) triples already reserved, and, for a case that sends a node-state record, `node_state_enrolments`: the keys it holds enrolled under alert-delivery/v2 Key trust, each with its device, public key, the client whose credential's site is its owner, revision and whether it is revoked, with no record projected; and, for a case that sends a site_binding or time_assertion body, `bindings`: the binding the receiver holds for each hop client that holds one, its client_id, the site_id its credential is registered to, its gateway_id, gateway_spki_sha256 and device_id. A verdict names its check (null when every check passes), HTTP status, whether the response is authenticated, and the exact response body; a refusal names its reason, empty at checks 1 to 5. An accepted request's response is the one a receiver that commits durably sends; an accepted site_binding or time_assertion request names none, since its answer carries what its section adds, which the responses cases hold. A case that fails more than one check declares `precedence`.",
     "responses": "A response, with its status, headers and exact body, to a request of the kind `kind` whose body digest is `request_digest`, with the gateway's class: stored (named answered for time_assertion) only when every condition of Response holds for that kind, not_stored otherwise; `retry_after_honoured`, true when its Retry-After sets the delay of the next send, with `delay_s`, that delay capped at 3600 s; and the table row a case on one names. Each case named not_stored_* breaks one condition of the stored rule alone.",
     "rows": "tier_c_decision_log items as admitted under gateway-api/v2, each with the device the export was requested for, which the row names whatever the item's own device_id holds, and the row the gateway sends and its canonical bytes, or not_sent with the one way it fails: member_absent, member_type, null_not_allowed, integer_out_of_range or over_body_bound.",
-    "config": "gateway-config/v3 documents, judged under the cloud_hop load rules 1 to 5 and the removed reporting.weekly_report.delivery.cloud key. `valid` is the verdict of those rules only, never of another section's. A refused case names the rule; an accepted case says whether the hop is enabled and which kinds it sends."
+    "config": "gateway-config/v3 documents, judged under the cloud_hop load rules 1 to 5 and the removed reporting.weekly_report and cloud_hop.weekly_report keys. `valid` is the verdict of those rules only, never of another section's. A refused case names the rule; an accepted case says whether the hop is enabled and which kinds it sends."
   },
   "endpoint": {
     "method": "POST",
     "paths": {
       "/v1/gateway/site-health": "site_health",
-      "/v1/gateway/weekly-reports": "weekly_report",
       "/v1/gateway/tier-c-decisions": "tier_c_decisions",
       "/v1/gateway/node-state": "node_state",
       "/v1/gateway/site-binding": "site_binding",
@@ -137,84 +136,6 @@
         "status": 200,
         "authenticated": true,
         "response_body": "{\"body_digest\":\"sha256:109006f1246408a46e028624d735bac5dc43115c204923e17d278af7d194276e\",\"outcome\":\"stored\",\"reason\":\"\",\"v\":1}"
-      }
-    },
-    {
-      "name": "accepted_weekly_report",
-      "note": "A weekly report payload as the gateway serialises it, its members not in canonical order and its unreported runtime-health facts null: the digest covers the bytes as sent, and no canonical form is required. The receiver judges only that it is one JSON object.",
-      "receiver": {
-        "now_ms": 1787000060000,
-        "held_credentials": [
-          {
-            "client_id": "gateway-site-a",
-            "key_id": "hkdf-sha256:b34c55ddb5c883a5bbeb81ecb8d74348"
-          },
-          {
-            "client_id": "gateway-site-b",
-            "key_id": "hkdf-sha256:d3edbaf60b6e8532ccccf27f859096f6"
-          },
-          {
-            "client_id": "gw \"a\" \\ 01",
-            "key_id": "hkdf-sha256:159f784b2f572b315499d9559148d97a"
-          },
-          {
-            "client_id": "gateway site c",
-            "key_id": "hkdf-sha256:253ce1d83bca1a8252202a9e4a38d277"
-          }
-        ],
-        "held_nonces": []
-      },
-      "request": {
-        "request_line": "POST /v1/gateway/weekly-reports HTTP/1.1",
-        "headers": [
-          [
-            "Host",
-            "cloud.example"
-          ],
-          [
-            "Content-Length",
-            "470"
-          ],
-          [
-            "Content-Type",
-            "application/json"
-          ],
-          [
-            "X-Ori-Hop-Client",
-            "gateway-site-a"
-          ],
-          [
-            "X-Ori-Hop-Key-Id",
-            "hkdf-sha256:b34c55ddb5c883a5bbeb81ecb8d74348"
-          ],
-          [
-            "X-Ori-Hop-Sent-At-Ms",
-            "1787000058000"
-          ],
-          [
-            "X-Ori-Hop-Nonce",
-            "2c448c35f0f300b687a6d7a5262cbb9e"
-          ],
-          [
-            "X-Ori-Hop-Body-Digest",
-            "sha256:f1157c0fb71a9dd2bd0f382e03cbf00c13ce3fba85989ead9080344db0e2eba9"
-          ],
-          [
-            "Authorization",
-            "Ori-Hop-HMAC hmac-sha256:5d5a9b5353a66ed688bca032cae2224d2b2105a05ba9188ef5196d960afa5294"
-          ]
-        ],
-        "body": "{\"customer_name\":\"Example Customer\",\"site_name\":\"Example Site\",\"window_start_ms\":1786395200000,\"window_end_ms\":1787000000000,\"generated_at_ms\":1787000060000,\"text\":\"Your site ran normally this week.\",\"provider\":\"gemini\",\"model\":\"gemini-2.5-flash\",\"tokens\":812,\"latency_ms\":1430,\"runtime_health\":{\"status\":\"healthy\",\"last_reading_ms\":null,\"gateway_seen\":null,\"policy_status\":\"ok\"},\"sensor_series_count\":2,\"sensor_row_count\":336,\"action_count\":4,\"tier_c_decision_count\":2}",
-        "body_length": 470,
-        "body_sha256": "sha256:f1157c0fb71a9dd2bd0f382e03cbf00c13ce3fba85989ead9080344db0e2eba9"
-      },
-      "hmac_input_hex": "6f72692e676174657761795f636c6f75645f73796e635f726571756573742e7631007b22626f64795f646967657374223a227368613235363a66313135376330666237316139646432626430663338326530336362663030633133636533666261383539383965616439303830333434646230653265626139222c22636c69656e745f6964223a22676174657761792d736974652d61222c226b65795f6964223a22686b64662d7368613235363a6233346335356464623563383833613562626562383165636238643734333438222c226d6574686f64223a22504f5354222c226e6f6e6365223a223263343438633335663066333030623638376136643761353236326362623965222c2270617468223a222f76312f676174657761792f7765656b6c792d7265706f727473222c2273656e745f61745f6d73223a313738373030303035383030307d",
-      "verdict": {
-        "outcome": "accepted",
-        "check": null,
-        "status": 200,
-        "authenticated": true,
-        "response_body": "{\"body_digest\":\"sha256:f1157c0fb71a9dd2bd0f382e03cbf00c13ce3fba85989ead9080344db0e2eba9\",\"outcome\":\"stored\",\"reason\":\"\",\"v\":1}"
       }
     },
     {
@@ -5257,8 +5178,8 @@
       }
     },
     {
-      "name": "check6_weekly_report_invalid_utf8",
-      "note": "A weekly report holding the byte 0xFF inside a string: not UTF-8. The body is given as hex.",
+      "name": "check6_site_health_invalid_utf8",
+      "note": "A site-health body holding the byte 0xFF inside a string: not UTF-8. The body is given as hex.",
       "receiver": {
         "now_ms": 1787000060000,
         "held_credentials": [
@@ -5282,7 +5203,7 @@
         "held_nonces": []
       },
       "request": {
-        "request_line": "POST /v1/gateway/weekly-reports HTTP/1.1",
+        "request_line": "POST /v1/gateway/site-health HTTP/1.1",
         "headers": [
           [
             "Host",
@@ -5290,7 +5211,7 @@
           ],
           [
             "Content-Length",
-            "471"
+            "1737"
           ],
           [
             "Content-Type",
@@ -5310,34 +5231,34 @@
           ],
           [
             "X-Ori-Hop-Nonce",
-            "c76ee0c84673831ee26df12673061913"
+            "f3f08cc6f579513f4cbef23bd290548f"
           ],
           [
             "X-Ori-Hop-Body-Digest",
-            "sha256:c933adad0e242b9a10a8ab03832f89b8fc9388b94c1eab7f8fd6889c3f3770f5"
+            "sha256:7457e74fbfcb0ff5dfa2267fbd3077b444b00ca254c7c048b40462fc0f91166c"
           ],
           [
             "Authorization",
-            "Ori-Hop-HMAC hmac-sha256:7b617fe76acf4c571ea9e96a141fa132569f1f1aff89b05a0fe4e9be5a260015"
+            "Ori-Hop-HMAC hmac-sha256:9f31b9555a6da796e1b7ef918833047e32996583798005eaa31df76cb8af0569"
           ]
         ],
-        "body_hex": "7b22637573746f6d65725f6e616d65223a224578616d706c6520437573746f6d6572222c22736974655f6e616d65223a224578616d706c6520ff53697465222c2277696e646f775f73746172745f6d73223a313738363339353230303030302c2277696e646f775f656e645f6d73223a313738373030303030303030302c2267656e6572617465645f61745f6d73223a313738373030303036303030302c2274657874223a22596f757220736974652072616e206e6f726d616c6c792074686973207765656b2e222c2270726f7669646572223a2267656d696e69222c226d6f64656c223a2267656d696e692d322e352d666c617368222c22746f6b656e73223a3831322c226c6174656e63795f6d73223a313433302c2272756e74696d655f6865616c7468223a7b22737461747573223a226865616c746879222c226c6173745f72656164696e675f6d73223a6e756c6c2c22676174657761795f7365656e223a6e756c6c2c22706f6c6963795f737461747573223a226f6b227d2c2273656e736f725f7365726965735f636f756e74223a322c2273656e736f725f726f775f636f756e74223a3333362c22616374696f6e5f636f756e74223a342c22746965725f635f6465636973696f6e5f636f756e74223a327d",
-        "body_length": 471,
-        "body_sha256": "sha256:c933adad0e242b9a10a8ab03832f89b8fc9388b94c1eab7f8fd6889c3f3770f5"
+        "body_hex": "7b2267656e6572617465645f61745f6d73223a313738373030303035373530302c22737461747573223a226465677261646564222c226e6f646573223a5b7b226465766963655f6964223a22736974652d612d656467652d3031222c22737461747573223a226865616c746879222c226c6173745f7365656e5f6d73223a3431383230342c22676174657761795f6f62736572766564223a747275652c227374616c65223a66616c73652c226163746976655f747269676765725f636f756e74223a302c22706f73747572655f7265636f7264223a7b227374617465223a22756e6b6e6f776e222c22726561736f6e223a226e6f5f70696e6e65645f6b6579227d2c22616c6572745f64656c6976657279223a7b227175657565645f636f756e74223a302c226f6c646573745f7175657565645f6167655f6d73223a6e756c6c2c2273746f72655f7374617465223a2264697361626c6564222c2272656675736564223a7b7d2c2272656a6563746564223a7b7d2c2272656a65637465645f65766963746564223a7b7d2c2272656a65637465645f73746f72655f7374617465223a2264697361626c6564222c2268656c64223a7b7d2c22756e61757468656e746963617465645f7265667573616c73223a307d7d2c7b226465766963655f6964223a22736974652d612d656467652d3032222c22737461747573223a226465677261646564222c226c6173745f7365656e5f6d73223a302c22676174657761795f6f62736572766564223a66616c73652c227374616c65223a747275652c226163746976655f747269676765725f636f756e74223a302c22706f73747572655f7265636f7264223a7b227374617465223a22756e6b6e6f776e222c22726561736f6e223a226e6f5f70696e6e65645f6b6579227d2c22616c6572745f64656c6976657279223a7b227175657565645f636f756e74223a302c226f6c646573745f7175657565645f6167655f6d73223a6e756c6c2c2273746f72655f7374617465223a2264697361626c6564222c2272656675736564223a7b7d2c2272656a6563746564223a7b7d2c2272656a65637465645f65766963746564223a7b7d2c2272656a65637465645f73746f72655f7374617465223a2264697361626c6564222c2268656c64223a7b7d2c22756e61757468656e746963617465645f7265667573616c73223a307d7d5d2c2267617465776179223a7b22737461747573223a226865616c746879222c2270726f76696465725f6e616d65223a226c6c616d61ff637070222c22757074696d655f73223a38363430302e32352c22776562686f6f6b5f6272696467655f656e61626c6564223a66616c73652c22776562686f6f6b5f6272696467655f7265616479223a66616c73652c22776562686f6f6b5f6272696467655f72656675736564223a7b2273656e646572223a302c22676c6f62616c223a307d2c226d7174745f696e6772657373223a7b226f72692f7b6465766963655f69647d2f65766964656e63652f696e626f756e642f61636b223a7b227061796c6f61645f746f6f5f6c61726765223a302c22766f6c756d655f64726f70706564223a307d2c226f72692f7b6465766963655f69647d2f65766964656e63652f6f7574626f756e64223a7b227061796c6f61645f746f6f5f6c61726765223a302c22766f6c756d655f64726f70706564223a307d2c226f72692f7b6465766963655f69647d2f6578706f72742f726573706f6e73652f7b726571756573745f69647d223a7b227061796c6f61645f746f6f5f6c61726765223a302c22766f6c756d655f64726f70706564223a307d2c226f72692f7b6465766963655f69647d2f726561736f6e696e672f72657175657374223a7b227061796c6f61645f746f6f5f6c61726765223a302c22766f6c756d655f64726f70706564223a307d2c226f72692f7b6465766963655f69647d2f72756e74696d652f616c6572742d64656c6976657279223a7b227061796c6f61645f746f6f5f6c61726765223a302c22766f6c756d655f64726f70706564223a307d2c226f72692f7b6465766963655f69647d2f72756e74696d652f686561727462656174223a7b227061796c6f61645f746f6f5f6c61726765223a302c22766f6c756d655f64726f70706564223a307d2c226f72692f7b6465766963655f69647d2f72756e74696d652f706f7374757265223a7b227061796c6f61645f746f6f5f6c61726765223a302c22766f6c756d655f64726f70706564223a307d2c226f72692f7b6465766963655f69647d2f746965725f632f656e726963686d656e742f72657175657374223a7b227061796c6f61645f746f6f5f6c61726765223a302c22766f6c756d655f64726f70706564223a307d7d7d7d",
+        "body_length": 1737,
+        "body_sha256": "sha256:7457e74fbfcb0ff5dfa2267fbd3077b444b00ca254c7c048b40462fc0f91166c"
       },
-      "hmac_input_hex": "6f72692e676174657761795f636c6f75645f73796e635f726571756573742e7631007b22626f64795f646967657374223a227368613235363a63393333616461643065323432623961313061386162303338333266383962386663393338386239346331656162376638666436383839633366333737306635222c22636c69656e745f6964223a22676174657761792d736974652d61222c226b65795f6964223a22686b64662d7368613235363a6233346335356464623563383833613562626562383165636238643734333438222c226d6574686f64223a22504f5354222c226e6f6e6365223a226337366565306338343637333833316565323664663132363733303631393133222c2270617468223a222f76312f676174657761792f7765656b6c792d7265706f727473222c2273656e745f61745f6d73223a313738373030303035383030307d",
+      "hmac_input_hex": "6f72692e676174657761795f636c6f75645f73796e635f726571756573742e7631007b22626f64795f646967657374223a227368613235363a37343537653734666266636230666635646661323236376662643330373762343434623030636132353463376330343862343034363266633066393131363663222c22636c69656e745f6964223a22676174657761792d736974652d61222c226b65795f6964223a22686b64662d7368613235363a6233346335356464623563383833613562626562383165636238643734333438222c226d6574686f64223a22504f5354222c226e6f6e6365223a226633663038636336663537393531336634636265663233626432393035343866222c2270617468223a222f76312f676174657761792f736974652d6865616c7468222c2273656e745f61745f6d73223a313738373030303035383030307d",
       "verdict": {
         "outcome": "refused",
         "check": 6,
         "status": 400,
         "authenticated": true,
-        "response_body": "{\"body_digest\":\"sha256:c933adad0e242b9a10a8ab03832f89b8fc9388b94c1eab7f8fd6889c3f3770f5\",\"outcome\":\"refused\",\"reason\":\"malformed\",\"v\":1}",
+        "response_body": "{\"body_digest\":\"sha256:7457e74fbfcb0ff5dfa2267fbd3077b444b00ca254c7c048b40462fc0f91166c\",\"outcome\":\"refused\",\"reason\":\"malformed\",\"v\":1}",
         "reason": "malformed"
       }
     },
     {
-      "name": "check6_weekly_report_nan",
-      "note": "A weekly report with a member valued NaN, which is no RFC 8259 value.",
+      "name": "check6_site_health_nan",
+      "note": "A site-health body with a member valued NaN, which is no RFC 8259 value.",
       "receiver": {
         "now_ms": 1787000060000,
         "held_credentials": [
@@ -5361,7 +5282,7 @@
         "held_nonces": []
       },
       "request": {
-        "request_line": "POST /v1/gateway/weekly-reports HTTP/1.1",
+        "request_line": "POST /v1/gateway/site-health HTTP/1.1",
         "headers": [
           [
             "Host",
@@ -5369,7 +5290,7 @@
           ],
           [
             "Content-Length",
-            "472"
+            "1732"
           ],
           [
             "Content-Type",
@@ -5389,34 +5310,34 @@
           ],
           [
             "X-Ori-Hop-Nonce",
-            "68763a0066927e5aab085cd74c2a57a6"
+            "fec46a1b7cadcb622d70538e11700b35"
           ],
           [
             "X-Ori-Hop-Body-Digest",
-            "sha256:6a69dc7013e6ad5c4f16c05f7b05f208741ed1bb3db343442bc374526888a413"
+            "sha256:c219b227782f4cbdb83bbbda29f0c06aec9fdec3162a557dcde4d83b6ae22504"
           ],
           [
             "Authorization",
-            "Ori-Hop-HMAC hmac-sha256:4324b8fa709ef19675e6888fbd95a8f3a553a1826714820fb539832fd6b315ba"
+            "Ori-Hop-HMAC hmac-sha256:3bb02e4d07ec127e4818d13227f31626846d01a0d7c6e3fdf52be12f7aa564df"
           ]
         ],
-        "body": "{\"customer_name\":\"Example Customer\",\"site_name\":\"Example Site\",\"window_start_ms\":1786395200000,\"window_end_ms\":1787000000000,\"generated_at_ms\":1787000060000,\"text\":\"Your site ran normally this week.\",\"provider\":\"gemini\",\"model\":\"gemini-2.5-flash\",\"tokens\":812,\"latency_ms\":1430,\"runtime_health\":{\"status\":\"healthy\",\"last_reading_ms\":null,\"gateway_seen\":null,\"policy_status\":\"ok\"},\"sensor_series_count\":2,\"sensor_row_count\":336,\"action_count\":NaN,\"tier_c_decision_count\":2}",
-        "body_length": 472,
-        "body_sha256": "sha256:6a69dc7013e6ad5c4f16c05f7b05f208741ed1bb3db343442bc374526888a413"
+        "body": "{\"generated_at_ms\":1787000057500,\"status\":\"degraded\",\"nodes\":[{\"device_id\":\"site-a-edge-01\",\"status\":\"healthy\",\"last_seen_ms\":418204,\"gateway_observed\":true,\"stale\":false,\"active_trigger_count\":0,\"posture_record\":{\"state\":\"unknown\",\"reason\":\"no_pinned_key\"},\"alert_delivery\":{\"queued_count\":0,\"oldest_queued_age_ms\":null,\"store_state\":\"disabled\",\"refused\":{},\"rejected\":{},\"rejected_evicted\":{},\"rejected_store_state\":\"disabled\",\"held\":{},\"unauthenticated_refusals\":0}},{\"device_id\":\"site-a-edge-02\",\"status\":\"degraded\",\"last_seen_ms\":0,\"gateway_observed\":false,\"stale\":true,\"active_trigger_count\":0,\"posture_record\":{\"state\":\"unknown\",\"reason\":\"no_pinned_key\"},\"alert_delivery\":{\"queued_count\":0,\"oldest_queued_age_ms\":null,\"store_state\":\"disabled\",\"refused\":{},\"rejected\":{},\"rejected_evicted\":{},\"rejected_store_state\":\"disabled\",\"held\":{},\"unauthenticated_refusals\":0}}],\"gateway\":{\"status\":\"healthy\",\"provider_name\":\"llama_cpp\",\"uptime_s\":NaN,\"webhook_bridge_enabled\":false,\"webhook_bridge_ready\":false,\"webhook_bridge_refused\":{\"sender\":0,\"global\":0},\"mqtt_ingress\":{\"ori/{device_id}/evidence/inbound/ack\":{\"payload_too_large\":0,\"volume_dropped\":0},\"ori/{device_id}/evidence/outbound\":{\"payload_too_large\":0,\"volume_dropped\":0},\"ori/{device_id}/export/response/{request_id}\":{\"payload_too_large\":0,\"volume_dropped\":0},\"ori/{device_id}/reasoning/request\":{\"payload_too_large\":0,\"volume_dropped\":0},\"ori/{device_id}/runtime/alert-delivery\":{\"payload_too_large\":0,\"volume_dropped\":0},\"ori/{device_id}/runtime/heartbeat\":{\"payload_too_large\":0,\"volume_dropped\":0},\"ori/{device_id}/runtime/posture\":{\"payload_too_large\":0,\"volume_dropped\":0},\"ori/{device_id}/tier_c/enrichment/request\":{\"payload_too_large\":0,\"volume_dropped\":0}}}}",
+        "body_length": 1732,
+        "body_sha256": "sha256:c219b227782f4cbdb83bbbda29f0c06aec9fdec3162a557dcde4d83b6ae22504"
       },
-      "hmac_input_hex": "6f72692e676174657761795f636c6f75645f73796e635f726571756573742e7631007b22626f64795f646967657374223a227368613235363a36613639646337303133653661643563346631366330356637623035663230383734316564316262336462333433343432626333373435323638383861343133222c22636c69656e745f6964223a22676174657761792d736974652d61222c226b65795f6964223a22686b64662d7368613235363a6233346335356464623563383833613562626562383165636238643734333438222c226d6574686f64223a22504f5354222c226e6f6e6365223a223638373633613030363639323765356161623038356364373463326135376136222c2270617468223a222f76312f676174657761792f7765656b6c792d7265706f727473222c2273656e745f61745f6d73223a313738373030303035383030307d",
+      "hmac_input_hex": "6f72692e676174657761795f636c6f75645f73796e635f726571756573742e7631007b22626f64795f646967657374223a227368613235363a63323139623232373738326634636264623833626262646132396630633036616563396664656333313632613535376463646534643833623661653232353034222c22636c69656e745f6964223a22676174657761792d736974652d61222c226b65795f6964223a22686b64662d7368613235363a6233346335356464623563383833613562626562383165636238643734333438222c226d6574686f64223a22504f5354222c226e6f6e6365223a226665633436613162376361646362363232643730353338653131373030623335222c2270617468223a222f76312f676174657761792f736974652d6865616c7468222c2273656e745f61745f6d73223a313738373030303035383030307d",
       "verdict": {
         "outcome": "refused",
         "check": 6,
         "status": 400,
         "authenticated": true,
-        "response_body": "{\"body_digest\":\"sha256:6a69dc7013e6ad5c4f16c05f7b05f208741ed1bb3db343442bc374526888a413\",\"outcome\":\"refused\",\"reason\":\"malformed\",\"v\":1}",
+        "response_body": "{\"body_digest\":\"sha256:c219b227782f4cbdb83bbbda29f0c06aec9fdec3162a557dcde4d83b6ae22504\",\"outcome\":\"refused\",\"reason\":\"malformed\",\"v\":1}",
         "reason": "malformed"
       }
     },
     {
-      "name": "check6_weekly_report_not_object",
-      "note": "A weekly report wrapped in a JSON array: not one JSON object.",
+      "name": "check6_site_health_not_object",
+      "note": "A site-health projection wrapped in a JSON array: not one JSON object.",
       "receiver": {
         "now_ms": 1787000060000,
         "held_credentials": [
@@ -5440,7 +5361,7 @@
         "held_nonces": []
       },
       "request": {
-        "request_line": "POST /v1/gateway/weekly-reports HTTP/1.1",
+        "request_line": "POST /v1/gateway/site-health HTTP/1.1",
         "headers": [
           [
             "Host",
@@ -5448,7 +5369,7 @@
           ],
           [
             "Content-Length",
-            "472"
+            "1739"
           ],
           [
             "Content-Type",
@@ -5468,28 +5389,28 @@
           ],
           [
             "X-Ori-Hop-Nonce",
-            "ffa784b848dda5dfaa94cfd51e2d5ec6"
+            "c2b1a7c273138fff6b68abf30ea2a2f5"
           ],
           [
             "X-Ori-Hop-Body-Digest",
-            "sha256:0574f89abee549a5693249229929651df23fb6a4b7d1177e8e3e1bd4cffa3bcc"
+            "sha256:858cfde22beeaa039bf4915312968557e0af3b4423c77c7d44952c7707283727"
           ],
           [
             "Authorization",
-            "Ori-Hop-HMAC hmac-sha256:3609434945163348f7e2d1e23a06128afe6acfe178d5a38cf955088c89c4664f"
+            "Ori-Hop-HMAC hmac-sha256:fff4bd35459a2ca809a605f71a8e10a0d863b890c84f3f3510da85f925fea05e"
           ]
         ],
-        "body": "[{\"action_count\":4,\"customer_name\":\"Example Customer\",\"generated_at_ms\":1787000060000,\"latency_ms\":1430,\"model\":\"gemini-2.5-flash\",\"provider\":\"gemini\",\"runtime_health\":{\"gateway_seen\":null,\"last_reading_ms\":null,\"policy_status\":\"ok\",\"status\":\"healthy\"},\"sensor_row_count\":336,\"sensor_series_count\":2,\"site_name\":\"Example Site\",\"text\":\"Your site ran normally this week.\",\"tier_c_decision_count\":2,\"tokens\":812,\"window_end_ms\":1787000000000,\"window_start_ms\":1786395200000}]",
-        "body_length": 472,
-        "body_sha256": "sha256:0574f89abee549a5693249229929651df23fb6a4b7d1177e8e3e1bd4cffa3bcc"
+        "body": "[{\"generated_at_ms\":1787000057500,\"status\":\"degraded\",\"nodes\":[{\"device_id\":\"site-a-edge-01\",\"status\":\"healthy\",\"last_seen_ms\":418204,\"gateway_observed\":true,\"stale\":false,\"active_trigger_count\":0,\"posture_record\":{\"state\":\"unknown\",\"reason\":\"no_pinned_key\"},\"alert_delivery\":{\"queued_count\":0,\"oldest_queued_age_ms\":null,\"store_state\":\"disabled\",\"refused\":{},\"rejected\":{},\"rejected_evicted\":{},\"rejected_store_state\":\"disabled\",\"held\":{},\"unauthenticated_refusals\":0}},{\"device_id\":\"site-a-edge-02\",\"status\":\"degraded\",\"last_seen_ms\":0,\"gateway_observed\":false,\"stale\":true,\"active_trigger_count\":0,\"posture_record\":{\"state\":\"unknown\",\"reason\":\"no_pinned_key\"},\"alert_delivery\":{\"queued_count\":0,\"oldest_queued_age_ms\":null,\"store_state\":\"disabled\",\"refused\":{},\"rejected\":{},\"rejected_evicted\":{},\"rejected_store_state\":\"disabled\",\"held\":{},\"unauthenticated_refusals\":0}}],\"gateway\":{\"status\":\"healthy\",\"provider_name\":\"llama_cpp\",\"uptime_s\":86400.25,\"webhook_bridge_enabled\":false,\"webhook_bridge_ready\":false,\"webhook_bridge_refused\":{\"sender\":0,\"global\":0},\"mqtt_ingress\":{\"ori/{device_id}/evidence/inbound/ack\":{\"payload_too_large\":0,\"volume_dropped\":0},\"ori/{device_id}/evidence/outbound\":{\"payload_too_large\":0,\"volume_dropped\":0},\"ori/{device_id}/export/response/{request_id}\":{\"payload_too_large\":0,\"volume_dropped\":0},\"ori/{device_id}/reasoning/request\":{\"payload_too_large\":0,\"volume_dropped\":0},\"ori/{device_id}/runtime/alert-delivery\":{\"payload_too_large\":0,\"volume_dropped\":0},\"ori/{device_id}/runtime/heartbeat\":{\"payload_too_large\":0,\"volume_dropped\":0},\"ori/{device_id}/runtime/posture\":{\"payload_too_large\":0,\"volume_dropped\":0},\"ori/{device_id}/tier_c/enrichment/request\":{\"payload_too_large\":0,\"volume_dropped\":0}}}}]",
+        "body_length": 1739,
+        "body_sha256": "sha256:858cfde22beeaa039bf4915312968557e0af3b4423c77c7d44952c7707283727"
       },
-      "hmac_input_hex": "6f72692e676174657761795f636c6f75645f73796e635f726571756573742e7631007b22626f64795f646967657374223a227368613235363a30353734663839616265653534396135363933323439323239393239363531646632336662366134623764313137376538653365316264346366666133626363222c22636c69656e745f6964223a22676174657761792d736974652d61222c226b65795f6964223a22686b64662d7368613235363a6233346335356464623563383833613562626562383165636238643734333438222c226d6574686f64223a22504f5354222c226e6f6e6365223a226666613738346238343864646135646661613934636664353165326435656336222c2270617468223a222f76312f676174657761792f7765656b6c792d7265706f727473222c2273656e745f61745f6d73223a313738373030303035383030307d",
+      "hmac_input_hex": "6f72692e676174657761795f636c6f75645f73796e635f726571756573742e7631007b22626f64795f646967657374223a227368613235363a38353863666465323262656561613033396266343931353331323936383535376530616633623434323363373763376434343935326337373037323833373237222c22636c69656e745f6964223a22676174657761792d736974652d61222c226b65795f6964223a22686b64662d7368613235363a6233346335356464623563383833613562626562383165636238643734333438222c226d6574686f64223a22504f5354222c226e6f6e6365223a226332623161376332373331333866666636623638616266333065613261326635222c2270617468223a222f76312f676174657761792f736974652d6865616c7468222c2273656e745f61745f6d73223a313738373030303035383030307d",
       "verdict": {
         "outcome": "refused",
         "check": 6,
         "status": 400,
         "authenticated": true,
-        "response_body": "{\"body_digest\":\"sha256:0574f89abee549a5693249229929651df23fb6a4b7d1177e8e3e1bd4cffa3bcc\",\"outcome\":\"refused\",\"reason\":\"malformed\",\"v\":1}",
+        "response_body": "{\"body_digest\":\"sha256:858cfde22beeaa039bf4915312968557e0af3b4423c77c7d44952c7707283727\",\"outcome\":\"refused\",\"reason\":\"malformed\",\"v\":1}",
         "reason": "malformed"
       }
     },
@@ -13644,7 +13565,7 @@
     },
     {
       "name": "check4_time_assertion_signed_for_other_path",
-      "note": "The time-assertion body of accepted_time_assertion signed for /v1/gateway/time-assertion and sent to /v1/gateway/weekly-reports. The target is one of the paths of Kinds and the body is one JSON object, so only the HMAC refuses it.",
+      "note": "The time-assertion body of accepted_time_assertion signed for /v1/gateway/time-assertion and sent to /v1/gateway/site-health. The target is one of the paths of Kinds and the body is one JSON object, so only the HMAC refuses it.",
       "receiver": {
         "now_ms": 1787000060000,
         "held_credentials": [
@@ -13668,7 +13589,7 @@
         "held_nonces": []
       },
       "request": {
-        "request_line": "POST /v1/gateway/weekly-reports HTTP/1.1",
+        "request_line": "POST /v1/gateway/site-health HTTP/1.1",
         "headers": [
           [
             "Host",
@@ -13711,7 +13632,7 @@
         "body_length": 42,
         "body_sha256": "sha256:93dbf663848ba5f66822d5a50f0f650797f4a6145df42ad0e52cdfdf99ef0b4c"
       },
-      "hmac_input_hex": "6f72692e676174657761795f636c6f75645f73796e635f726571756573742e7631007b22626f64795f646967657374223a227368613235363a39336462663636333834386261356636363832326435613530663066363530373937663461363134356466343261643065353263646664663939656630623463222c22636c69656e745f6964223a22676174657761792d736974652d61222c226b65795f6964223a22686b64662d7368613235363a6233346335356464623563383833613562626562383165636238643734333438222c226d6574686f64223a22504f5354222c226e6f6e6365223a223131623931323563623933626336366634663532306635376433383833333734222c2270617468223a222f76312f676174657761792f7765656b6c792d7265706f727473222c2273656e745f61745f6d73223a313738373030303035383030307d",
+      "hmac_input_hex": "6f72692e676174657761795f636c6f75645f73796e635f726571756573742e7631007b22626f64795f646967657374223a227368613235363a39336462663636333834386261356636363832326435613530663066363530373937663461363134356466343261643065353263646664663939656630623463222c22636c69656e745f6964223a22676174657761792d736974652d61222c226b65795f6964223a22686b64662d7368613235363a6233346335356464623563383833613562626562383165636238643734333438222c226d6574686f64223a22504f5354222c226e6f6e6365223a223131623931323563623933626336366634663532306635376433383833333734222c2270617468223a222f76312f676174657761792f736974652d6865616c7468222c2273656e745f61745f6d73223a313738373030303035383030307d",
       "verdict": {
         "outcome": "refused",
         "check": 4,
@@ -16563,16 +16484,6 @@
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
         },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
-        },
         "cloud_hop": {
           "enabled": true,
           "endpoint_env": "ORI_CLOUD_HOP_ENDPOINT",
@@ -16584,7 +16495,6 @@
       "enabled": true,
       "kinds": [
         "site_health",
-        "weekly_report",
         "tier_c_decisions",
         "node_state"
       ]
@@ -16614,23 +16524,12 @@
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
         },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
-        },
         "cloud_hop": {
           "enabled": true,
           "endpoint_env": "ORI_CLOUD_HOP_ENDPOINT",
           "client_id_env": "ORI_CLOUD_HOP_CLIENT_ID",
           "secret_env": "ORI_CLOUD_HOP_SECRET",
           "site_health": false,
-          "weekly_report": false,
           "node_state": false
         }
       },
@@ -16642,7 +16541,7 @@
     },
     {
       "name": "accepted_only_node_state",
-      "note": "Only node_state enabled, by its default, the other three false: it is a kind rule 4 counts.",
+      "note": "Only node_state enabled, by its default, the other two false: it is a kind rule 4 counts.",
       "document": {
         "gateway": {
           "device_ids": [
@@ -16665,23 +16564,12 @@
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
         },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
-        },
         "cloud_hop": {
           "enabled": true,
           "endpoint_env": "ORI_CLOUD_HOP_ENDPOINT",
           "client_id_env": "ORI_CLOUD_HOP_CLIENT_ID",
           "secret_env": "ORI_CLOUD_HOP_SECRET",
           "site_health": false,
-          "weekly_report": false,
           "tier_c_decisions": false
         }
       },
@@ -16693,7 +16581,7 @@
     },
     {
       "name": "accepted_kinds_explicit",
-      "note": "All four kind switches written true.",
+      "note": "All three kind switches written true.",
       "document": {
         "gateway": {
           "device_ids": [
@@ -16716,23 +16604,12 @@
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
         },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
-        },
         "cloud_hop": {
           "enabled": true,
           "endpoint_env": "ORI_CLOUD_HOP_ENDPOINT",
           "client_id_env": "ORI_CLOUD_HOP_CLIENT_ID",
           "secret_env": "ORI_CLOUD_HOP_SECRET",
           "site_health": true,
-          "weekly_report": true,
           "tier_c_decisions": true,
           "node_state": true
         }
@@ -16741,7 +16618,6 @@
       "enabled": true,
       "kinds": [
         "site_health",
-        "weekly_report",
         "tier_c_decisions",
         "node_state"
       ]
@@ -16770,16 +16646,6 @@
         "alert_delivery": {
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
-        },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
         }
       },
       "valid": true,
@@ -16811,16 +16677,6 @@
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
         },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
-        },
         "cloud_hop": null
       },
       "valid": true,
@@ -16851,16 +16707,6 @@
         "alert_delivery": {
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
-        },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
         },
         "cloud_hop": {
           "endpoint_env": "BAD NAME",
@@ -16897,23 +16743,12 @@
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
         },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
-        },
         "cloud_hop": {
           "enabled": false,
           "endpoint_env": 123,
           "client_id_env": null,
           "secret_env": "ORI_GATEWAY_SHARED_SECRET",
           "site_health": "yes",
-          "weekly_report": null,
           "tier_c_decisions": 0,
           "node_state": "no"
         }
@@ -16947,23 +16782,12 @@
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
         },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
-        },
         "cloud_hop": {
           "enabled": false,
           "endpoint_env": "",
           "client_id_env": "A=B",
           "secret_env": "ORI_CLOUD_HOP_SECRET",
           "site_health": false,
-          "weekly_report": false,
           "tier_c_decisions": false,
           "node_state": false
         }
@@ -16997,16 +16821,6 @@
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
         },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
-        },
         "cloud_hop": {
           "enabled": true,
           "endpoint_env": "ori.cloud-endpoint",
@@ -17018,7 +16832,6 @@
       "enabled": true,
       "kinds": [
         "site_health",
-        "weekly_report",
         "tier_c_decisions",
         "node_state"
       ]
@@ -17048,16 +16861,6 @@
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
         },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
-        },
         "cloud_hop": {
           "enabled": true,
           "endpoint_env": "ORI_CLOUD_HOP_ENDPOINT",
@@ -17069,7 +16872,6 @@
       "enabled": true,
       "kinds": [
         "site_health",
-        "weekly_report",
         "tier_c_decisions",
         "node_state"
       ]
@@ -17099,16 +16901,6 @@
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
         },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
-        },
         "cloud_hop": {
           "enabled": true,
           "endpoint_env": "ORI_CLOUD_HOP_ENDPOINT",
@@ -17120,7 +16912,6 @@
       "enabled": true,
       "kinds": [
         "site_health",
-        "weekly_report",
         "tier_c_decisions",
         "node_state"
       ]
@@ -17144,16 +16935,6 @@
         "alert_delivery": {
           "enabled": true
         },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
-        },
         "cloud_hop": {
           "enabled": true,
           "endpoint_env": "ORI_CLOUD_HOP_ENDPOINT",
@@ -17165,7 +16946,6 @@
       "enabled": true,
       "kinds": [
         "site_health",
-        "weekly_report",
         "tier_c_decisions",
         "node_state"
       ]
@@ -17195,16 +16975,6 @@
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
         },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
-        },
         "cloud_hop": {
           "enabled": true,
           "endpoint_env": "ORI_CLOUD_HOP_ENDPOINT",
@@ -17216,7 +16986,6 @@
       "enabled": true,
       "kinds": [
         "site_health",
-        "weekly_report",
         "tier_c_decisions",
         "node_state"
       ]
@@ -17245,16 +17014,6 @@
         "alert_delivery": {
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
-        },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
         },
         "cloud_hop": [
           "enabled",
@@ -17289,16 +17048,6 @@
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
         },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
-        },
         "cloud_hop": "enabled"
       },
       "valid": false,
@@ -17328,16 +17077,6 @@
         "alert_delivery": {
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
-        },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
         },
         "cloud_hop": {
           "enabled": "true",
@@ -17374,16 +17113,6 @@
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
         },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
-        },
         "cloud_hop": {
           "enabled": null,
           "endpoint_env": "ORI_CLOUD_HOP_ENDPOINT",
@@ -17418,16 +17147,6 @@
         "alert_delivery": {
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
-        },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
         },
         "cloud_hop": {
           "enabled": "false",
@@ -17464,68 +17183,12 @@
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
         },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
-        },
         "cloud_hop": {
           "enabled": true,
           "endpoint_env": "ORI_CLOUD_HOP_ENDPOINT",
           "client_id_env": "ORI_CLOUD_HOP_CLIENT_ID",
           "secret_env": "ORI_CLOUD_HOP_SECRET",
           "site_health": "true"
-        }
-      },
-      "valid": false,
-      "rule": "type_mismatch"
-    },
-    {
-      "name": "rule1_weekly_report_string",
-      "note": "weekly_report the string \"true\", not a boolean.",
-      "document": {
-        "gateway": {
-          "device_ids": [
-            "site-a-edge-01",
-            "site-a-edge-02"
-          ],
-          "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
-          },
-          "custody": {
-            "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
-          }
-        },
-        "evidence": {
-          "enabled": true,
-          "secret_env": "ORI_EVIDENCE_INGEST_SECRET"
-        },
-        "alert_delivery": {
-          "enabled": true,
-          "secret_env": "ORI_ALERT_DELIVERY_SECRET"
-        },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
-        },
-        "cloud_hop": {
-          "enabled": true,
-          "endpoint_env": "ORI_CLOUD_HOP_ENDPOINT",
-          "client_id_env": "ORI_CLOUD_HOP_CLIENT_ID",
-          "secret_env": "ORI_CLOUD_HOP_SECRET",
-          "weekly_report": "true"
         }
       },
       "valid": false,
@@ -17555,16 +17218,6 @@
         "alert_delivery": {
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
-        },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
         },
         "cloud_hop": {
           "enabled": true,
@@ -17602,16 +17255,6 @@
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
         },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
-        },
         "cloud_hop": {
           "enabled": true,
           "endpoint_env": "ORI_CLOUD_HOP_ENDPOINT",
@@ -17647,16 +17290,6 @@
         "alert_delivery": {
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
-        },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
         },
         "cloud_hop": {
           "enabled": true,
@@ -17694,16 +17327,6 @@
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
         },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
-        },
         "cloud_hop": {
           "enabled": true,
           "endpoint_env": "ORI_CLOUD_HOP_ENDPOINT",
@@ -17739,16 +17362,6 @@
         "alert_delivery": {
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
-        },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
         },
         "cloud_hop": {
           "enabled": true,
@@ -17786,16 +17399,6 @@
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
         },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
-        },
         "cloud_hop": {
           "enabled": true,
           "endpoint_env": 123,
@@ -17830,16 +17433,6 @@
         "alert_delivery": {
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
-        },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
         },
         "cloud_hop": {
           "enabled": true,
@@ -17876,16 +17469,6 @@
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
         },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
-        },
         "cloud_hop": {
           "enabled": true,
           "endpoint_env": "ORI_CLOUD_HOP_ENDPOINT",
@@ -17920,16 +17503,6 @@
         "alert_delivery": {
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
-        },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
         },
         "cloud_hop": {
           "enabled": true,
@@ -17966,16 +17539,6 @@
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
         },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
-        },
         "cloud_hop": {
           "enabled": true,
           "client_id_env": "ORI_CLOUD_HOP_CLIENT_ID",
@@ -18010,16 +17573,6 @@
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
         },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
-        },
         "cloud_hop": {
           "enabled": true,
           "client_id_env": "ORI_CLOUD_HOP_CLIENT_ID",
@@ -18053,16 +17606,6 @@
         "alert_delivery": {
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
-        },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
         },
         "cloud_hop": {
           "enabled": true,
@@ -18099,16 +17642,6 @@
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
         },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
-        },
         "cloud_hop": {
           "enabled": true,
           "endpoint_env": "ORI_CLOUD_HOP_ENDPOINT",
@@ -18142,16 +17675,6 @@
         "alert_delivery": {
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
-        },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
         },
         "cloud_hop": {
           "enabled": true,
@@ -18188,16 +17711,6 @@
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
         },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
-        },
         "cloud_hop": {
           "enabled": true,
           "endpoint_env": "ORI_CLOUD_HOP_ENDPOINT",
@@ -18231,16 +17744,6 @@
         "alert_delivery": {
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
-        },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
         },
         "cloud_hop": {
           "enabled": true,
@@ -18277,16 +17780,6 @@
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
         },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
-        },
         "cloud_hop": {
           "enabled": true,
           "endpoint_env": "ORI=X",
@@ -18320,16 +17813,6 @@
         "alert_delivery": {
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
-        },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
         },
         "cloud_hop": {
           "enabled": true,
@@ -18366,16 +17849,6 @@
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
         },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
-        },
         "cloud_hop": {
           "enabled": true,
           "endpoint_env": "ORI_CLOUD=1",
@@ -18410,16 +17883,6 @@
         "alert_delivery": {
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
-        },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
         },
         "cloud_hop": {
           "enabled": true,
@@ -18456,16 +17919,6 @@
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
         },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
-        },
         "cloud_hop": {
           "enabled": true,
           "endpoint_env": "ORI_CLOUD_HOP_ENDPOINT",
@@ -18500,16 +17953,6 @@
         "alert_delivery": {
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
-        },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
         },
         "cloud_hop": {
           "enabled": true,
@@ -18546,16 +17989,6 @@
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
         },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
-        },
         "cloud_hop": {
           "enabled": true,
           "endpoint_env": "ORI_CLOUD_HOP_ENDPOINT",
@@ -18590,16 +18023,6 @@
         "alert_delivery": {
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
-        },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
         },
         "cloud_hop": {
           "enabled": true,
@@ -18636,16 +18059,6 @@
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
         },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
-        },
         "cloud_hop": {
           "enabled": true,
           "endpoint_env": "ORI_CLOUD_HOP_ENDPOINT",
@@ -18680,16 +18093,6 @@
         "alert_delivery": {
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
-        },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
         },
         "cloud_hop": {
           "enabled": true,
@@ -18726,16 +18129,6 @@
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
         },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
-        },
         "cloud_hop": {
           "enabled": true,
           "endpoint_env": "ORI_CLOUD\nENDPOINT",
@@ -18771,23 +18164,12 @@
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
         },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
-        },
         "cloud_hop": {
           "enabled": true,
           "endpoint_env": "ORI CLOUD",
           "client_id_env": "ORI_CLOUD_HOP_CLIENT_ID",
           "secret_env": "ORI_CLOUD_HOP_SECRET",
           "site_health": false,
-          "weekly_report": false,
           "tier_c_decisions": false,
           "node_state": false
         }
@@ -18797,7 +18179,7 @@
     },
     {
       "name": "rule4_all_kinds_false",
-      "note": "site_health, weekly_report, tier_c_decisions and node_state all false.",
+      "note": "site_health, tier_c_decisions and node_state all false.",
       "document": {
         "gateway": {
           "device_ids": [
@@ -18820,23 +18202,12 @@
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
         },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
-        },
         "cloud_hop": {
           "enabled": true,
           "endpoint_env": "ORI_CLOUD_HOP_ENDPOINT",
           "client_id_env": "ORI_CLOUD_HOP_CLIENT_ID",
           "secret_env": "ORI_CLOUD_HOP_SECRET",
           "site_health": false,
-          "weekly_report": false,
           "tier_c_decisions": false,
           "node_state": false
         }
@@ -18869,23 +18240,12 @@
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
         },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
-        },
         "cloud_hop": {
           "enabled": true,
           "endpoint_env": "ORI_CLOUD_HOP_ENDPOINT",
           "client_id_env": "ORI_CLOUD_HOP_CLIENT_ID",
           "secret_env": "ORI_CLOUD_HOP_ENDPOINT",
           "site_health": false,
-          "weekly_report": false,
           "tier_c_decisions": false,
           "node_state": false
         }
@@ -18917,16 +18277,6 @@
         "alert_delivery": {
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
-        },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
         },
         "cloud_hop": {
           "enabled": true,
@@ -18963,16 +18313,6 @@
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
         },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
-        },
         "cloud_hop": {
           "enabled": true,
           "endpoint_env": "ORI_CLOUD_HOP_ENDPOINT",
@@ -19007,16 +18347,6 @@
         "alert_delivery": {
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
-        },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
         },
         "cloud_hop": {
           "enabled": true,
@@ -19053,16 +18383,6 @@
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
         },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
-        },
         "cloud_hop": {
           "enabled": true,
           "endpoint_env": "ORI_CLOUD_HOP_ENDPOINT",
@@ -19097,16 +18417,6 @@
         "alert_delivery": {
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
-        },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
         },
         "cloud_hop": {
           "enabled": true,
@@ -19143,16 +18453,6 @@
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
         },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
-        },
         "cloud_hop": {
           "enabled": true,
           "endpoint_env": "ORI_CLOUD_HOP_ENDPOINT",
@@ -19188,16 +18488,6 @@
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
         },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
-        },
         "cloud_hop": {
           "enabled": true,
           "endpoint_env": "ORI_CLOUD_HOP_ENDPOINT",
@@ -19231,16 +18521,6 @@
         "alert_delivery": {
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
-        },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
         },
         "cloud_hop": {
           "enabled": true,
@@ -19277,16 +18557,6 @@
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
         },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
-        },
         "cloud_hop": {
           "enabled": true,
           "endpoint_env": "ORI_CLOUD_HOP_ENDPOINT",
@@ -19321,16 +18591,6 @@
         "alert_delivery": {
           "enabled": false,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
-        },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
         },
         "cloud_hop": {
           "enabled": true,
@@ -19367,16 +18627,6 @@
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
         },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
-        },
         "cloud_hop": {
           "enabled": true,
           "endpoint_env": "ORI_CLOUD_HOP_ENDPOINT",
@@ -19388,7 +18638,6 @@
       "enabled": true,
       "kinds": [
         "site_health",
-        "weekly_report",
         "tier_c_decisions",
         "node_state"
       ]
@@ -19420,16 +18669,6 @@
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
         },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              }
-            }
-          }
-        },
         "cloud_hop": {
           "enabled": true,
           "endpoint_env": "ORI_CLOUD_HOP_ENDPOINT",
@@ -19441,14 +18680,13 @@
       "enabled": true,
       "kinds": [
         "site_health",
-        "weekly_report",
         "tier_c_decisions",
         "node_state"
       ]
     },
     {
-      "name": "weekly_report_cloud_removed",
-      "note": "reporting.weekly_report.delivery.cloud set, with cloud_hop otherwise valid: the removed key is refused at load.",
+      "name": "weekly_report_removed_reporting",
+      "note": "reporting.weekly_report set, disabled, with cloud_hop otherwise valid: the removed section is refused at load, `false` included.",
       "document": {
         "gateway": {
           "device_ids": [
@@ -19470,33 +18708,25 @@
         "alert_delivery": {
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
-        },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              },
-              "cloud": {
-                "enabled": false
-              }
-            }
-          }
         },
         "cloud_hop": {
           "enabled": true,
           "endpoint_env": "ORI_CLOUD_HOP_ENDPOINT",
           "client_id_env": "ORI_CLOUD_HOP_CLIENT_ID",
           "secret_env": "ORI_CLOUD_HOP_SECRET"
+        },
+        "reporting": {
+          "weekly_report": {
+            "enabled": false
+          }
         }
       },
       "valid": false,
-      "rule": "weekly_report_cloud_removed"
+      "rule": "weekly_report_removed"
     },
     {
-      "name": "weekly_report_cloud_removed_hop_disabled",
-      "note": "reporting.weekly_report.delivery.cloud set to an empty object with cloud_hop disabled: refused with any value, whatever the hop's state.",
+      "name": "weekly_report_removed_reporting_cloud",
+      "note": "reporting.weekly_report.delivery.cloud set, v2's cloud channel: it lies inside the removed section.",
       "document": {
         "gateway": {
           "device_ids": [
@@ -19519,30 +18749,66 @@
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
         },
+        "cloud_hop": {
+          "enabled": true,
+          "endpoint_env": "ORI_CLOUD_HOP_ENDPOINT",
+          "client_id_env": "ORI_CLOUD_HOP_CLIENT_ID",
+          "secret_env": "ORI_CLOUD_HOP_SECRET"
+        },
         "reporting": {
           "weekly_report": {
-            "enabled": true,
             "delivery": {
-              "file": {
+              "cloud": {
                 "enabled": false
-              },
-              "cloud": {}
+              }
             }
           }
+        }
+      },
+      "valid": false,
+      "rule": "weekly_report_removed"
+    },
+    {
+      "name": "weekly_report_removed_reporting_null",
+      "note": "reporting.weekly_report: null, with cloud_hop disabled: refused with any value, null included, whatever the hop's state.",
+      "document": {
+        "gateway": {
+          "device_ids": [
+            "site-a-edge-01",
+            "site-a-edge-02"
+          ],
+          "auth": {
+            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
+            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+          },
+          "custody": {
+            "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
+          }
+        },
+        "evidence": {
+          "enabled": true,
+          "secret_env": "ORI_EVIDENCE_INGEST_SECRET"
+        },
+        "alert_delivery": {
+          "enabled": true,
+          "secret_env": "ORI_ALERT_DELIVERY_SECRET"
         },
         "cloud_hop": {
           "enabled": false,
           "endpoint_env": "ORI_CLOUD_HOP_ENDPOINT",
           "client_id_env": "ORI_CLOUD_HOP_CLIENT_ID",
           "secret_env": "ORI_CLOUD_HOP_SECRET"
+        },
+        "reporting": {
+          "weekly_report": null
         }
       },
       "valid": false,
-      "rule": "weekly_report_cloud_removed"
+      "rule": "weekly_report_removed"
     },
     {
-      "name": "precedence_cloud_removed_over_cloud_hop_rules",
-      "note": "reporting.weekly_report.delivery.cloud set, and cloud_hop enabled with enabled-section garbage that breaks rule 1: the removed key is judged before any cloud_hop rule.",
+      "name": "weekly_report_removed_cloud_hop_false",
+      "note": "cloud_hop.weekly_report false, with cloud_hop otherwise valid: the removed switch is refused at load, `false` included.",
       "document": {
         "gateway": {
           "device_ids": [
@@ -19565,28 +18831,137 @@
           "enabled": true,
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
         },
-        "reporting": {
-          "weekly_report": {
-            "enabled": true,
-            "delivery": {
-              "file": {
-                "enabled": false
-              },
-              "cloud": {
-                "enabled": true
-              }
-            }
+        "cloud_hop": {
+          "enabled": true,
+          "endpoint_env": "ORI_CLOUD_HOP_ENDPOINT",
+          "client_id_env": "ORI_CLOUD_HOP_CLIENT_ID",
+          "secret_env": "ORI_CLOUD_HOP_SECRET",
+          "weekly_report": false
+        }
+      },
+      "valid": false,
+      "rule": "weekly_report_removed"
+    },
+    {
+      "name": "weekly_report_removed_cloud_hop_disabled",
+      "note": "cloud_hop.weekly_report true with cloud_hop disabled: refused with any value, although a disabled section's other keys are not validated.",
+      "document": {
+        "gateway": {
+          "device_ids": [
+            "site-a-edge-01",
+            "site-a-edge-02"
+          ],
+          "auth": {
+            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
+            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+          },
+          "custody": {
+            "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
           }
+        },
+        "evidence": {
+          "enabled": true,
+          "secret_env": "ORI_EVIDENCE_INGEST_SECRET"
+        },
+        "alert_delivery": {
+          "enabled": true,
+          "secret_env": "ORI_ALERT_DELIVERY_SECRET"
+        },
+        "cloud_hop": {
+          "enabled": false,
+          "endpoint_env": "ORI_CLOUD_HOP_ENDPOINT",
+          "client_id_env": "ORI_CLOUD_HOP_CLIENT_ID",
+          "secret_env": "ORI_CLOUD_HOP_SECRET",
+          "weekly_report": true
+        }
+      },
+      "valid": false,
+      "rule": "weekly_report_removed"
+    },
+    {
+      "name": "precedence_weekly_report_removed_over_cloud_hop_rules",
+      "note": "reporting.weekly_report set, and cloud_hop enabled with enabled-section garbage that breaks rule 1: the removed key is judged before any cloud_hop rule.",
+      "document": {
+        "gateway": {
+          "device_ids": [
+            "site-a-edge-01",
+            "site-a-edge-02"
+          ],
+          "auth": {
+            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
+            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+          },
+          "custody": {
+            "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
+          }
+        },
+        "evidence": {
+          "enabled": true,
+          "secret_env": "ORI_EVIDENCE_INGEST_SECRET"
+        },
+        "alert_delivery": {
+          "enabled": true,
+          "secret_env": "ORI_ALERT_DELIVERY_SECRET"
         },
         "cloud_hop": {
           "enabled": true,
           "endpoint_env": "ORI_CLOUD_HOP_ENDPOINT",
           "client_id_env": "ORI_CLOUD_HOP_CLIENT_ID",
           "site_health": "yes"
+        },
+        "reporting": {
+          "weekly_report": {
+            "enabled": true
+          }
         }
       },
       "valid": false,
-      "rule": "weekly_report_cloud_removed"
+      "rule": "weekly_report_removed"
+    },
+    {
+      "name": "accepted_reporting_without_weekly_report",
+      "note": "reporting holding only tier_c_enrichment, disabled: the section stays, without weekly_report.",
+      "document": {
+        "gateway": {
+          "device_ids": [
+            "site-a-edge-01",
+            "site-a-edge-02"
+          ],
+          "auth": {
+            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
+            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+          },
+          "custody": {
+            "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
+          }
+        },
+        "evidence": {
+          "enabled": true,
+          "secret_env": "ORI_EVIDENCE_INGEST_SECRET"
+        },
+        "alert_delivery": {
+          "enabled": true,
+          "secret_env": "ORI_ALERT_DELIVERY_SECRET"
+        },
+        "cloud_hop": {
+          "enabled": true,
+          "endpoint_env": "ORI_CLOUD_HOP_ENDPOINT",
+          "client_id_env": "ORI_CLOUD_HOP_CLIENT_ID",
+          "secret_env": "ORI_CLOUD_HOP_SECRET"
+        },
+        "reporting": {
+          "tier_c_enrichment": {
+            "enabled": false
+          }
+        }
+      },
+      "valid": true,
+      "enabled": true,
+      "kinds": [
+        "site_health",
+        "tier_c_decisions",
+        "node_state"
+      ]
     }
   ]
 }

@@ -103,8 +103,7 @@ Devices hand the gateway their evidence. The gateway commits the exact bytes to 
 | 📱 | **LAN app surface** | Serves the paired Ori app on the LAN over TLS 1.3 with a client certificate. It relays a Tier C reply to the runtime without judging it, and lists only the proposals the runtime discloses. |
 | ✉️ | **SMS webhook bridge** | Takes a provider's SMS webhook, bounds it per sender, signs it under webhook-bridge/v1 and forwards it to the runtime. |
 | 🔔 | **Alert-delivery courier** | Holds the runtime's signed alert-delivery records durably until the forwarding hop accepts or rejects them. |
-| ☁️ | **Cloud hop** (opt-in) | Sends the cloud service site health, weekly reports, Tier C decision rows and node-state records. Disabled, it does no network work at all. |
-| 📊 | **Weekly reports** | Builds an advisory weekly report from bounded runtime exports, with Gemini, or `echo` for deterministic tests. |
+| ☁️ | **Cloud hop** (opt-in) | Sends the cloud service site health, Tier C decision rows and node-state records. Disabled, it does no network work at all. |
 | 🔐 | **Post-quantum-ready TLS** | Every TLS client offers X25519MLKEM768 first, then x25519 and secp256r1, and no setting changes that order. |
 
 ---
