@@ -2056,8 +2056,10 @@ minute as `INFO posture record counts since start`.
 A rotation and a compromise differ in what the gateway shows.
 
 - **Rotation.** The runtime signs under its new key. The gateway refuses those
-  records and the device reads `unknown(no_record)` with `last_refusal`
-  `key_mismatch` until the operator re-pins. This fails closed and is visible.
+  records with `last_refusal` `key_mismatch` until the operator re-pins. A
+  record already held under the old key stays and reads `stale` once it is
+  older than 15 minutes; a device with none held reads `unknown(no_record)`.
+  This fails closed and is visible.
 - **Compromise.** When the cloud service revokes a runtime's evidence key
   because it was compromised, the gateway is not told. Its pin keeps admitting
   **fresh** posture and node-state records signed with the compromised key,
