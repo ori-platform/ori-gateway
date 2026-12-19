@@ -204,11 +204,11 @@ func writeRecord(t *testing.T, dir, name string, h Held) {
 	}
 }
 
-// A commit whose directory sync fails is refused store_unavailable and
-// leaves the store unavailable; once the disk syncs again, the store is read
-// again, and a notice whose rename went through is held then, its
-// republication answered accepted.
-func TestAFailedCommitLeavesTheStoreUnavailableUntilItIsReadAgain(t *testing.T) {
+// A commit whose directory sync fails after the rename is refused
+// store_unavailable, leaves the store unavailable, and changes nothing: its
+// file is removed again, so once the disk syncs the refused notice is not
+// held, and a later notice under its alert_id is committed afresh.
+func TestAFailedCommitLeavesTheStoreUnavailableAndChangesNothing(t *testing.T) {
 	dir := t.TempDir()
 	s := openTestStore(t, dir)
 	s.syncDir = func(string) error { return errors.New("sync failed") }
@@ -222,11 +222,73 @@ func TestAFailedCommitLeavesTheStoreUnavailableUntilItIsReadAgain(t *testing.T) 
 		t.Fatalf("reason %q while the disk still fails", reason)
 	}
 	s.syncDir = func(string) error { return nil }
-	if outcome, reason, seq := s.Commit(corpusDevice, testNotice("first-notice-0000001")); outcome != OutcomeAccepted || reason != "" || seq != 0 {
+	page, ok := s.Page(corpusDevice, 0, pageBound)
+	if !ok || page.HighestSeq != 0 || len(page.Notices) != 0 {
+		t.Fatalf("a refused notice is held: %+v %v", page, ok)
+	}
+	if outcome, reason, seq := s.Commit(corpusDevice, testNotice("first-notice-0000001")); outcome != OutcomeAccepted || reason != "" || seq != 1 {
 		t.Fatalf("%s %q seq %d", outcome, reason, seq)
 	}
-	if !s.Available() {
-		t.Fatal("the store did not come back")
+	if n := len(noticeFiles(t, dir)); n != 1 {
+		t.Fatalf("%d notice files", n)
+	}
+}
+
+// A refused commit's file that cannot be removed at once is removed by the
+// next read of the store, before anything is read, and a crash-free restart
+// of the read never holds it.
+func TestARefusedCommitsFileIsRemovedByTheNextRead(t *testing.T) {
+	dir := t.TempDir()
+	s := openTestStore(t, dir)
+	s.syncDir = func(string) error { return errors.New("sync failed") }
+	s.remove = func(string) error { return errors.New("remove failed") }
+	if _, reason, _ := s.Commit(corpusDevice, testNotice("first-notice-0000001")); reason != ReasonStoreUnavailable {
+		t.Fatalf("reason %q", reason)
+	}
+	if n := len(noticeFiles(t, dir)); n != 1 {
+		t.Fatalf("the refused file is not left for the next read: %d files", n)
+	}
+	s.syncDir = func(string) error { return nil }
+	if _, ok := s.Page(corpusDevice, 0, pageBound); ok {
+		t.Fatal("a read that cannot undo the refused commit read the store")
+	}
+	s.remove = os.Remove
+	page, ok := s.Page(corpusDevice, 0, pageBound)
+	if !ok || len(page.Notices) != 0 || len(noticeFiles(t, dir)) != 0 {
+		t.Fatalf("a refused notice is held: %+v %v", page, ok)
+	}
+}
+
+// A refused commit under an eviction puts the evicted notice back, even when
+// it held the device's highest seq, so no seq given is given again.
+func TestARefusedEvictionPutsTheEvictedNoticeBack(t *testing.T) {
+	dir := t.TempDir()
+	s := seed(t, dir, []run{{FirstSeq: 1, LastSeq: MaxPerDevice - 1, Notice: KindOptional}, {FirstSeq: MaxPerDevice, LastSeq: MaxPerDevice, Notice: KindOptional, Served: true}})
+	failures := 1
+	s.syncDir = func(string) error {
+		if failures > 0 {
+			failures--
+			return errors.New("sync failed")
+		}
+		return nil
+	}
+	if _, reason, _ := s.Commit(corpusDevice, testNotice("late-notice-00000001")); reason != ReasonStoreUnavailable {
+		t.Fatalf("reason %q", reason)
+	}
+	page, ok := openTestStore(t, dir).Page(corpusDevice, MaxPerDevice-1, pageBound)
+	if !ok || page.HighestSeq != MaxPerDevice || len(page.Notices) != 1 || page.Notices[0].AlertID != seedAlertID(MaxPerDevice) {
+		t.Fatalf("the evicted notice is not back: %+v %v", page, ok)
+	}
+	// The store read again keeps the served mark of the notice put back, so
+	// the next notice evicts it under the next seq, never a second 500, and
+	// the refused notice is nowhere held.
+	if _, _, seq := s.Commit(corpusDevice, testNotice("other-notice-0000001")); seq != MaxPerDevice+1 {
+		t.Fatalf("seq %d", seq)
+	}
+	for _, h := range holding(s) {
+		if h.alertID == "late-notice-00000001" {
+			t.Fatal("the refused notice is held")
+		}
 	}
 }
 

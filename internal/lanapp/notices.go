@@ -89,6 +89,7 @@ func (s *Server) noticesRead(w http.ResponseWriter, r *http.Request) {
 		s.refuseUnavailable(w)
 		return
 	}
-	s.opts.Notices.Serve(q.deviceID, page.Notices)
+	// The notices are served once the 200 is answered, never before.
 	writeEncoded(w, raw)
+	s.opts.Notices.Serve(q.deviceID, page.Notices)
 }

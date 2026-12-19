@@ -114,8 +114,10 @@ var recordMembers = []string{"v", "device_id", "seq", "alert_id", "notice", "cla
 type Store struct {
 	dir string
 	now func() time.Time
-	// syncDir syncs the store directory; tests replace it.
+	// syncDir syncs the store directory, and remove removes a file of it;
+	// tests replace them.
 	syncDir func(string) error
+	remove  func(string) error
 
 	// available is written under mu and read without it, so the heartbeat
 	// never waits on a commit's write.
@@ -124,6 +126,12 @@ type Store struct {
 	mu      sync.Mutex
 	devices map[string]*deviceNotices
 	slots   map[int]bool
+	// undo holds each file a refused commit renamed into place, whose undo
+	// is not yet known durable: the file's earlier content, the notice an
+	// eviction replaced, or nil when it had none. The next read of the store
+	// restores each before reading, so a refused notice is never held and no
+	// seq given is lost.
+	undo map[string][]byte
 
 	// The stop: once stopping, no write starts, and idle is closed once
 	// none is outstanding.
@@ -142,7 +150,7 @@ func Open(dir string, now func() time.Time) *Store {
 	if now == nil {
 		now = time.Now
 	}
-	s := &Store{dir: dir, now: now, syncDir: durable.SyncDirectory, idle: make(chan struct{})}
+	s := &Store{dir: dir, now: now, syncDir: durable.SyncDirectory, remove: os.Remove, undo: map[string][]byte{}, idle: make(chan struct{})}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.beginWrite() {
@@ -248,19 +256,25 @@ func (s *Store) Commit(device string, n Notice) (outcome, reason string, seq int
 		// The evictor's file replaces the evicted one's in one rename.
 		slot = evicted.slot
 	}
-	body, err := json.Marshal(record{
-		V: 1, DeviceID: device, Seq: held.Seq, AlertID: n.AlertID, Notice: n.Kind, Class: n.Class,
-		Text: n.Text, CreatedAtMS: n.CreatedAtMS, ReceivedAtMS: held.ReceivedAtMS,
-	})
+	body, err := recordBody(device, held)
+	var prior []byte
+	if err == nil && evicted != nil {
+		prior, err = recordBody(device, evicted.Held)
+	}
 	if err != nil || !s.beginWrite() {
 		return OutcomeRefused, ReasonStoreUnavailable, 0
 	}
-	err = s.writeFile(slotName(slot), body)
+	renamed, err := s.writeFile(slotName(slot), body)
+	if err != nil && renamed {
+		// The file is in place but not durable, and the notice is refused, so
+		// nothing may change (app-notice/v1 The store): the slot's earlier
+		// content is put back, the evicted notice under an eviction, so its
+		// seq stays given; otherwise the file is removed.
+		s.undoLocked(slotName(slot), prior)
+	}
 	s.endWrite()
 	if err != nil {
-		// What is on disk is read again before the store is used: a notice
-		// whose rename went through but whose directory sync failed is held
-		// only once a later sync succeeds.
+		// What is on disk is read again before the store is used.
 		s.available.Store(false)
 		return OutcomeRefused, ReasonStoreUnavailable, 0
 	}
@@ -273,6 +287,37 @@ func (s *Store) Commit(device string, n Notice) (outcome, reason string, seq int
 	s.devices[device] = d
 	s.slots[slot] = true
 	return OutcomeAccepted, "", held.Seq
+}
+
+// undoLocked puts back prior as name's content, or removes name when prior
+// is nil, and leaves the undo for the next read when it fails or is not yet
+// durable.
+func (s *Store) undoLocked(name string, prior []byte) {
+	s.undo[name] = prior
+	if s.restore(name, prior) == nil {
+		delete(s.undo, name)
+	}
+}
+
+// restore makes prior name's durable content, or removes name durably when
+// prior is nil.
+func (s *Store) restore(name string, prior []byte) error {
+	if prior != nil {
+		_, err := s.writeFile(name, prior)
+		return err
+	}
+	if err := s.remove(filepath.Join(s.dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return s.syncDir(s.dir)
+}
+
+// recordBody is held's file under device.
+func recordBody(device string, held Held) ([]byte, error) {
+	return json.Marshal(record{
+		V: 1, DeviceID: device, Seq: held.Seq, AlertID: held.AlertID, Notice: held.Kind, Class: held.Class,
+		Text: held.Text, CreatedAtMS: held.CreatedAtMS, ReceivedAtMS: held.ReceivedAtMS,
+	})
 }
 
 func (d *deviceNotices) remove(e *entry) {
@@ -367,6 +412,13 @@ func (s *Store) State(device string) string {
 func (s *Store) reloadLocked() error {
 	if err := s.probe(); err != nil {
 		return err
+	}
+	// A refused commit's undo is made durable before anything is read.
+	for name, prior := range s.undo {
+		if s.restore(name, prior) != nil {
+			return errStore
+		}
+		delete(s.undo, name)
 	}
 	entries, err := os.ReadDir(s.dir)
 	if err != nil {
@@ -468,7 +520,7 @@ func parseRecord(body []byte) (string, Held, bool) {
 // probe writes the probe file and reads it back.
 func (s *Store) probe() error {
 	body := fmt.Appendf(nil, "%d\n", s.now().UnixNano())
-	if err := s.writeFile(probeName, body); err != nil {
+	if _, err := s.writeFile(probeName, body); err != nil {
 		return errStore
 	}
 	read, err := readAtMost(filepath.Join(s.dir, probeName), len(body))
@@ -480,11 +532,16 @@ func (s *Store) probe() error {
 
 // writeFile writes body to name in the store through durable.WriteFile,
 // staged under stagedPrefix (so a staged file left by a crash is removed
-// when the store is next read) and synced with s.syncDir. It is the store's
-// only write.
-func (s *Store) writeFile(name string, body []byte) error {
-	return durable.WriteFile(s.dir, stagedPrefix+name+"-*", filepath.Join(s.dir, name), body, durable.Labels{},
-		durable.Hooks{SyncDirectory: s.syncDir})
+// when the store is next read) and synced with s.syncDir. renamed reports
+// that the file was renamed into place, so a failure after it left the file
+// there. It is the store's only write.
+func (s *Store) writeFile(name string, body []byte) (renamed bool, err error) {
+	err = durable.WriteFile(s.dir, stagedPrefix+name+"-*", filepath.Join(s.dir, name), body, durable.Labels{},
+		durable.Hooks{SyncDirectory: func(dir string) error {
+			renamed = true
+			return s.syncDir(dir)
+		}})
+	return renamed, err
 }
 
 // readAtMost reads a regular file, never through a link, failing when it is
