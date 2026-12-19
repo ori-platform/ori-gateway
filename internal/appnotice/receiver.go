@@ -123,6 +123,10 @@ func (r *Receiver) Handle(ctx context.Context, topic string, payload []byte) err
 	if reason == "" {
 		outcome, reason, seq = r.store.Commit(device, judged.Notice)
 	}
+	if outcome == OutcomeWithheld {
+		r.lines.Log(slog.LevelWarn, "app notice: refused commit not yet undone; not answered", []slog.Attr{slog.String("device_id", device)})
+		return nil
+	}
 	ack := acknowledgement{
 		V: 1, MessageType: contracts.AppNoticeAckMessageType, DeviceID: device, AlertID: alertID,
 		Outcome: outcome, Reason: reason, AcknowledgedAtMS: r.now().UnixMilli(),

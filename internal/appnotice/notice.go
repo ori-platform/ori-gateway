@@ -32,8 +32,12 @@ const (
 // The acknowledgement's outcomes and reasons (app-notice/v1 The
 // acknowledgement).
 const (
-	OutcomeAccepted          = "accepted"
-	OutcomeRefused           = "refused"
+	OutcomeAccepted = "accepted"
+	OutcomeRefused  = "refused"
+	// OutcomeWithheld is never published: a refused commit whose undo is not
+	// yet known durable is not answered, since the refusal may yet prove
+	// false. A receiver never reads silence as refused or accepted.
+	OutcomeWithheld          = "withheld"
 	ReasonUnsupportedVersion = "unsupported_version"
 	ReasonMalformed          = "malformed"
 	ReasonStoreFull          = "store_full"

@@ -131,7 +131,9 @@ type Store struct {
 	// eviction replaced, or nil when it had none. The next read of the store
 	// in this run restores each before reading, so no seq given is lost. It
 	// is held in memory only: an undo still pending at a stop or crash is
-	// not finished, and the refused notice can be held after the restart.
+	// not finished, so a commit whose undo is pending is withheld, never
+	// answered refused, and the notice held after a restart contradicts no
+	// answer.
 	undo map[string][]byte
 
 	// The stop: once stopping, no write starts, and idle is closed once
@@ -232,7 +234,8 @@ func (s *Store) readyLocked() bool {
 // Commit applies check 6 to a notice that passed checks 1 to 5 on device's
 // topic, and returns the acknowledgement's outcome and reason, and the seq a
 // new commit gave it (0 otherwise). While the store cannot be read or
-// written the notice is store_unavailable; a held alert_id is accepted and
+// written the notice is store_unavailable (withheld instead while a failed
+// commit's undo is not known durable); a held alert_id is accepted and
 // changes nothing; a 501st notice evicts the device's served notice of
 // lowest seq, or is store_full when none is served; otherwise the notice is
 // committed under the next seq.
@@ -283,17 +286,24 @@ func (s *Store) Commit(device string, n Notice) (outcome, reason string, seq int
 		return OutcomeRefused, ReasonStoreUnavailable, 0
 	}
 	renamed, err := s.writeFile(slotName(slot), body)
+	withheld := false
 	if err != nil && renamed {
 		// The file is in place but not durable, and the notice is refused, so
 		// nothing may change (app-notice/v1 The store): the slot's earlier
 		// content is put back, the evicted notice under an eviction, so its
-		// seq stays given; otherwise the file is removed.
-		s.undoLocked(slotName(slot), prior)
+		// seq stays given; otherwise the file is removed. While that undo is
+		// not known durable the refusal is withheld (app-notice/v1 Judging a
+		// notice): the runtime sees silence and republishes, and the
+		// republication is answered from what the store then holds.
+		withheld = !s.undoLocked(slotName(slot), prior)
 	}
 	s.endWrite()
 	if err != nil {
 		// What is on disk is read again before the store is used.
 		s.available.Store(false)
+		if withheld {
+			return OutcomeWithheld, "", 0
+		}
 		return OutcomeRefused, ReasonStoreUnavailable, 0
 	}
 	if evicted != nil {
@@ -308,13 +318,15 @@ func (s *Store) Commit(device string, n Notice) (outcome, reason string, seq int
 }
 
 // undoLocked puts back prior as name's content, or removes name when prior
-// is nil, and leaves the undo for the next read when it fails or is not yet
-// durable.
-func (s *Store) undoLocked(name string, prior []byte) {
+// is nil, and reports whether that is durable; when it is not, the undo is
+// left for the next read.
+func (s *Store) undoLocked(name string, prior []byte) bool {
 	s.undo[name] = prior
-	if s.restore(name, prior) == nil {
-		delete(s.undo, name)
+	if s.restore(name, prior) != nil {
+		return false
 	}
+	delete(s.undo, name)
+	return true
 }
 
 // restore makes prior name's durable content, or removes name durably when

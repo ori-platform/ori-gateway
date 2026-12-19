@@ -2169,11 +2169,12 @@ lowest `seq` by writing over its file in one rename, and is `store_full` when
 none is served. `seq` is one above the device's highest held, so no counter is
 kept and none is given twice. A commit whose directory sync fails after its
 rename is refused `store_unavailable` and changes nothing: the slot's earlier
-content is put back, or the file removed, and an undo that cannot be made
-durable at once is finished by the next read of the store in the same run
-before it reads. An undo still pending at a stop or a crash is not finished:
-the refused notice can then be held after the restart (an open question with
-the contract's owners).
+content is put back, or the file removed. While that undo is not known
+durable the notice is not answered at all, so the runtime sees silence and
+republishes; the next read of the store in the run finishes the undo before
+it reads. An undo still pending at a stop or a crash is not finished, and the
+notice can be held after the restart, but no refusal was published for it:
+the republication is answered from what the store then holds.
 While the store cannot be read or written every notice is
 `store_unavailable`, the gateway's heartbeat and site health report
 `degraded`, and the store is read again at the next notice or read; the
@@ -2202,6 +2203,9 @@ while `lan_app` is enabled; only `unavailable` degrades. Verified by
 `TestAFailedCommitLeavesTheStoreUnavailableAndChangesNothing`,
 `TestARefusedCommitsFileIsRemovedByTheNextRead`,
 `TestARefusedEvictionPutsTheEvictedNoticeBack`, `TestNoSeqAboveTheBoundIsGiven`,
+`TestARefusalIsWithheldWhileTheDiskStillFails`,
+`TestAWithheldRefusalIsAnsweredTruthfullyAfterARestart`,
+`TestARefusalNotYetUndoneIsNotAnswered`,
 `TestOnlyWriteFileWrites`,
 `TestNoticesQueryForms`, `TestNoticesPageInAscendingSeq`,
 `TestARefusedNoticesReadServesNothing`, `TestStopDuringANoticesReadIsABare503`,

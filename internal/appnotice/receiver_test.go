@@ -302,3 +302,20 @@ func TestANoticeFromAnUnconfiguredDeviceIsNotAnswered(t *testing.T) {
 		t.Fatalf("held %+v", page)
 	}
 }
+
+// A refused commit whose undo is not yet durable is not answered: nothing is
+// published, so the runtime sees silence, never a refusal that may prove
+// false.
+func TestARefusalNotYetUndoneIsNotAnswered(t *testing.T) {
+	rig := newReceiverRig(t)
+	rig.store.syncDir = func(string) error { return errors.New("sync failed") }
+	rig.store.remove = func(string) error { return errors.New("remove failed") }
+	m := example(t)
+	alertID := m["alert_id"].(string)
+	if err := rig.r.Handle(t.Context(), noticeTopic, signed(t, m, alertID, currentSecret, 1787000000600)); err != nil {
+		t.Fatal(err)
+	}
+	if acks := rig.acks(); len(acks) != 0 {
+		t.Fatalf("%d acknowledgements", len(acks))
+	}
+}

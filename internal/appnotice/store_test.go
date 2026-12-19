@@ -204,24 +204,30 @@ func writeRecord(t *testing.T, dir, name string, h Held) {
 	}
 }
 
-// A commit whose directory sync fails after the rename is refused
-// store_unavailable, leaves the store unavailable, and changes nothing: its
-// file is removed again, so once the disk syncs the refused notice is not
-// held, and a later notice under its alert_id is committed afresh.
+// A commit whose directory sync fails after the rename, and whose undo is
+// then durable, is refused store_unavailable, leaves the store unavailable,
+// and changes nothing: its file is removed again, so the refused notice is
+// not held, and a later notice under its alert_id is committed afresh.
 func TestAFailedCommitLeavesTheStoreUnavailableAndChangesNothing(t *testing.T) {
 	dir := t.TempDir()
 	s := openTestStore(t, dir)
-	s.syncDir = func(string) error { return errors.New("sync failed") }
-	if _, reason, _ := s.Commit(corpusDevice, testNotice("first-notice-0000001")); reason != ReasonStoreUnavailable {
-		t.Fatalf("reason %q", reason)
+	failures := 1
+	s.syncDir = func(string) error {
+		if failures > 0 {
+			failures--
+			return errors.New("sync failed")
+		}
+		return nil
+	}
+	if outcome, reason, _ := s.Commit(corpusDevice, testNotice("first-notice-0000001")); outcome != OutcomeRefused || reason != ReasonStoreUnavailable {
+		t.Fatalf("%s %q", outcome, reason)
 	}
 	if s.Available() || s.State(corpusDevice) != StateUnavailable {
 		t.Fatal("the store is available after a failed write")
 	}
-	if _, reason, _ := s.Commit(corpusDevice, testNotice("second-notice-000001")); reason != ReasonStoreUnavailable {
-		t.Fatalf("reason %q while the disk still fails", reason)
+	if n := len(noticeFiles(t, dir)); n != 0 {
+		t.Fatalf("the refused file is still there: %d files", n)
 	}
-	s.syncDir = func(string) error { return nil }
 	page, ok := s.Page(corpusDevice, 0, pageBound)
 	if !ok || page.HighestSeq != 0 || len(page.Notices) != 0 {
 		t.Fatalf("a refused notice is held: %+v %v", page, ok)
@@ -229,8 +235,24 @@ func TestAFailedCommitLeavesTheStoreUnavailableAndChangesNothing(t *testing.T) {
 	if outcome, reason, seq := s.Commit(corpusDevice, testNotice("first-notice-0000001")); outcome != OutcomeAccepted || reason != "" || seq != 1 {
 		t.Fatalf("%s %q seq %d", outcome, reason, seq)
 	}
-	if n := len(noticeFiles(t, dir)); n != 1 {
-		t.Fatalf("%d notice files", n)
+}
+
+// While the disk keeps failing, the refused commit's undo is not durable, so
+// its answer is withheld; a later notice reaches no write and is refused
+// store_unavailable, which changes nothing.
+func TestARefusalIsWithheldWhileTheDiskStillFails(t *testing.T) {
+	dir := t.TempDir()
+	s := openTestStore(t, dir)
+	s.syncDir = func(string) error { return errors.New("sync failed") }
+	if outcome, _, _ := s.Commit(corpusDevice, testNotice("first-notice-0000001")); outcome != OutcomeWithheld {
+		t.Fatalf("outcome %s", outcome)
+	}
+	if outcome, reason, _ := s.Commit(corpusDevice, testNotice("second-notice-000001")); outcome != OutcomeRefused || reason != ReasonStoreUnavailable {
+		t.Fatalf("%s %q while the disk still fails", outcome, reason)
+	}
+	s.syncDir = func(string) error { return nil }
+	if page, ok := s.Page(corpusDevice, 0, pageBound); !ok || len(page.Notices) != 0 {
+		t.Fatalf("a refused notice is held: %+v %v", page, ok)
 	}
 }
 
@@ -242,8 +264,8 @@ func TestARefusedCommitsFileIsRemovedByTheNextRead(t *testing.T) {
 	s := openTestStore(t, dir)
 	s.syncDir = func(string) error { return errors.New("sync failed") }
 	s.remove = func(string) error { return errors.New("remove failed") }
-	if _, reason, _ := s.Commit(corpusDevice, testNotice("first-notice-0000001")); reason != ReasonStoreUnavailable {
-		t.Fatalf("reason %q", reason)
+	if outcome, reason, _ := s.Commit(corpusDevice, testNotice("first-notice-0000001")); outcome != OutcomeWithheld || reason != "" {
+		t.Fatalf("a refusal not yet undone was answered: %s %q", outcome, reason)
 	}
 	if n := len(noticeFiles(t, dir)); n != 1 {
 		t.Fatalf("the refused file is not left for the next read: %d files", n)
@@ -470,5 +492,24 @@ func TestNoSeqAboveTheBoundIsGiven(t *testing.T) {
 	}
 	if again := Open(dir, time.Now); !again.Available() {
 		t.Fatal("the store is unreadable after the refusal")
+	}
+}
+
+// A refused commit whose undo is still pending at a stop is withheld, never
+// answered refused; after the restart the notice the disk still holds is
+// held, so the runtime's republication is answered accepted, and nothing
+// the gateway said was false.
+func TestAWithheldRefusalIsAnsweredTruthfullyAfterARestart(t *testing.T) {
+	dir := t.TempDir()
+	s := openTestStore(t, dir)
+	s.syncDir = func(string) error { return errors.New("sync failed") }
+	s.remove = func(string) error { return errors.New("remove failed") }
+	if outcome, _, _ := s.Commit(corpusDevice, testNotice("first-notice-0000001")); outcome != OutcomeWithheld {
+		t.Fatalf("outcome %s", outcome)
+	}
+	<-s.Stop()
+	again := openTestStore(t, dir)
+	if outcome, reason, seq := again.Commit(corpusDevice, testNotice("first-notice-0000001")); outcome != OutcomeAccepted || reason != "" || seq != 0 {
+		t.Fatalf("republication: %s %q seq %d", outcome, reason, seq)
 	}
 }
