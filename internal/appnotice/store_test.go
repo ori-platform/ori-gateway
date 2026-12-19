@@ -449,3 +449,26 @@ func TestADeviceOverItsBoundOnDiskIsUnavailable(t *testing.T) {
 		t.Fatal("a device over its bound on disk is available")
 	}
 }
+
+// A device whose highest seq is 2^53 - 1 gives no higher seq: the notice is
+// store_unavailable, nothing is written, and the store stays readable.
+func TestNoSeqAboveTheBoundIsGiven(t *testing.T) {
+	dir := t.TempDir()
+	body, err := recordBody(corpusDevice, Held{Seq: MaxSeq, Notice: testNotice("first-notice-0000001"), ReceivedAtMS: 1787000000700})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, slotName(0)), body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := openTestStore(t, dir)
+	if outcome, reason, seq := s.Commit(corpusDevice, testNotice("second-notice-000001")); outcome != OutcomeRefused || reason != ReasonStoreUnavailable || seq != 0 {
+		t.Fatalf("%s %q seq %d", outcome, reason, seq)
+	}
+	if n := len(noticeFiles(t, dir)); n != 1 {
+		t.Fatalf("%d notice files", n)
+	}
+	if again := Open(dir, time.Now); !again.Available() {
+		t.Fatal("the store is unreadable after the refusal")
+	}
+}

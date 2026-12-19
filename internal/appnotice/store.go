@@ -248,6 +248,11 @@ func (s *Store) Commit(device string, n Notice) (outcome, reason string, seq int
 	if _, held := d.byAlert[n.AlertID]; held {
 		return OutcomeAccepted, "", 0
 	}
+	// No seq above 2^53 - 1 is ever given: one would make the store
+	// unreadable at its next read, and no read could name it.
+	if d.highest() >= MaxSeq {
+		return OutcomeRefused, ReasonStoreUnavailable, 0
+	}
 	var evicted *entry
 	if len(d.entries) >= MaxPerDevice {
 		for _, e := range d.entries {

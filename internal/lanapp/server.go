@@ -17,6 +17,7 @@ import (
 	"net"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -508,6 +509,7 @@ func encodeJSON(body map[string]any) ([]byte, bool) {
 // connection, reporting whether the whole answer was written without error.
 func writeEncoded(w http.ResponseWriter, raw []byte) bool {
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Length", strconv.Itoa(len(raw)))
 	w.WriteHeader(http.StatusOK)
 	if n, err := w.Write(raw); err != nil || n != len(raw) {
 		return false

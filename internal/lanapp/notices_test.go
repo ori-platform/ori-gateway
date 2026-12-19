@@ -313,7 +313,7 @@ func TestANoticesAnswerServesOnlyAWholeFlushedWrite(t *testing.T) {
 		}
 	}
 	rec := httptest.NewRecorder()
-	if !writeEncoded(rec, []byte(`{"v":1}`)) || rec.Body.String() != `{"v":1}` || !rec.Flushed {
+	if !writeEncoded(rec, []byte(`{"v":1}`)) || rec.Body.String() != `{"v":1}` || !rec.Flushed || rec.Header().Get("Content-Length") != "7" {
 		t.Fatal("a whole write to a recorder reported failed")
 	}
 }
