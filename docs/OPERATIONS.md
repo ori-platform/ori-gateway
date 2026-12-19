@@ -2051,6 +2051,35 @@ never resets what the gateway holds under any key.
 Counts of refusals and verdicts, by reason only, are logged at most once a
 minute as `INFO posture record counts since start`.
 
+### After a key rotation or a key compromise
+
+A rotation and a compromise differ in what the gateway shows.
+
+- **Rotation.** The runtime signs under its new key. The gateway refuses those
+  records with `last_refusal` `key_mismatch` until the operator re-pins. A
+  record already held under the old key stays and reads `stale` once it is
+  older than 15 minutes; a device with none held reads `unknown(no_record)`.
+  This fails closed and is visible.
+- **Compromise.** When the cloud service revokes a runtime's evidence key
+  because it was compromised, the gateway is not told. Its pin keeps admitting
+  **fresh** posture and node-state records signed with the compromised key,
+  under the same pin, until the operator removes or replaces that pin and
+  restarts the gateway; a changed pin takes effect at the next start.
+  Remediation is not complete until then. Posture and node-state records grant
+  no authority, so the risk is misleading site health and, with the cloud hop
+  sending `node_state`, a misleading node-state record sent to the cloud
+  service; never actuation.
+
+The step is manual. The gateway has no revocation feed for a runtime's key and
+applies no time limit to a pin; a deployment that needs a bound sets it in its
+own procedures.
+
+To recover, read the new key at the device through the operator socket's
+`runtime_device_key` operation, replace the pin in `posture.runtime_keys` and
+restart the gateway. To stop trusting a compromised key before a new one
+exists, remove the pin and restart: the device then reads
+`unknown(no_pinned_key)`.
+
 ## Alert-delivery custody
 
 With `alert_delivery.enabled`, the gateway takes custody of each configured
