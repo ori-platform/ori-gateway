@@ -2174,9 +2174,13 @@ durable at once is finished by the next read of the store before it reads.
 While the store cannot be read or written every notice is
 `store_unavailable`, the gateway's heartbeat and site health report
 `degraded`, and the store is read again at the next notice or read; the
-gateway still starts. A served mark is held in memory only, set once a
-`GET /lan/v1/notices` answer holding the notice has been written with 200, so
-a mark lost at a restart leaves its notice unserved and never evictable. The
+gateway still starts. After the stop decision the store gives no page and no
+answer, an available store included, and a read whose stop is decided while
+its page is read is a bare 503. A served mark is held in memory only, set
+once a `GET /lan/v1/notices` answer holding the notice has been written whole
+and flushed with 200 (a failed or short write, or a failed flush, serves
+nothing), so a mark lost at a restart leaves its notice unserved and never
+evictable. The
 read takes a product session, exactly `device_id` and `after` (no sign or
 leading zero, at most 2^53 − 1), checks `device_id` against
 `gateway.device_ids` only after the session, answers at most 50 notices above
@@ -2196,6 +2200,8 @@ while `lan_app` is enabled; only `unavailable` degrades. Verified by
 `TestARefusedCommitsFileIsRemovedByTheNextRead`,
 `TestARefusedEvictionPutsTheEvictedNoticeBack`, `TestOnlyWriteFileWrites`,
 `TestNoticesQueryForms`, `TestNoticesPageInAscendingSeq`,
-`TestARefusedNoticesReadServesNothing`, `TestAppNoticesMemberAndSeverity`,
+`TestARefusedNoticesReadServesNothing`, `TestStopDuringANoticesReadIsABare503`,
+`TestANoticesAnswerServesOnlyAWholeFlushedWrite`,
+`TestStopRefusesAnAvailableStore`, `TestAppNoticesMemberAndSeverity`,
 `TestAnAppNoticeIsHeldAndAcknowledged`, `TestDisabledLanAppHoldsNoNotices` and
 `TestAnUnreadableAppNoticeStoreDegradesTheGateway`.
