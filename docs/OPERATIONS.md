@@ -2066,10 +2066,13 @@ A rotation and a compromise differ in what the gateway shows.
   under the same pin, until the operator removes or replaces that pin and
   restarts the gateway; a changed pin takes effect at the next start.
   Remediation is not complete until then. Posture and node-state records grant
-  no authority, so the risk is misleading site health, not actuation.
+  no authority, so the risk is misleading site health and, with the cloud hop
+  sending `node_state`, a misleading node-state record sent to the cloud
+  service; never actuation.
 
-The step is manual. The gateway follows no revocation feed and applies no time
-limit; a deployment that needs a bound sets it in its own procedures.
+The step is manual. The gateway has no revocation feed for a runtime's key and
+applies no time limit to a pin; a deployment that needs a bound sets it in its
+own procedures.
 
 To recover, read the new key at the device through the operator socket's
 `runtime_device_key` operation, replace the pin in `posture.runtime_keys` and
