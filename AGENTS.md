@@ -95,7 +95,7 @@ or inconsistent member reads `unknown`, never `ok`.
 
 15. `GW-15` Gateway process startup and shutdown must be ordered and explicit.
 Startup order is config, the gateway state directory (required in every
-configuration, with the LAN reply outbox when `lan_app` is on), the evidence stores (with evidence), the alert-delivery store (with
+configuration, with the LAN reply outbox and the app-notice store when `lan_app` is on), the evidence stores (with evidence), the alert-delivery store (with
 alert delivery), provider, broker connect, optional
 modules (the cloud hop's settings among them, with the hop), heartbeat,
 dispatcher, then MQTT subscribe; a failed required stage starts nothing later. Long-running tasks run under the shared `errgroup` supervisor.
@@ -104,7 +104,7 @@ webhook request, LAN application request, posture fetch and operator-socket
 request, stops the signing clock and the posture
 receiver and cancels the run; admitted work is then joined. The state
 directory is released only once no write of the mark, the posture store, the
-retained-critical store, the LAN reply outbox or the LAN pairing store is outstanding; at the 5-second quiescence bound the process
+retained-critical store, the LAN reply outbox, the LAN pairing store or the app-notice store is outstanding; at the 5-second quiescence bound the process
 exits with status 1 holding it.
 
 16. `GW-16` Public SMS provider ingress must be signed before it reaches
@@ -263,7 +263,11 @@ issued only after the redemption commit. A paired key reopens a product
 session by local challenge under its redemption, with no grant, backend or
 trusted time; a complete answer covering a redemption, once written, ends it
 for good, and
-each stored answer destroys every product session it revokes.
+each stored answer destroys every product session it revokes. App notices
+(app-notice/v1) are subscribed only while `lan_app` is on, answered `accepted`
+only once durable in the app-notice store in `gateway.state_directory` (500
+per device, a refused commit changing nothing), and read by product sessions
+over `GET /lan/v1/notices`; a notice is display text, never authority.
 
 ## Verification
 
