@@ -272,12 +272,15 @@ func TestStopDuringANoticesReadIsABare503(t *testing.T) {
 // write short, as set; each fault is apart from the others.
 type testWriter struct {
 	writeErr, flushErr error
-	short              bool
+	short, whole       bool
 }
 
 func (w *testWriter) Header() http.Header { return http.Header{} }
 func (w *testWriter) WriteHeader(int)     {}
 func (w *testWriter) Write(p []byte) (int, error) {
+	if w.writeErr != nil && w.whole {
+		return len(p), w.writeErr
+	}
 	if w.writeErr != nil {
 		return 0, w.writeErr
 	}
@@ -297,10 +300,11 @@ func TestANoticesAnswerServesOnlyAWholeFlushedWrite(t *testing.T) {
 		w     *testWriter
 		serve bool
 	}{
-		"whole":        {&testWriter{}, true},
-		"failed write": {&testWriter{writeErr: fault}, false},
-		"short write":  {&testWriter{short: true}, false},
-		"failed flush": {&testWriter{flushErr: fault}, false},
+		"whole":                     {&testWriter{}, true},
+		"failed write":              {&testWriter{writeErr: fault}, false},
+		"short write":               {&testWriter{short: true}, false},
+		"whole write with an error": {&testWriter{writeErr: fault, whole: true}, false},
+		"failed flush":              {&testWriter{flushErr: fault}, false},
 	} {
 		served := false
 		answerThenServe(c.w, []byte(`{"v":1}`), func() { served = true })
