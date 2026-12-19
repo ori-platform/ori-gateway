@@ -132,8 +132,9 @@ type Store struct {
 	// in this run restores each before reading, so no seq given is lost. It
 	// is held in memory only: an undo still pending at a stop or crash is
 	// not finished, so a commit whose undo is pending is withheld, never
-	// answered refused, and the notice held after a restart contradicts no
-	// answer.
+	// answered refused. A republication while it is pending may be refused
+	// store_unavailable, which a runtime that has recorded unconfirmed does
+	// not record (app-notice/v1 What is recorded).
 	undo map[string][]byte
 
 	// The stop: once stopping, no write starts, and idle is closed once
@@ -425,7 +426,12 @@ func (s *Store) State(device string) string {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if d := s.devices[device]; d != nil && d.full() {
+	d := s.devices[device]
+	if d != nil && d.highest() >= MaxSeq {
+		// Commit refuses store_unavailable at the seq bound.
+		return StateUnavailable
+	}
+	if d != nil && d.full() {
 		return StateFull
 	}
 	return StateAvailable

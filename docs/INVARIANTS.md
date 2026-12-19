@@ -2173,8 +2173,12 @@ content is put back, or the file removed. While that undo is not known
 durable the notice is not answered at all, so the runtime sees silence and
 republishes; the next read of the store in the run finishes the undo before
 it reads. An undo still pending at a stop or a crash is not finished, and the
-notice can be held after the restart, but no refusal was published for it:
-the republication is answered from what the store then holds.
+notice can be held after the restart. The publication whose commit failed is
+never answered `refused`. A republication handled while the undo is pending,
+or after the stop decision, may be refused `store_unavailable`; only a
+runtime that has recorded `unconfirmed` can receive it, and app-notice/v1 has
+it not record a refusal of a republication. A later republication is answered
+from what the store then holds.
 While the store cannot be read or written every notice is
 `store_unavailable`, the gateway's heartbeat and site health report
 `degraded`, and the store is read again at the next notice or read; the

@@ -490,6 +490,9 @@ func TestNoSeqAboveTheBoundIsGiven(t *testing.T) {
 	if n := len(noticeFiles(t, dir)); n != 1 {
 		t.Fatalf("%d notice files", n)
 	}
+	if s.State(corpusDevice) != StateUnavailable {
+		t.Fatalf("state %s while every notice is refused store_unavailable", s.State(corpusDevice))
+	}
 	if again := Open(dir, time.Now); !again.Available() {
 		t.Fatal("the store is unreadable after the refusal")
 	}
