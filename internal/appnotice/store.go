@@ -129,8 +129,9 @@ type Store struct {
 	// undo holds each file a refused commit renamed into place, whose undo
 	// is not yet known durable: the file's earlier content, the notice an
 	// eviction replaced, or nil when it had none. The next read of the store
-	// restores each before reading, so a refused notice is never held and no
-	// seq given is lost.
+	// in this run restores each before reading, so no seq given is lost. It
+	// is held in memory only: an undo still pending at a stop or crash is
+	// not finished, and the refused notice can be held after the restart.
 	undo map[string][]byte
 
 	// The stop: once stopping, no write starts, and idle is closed once
