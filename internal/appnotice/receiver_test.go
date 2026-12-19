@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -78,9 +79,7 @@ func signed(t *testing.T, members map[string]any, alertID, secret string, signed
 		t.Fatal(err)
 	}
 	out := make(map[string]any, len(members)+1)
-	for k, v := range members {
-		out[k] = v
-	}
+	maps.Copy(out, members)
 	out["auth"] = auth
 	raw, err := json.Marshal(out)
 	if err != nil {
@@ -174,7 +173,7 @@ func TestARefusalBeforeTheEnvelopeIsTrustedIsNotAnswered(t *testing.T) {
 	m := example(t)
 	alertID := m["alert_id"].(string)
 	good := signed(t, m, alertID, currentSecret, 1787000000600)
-	other := maps(m, "device_id", "site-b-edge-09")
+	other := withMember(m, "device_id", "site-b-edge-09")
 	cases := map[string]struct {
 		topic   string
 		payload []byte
@@ -184,10 +183,10 @@ func TestARefusalBeforeTheEnvelopeIsTrustedIsNotAnswered(t *testing.T) {
 		"wrong secret":         {noticeTopic, signed(t, m, alertID, "another-secret-entirely-0123456789", 1787000000600)},
 		"stale":                {noticeTopic, signed(t, m, alertID, currentSecret, 1787000000600-10*60*1000)},
 		"device mismatch":      {noticeTopic, signed(t, other, alertID, currentSecret, 1787000000600)},
-		"alert_id not signed":  {noticeTopic, signed(t, maps(m, "alert_id", "AAAAAAAAAAAAAAAAAAAA"), alertID, currentSecret, 1787000000600)},
-		"alert_id missing":     {noticeTopic, signed(t, maps(m, "alert_id", nil), "", currentSecret, 1787000000600)},
-		"alert_id out of form": {noticeTopic, signed(t, maps(m, "alert_id", "short"), "short", currentSecret, 1787000000600)},
-		"alert_id before version": {noticeTopic, signed(t, maps(maps(m, "alert_id", "AAAAAAAAAAAAAAA"), "v", 2), "AAAAAAAAAAAAAAA",
+		"alert_id not signed":  {noticeTopic, signed(t, withMember(m, "alert_id", "AAAAAAAAAAAAAAAAAAAA"), alertID, currentSecret, 1787000000600)},
+		"alert_id missing":     {noticeTopic, signed(t, withMember(m, "alert_id", nil), "", currentSecret, 1787000000600)},
+		"alert_id out of form": {noticeTopic, signed(t, withMember(m, "alert_id", "short"), "short", currentSecret, 1787000000600)},
+		"alert_id before version": {noticeTopic, signed(t, withMember(withMember(m, "alert_id", "AAAAAAAAAAAAAAA"), "v", 2), "AAAAAAAAAAAAAAA",
 			currentSecret, 1787000000600)},
 	}
 	for name, c := range cases {
@@ -223,9 +222,9 @@ func TestAFormRefusalIsAnsweredRefused(t *testing.T) {
 		payload map[string]any
 		reason  string
 	}{
-		{maps(m, "v", 2), ReasonUnsupportedVersion},
-		{maps(m, "text", ""), ReasonMalformed},
-		{maps(maps(m, "notice", KindTierD), "class", "grid_power_restored"), ReasonMalformed},
+		{withMember(m, "v", 2), ReasonUnsupportedVersion},
+		{withMember(m, "text", ""), ReasonMalformed},
+		{withMember(withMember(m, "notice", KindTierD), "class", "grid_power_restored"), ReasonMalformed},
 	} {
 		if err := rig.r.Handle(t.Context(), noticeTopic, signed(t, c.payload, alertID, currentSecret, int64(1787000000600+i))); err != nil {
 			t.Fatal(err)
@@ -255,13 +254,11 @@ func TestAFailedPublishIsReturned(t *testing.T) {
 	}
 }
 
-// maps returns a copy of m with name set to value, or removed when value is
-// nil.
-func maps(m map[string]any, name string, value any) map[string]any {
+// withMember returns a copy of m with name set to value, or removed when
+// value is nil.
+func withMember(m map[string]any, name string, value any) map[string]any {
 	out := make(map[string]any, len(m))
-	for k, v := range m {
-		out[k] = v
-	}
+	maps.Copy(out, m)
 	if value == nil {
 		delete(out, name)
 	} else {
