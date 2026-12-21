@@ -42,9 +42,11 @@ func TestTheViewIsReadWhileTheLockIsHeld(t *testing.T) {
 
 func TestTheViewBeforeInitIsZero(t *testing.T) {
 	var m Mutex[int]
+	held := 0
 	m.Lock()
+	held++
 	m.Unlock()
-	if got := m.View(); got != 0 {
+	if got := m.View(); got != 0 || held != 1 {
 		t.Fatalf("View before Init read %d, want 0", got)
 	}
 }

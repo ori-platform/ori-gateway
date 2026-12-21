@@ -24,8 +24,8 @@ type Mutex[V any] struct {
 // Init sets build and publishes the first view. It is called once, before
 // the mutex is shared.
 func (m *Mutex[V]) Init(build func() V) {
-	m.build = build
 	m.Lock()
+	m.build = build
 	m.Unlock()
 }
 
