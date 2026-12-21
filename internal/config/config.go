@@ -25,13 +25,13 @@ import (
 )
 
 const (
-	DefaultHeartbeatIntervalS   = 30
-	MinHeartbeatIntervalS       = 1
-	MaxHeartbeatIntervalS       = 30
-	DefaultProviderTimeoutMS    = 10000
-	DefaultEvidenceMaxItems     = 10000
-	DefaultEvidenceMaxBytes     = int64(256 << 20)
-	DefaultEvidenceBackoffMaxS  = 300
+	DefaultHeartbeatIntervalS  = 30
+	MinHeartbeatIntervalS      = 1
+	MaxHeartbeatIntervalS      = 30
+	DefaultProviderTimeoutMS   = 10000
+	DefaultEvidenceMaxItems    = 10000
+	DefaultEvidenceMaxBytes    = int64(256 << 20)
+	DefaultEvidenceBackoffMaxS = 300
 
 	DefaultEvidenceStoreProbeIntervalS = 900
 	MinEvidenceStoreProbeIntervalS     = 300
@@ -586,7 +586,7 @@ func (f *fileConfig) normalize() (Config, error) {
 	cfg := Config{
 		Gateway: GatewayConfig{
 			DeviceIDs: normalizeGatewayDeviceIDs(f.Gateway.DeviceIDs),
-			Auth:    normalizeGatewayAuth(f.Gateway.Auth),
+			Auth:      normalizeGatewayAuth(f.Gateway.Auth),
 			Custody: GatewayCustodyConfig{
 				SecretEnv: strings.TrimSpace(f.Gateway.Custody.SecretEnv),
 			},
