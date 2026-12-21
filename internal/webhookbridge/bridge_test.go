@@ -4,9 +4,12 @@
 package webhookbridge
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
+	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -308,6 +311,56 @@ func TestBridgeNeverFollowsARedirect(t *testing.T) {
 		target.Close()
 		if rr.Code != http.StatusBadGateway || reached {
 			t.Fatalf("%d redirect: answered %d, location reached %v", code, rr.Code, reached)
+		}
+	}
+}
+
+// TestAFailedForwardLogsNoTargetURL forwards to a target that refuses the
+// connection and checks that the log names a closed cause, never the
+// target's host, port or path (GW-16).
+func TestAFailedForwardLogsNoTargetURL(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := listener.Addr().String()
+	_ = listener.Close()
+	target := "http://" + addr + "/hooks/ori-runtime-sms-target"
+	var logs bytes.Buffer
+	s, err := New(testConfig(target), Options{
+		Now:    func() time.Time { return time.UnixMilli(1_700_000_000_123) },
+		Nonce:  func() (string, error) { return "nonce-1", nil },
+		Logger: slog.New(slog.NewJSONHandler(&logs, nil)),
+		Getenv: func(name string) string {
+			switch name {
+			case "RUNTIME_TOKEN":
+				return "runtime-token"
+			case "WEBHOOK_HMAC_SECRET":
+				return "bridge-secret"
+			default:
+				return ""
+			}
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/webhooks/sms/africastalking", strings.NewReader("from=%2B2348000000000&text=YES-AB12CD34"))
+	req.RemoteAddr = "127.0.0.1:55123"
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rr := httptest.NewRecorder()
+	s.ServeHTTP(rr, req)
+	if rr.Code != http.StatusBadGateway {
+		t.Fatalf("status %d, want %d", rr.Code, http.StatusBadGateway)
+	}
+	_, port, _ := net.SplitHostPort(addr)
+	out := logs.String()
+	if !strings.Contains(out, `"cause":"unreachable"`) {
+		t.Fatalf("the log names no closed cause: %s", out)
+	}
+	for _, leak := range []string{addr, port, "ori-runtime-sms-target", "/hooks/"} {
+		if strings.Contains(out, leak) {
+			t.Fatalf("the log carries %q of the target URL: %s", leak, out)
 		}
 	}
 }
