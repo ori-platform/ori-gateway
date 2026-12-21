@@ -1211,9 +1211,8 @@ func laneWithoutItsFailure(worker *DeliveryWorker, state string) (string, int) {
 	worker.mu.Unlock()
 	reached := 0
 	for _, l := range lanes {
-		l.mu.Lock()
-		entry, lastError := l.laneStateLocked(1), l.lastError
-		l.mu.Unlock()
+		v := l.mu.View()
+		entry, lastError := l.laneState(v, 1), v.lastError
 		if entry.State != "" && lastError == "" {
 			return l.device + " is reported " + entry.State + " with no failure recorded", reached
 		}

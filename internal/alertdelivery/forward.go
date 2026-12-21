@@ -73,9 +73,15 @@ type Forwarder struct {
 	// lines writes one paced line per outcome.
 	lines *logpace.Pacer
 
+	// mu guards the dispatch state. dispatch holds it while it asks the
+	// store about holds, so it can wait on a store write.
 	mu       sync.Mutex
 	pending  map[string]*attempt
 	inFlight map[string]bool
+
+	// unauthMu guards unauth alone, so site health, which reads it, never
+	// waits behind mu.
+	unauthMu sync.Mutex
 	unauth   map[string]int64
 }
 
@@ -273,9 +279,9 @@ func (f *Forwarder) forward(ctx context.Context, e Entry) {
 		f.backoff(e, string(verdict.Class), status, backoffCeiling, retryAfter(header.Get("Retry-After")))
 	case ClassUnauthenticated:
 		if status == http.StatusBadRequest {
-			f.mu.Lock()
+			f.unauthMu.Lock()
 			f.unauth[e.Device]++
-			f.mu.Unlock()
+			f.unauthMu.Unlock()
 		}
 		f.backoff(e, string(verdict.Class), status, backoffCeiling, 0)
 	default:
@@ -388,7 +394,7 @@ func (f *Forwarder) UnauthenticatedRefusals(device string) int64 {
 	if f == nil {
 		return 0
 	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
+	f.unauthMu.Lock()
+	defer f.unauthMu.Unlock()
 	return f.unauth[device]
 }

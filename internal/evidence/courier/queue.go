@@ -13,13 +13,13 @@ import (
 	"github.com/ori-platform/ori-gateway/internal/evidence/faults"
 	"github.com/ori-platform/ori-gateway/internal/evidence/signingclock"
 	"github.com/ori-platform/ori-gateway/internal/gatewaystate"
+	"github.com/ori-platform/ori-gateway/internal/viewlock"
 	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -144,7 +144,11 @@ type QueueOptions struct {
 // entry is fsynced before Enqueue returns, which is the boundary after which a
 // custody acknowledgement may be issued.
 type DurableQueue struct {
-	mu       sync.Mutex
+	// mu publishes, at every unlock, the status snapshot site health reads
+	// without it, so status never waits on a write a section holds mu
+	// across.
+	mu viewlock.Mutex[queueSnapshot]
+
 	dir      string
 	maxItems int
 	maxBytes int64
@@ -311,6 +315,7 @@ func openDurableQueue(opts QueueOptions, returnStore bool) (*DurableQueue, error
 		stoppedDeviceBytes: make(map[string]int64),
 		stoppedBounds:      newStoppedBounds(opts),
 	}
+	q.mu.Init(q.snapshotLocked)
 	if len(opts.Devices) > 0 {
 		q.configured = make(map[string]bool, len(opts.Devices)+len(opts.FirmwareDevices))
 		for _, device := range opts.Devices {

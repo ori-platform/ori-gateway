@@ -9,17 +9,18 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/ori-platform/ori-gateway/internal/evidence/durable"
 	"github.com/ori-platform/ori-gateway/internal/gatewaystate"
+	"github.com/ori-platform/ori-gateway/internal/viewlock"
 )
 
 const (
@@ -94,7 +95,9 @@ type Store struct {
 	// tests replace it.
 	mono func() time.Time
 
-	mu        sync.Mutex
+	// mu publishes the view site health reads at every unlock, so site
+	// health never waits on a write a section holds mu across.
+	mu        viewlock.Mutex[storeView]
 	held      map[string]held
 	perDevice map[string]int
 
@@ -131,6 +134,7 @@ func Open(dir string, maxRecordsPerDevice int, now func() time.Time) (*Store, er
 		return nil, err
 	}
 	s := &Store{dir: dir, maxRecord: maxRecordsPerDevice, now: now, lock: lock, syncDir: durable.SyncDirectory, mono: time.Now, rejDir: rejDir}
+	s.mu.Init(s.viewLocked)
 	s.mu.Lock()
 	// The rejected store is read first: custody needs it to finish or undo
 	// a move cut short.
@@ -357,10 +361,9 @@ type Custody struct {
 var HeldReasons = []string{"key_not_enrolled", "not_owned"}
 
 // Custody reports device's backlog and the store's state. While the store is
-// unavailable the backlog is what it last read.
+// unavailable the backlog is what it last read. It reads the published view,
+// never waiting on a write.
 func (s *Store) Custody(device string) Custody {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	c := Custody{StoreState: StateUnavailable, Held: make(map[string]int64, len(HeldReasons))}
 	for _, reason := range HeldReasons {
 		c.Held[reason] = 0
@@ -368,26 +371,67 @@ func (s *Store) Custody(device string) Custody {
 	if s.available.Load() {
 		c.StoreState = StateAvailable
 	}
-	var oldest time.Time
-	for _, h := range s.held {
-		if h.device != device {
-			continue
-		}
-		c.QueuedCount++
-		if h.hold != nil {
-			if _, ok := c.Held[h.hold.reason]; ok {
-				c.Held[h.hold.reason]++
-			}
-		}
-		if oldest.IsZero() || h.committed.Before(oldest) {
-			oldest = h.committed
-		}
+	d, ok := s.mu.View().devices[device]
+	if !ok {
+		return c
 	}
-	if c.QueuedCount > 0 {
-		age := max(s.now().Sub(oldest).Milliseconds(), 0)
+	c.QueuedCount = d.queued
+	for _, reason := range HeldReasons {
+		c.Held[reason] = d.held[reason]
+	}
+	if d.queued > 0 {
+		age := max(s.now().Sub(d.oldest).Milliseconds(), 0)
 		c.OldestQueuedAgeMS = &age
 	}
 	return c
+}
+
+// storeView is the store's state as site health reports it, rebuilt whole
+// under mu after every change.
+type storeView struct {
+	devices map[string]deviceView
+}
+
+type deviceView struct {
+	queued   int
+	oldest   time.Time
+	held     map[string]int64
+	rejected map[string]int64
+	evicted  map[string]int64
+}
+
+// viewLocked builds the view from the store's state; mu is held.
+func (s *Store) viewLocked() storeView {
+	devices := map[string]deviceView{}
+	at := func(device string) deviceView {
+		d, ok := devices[device]
+		if !ok {
+			d = deviceView{held: map[string]int64{}, rejected: map[string]int64{}, evicted: map[string]int64{}}
+		}
+		return d
+	}
+	for _, h := range s.held {
+		d := at(h.device)
+		d.queued++
+		if h.hold != nil {
+			d.held[h.hold.reason]++
+		}
+		if d.oldest.IsZero() || h.committed.Before(d.oldest) {
+			d.oldest = h.committed
+		}
+		devices[h.device] = d
+	}
+	for device, counts := range s.counters.Rejected {
+		d := at(device)
+		maps.Copy(d.rejected, counts)
+		devices[device] = d
+	}
+	for device, counts := range s.counters.Evicted {
+		d := at(device)
+		maps.Copy(d.evicted, counts)
+		devices[device] = d
+	}
+	return storeView{devices: devices}
 }
 
 // Available reports whether the store can be read and written, as its last

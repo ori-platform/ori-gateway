@@ -509,17 +509,17 @@ type Rejections struct {
 }
 
 // Rejections reports device's durable rejection and eviction counts and the
-// rejected store's state.
+// rejected store's state. It reads the published view, never waiting on a
+// write.
 func (s *Store) Rejections(device string) Rejections {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	r := Rejections{Rejected: map[string]int64{}, Evicted: map[string]int64{}, StoreState: StateUnavailable}
 	if s.rejAvailable.Load() {
 		r.StoreState = StateAvailable
 	}
+	d := s.mu.View().devices[device]
 	for _, reason := range RejectReasons {
-		r.Rejected[reason] = s.counters.Rejected[device][reason]
-		r.Evicted[reason] = s.counters.Evicted[device][reason]
+		r.Rejected[reason] = d.rejected[reason]
+		r.Evicted[reason] = d.evicted[reason]
 	}
 	return r
 }

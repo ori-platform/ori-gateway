@@ -184,9 +184,11 @@ func (q *DurableQueue) archiveMemberLocked(key IncidentRecord, digest string) er
 // the lane counts are active entries only; stopped custody is reported
 // apart, with whether it is at or beyond a stopped-custody bound, under the
 // same lock.
-func (q *DurableQueue) statusSnapshot() queueSnapshot {
-	q.mu.Lock()
-	defer q.mu.Unlock()
+func (q *DurableQueue) statusSnapshot() queueSnapshot { return q.mu.View() }
+
+// snapshotLocked is the queue's status as site health reads it; q.mu is
+// held.
+func (q *DurableQueue) snapshotLocked() queueSnapshot {
 	counts := make(map[LaneKey]int, len(q.laneItems))
 	maps.Copy(counts, q.laneItems)
 	names := make([]string, 0, len(q.incidents))
@@ -212,16 +214,20 @@ func (q *DurableQueue) statusSnapshot() queueSnapshot {
 	stopped, full := q.stoppedStatusLocked()
 	return queueSnapshot{
 		pending: q.activeItems, lanes: counts, incidents: incidents, stopped: stopped, stoppedFull: full,
+		keepsIncompatible: len(q.kept) > 0,
 	}
 }
 
-// queueSnapshot is what statusSnapshot reads under one lock.
+// queueSnapshot is the queue's status, built under one lock.
 type queueSnapshot struct {
 	pending     int
 	lanes       map[LaneKey]int
 	incidents   []IncidentStatus
 	stopped     []StoppedCustodyStatus
 	stoppedFull bool
+	// keepsIncompatible is whether the return store keeps an incompatible
+	// artifact.
+	keepsIncompatible bool
 }
 
 // sortIncidentNames orders incidents by first refusal time, then by name.
