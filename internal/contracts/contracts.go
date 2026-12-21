@@ -12,7 +12,6 @@ import (
 )
 
 const (
-	GatewayHealthTopic                 = "ori/gateway/health"
 	GatewayReasoningRequestTopicFilter = "ori/+/reasoning/request"
 	RuntimeNodeHeartbeatTopicFilter    = "ori/+/runtime/heartbeat"
 	TierCEnrichmentRequestTopicFilter  = "ori/+/tier_c/enrichment/request"
@@ -259,6 +258,15 @@ func RuntimeAppNoticeTopic(deviceID string) (string, error) {
 
 // RuntimeAppNoticeAckTopic is the topic of the gateway's app-notice/v1
 // acknowledgements to the device.
+// GatewayHealthTopic is the topic of the gateway heartbeat for one runtime
+// device (gateway-api/v3 Heartbeat Payload).
+func GatewayHealthTopic(deviceID string) (string, error) {
+	if err := validateMQTTDeviceID(deviceID); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("ori/%s/gateway/health", deviceID), nil
+}
+
 func RuntimeAppNoticeAckTopic(deviceID string) (string, error) {
 	if err := validateMQTTDeviceID(deviceID); err != nil {
 		return "", err

@@ -106,15 +106,15 @@ type Decision struct {
 type PublishFunc func(ctx context.Context, topic string, qos byte, retained bool, payload []byte) error
 
 // Options configure a Relay. Every LAN envelope is authenticated: the relay
-// needs the runtime-gateway secret and the shared signing clock.
+// needs the device credentials and the shared signing clock.
 type Options struct {
 	SiteID   string
 	DeviceID string
-	// Secret signs and verifies; PreviousSecret only verifies.
-	Secret         string
-	PreviousSecret string
-	Clock          *mqttauth.SigningClock
-	Publish        PublishFunc
+	// Credentials sign and verify, each envelope under the secret of the
+	// device its topic names: DeviceID's.
+	Credentials *mqttauth.Credentials
+	Clock       *mqttauth.SigningClock
+	Publish     PublishFunc
 	// QoS is the LAN topics' QoS.
 	QoS byte
 	// Now is the clock: its wall reading judges a projection's expiry and
@@ -161,8 +161,8 @@ type pendingDisclosure struct {
 
 // New returns a relay under opts.
 func New(opts Options) (*Relay, error) {
-	if opts.SiteID == "" || opts.DeviceID == "" || opts.Secret == "" || opts.Clock == nil || opts.Publish == nil {
-		return nil, errors.New("lanrelay: the relay needs its site, device, secret, signing clock and publisher")
+	if opts.SiteID == "" || opts.DeviceID == "" || opts.Credentials == nil || opts.Clock == nil || opts.Publish == nil {
+		return nil, errors.New("lanrelay: the relay needs its site, device, credentials, signing clock and publisher")
 	}
 	now := opts.Now
 	if now == nil {
@@ -180,7 +180,7 @@ func New(opts Options) (*Relay, error) {
 	// are written off them.
 	queued, _ := asynclog.New(logger.Handler(), "lan relay log lines dropped behind a logger that blocked")
 	verifier, err := mqttauth.NewVerifier(mqttauth.Config{
-		SharedSecret: opts.Secret, PreviousSharedSecret: opts.PreviousSecret, Now: now, Logger: queued,
+		Credentials: opts.Credentials, Now: now, Logger: queued,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("lanrelay: %w", err)
@@ -350,7 +350,7 @@ func (r *Relay) Disclose(ctx context.Context, spkiDigest string, ids []string) (
 	if err != nil {
 		return Decision{}, ErrFault
 	}
-	auth, err := mqttauth.Sign(req, contracts.LanDisclosureRequestMessageType, req.DeviceID, requestID, signedAt, r.opts.Secret)
+	auth, err := r.opts.Credentials.Sign(req, contracts.LanDisclosureRequestMessageType, req.DeviceID, requestID, signedAt)
 	if err != nil {
 		return Decision{}, ErrFault
 	}

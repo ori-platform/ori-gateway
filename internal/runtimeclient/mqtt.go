@@ -69,8 +69,7 @@ type MQTTClient struct {
 	broker              mqttBroker
 	qos                 byte
 	requestID           requestIDFunc
-	authSecret          string
-	previousAuthSecret  string
+	creds               *mqttauth.Credentials
 	authRequested       bool
 	encryptionRequested bool
 	verifier            *mqttauth.Verifier
@@ -120,12 +119,12 @@ func WithRequestIDFunc(fn requestIDFunc) MQTTClientOption {
 	}
 }
 
-// WithMessageAuth enables runtime-compatible HMAC signing and verification.
-func WithMessageAuth(sharedSecret string, previousSharedSecret string, now func() time.Time) MQTTClientOption {
+// WithMessageAuth enables runtime-compatible HMAC signing and verification,
+// each request and response under the secret of the device it names.
+func WithMessageAuth(creds *mqttauth.Credentials, now func() time.Time) MQTTClientOption {
 	return func(c *MQTTClient) {
 		c.authRequested = true
-		c.authSecret = sharedSecret
-		c.previousAuthSecret = previousSharedSecret
+		c.creds = creds
 		if now != nil {
 			c.now = now
 		}
@@ -190,13 +189,13 @@ func WithLogger(log *slog.Logger) MQTTClientOption {
 }
 
 // WithMessageEncryption opens sensitive runtime export responses sealed in
-// gateway-api/v2's ori.gateway_export.v1 format under the current shared
-// secret or, unless previousSharedSecret is empty once trimmed, the previous
-// one. The client never seals.
-func WithMessageEncryption(sharedSecret string, previousSharedSecret string) MQTTClientOption {
+// gateway-api/v3's ori.gateway_export.v1 format under the secret of the
+// device the request named: its current secret or, while it holds one, its
+// previous one. The client never seals.
+func WithMessageEncryption(creds *mqttauth.Credentials) MQTTClientOption {
 	return func(c *MQTTClient) {
 		c.encryptionRequested = true
-		opener, err := mqttauth.NewExportOpener(sharedSecret, previousSharedSecret)
+		opener, err := mqttauth.NewExportOpener(creds)
 		if err != nil {
 			c.optionErr = fmt.Errorf("message encryption: %w", err)
 			return
@@ -231,10 +230,9 @@ func NewMQTTClient(b mqttBroker, opts ...MQTTClientOption) (*MQTTClient, error) 
 	client.queued = slog.New(&queuedHandler{inner: client.log.Handler(), notes: &client.notes})
 	if client.authRequested && client.optionErr == nil {
 		verifier, err := mqttauth.NewVerifier(mqttauth.Config{
-			SharedSecret:         client.authSecret,
-			PreviousSharedSecret: client.previousAuthSecret,
-			Now:                  client.now,
-			Logger:               client.queued,
+			Credentials: client.creds,
+			Now:         client.now,
+			Logger:      client.queued,
 		})
 		if err != nil {
 			return nil, fmt.Errorf("runtimeclient: message auth: %w", err)
@@ -678,7 +676,7 @@ func (c *MQTTClient) encodeRequest(req exportRequest) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	auth, err := mqttauth.Sign(payload, contracts.ExportRequestMessageType, req.DeviceID, req.RequestID, signedAt, c.authSecret)
+	auth, err := c.creds.Sign(payload, contracts.ExportRequestMessageType, req.DeviceID, req.RequestID, signedAt)
 	if err != nil {
 		return nil, err
 	}

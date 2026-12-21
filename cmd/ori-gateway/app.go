@@ -317,17 +317,17 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 	if err := transportsec.CheckGODEBUG(os.Getenv("GODEBUG")); err != nil {
 		return err
 	}
-	gatewaySecrets, err := gatewayAuthSecretsFromConfig(cfg.Gateway.Auth)
+	gatewayCreds, err := gatewayCredentialsFromConfig(cfg)
 	if err != nil {
 		return err
 	}
 	// Export encryption keys from these secrets, so a secret too short to key
 	// it, or one two libraries would trim apart, stops the gateway here,
 	// before anything starts (gateway-api/v2 Export Encryption).
-	if err := checkExportEncryptionSecrets(cfg.Gateway.Encryption, cfg.Gateway.Auth, gatewaySecrets); err != nil {
+	if err := checkExportEncryptionSecrets(cfg.Gateway.Encryption, gatewayCreds); err != nil {
 		return err
 	}
-	custodySecret, err := resolveCustodySecret(cfg.Gateway.Custody, gatewaySecrets)
+	custodySecret, err := resolveCustodySecret(cfg.Gateway.Custody, gatewayCreds)
 	if err != nil {
 		return err
 	}
@@ -543,7 +543,7 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 		if custodySigner == nil {
 			return fmt.Errorf("evidence courier requires dedicated custody configuration")
 		}
-		channelConfig, err := resolveEvidenceChannel(cfg.Evidence, gatewaySecrets, custodySecret)
+		channelConfig, err := resolveEvidenceChannel(cfg.Evidence, gatewayCreds, custodySecret)
 		if err != nil {
 			return err
 		}
@@ -679,8 +679,8 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 		lanIdentity = identity
 		lanRelay, err = lanrelay.New(lanrelay.Options{
 			SiteID: cfg.LanApp.SiteID, DeviceID: cfg.LanApp.DeviceID,
-			Secret: gatewaySecrets.CurrentSecret, PreviousSecret: gatewaySecrets.PreviousSecret,
-			Clock: signingClock, QoS: broker.QoSLan, Now: deps.now, Logger: deps.logger,
+			Credentials: gatewayCreds,
+			Clock:       signingClock, QoS: broker.QoSLan, Now: deps.now, Logger: deps.logger,
 			Publish: func(ctx context.Context, topic string, qos byte, retained bool, payload []byte) error {
 				return lanRelayPublish(ctx, topic, qos, retained, payload)
 			},
@@ -773,7 +773,7 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 	// cloud hop's site_health kind, each on its own switch.
 	siteProjection := cfg.SiteHealth.Enabled || cfg.CloudHop.SiteHealth
 	if siteProjection || cfg.CloudHop.TierCDecisions || cfg.LanApp.Enabled {
-		runtimeClientOptions, err := runtimeClientOptionsFromSecrets(cfg.Gateway.Encryption, gatewaySecrets, deps.now)
+		runtimeClientOptions, err := runtimeClientOptionsFromSecrets(cfg.Gateway.Encryption, gatewayCreds, deps.now)
 		if err != nil {
 			return fmt.Errorf("construct runtime export client options: %w", err)
 		}
@@ -912,7 +912,7 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 			authoritySink,
 			ackClock,
 			evidenceBroker.Publish,
-			gatewaySecrets.CurrentSecret,
+			gatewayCreds,
 			deps.now,
 		)
 		if err != nil {
@@ -925,7 +925,7 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 			return fmt.Errorf("open evidence return signing clock: %w", err)
 		}
 		returnPublisher, err = courier.NewReturnPublisher(
-			authoritySink, returnClock, evidenceBroker.Publish, gatewaySecrets.CurrentSecret, gatewaySecrets.PreviousSecret,
+			authoritySink, returnClock, evidenceBroker.Publish, gatewayCreds,
 			deps.now, time.Duration(cfg.Evidence.RetryIntervalS)*time.Second,
 		)
 		if err != nil {
@@ -992,17 +992,19 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 		runners.start("lan reply relay", lanRelay.RunReplies)
 	}
 
-	heartbeatAuth := heartbeatAuthFromSecrets(gatewaySecrets)
-
-	runtimeHeartbeatHandler, err := runtimeHeartbeatHandlerFromSecrets(gatewaySecrets, siteRegistry, deps.now, deps.logger)
+	runtimeHeartbeatHandler, err := runtimeHeartbeatHandlerFromSecrets(gatewayCreds, siteRegistry, deps.now, deps.logger)
 	if err != nil {
 		shutdownRunners()
 		return err
 	}
 
 	hb, err := deps.newHeartbeat(
-		func(ctx context.Context, payload []byte) error {
-			return client.Publish(ctx, contracts.GatewayHealthTopic, broker.QoSHeartbeat, false, payload)
+		func(ctx context.Context, deviceID string, payload []byte) error {
+			topic, err := contracts.GatewayHealthTopic(deviceID)
+			if err != nil {
+				return err
+			}
+			return client.Publish(ctx, topic, broker.QoSHeartbeat, false, payload)
 		},
 		providerStatus,
 		heartbeat.Options{
@@ -1010,7 +1012,7 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 			StartedAt:                        deps.now(),
 			Now:                              deps.now,
 			Logger:                           deps.logger,
-			Auth:                             heartbeatAuth,
+			Credentials:                      gatewayCreds,
 			WebhookBridge:                    webhookBridgePostureProbe(cfg.WebhookBridge, webhookBridgeReady.Load),
 			SigningClock:                     signingClock,
 			PostureStoreUnavailable:          postureService.Unavailable,
@@ -1040,17 +1042,16 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 
 	dispatcherOptions := dispatcher.Options{ProviderTimeoutMS: cfg.Provider.TimeoutMS, Now: deps.now, SigningClock: signingClock, Logger: deps.logger}
 	verifier, err := mqttauth.NewVerifier(mqttauth.Config{
-		SharedSecret:         gatewaySecrets.CurrentSecret,
-		PreviousSharedSecret: gatewaySecrets.PreviousSecret,
-		Now:                  deps.now,
-		Logger:               deps.logger,
+		Credentials: gatewayCreds,
+		Now:         deps.now,
+		Logger:      deps.logger,
 	})
 	if err != nil {
 		shutdownRunners()
 		return fmt.Errorf("construct reasoning verifier: %w", err)
 	}
 	dispatcherOptions.AuthVerifier = verifier
-	dispatcherOptions.SigningSecret = gatewaySecrets.CurrentSecret
+	dispatcherOptions.Credentials = gatewayCreds
 	reasoningDispatcher, err := dispatcher.New(client, reasoningProvider, dispatcherOptions)
 	if err != nil {
 		shutdownRunners()
@@ -1229,7 +1230,7 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 	// the order they arrived.
 	var alertReceiver *alertdelivery.Receiver
 	if alertStore != nil {
-		alertReceiver, err = alertdelivery.NewReceiver(alertStore, cfg.Gateway.DeviceIDs, client.Publish, signingClock, gatewaySecrets.CurrentSecret, deps.now, deps.logger)
+		alertReceiver, err = alertdelivery.NewReceiver(alertStore, cfg.Gateway.DeviceIDs, client.Publish, signingClock, gatewayCreds, deps.now, deps.logger)
 		if err != nil {
 			shutdownRunners()
 			return fmt.Errorf("construct alert-delivery receiver: %w", err)
@@ -1259,8 +1260,8 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 	if appNotices != nil {
 		noticeReceiver, err := appnotice.NewReceiver(appnotice.Options{
 			Store: appNotices, Devices: cfg.Gateway.DeviceIDs,
-			Secret: gatewaySecrets.CurrentSecret, PreviousSecret: gatewaySecrets.PreviousSecret,
-			Clock: signingClock, Publish: client.Publish, Now: deps.now, Logger: deps.logger,
+			Credentials: gatewayCreds,
+			Clock:       signingClock, Publish: client.Publish, Now: deps.now, Logger: deps.logger,
 		})
 		if err != nil {
 			shutdownRunners()
@@ -1314,17 +1315,16 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 		}
 		enrichmentOptions := enrichment.Options{Logger: deps.logger, Now: deps.now, SigningClock: signingClock}
 		verifier, err := mqttauth.NewVerifier(mqttauth.Config{
-			SharedSecret:         gatewaySecrets.CurrentSecret,
-			PreviousSharedSecret: gatewaySecrets.PreviousSecret,
-			Now:                  deps.now,
-			Logger:               deps.logger,
+			Credentials: gatewayCreds,
+			Now:         deps.now,
+			Logger:      deps.logger,
 		})
 		if err != nil {
 			shutdownRunners()
 			return fmt.Errorf("construct tier c enrichment verifier: %w", err)
 		}
 		enrichmentOptions.AuthVerifier = verifier
-		enrichmentOptions.SigningSecret = gatewaySecrets.CurrentSecret
+		enrichmentOptions.Credentials = gatewayCreds
 		enrichmentHandler, err := enrichment.NewHandler(client, enrichmentProvider, enrichmentOptions)
 		if err != nil {
 			shutdownRunners()
@@ -1621,69 +1621,44 @@ func webhookBridgePostureProbe(cfg config.WebhookBridgeConfig, ready func() bool
 	}
 }
 
-type gatewayAuthSecrets struct {
-	CurrentSecret  string
-	PreviousSecret string
-}
-
-func heartbeatAuthFromConfig(auth config.GatewayAuthConfig) (heartbeat.AuthConfig, error) {
-	secrets, err := gatewayAuthSecretsFromConfig(auth)
+// gatewayCredentialsFromConfig reads each runtime device's secrets. The
+// gateway refuses to start when a device's secret_env names a variable that
+// is unset or holds nothing once surrounding whitespace is removed, or when a
+// secret of one device, current or previous, equals one of another's
+// (gateway-config/v3 gateway.auth, Startup). A previous_secret_env whose
+// variable is unset or empty holds no previous secret: no other rule refuses
+// a device's secret values. Mapped firmware devices are signed and verified
+// under their managing runtime's secret. No error carries a secret.
+func gatewayCredentialsFromConfig(cfg config.Config) (*mqttauth.Credentials, error) {
+	secrets := make(map[string]mqttauth.DeviceSecret, len(cfg.Gateway.DeviceIDs))
+	for _, device := range cfg.Gateway.DeviceIDs {
+		entry := cfg.Gateway.Auth.Devices[device]
+		current := strings.TrimSpace(os.Getenv(entry.SecretEnv))
+		if current == "" {
+			return nil, fmt.Errorf("gateway.auth.devices: environment variable %q, device %q's secret_env, is unset or empty", entry.SecretEnv, device)
+		}
+		previous := ""
+		if entry.PreviousSecretEnv != "" {
+			previous = strings.TrimSpace(os.Getenv(entry.PreviousSecretEnv))
+		}
+		secrets[device] = mqttauth.DeviceSecret{Current: current, Previous: previous}
+	}
+	creds, err := mqttauth.NewCredentials(secrets, cfg.Evidence.FirmwareDevices)
 	if err != nil {
-		return heartbeat.AuthConfig{}, err
+		return nil, fmt.Errorf("gateway.auth.devices: %w", err)
 	}
-	return heartbeatAuthFromSecrets(secrets), nil
-}
-
-func heartbeatAuthFromSecrets(secrets gatewayAuthSecrets) heartbeat.AuthConfig {
-	return heartbeat.AuthConfig{SharedSecret: secrets.CurrentSecret}
-}
-
-// gatewayAuthSecretsFromConfig reads the shared secrets. The gateway refuses
-// to start when the current secret's variable, or its default, is unset or
-// holds nothing once trimmed, and never signs or verifies with an empty
-// secret (gateway-config/v3 gateway.auth, Startup).
-func gatewayAuthSecretsFromConfig(auth config.GatewayAuthConfig) (gatewayAuthSecrets, error) {
-	envName := strings.TrimSpace(auth.SharedSecretEnv)
-	if envName == "" {
-		envName = config.DefaultGatewayAuthSecretEnv
-	}
-	secret := strings.TrimSpace(os.Getenv(envName))
-	if secret == "" {
-		return gatewayAuthSecrets{}, fmt.Errorf("gateway.auth: environment variable %q is unset or empty", envName)
-	}
-	previousSecret := ""
-	previousEnv := strings.TrimSpace(auth.PreviousSharedSecretEnv)
-	if previousEnv != "" {
-		previousSecret = strings.TrimSpace(os.Getenv(previousEnv))
-		if previousSecret == "" {
-			return gatewayAuthSecrets{}, fmt.Errorf("gateway.auth.previous_shared_secret_env is set but environment variable %q is empty", previousEnv)
-		}
-		if previousSecret == secret {
-			return gatewayAuthSecrets{}, fmt.Errorf("gateway.auth.previous_shared_secret_env must reference a secret different from gateway.auth.shared_secret_env")
-		}
-	}
-	return gatewayAuthSecrets{CurrentSecret: secret, PreviousSecret: previousSecret}, nil
+	return creds, nil
 }
 
 // checkExportEncryptionSecrets refuses to start, while gateway.encryption is
-// enabled, on a current or previous shared secret that cannot key export
-// encryption. Its error names the variable, never the value.
-func checkExportEncryptionSecrets(encryption config.GatewayEncryptionConfig, auth config.GatewayAuthConfig, secrets gatewayAuthSecrets) error {
+// enabled, on any device's current or previous secret that cannot key export
+// encryption. Its error names the device, never the value.
+func checkExportEncryptionSecrets(encryption config.GatewayEncryptionConfig, creds *mqttauth.Credentials) error {
 	if !encryption.Enabled {
 		return nil
 	}
-	currentEnv := strings.TrimSpace(auth.SharedSecretEnv)
-	if currentEnv == "" {
-		currentEnv = config.DefaultGatewayAuthSecretEnv
-	}
-	if err := mqttauth.CheckExportSecret(secrets.CurrentSecret); err != nil {
-		return fmt.Errorf("gateway.encryption.enabled is true but environment variable %q cannot key export encryption: %w", currentEnv, err)
-	}
-	if secrets.PreviousSecret != "" {
-		if err := mqttauth.CheckExportSecret(secrets.PreviousSecret); err != nil {
-			return fmt.Errorf("gateway.encryption.enabled is true but environment variable %q cannot key export encryption: %w",
-				strings.TrimSpace(auth.PreviousSharedSecretEnv), err)
-		}
+	if err := creds.CheckEach(mqttauth.CheckExportSecret); err != nil {
+		return fmt.Errorf("gateway.encryption.enabled is true but a secret of gateway.auth.devices cannot key export encryption: %w", err)
 	}
 	return nil
 }
@@ -1698,7 +1673,7 @@ func checkExportEncryptionSecrets(encryption config.GatewayEncryptionConfig, aut
 // uses for ordinary traffic.
 func resolveCustodySecret(
 	custody config.GatewayCustodyConfig,
-	envelope gatewayAuthSecrets,
+	envelope *mqttauth.Credentials,
 ) (string, error) {
 	envName := strings.TrimSpace(custody.SecretEnv)
 	if envName == "" {
@@ -1716,7 +1691,7 @@ func resolveCustodySecret(
 		// the runtime waited for acknowledgements that never come.
 		return "", fmt.Errorf("gateway.custody.secret_env names %q but that environment variable is empty", envName)
 	}
-	if secret == envelope.CurrentSecret || (envelope.PreviousSecret != "" && secret == envelope.PreviousSecret) {
+	if envelope.Holds(secret) {
 		return "", fmt.Errorf("gateway.custody.secret_env resolves to a runtime-gateway envelope secret; custody requires key material of its own")
 	}
 	return secret, nil
@@ -1730,7 +1705,7 @@ type resolvedEvidenceChannel struct {
 
 func resolveEvidenceChannel(
 	cfg config.EvidenceConfig,
-	envelope gatewayAuthSecrets,
+	envelope *mqttauth.Credentials,
 	custodySecret string,
 ) (resolvedEvidenceChannel, error) {
 	values := map[string]string{
@@ -1747,7 +1722,7 @@ func resolveEvidenceChannel(
 	if strings.TrimSpace(secret) != secret {
 		return resolvedEvidenceChannel{}, fmt.Errorf("evidence ingest secret carries surrounding whitespace")
 	}
-	if secret == custodySecret || secret == envelope.CurrentSecret || (envelope.PreviousSecret != "" && secret == envelope.PreviousSecret) {
+	if secret == custodySecret || envelope.Holds(secret) {
 		return resolvedEvidenceChannel{}, fmt.Errorf("evidence ingest secret must be distinct from custody and MQTT envelope secrets")
 	}
 	return resolvedEvidenceChannel{endpoint: values["endpoint"], clientID: values["client_id"], secret: secret}, nil
@@ -1755,20 +1730,20 @@ func resolveEvidenceChannel(
 
 func runtimeClientOptionsFromSecrets(
 	encryption config.GatewayEncryptionConfig,
-	secrets gatewayAuthSecrets,
+	creds *mqttauth.Credentials,
 	now func() time.Time,
 ) ([]runtimeclient.MQTTClientOption, error) {
 	options := []runtimeclient.MQTTClientOption{
-		runtimeclient.WithMessageAuth(secrets.CurrentSecret, secrets.PreviousSecret, now),
+		runtimeclient.WithMessageAuth(creds, now),
 	}
 	if encryption.Enabled {
-		options = append(options, runtimeclient.WithMessageEncryption(secrets.CurrentSecret, secrets.PreviousSecret))
+		options = append(options, runtimeclient.WithMessageEncryption(creds))
 	}
 	return options, nil
 }
 
 func runtimeHeartbeatHandlerFromSecrets(
-	secrets gatewayAuthSecrets,
+	creds *mqttauth.Credentials,
 	registry *site.Registry,
 	now func() time.Time,
 	logger *slog.Logger,
@@ -1776,10 +1751,9 @@ func runtimeHeartbeatHandlerFromSecrets(
 	var verifier *mqttauth.Verifier
 	var err error
 	verifier, err = mqttauth.NewVerifier(mqttauth.Config{
-		SharedSecret:         secrets.CurrentSecret,
-		PreviousSharedSecret: secrets.PreviousSecret,
-		Now:                  now,
-		Logger:               logger,
+		Credentials: creds,
+		Now:         now,
+		Logger:      logger,
 	})
 	if err != nil {
 		return nil, err

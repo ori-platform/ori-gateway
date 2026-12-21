@@ -11,7 +11,7 @@ import (
 // Topic families of gateway-api/v2 Payload Size: a row of its table, named by
 // its topic with the {device_id} and {request_id} segments left as written.
 const (
-	FamilyGatewayHealth       = "ori/gateway/health"
+	FamilyGatewayHealth       = "ori/{device_id}/gateway/health"
 	FamilyRuntimeHeartbeat    = "ori/{device_id}/runtime/heartbeat"
 	FamilyReasoningRequest    = "ori/{device_id}/reasoning/request"
 	FamilyReasoningResponse   = "ori/{device_id}/reasoning/response"

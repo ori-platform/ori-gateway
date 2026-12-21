@@ -620,7 +620,7 @@ func (r *Relay) publishReply(ctx context.Context, topic string, unsigned []byte)
 	if err != nil {
 		return ErrFault
 	}
-	auth, err := mqttauth.Sign(json.RawMessage(unsigned), contracts.LanCustomerReplyMessageType, r.opts.DeviceID, proposalID, signedAt, r.opts.Secret)
+	auth, err := r.opts.Credentials.Sign(json.RawMessage(unsigned), contracts.LanCustomerReplyMessageType, r.opts.DeviceID, proposalID, signedAt)
 	if err != nil {
 		return ErrFault
 	}
