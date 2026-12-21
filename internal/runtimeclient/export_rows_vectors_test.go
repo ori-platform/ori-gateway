@@ -16,7 +16,9 @@ import (
 // exportRowsCorpus is the buckets section of gateway-api/v2's export-rows-v2
 // vectors: the rows a bucketed sensor_history export carries. Rows stay raw
 // JSON, so a number written with a fraction or an exponent reaches the decoder
-// as written.
+// as written. The corpus's action_log and resolution sections bind a reader
+// of action_log rows, which the gateway does not request, so no gateway test
+// reads them; its readings cases are read in internal/dispatcher.
 type exportRowsCorpus struct {
 	Buckets []struct {
 		Name     string            `json:"name"`

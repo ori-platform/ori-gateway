@@ -150,6 +150,29 @@ func TestVerifierAcceptsPreviousSecret(t *testing.T) {
 	}
 }
 
+// A previous secret widens verification to that one secret only: an
+// envelope signed under any other is still refused.
+func TestVerifierWithAPreviousSecretRefusesAnyOtherSecret(t *testing.T) {
+	now := time.UnixMilli(1234567890000)
+	beat := contracts.RuntimeNodeHeartbeat{DeviceID: "dev-01", Status: "healthy", LastSeenMS: now.UnixMilli(), ActiveTriggers: []string{}}
+	auth, err := Sign(beat, contracts.RuntimeHeartbeatMessageType, "dev-01", "", now.UnixMilli(), "forged-secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	beat.Auth = &auth
+	payload, err := json.Marshal(beat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	verifier, err := NewVerifier(Config{SharedSecret: "current-secret", PreviousSharedSecret: "previous-secret", Now: func() time.Time { return now }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := verifier.VerifyJSON(payload, contracts.RuntimeHeartbeatMessageType, "dev-01", ""); err == nil {
+		t.Fatal("an envelope signed under neither the current nor the previous secret was verified")
+	}
+}
+
 func TestVerifierRejectsMatchingPreviousSecret(t *testing.T) {
 	_, err := NewVerifier(Config{SharedSecret: "same", PreviousSharedSecret: "same"})
 	if err == nil || !strings.Contains(err.Error(), "previous") {
