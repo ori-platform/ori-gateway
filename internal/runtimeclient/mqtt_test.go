@@ -429,9 +429,9 @@ func TestMQTTRuntimeClientSensorHistoryBucketed(t *testing.T) {
 	}
 
 	rows, err := client.SensorHistory(context.Background(), SensorHistoryRequest{
-		BoundedWindow: BoundedWindow{DeviceID: "edge-1", SinceMS: 1, UntilMS: 2, Limit: 50},
-		SensorID:      "current-main",
-		BucketMS:      DefaultWeeklyReportBucketMS,
+		DeviceID: "edge-1", SinceMS: 1, UntilMS: 2, Limit: 50,
+		SensorID: "current-main",
+		BucketMS: DefaultWeeklyReportBucketMS,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -481,7 +481,7 @@ func TestMQTTRuntimeClientActionLog(t *testing.T) {
 		})
 	}
 
-	rows, err := client.ActionLog(context.Background(), ActionLogRequest{BoundedWindow: BoundedWindow{DeviceID: "edge-1", SinceMS: 1, Limit: 10}})
+	rows, err := client.ActionLog(context.Background(), ActionLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: 10})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -518,7 +518,7 @@ func TestMQTTRuntimeClientActionLogPreservesNullAttestationSequence(t *testing.T
 		})
 	}
 
-	rows, err := client.ActionLog(context.Background(), ActionLogRequest{BoundedWindow: BoundedWindow{DeviceID: "edge-1", SinceMS: 1, Limit: 10}})
+	rows, err := client.ActionLog(context.Background(), ActionLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: 10})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -561,7 +561,7 @@ func TestMQTTRuntimeClientTierCDecisionLog(t *testing.T) {
 		})
 	}
 
-	rows, err := client.TierCDecisionLog(context.Background(), TierCDecisionLogRequest{BoundedWindow: BoundedWindow{DeviceID: "edge-1", SinceMS: 1, Limit: 10}})
+	rows, err := client.TierCDecisionLog(context.Background(), TierCDecisionLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: 10})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -598,7 +598,7 @@ func TestMQTTRuntimeClientTierCDecisionPages(t *testing.T) {
 		})
 	}
 	var items []map[string]any
-	err := client.TierCDecisionPages(context.Background(), TierCDecisionLogRequest{BoundedWindow: BoundedWindow{DeviceID: "edge-1", SinceMS: 7, Limit: 10}},
+	err := client.TierCDecisionPages(context.Background(), TierCDecisionLogRequest{DeviceID: "edge-1", SinceMS: 7, Limit: 10},
 		func(page []map[string]any, _ bool) bool { items = append(items, page...); return true })
 	if err != nil {
 		t.Fatal(err)
@@ -661,7 +661,7 @@ func TestTierCDecisionPagesTakesEveryPage(t *testing.T) {
 	var requests []exportRequest
 	tierCPager(t, b, 2500, 1000, &requests, false)
 	var seen []string
-	err := client.TierCDecisionPages(context.Background(), TierCDecisionLogRequest{BoundedWindow: BoundedWindow{DeviceID: "edge-1", SinceMS: 1, Limit: 1000}},
+	err := client.TierCDecisionPages(context.Background(), TierCDecisionLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: 1000},
 		func(page []map[string]any, restarted bool) bool {
 			if restarted {
 				t.Fatal("no restart was asked for")
@@ -679,7 +679,7 @@ func TestTierCDecisionPagesTakesEveryPage(t *testing.T) {
 	}
 	// The accumulating exports keep their bound.
 	requests = nil
-	if _, err := client.TierCDecisionLog(context.Background(), TierCDecisionLogRequest{BoundedWindow: BoundedWindow{DeviceID: "edge-1", SinceMS: 1, Limit: 1000}}); err == nil || !strings.Contains(err.Error(), "max item limit") {
+	if _, err := client.TierCDecisionLog(context.Background(), TierCDecisionLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: 1000}); err == nil || !strings.Contains(err.Error(), "max item limit") {
 		t.Fatalf("TierCDecisionLog over MaxLimit: %v", err)
 	}
 }
@@ -691,7 +691,7 @@ func TestTierCDecisionPagesStopsWhenTheVisitorStops(t *testing.T) {
 	client := newTestMQTTClient(t, b, "tierc-pages-2")
 	var requests []exportRequest
 	tierCPager(t, b, 2500, 1000, &requests, false)
-	err := client.TierCDecisionPages(context.Background(), TierCDecisionLogRequest{BoundedWindow: BoundedWindow{DeviceID: "edge-1", SinceMS: 1, Limit: 1000}},
+	err := client.TierCDecisionPages(context.Background(), TierCDecisionLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: 1000},
 		func([]map[string]any, bool) bool { return false })
 	if err != nil || len(requests) != 1 {
 		t.Fatalf("err %v after %d requests", err, len(requests))
@@ -706,7 +706,7 @@ func TestTierCDecisionPagesSignalsARestart(t *testing.T) {
 	var requests []exportRequest
 	tierCPager(t, b, 1500, 1000, &requests, true)
 	var restarts, items int
-	err := client.TierCDecisionPages(context.Background(), TierCDecisionLogRequest{BoundedWindow: BoundedWindow{DeviceID: "edge-1", SinceMS: 1, Limit: 1000}},
+	err := client.TierCDecisionPages(context.Background(), TierCDecisionLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: 1000},
 		func(page []map[string]any, restarted bool) bool {
 			if restarted {
 				restarts++
@@ -751,7 +751,7 @@ func TestMQTTRuntimeClientReasoningLog(t *testing.T) {
 		})
 	}
 
-	rows, err := client.ReasoningLog(context.Background(), ReasoningLogRequest{BoundedWindow: BoundedWindow{DeviceID: "edge-1", SinceMS: 1, Limit: 10}})
+	rows, err := client.ReasoningLog(context.Background(), ReasoningLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: 10})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -799,7 +799,7 @@ func TestMQTTRuntimeClientReasoningLogFiltersForwarded(t *testing.T) {
 	}
 
 	rows, err := client.ReasoningLog(context.Background(), ReasoningLogRequest{
-		BoundedWindow:   BoundedWindow{DeviceID: "edge-1", SinceMS: 1, UntilMS: 2, Limit: 10},
+		DeviceID: "edge-1", SinceMS: 1, UntilMS: 2, Limit: 10,
 		TierUsed:        "gateway",
 		ReasoningStatus: "incomplete",
 		CorrelationID:   "corr-1",
@@ -828,7 +828,7 @@ func TestMQTTRuntimeClientReasoningLogRuntimeError(t *testing.T) {
 		})
 	}
 
-	_, err := client.ReasoningLog(context.Background(), ReasoningLogRequest{BoundedWindow: BoundedWindow{DeviceID: "edge-1", SinceMS: 1, Limit: 10}})
+	_, err := client.ReasoningLog(context.Background(), ReasoningLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: 10})
 	if err == nil || !strings.Contains(err.Error(), "the runtime reported an error") || strings.Contains(err.Error(), "reasoning log unavailable") {
 		t.Fatalf("expected the runtime error without its page text, got %v", err)
 	}
@@ -898,7 +898,7 @@ func TestMQTTRuntimeClientSubscribesOnceForConcurrentFirstRequests(t *testing.T)
 	}()
 	go func() {
 		defer wg.Done()
-		_, err := client.ActionLog(context.Background(), ActionLogRequest{BoundedWindow: BoundedWindow{DeviceID: "edge-1", SinceMS: 1, Limit: 10}})
+		_, err := client.ActionLog(context.Background(), ActionLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: 10})
 		errCh <- err
 	}()
 	wg.Wait()
@@ -937,7 +937,7 @@ func TestMQTTRuntimeClientPaginatesUntilComplete(t *testing.T) {
 		})
 	}
 
-	rows, err := client.ActionLog(context.Background(), ActionLogRequest{BoundedWindow: BoundedWindow{DeviceID: "edge-1", SinceMS: 1, Limit: 1}})
+	rows, err := client.ActionLog(context.Background(), ActionLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -978,7 +978,7 @@ func TestMQTTRuntimeClientRejectsRepeatedPageToken(t *testing.T) {
 		})
 	}
 
-	_, err := client.ActionLog(context.Background(), ActionLogRequest{BoundedWindow: BoundedWindow{DeviceID: "edge-1", SinceMS: 1, Limit: 10}})
+	_, err := client.ActionLog(context.Background(), ActionLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: 10})
 	if err == nil || !strings.Contains(err.Error(), "repeated a next_page_token") || strings.Contains(err.Error(), "same-token") {
 		t.Fatalf("expected repeated page token error without the token, got %v", err)
 	}
@@ -1080,7 +1080,7 @@ func TestMQTTRuntimeClientDecryptsSensitiveExportResponse(t *testing.T) {
 		}
 		b.respondRaw("edge-1", "history-secure", signedExportPayload(t, encrypted, exportCurrentSecret, now))
 	}
-	rows, err := client.SensorHistory(context.Background(), SensorHistoryRequest{BoundedWindow: BoundedWindow{DeviceID: "edge-1", SinceMS: 1, UntilMS: 2, Limit: 10}, SensorID: "current-main"})
+	rows, err := client.SensorHistory(context.Background(), SensorHistoryRequest{DeviceID: "edge-1", SinceMS: 1, UntilMS: 2, Limit: 10, SensorID: "current-main"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1112,7 +1112,7 @@ func TestMQTTRuntimeClientRejectsTamperedEncryptedExportResponse(t *testing.T) {
 		envelope["ciphertext"] = "AAAA" + envelope["ciphertext"].(string)
 		b.respondRaw("edge-1", "history-tampered", signedExportPayload(t, encrypted, exportCurrentSecret, now))
 	}
-	_, err = client.SensorHistory(context.Background(), SensorHistoryRequest{BoundedWindow: BoundedWindow{DeviceID: "edge-1", SinceMS: 1, UntilMS: 2, Limit: 10}, SensorID: "current-main"})
+	_, err = client.SensorHistory(context.Background(), SensorHistoryRequest{DeviceID: "edge-1", SinceMS: 1, UntilMS: 2, Limit: 10, SensorID: "current-main"})
 	if err == nil || !strings.Contains(err.Error(), mqttauth.ReasonExportDecryptionFailed) {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1135,7 +1135,7 @@ func TestMQTTRuntimeClientRejectsPlainSensitiveExportWhenEncryptionEnabled(t *te
 		plain = withEnvelope(plain)
 		b.respondRaw("edge-1", "history-plain", signedExportPayload(t, plain, exportCurrentSecret, now))
 	}
-	_, err = client.SensorHistory(context.Background(), SensorHistoryRequest{BoundedWindow: BoundedWindow{DeviceID: "edge-1", SinceMS: 1, UntilMS: 2, Limit: 10}, SensorID: "current-main"})
+	_, err = client.SensorHistory(context.Background(), SensorHistoryRequest{DeviceID: "edge-1", SinceMS: 1, UntilMS: 2, Limit: 10, SensorID: "current-main"})
 	if err == nil || !strings.Contains(err.Error(), mqttauth.ReasonExportFormatUnknown) {
 		t.Fatalf("unexpected error: %v", err)
 	}

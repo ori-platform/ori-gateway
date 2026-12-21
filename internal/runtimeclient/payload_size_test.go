@@ -35,7 +35,7 @@ func TestAnExportRequestOverItsMaximumIsNotPublished(t *testing.T) {
 			"next_page_token": strings.Repeat("t", contracts.PayloadMaxima[contracts.FamilyExportRequest]),
 		})
 	}
-	_, err := client.ActionLog(context.Background(), ActionLogRequest{BoundedWindow: BoundedWindow{DeviceID: "edge-1", SinceMS: 1, Limit: 10}})
+	_, err := client.ActionLog(context.Background(), ActionLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: 10})
 	if err == nil || !strings.Contains(err.Error(), "exceeds its topic maximum") {
 		t.Fatalf("ActionLog = %v, want the oversized request refused", err)
 	}
@@ -93,7 +93,7 @@ func TestACancelledExportResponseAddsNoReplayState(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() {
-		_, err := c.ActionLog(ctx, ActionLogRequest{BoundedWindow: BoundedWindow{DeviceID: "edge-1", SinceMS: 1, Limit: 10}})
+		_, err := c.ActionLog(ctx, ActionLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: 10})
 		done <- err
 	}()
 	select {
@@ -115,7 +115,7 @@ func TestACancelledExportResponseAddsNoReplayState(t *testing.T) {
 	}
 
 	pause = false
-	if _, err := c.ActionLog(context.Background(), ActionLogRequest{BoundedWindow: BoundedWindow{DeviceID: "edge-1", SinceMS: 1, Limit: 10}}); err != nil {
+	if _, err := c.ActionLog(context.Background(), ActionLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: 10}); err != nil {
 		t.Fatal(err)
 	}
 	if c.verifier.ReplayEntries() != 1 {

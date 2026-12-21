@@ -89,19 +89,19 @@ func TestActionLogRequestValidation(t *testing.T) {
 		t.Fatalf("limit = %d, want 10", req.Limit)
 	}
 
-	if _, err := NormalizeActionLogRequest(ActionLogRequest{BoundedWindow: BoundedWindow{SinceMS: 1, Limit: 10}}); err == nil {
+	if _, err := NormalizeActionLogRequest(ActionLogRequest{SinceMS: 1, Limit: 10}); err == nil {
 		t.Fatal("expected missing device_id to fail")
 	}
-	if _, err := NormalizeActionLogRequest(ActionLogRequest{BoundedWindow: BoundedWindow{DeviceID: "edge-1", SinceMS: 1}}); err == nil {
+	if _, err := NormalizeActionLogRequest(ActionLogRequest{DeviceID: "edge-1", SinceMS: 1}); err == nil {
 		t.Fatal("expected missing limit to fail")
 	}
-	if _, err := NormalizeActionLogRequest(ActionLogRequest{BoundedWindow: BoundedWindow{DeviceID: "edge-1", SinceMS: 5, UntilMS: 4, Limit: 10}}); err == nil {
+	if _, err := NormalizeActionLogRequest(ActionLogRequest{DeviceID: "edge-1", SinceMS: 5, UntilMS: 4, Limit: 10}); err == nil {
 		t.Fatal("expected invalid window to fail")
 	}
 }
 
 func TestTierCDecisionLogRequestValidation(t *testing.T) {
-	req, err := NormalizeTierCDecisionLogRequest(TierCDecisionLogRequest{BoundedWindow: BoundedWindow{DeviceID: "edge-1", SinceMS: 1, Limit: MaxLimit + 50}})
+	req, err := NormalizeTierCDecisionLogRequest(TierCDecisionLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: MaxLimit + 50})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,10 +109,10 @@ func TestTierCDecisionLogRequestValidation(t *testing.T) {
 		t.Fatalf("limit = %d, want cap %d", req.Limit, MaxLimit)
 	}
 
-	if _, err := NormalizeTierCDecisionLogRequest(TierCDecisionLogRequest{BoundedWindow: BoundedWindow{DeviceID: "edge-1", SinceMS: -1, Limit: 10}}); err == nil {
+	if _, err := NormalizeTierCDecisionLogRequest(TierCDecisionLogRequest{DeviceID: "edge-1", SinceMS: -1, Limit: 10}); err == nil {
 		t.Fatal("expected negative since_ms to fail")
 	}
-	if _, err := NormalizeTierCDecisionLogRequest(TierCDecisionLogRequest{BoundedWindow: BoundedWindow{SinceMS: 1, Limit: 10}}); err == nil {
+	if _, err := NormalizeTierCDecisionLogRequest(TierCDecisionLogRequest{SinceMS: 1, Limit: 10}); err == nil {
 		t.Fatal("expected missing device_id to fail")
 	}
 }
@@ -283,7 +283,7 @@ func TestFakeRuntimeDataClientPropagatesErrorsAndContext(t *testing.T) {
 
 func TestReasoningLogRequestValidation(t *testing.T) {
 	req, err := NormalizeReasoningLogRequest(ReasoningLogRequest{
-		BoundedWindow:   BoundedWindow{DeviceID: "edge-1", SinceMS: 1, Limit: MaxLimit + 50},
+		DeviceID: "edge-1", SinceMS: 1, Limit: MaxLimit + 50,
 		TierUsed:        "gateway",
 		ReasoningStatus: "incomplete",
 		CorrelationID:   "corr-1",
@@ -314,7 +314,7 @@ func TestReasoningLogRequestValidation(t *testing.T) {
 
 func TestRuntimeDataClientLimitCap(t *testing.T) {
 	client := &FakeClient{}
-	_, err := client.ActionLog(context.Background(), ActionLogRequest{BoundedWindow: BoundedWindow{DeviceID: "edge-1", SinceMS: 1, Limit: MaxLimit + 1}})
+	_, err := client.ActionLog(context.Background(), ActionLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: MaxLimit + 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -322,7 +322,7 @@ func TestRuntimeDataClientLimitCap(t *testing.T) {
 		t.Fatalf("limit = %d, want %d", client.LastActionLogRequest().Limit, MaxLimit)
 	}
 
-	_, err = client.ReasoningLog(context.Background(), ReasoningLogRequest{BoundedWindow: BoundedWindow{DeviceID: "edge-1", SinceMS: 1, Limit: MaxLimit + 1}})
+	_, err = client.ReasoningLog(context.Background(), ReasoningLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: MaxLimit + 1})
 	if err != nil {
 		t.Fatal(err)
 	}

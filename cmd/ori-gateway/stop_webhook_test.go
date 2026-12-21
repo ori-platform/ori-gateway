@@ -326,7 +326,7 @@ func (b *joinedDisconnectBroker) Disconnect(ctx context.Context) error {
 func TestAReplyTheStopRefusesIsNotADeliveryFailure(t *testing.T) {
 	g := newStallingGateway(t, filepath.Join(t.TempDir(), "gateway-state"), false)
 	g.deps.loadConfig = func(string) (config.Config, error) { return g.cfg, nil }
-	fp := &cancelAwareProvider{fakeProvider: fakeProvider{healthy: true}, hold: make(chan struct{}), held: make(chan struct{})}
+	fp := &cancelAwareProvider{healthy: true, hold: make(chan struct{}), held: make(chan struct{})}
 	g.deps.newProvider = func(config.ProviderConfig) (provider.Provider, error) { return fp, nil }
 	handled := make(chan struct{})
 	b := &joinedDisconnectBroker{fakeBroker: newFakeBroker(), joined: handled}
@@ -403,7 +403,7 @@ func reasoningRequest(t *testing.T, i int, sign bool, signedAtMS int64) []byte {
 func TestAReplyFailingAfterTheCallerCancelsIsNotCounted(t *testing.T) {
 	g := newStallingGateway(t, filepath.Join(t.TempDir(), "gateway-state"), false)
 	g.deps.loadConfig = func(string) (config.Config, error) { return g.cfg, nil }
-	fp := &cancelAwareProvider{fakeProvider: fakeProvider{healthy: true}, hold: make(chan struct{}), held: make(chan struct{})}
+	fp := &cancelAwareProvider{healthy: true, hold: make(chan struct{}), held: make(chan struct{})}
 	g.deps.newProvider = func(config.ProviderConfig) (provider.Provider, error) { return fp, nil }
 	handled := make(chan struct{})
 	b := &joinedDisconnectBroker{fakeBroker: newFakeBroker(), joined: handled}

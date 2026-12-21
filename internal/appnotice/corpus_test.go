@@ -199,7 +199,7 @@ func seed(t *testing.T, dir string, runs []run) *Store {
 			}
 			slot++
 			if r.Served {
-				served = append(served, Held{Seq: seq, Notice: Notice{AlertID: alertID}})
+				served = append(served, Held{Seq: seq, AlertID: alertID})
 			}
 		}
 	}

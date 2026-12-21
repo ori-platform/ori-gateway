@@ -1,8 +1,8 @@
 module github.com/ori-platform/ori-gateway
 
-go 1.26.0
+go 1.27.0
 
-toolchain go1.26.10
+toolchain go1.27.5
 
 require (
 	github.com/eclipse/paho.mqtt.golang v1.5.2

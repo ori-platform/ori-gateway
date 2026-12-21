@@ -109,7 +109,7 @@ func TestARefusedExportPlaintextChangesNothing(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
-			if _, err := c.ActionLog(ctx, ActionLogRequest{BoundedWindow: BoundedWindow{DeviceID: "edge-1", SinceMS: 1, Limit: 10}}); err != nil {
+			if _, err := c.ActionLog(ctx, ActionLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: 10}); err != nil {
 				t.Fatalf("export = %v, want completed by the clean response", err)
 			}
 			if replayAfterBad != 0 || pendingAfterBad != 1 {
@@ -200,7 +200,7 @@ func TestNoSealedPageValueReachesAnErrorOrALog(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
-			_, err = c.ActionLog(ctx, ActionLogRequest{BoundedWindow: BoundedWindow{DeviceID: "edge-1", SinceMS: 1, Limit: 10}})
+			_, err = c.ActionLog(ctx, ActionLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: 10})
 			if err == nil || errors.Is(err, context.DeadlineExceeded) {
 				t.Fatalf("export = %v, want it failed by the page", err)
 			}

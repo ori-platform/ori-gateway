@@ -462,7 +462,7 @@ func TestShutdownJoinsEveryBrokerCallback(t *testing.T) {
 				Gemini:          config.ReportingGeminiConfig{APIKeyEnv: "GEMINI_API_KEY", Model: "gemini-2.5-flash"},
 				TierCEnrichment: config.TierCEnrichmentConfig{Enabled: true},
 			}
-			held := &heldProvider{fakeProvider: fakeProvider{healthy: true}, entered: make(chan struct{}), release: make(chan struct{})}
+			held := &heldProvider{healthy: true, entered: make(chan struct{}), release: make(chan struct{})}
 			fb := newFakeBroker()
 			deps := baseDeps(t, cfg, fb, &held.fakeProvider, newFakeHeartbeat())
 			deps.logger = slog.New(slog.DiscardHandler)

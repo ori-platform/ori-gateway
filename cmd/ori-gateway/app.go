@@ -815,7 +815,7 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 			opts.Devices = cfg.Gateway.DeviceIDs
 			opts.TierC = func(ctx context.Context, device string, sinceMS int64, visit func([]map[string]any, bool) bool) error {
 				return exports.TierCDecisionPages(ctx, runtimeclient.TierCDecisionLogRequest{
-					BoundedWindow: runtimeclient.BoundedWindow{DeviceID: device, SinceMS: sinceMS, Limit: runtimeclient.MaxLimit},
+					DeviceID: device, SinceMS: sinceMS, Limit: runtimeclient.MaxLimit,
 				}, visit)
 			}
 		}
