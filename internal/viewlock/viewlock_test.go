@@ -63,9 +63,11 @@ func TestTheViewIsBuiltUnderTheLock(t *testing.T) {
 		}
 		return true
 	})
+	sections := 0
 	m.Lock()
+	sections++
 	m.Unlock()
-	if !m.View() {
+	if !m.View() || sections != 1 {
 		t.Fatal("the view was built after the lock was released")
 	}
 }
