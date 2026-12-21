@@ -16469,8 +16469,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -16509,8 +16516,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -16549,8 +16563,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -16589,8 +16610,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -16632,8 +16660,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -16662,8 +16697,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -16693,8 +16735,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -16728,8 +16777,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -16747,7 +16803,7 @@
           "enabled": false,
           "endpoint_env": 123,
           "client_id_env": null,
-          "secret_env": "ORI_GATEWAY_SHARED_SECRET",
+          "secret_env": "ORI_GATEWAY_SECRET_A",
           "site_health": "yes",
           "tier_c_decisions": 0,
           "node_state": "no"
@@ -16767,8 +16823,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -16806,8 +16869,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -16846,8 +16916,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -16878,7 +16955,7 @@
     },
     {
       "name": "accepted_case_differs",
-      "note": "secret_env differs from gateway.auth.shared_secret_env only in case: compared byte for byte, a different name.",
+      "note": "secret_env differs from a device's secret_env only in case: compared byte for byte, a different name.",
       "document": {
         "gateway": {
           "device_ids": [
@@ -16886,8 +16963,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -16905,7 +16989,7 @@
           "enabled": true,
           "endpoint_env": "ORI_CLOUD_HOP_ENDPOINT",
           "client_id_env": "ORI_CLOUD_HOP_CLIENT_ID",
-          "secret_env": "ori_gateway_shared_secret"
+          "secret_env": "ori_gateway_secret_a"
         }
       },
       "valid": true,
@@ -16918,7 +17002,7 @@
     },
     {
       "name": "accepted_other_credentials_absent",
-      "note": "gateway.auth.previous_shared_secret_env, gateway.custody.secret_env, evidence.secret_env and alert_delivery.secret_env absent: the first defaults to empty and the others have no default, so none names a variable secret_env could share.",
+      "note": "A device's previous_secret_env, gateway.custody.secret_env, evidence.secret_env and alert_delivery.secret_env absent: the first defaults to empty and the others have no default, so none names a variable secret_env could share.",
       "document": {
         "gateway": {
           "device_ids": [
@@ -16926,7 +17010,14 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           }
         },
         "evidence": {
@@ -16960,8 +17051,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -17000,8 +17098,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -17033,8 +17138,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -17063,8 +17175,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -17098,8 +17217,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -17133,8 +17259,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -17168,8 +17301,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -17204,8 +17344,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -17240,8 +17387,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -17276,8 +17430,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -17312,8 +17473,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -17348,8 +17516,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -17384,8 +17559,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -17419,8 +17601,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -17454,8 +17643,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -17489,8 +17685,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -17524,8 +17727,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -17558,8 +17768,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -17592,8 +17809,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -17627,8 +17851,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -17661,8 +17892,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -17696,8 +17934,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -17730,8 +17975,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -17765,8 +18017,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -17799,8 +18058,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -17834,8 +18100,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -17869,8 +18142,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -17904,8 +18184,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -17939,8 +18226,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -17974,8 +18268,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -18009,8 +18310,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -18044,8 +18352,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -18079,8 +18394,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -18114,8 +18436,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -18149,8 +18478,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -18187,8 +18523,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -18225,8 +18568,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -18263,8 +18613,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -18298,8 +18655,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -18324,8 +18688,8 @@
       "rule": "secret_env_shared"
     },
     {
-      "name": "rule5_gateway_auth_shared_secret_env",
-      "note": "secret_env names the same variable as gateway.auth.shared_secret_env.",
+      "name": "rule5_gateway_auth_devices_site_a_edge_01_secret_env",
+      "note": "secret_env names the same variable as gateway.auth.devices.site-a-edge-01.secret_env.",
       "document": {
         "gateway": {
           "device_ids": [
@@ -18333,8 +18697,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -18352,15 +18723,15 @@
           "enabled": true,
           "endpoint_env": "ORI_CLOUD_HOP_ENDPOINT",
           "client_id_env": "ORI_CLOUD_HOP_CLIENT_ID",
-          "secret_env": "ORI_GATEWAY_SHARED_SECRET"
+          "secret_env": "ORI_GATEWAY_SECRET_A"
         }
       },
       "valid": false,
       "rule": "secret_env_shared"
     },
     {
-      "name": "rule5_gateway_auth_previous_shared_secret_env",
-      "note": "secret_env names the same variable as gateway.auth.previous_shared_secret_env.",
+      "name": "rule5_gateway_auth_devices_site_a_edge_01_previous_secret_env",
+      "note": "secret_env names the same variable as gateway.auth.devices.site-a-edge-01.previous_secret_env.",
       "document": {
         "gateway": {
           "device_ids": [
@@ -18368,8 +18739,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -18387,7 +18765,49 @@
           "enabled": true,
           "endpoint_env": "ORI_CLOUD_HOP_ENDPOINT",
           "client_id_env": "ORI_CLOUD_HOP_CLIENT_ID",
-          "secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+          "secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+        }
+      },
+      "valid": false,
+      "rule": "secret_env_shared"
+    },
+    {
+      "name": "rule5_gateway_auth_devices_site_a_edge_02_secret_env",
+      "note": "secret_env names the same variable as gateway.auth.devices.site-a-edge-02.secret_env.",
+      "document": {
+        "gateway": {
+          "device_ids": [
+            "site-a-edge-01",
+            "site-a-edge-02"
+          ],
+          "auth": {
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
+          },
+          "custody": {
+            "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
+          }
+        },
+        "evidence": {
+          "enabled": true,
+          "secret_env": "ORI_EVIDENCE_INGEST_SECRET"
+        },
+        "alert_delivery": {
+          "enabled": true,
+          "secret_env": "ORI_ALERT_DELIVERY_SECRET"
+        },
+        "cloud_hop": {
+          "enabled": true,
+          "endpoint_env": "ORI_CLOUD_HOP_ENDPOINT",
+          "client_id_env": "ORI_CLOUD_HOP_CLIENT_ID",
+          "secret_env": "ORI_GATEWAY_SECRET_B"
         }
       },
       "valid": false,
@@ -18403,8 +18823,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -18438,8 +18865,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -18473,8 +18907,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -18493,40 +18934,6 @@
           "endpoint_env": "ORI_CLOUD_HOP_ENDPOINT",
           "client_id_env": "ORI_CLOUD_HOP_CLIENT_ID",
           "secret_env": "ORI_ALERT_DELIVERY_SECRET"
-        }
-      },
-      "valid": false,
-      "rule": "secret_env_shared"
-    },
-    {
-      "name": "rule5_shared_secret_env_default",
-      "note": "gateway.auth.shared_secret_env absent, so its default GATEWAY_SHARED_SECRET is the name in force, and secret_env names it.",
-      "document": {
-        "gateway": {
-          "device_ids": [
-            "site-a-edge-01",
-            "site-a-edge-02"
-          ],
-          "auth": {
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
-          },
-          "custody": {
-            "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
-          }
-        },
-        "evidence": {
-          "enabled": true,
-          "secret_env": "ORI_EVIDENCE_INGEST_SECRET"
-        },
-        "alert_delivery": {
-          "enabled": true,
-          "secret_env": "ORI_ALERT_DELIVERY_SECRET"
-        },
-        "cloud_hop": {
-          "enabled": true,
-          "endpoint_env": "ORI_CLOUD_HOP_ENDPOINT",
-          "client_id_env": "ORI_CLOUD_HOP_CLIENT_ID",
-          "secret_env": "GATEWAY_SHARED_SECRET"
         }
       },
       "valid": false,
@@ -18542,8 +18949,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -18577,8 +18991,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -18612,8 +19033,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -18652,8 +19080,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -18694,8 +19129,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -18734,8 +19176,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -18778,8 +19227,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -18816,8 +19272,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -18852,8 +19315,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -18888,8 +19358,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
@@ -18928,8 +19405,15 @@
             "site-a-edge-02"
           ],
           "auth": {
-            "shared_secret_env": "ORI_GATEWAY_SHARED_SECRET",
-            "previous_shared_secret_env": "ORI_GATEWAY_PREVIOUS_SHARED_SECRET"
+            "devices": {
+              "site-a-edge-01": {
+                "secret_env": "ORI_GATEWAY_SECRET_A",
+                "previous_secret_env": "ORI_GATEWAY_PREVIOUS_SECRET_A"
+              },
+              "site-a-edge-02": {
+                "secret_env": "ORI_GATEWAY_SECRET_B"
+              }
+            }
           },
           "custody": {
             "secret_env": "ORI_GATEWAY_CUSTODY_SECRET"
