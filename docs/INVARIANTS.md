@@ -441,7 +441,12 @@ outside `internal/mqttauth` chooses the secret. Verified by
 `TestAuthEnabledThatIsNotABooleanIsRefused`,
 `TestDeviceCredentialsVectors`,
 `TestCredentialsRefuseASecretTwoDevicesHold`,
-`TestTheGatewayRefusesToStartWithoutItsSharedSecret` and
+`TestTheGatewayRefusesToStartWithoutItsDeviceSecrets`,
+`TestADevicesMissingSecretRefusesTheStart`,
+`TestTwoDevicesHoldingOneSecretRefuseTheStart`,
+`TestAnEmptyPreviousSecretMeansNone`,
+`TestTheEncryptionFloorHoldsForEveryDevice`,
+`TestAFirmwareDeviceHoldsASecretOnItsEvidenceTopicsAlone` and
 `TestASiblingsSecretVerifiesNothing`, `TestASiblingsExportKeyOpensNothing`
 and `TestCredentialsSignUnderTheTopicsDevice`.
 
