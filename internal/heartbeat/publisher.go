@@ -1,7 +1,8 @@
 // Copyright 2026 Ori Nexus Systems LTD
 // SPDX-License-Identifier: Apache-2.0
 
-// Package heartbeat publishes the gateway LAN health signal on ori/gateway/health.
+// Package heartbeat publishes the gateway LAN health signal, one heartbeat per
+// runtime device on ori/{device_id}/gateway/health (gateway-api/v3).
 package heartbeat
 
 import (

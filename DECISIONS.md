@@ -88,7 +88,7 @@ Rationale:
 
 > **Status (2026-10-28):** `signed_at_ms` still equals `timestamp_ms`, but both now come from the gateway's durable message signing clock, which never repeats a value (`internal/heartbeat/publisher.go`, AGENTS.md GW-24), and freshness and replay follow gateway-api/v2 Envelope Freshness and Replay.
 
-The gateway publishes `ori/gateway/health` as the sole runtime-side
+The gateway publishes `ori/{device_id}/gateway/health` (gateway-api/v3, one per runtime device) as the sole runtime-side
 `gateway_reachable` signal. Runtimes must not infer gateway reachability from
 public internet checks, REST probes, runtime node heartbeats, or export traffic.
 A runtime reads the gateway as unreachable once no heartbeat has arrived
@@ -236,9 +236,9 @@ by the runtime.
 
 Rules:
 
-- New outbound gateway signatures use `gateway.auth.shared_secret_env` only.
-- `gateway.auth.previous_shared_secret_env` is verify-only for zero-downtime
-  rotation.
+- Each runtime device has its own secret (gateway-api/v3, `gateway.auth.devices`).
+  New outbound gateway signatures use that device's `secret_env` only.
+- A device's `previous_secret_env` is verify-only for zero-downtime rotation.
 - Sensitive export responses must be HMAC-verified before AES-GCM decryption.
 - Health exports may remain plaintext operational posture.
 

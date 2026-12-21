@@ -2319,7 +2319,11 @@ line names the variable and the device, never a value. An unset or empty
 `previous_secret_env` means the device holds no previous secret. A mapped
 firmware device (`evidence.firmware_devices`) has no entry: it uses its
 managing runtime's secret. Each device's runtime holds that device's secret,
-and no other.
+and no other. Replay state is each
+device's own, so the gateway's replay memory grows with the number of runtime
+devices: at the default skew each device is bounded at about 36,000 keys per
+verifier, plus about 12,000 for each firmware device mapped to it. Only
+authenticated envelopes fill it.
 
 At start the gateway also refuses a password variable that is unset, empty or
 over 65,535 bytes, and a password equal to any other secret this file names, compared
