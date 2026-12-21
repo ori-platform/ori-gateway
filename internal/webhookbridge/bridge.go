@@ -56,12 +56,15 @@ type Server struct {
 	maxBodyBytes     int64
 	httpClient       *http.Client
 	logger           *slog.Logger
-	now              func() time.Time
-	nonce            func() (string, error)
-	limiter          *limiter
-	refusals         *Refusals
-	refusalLog       refusalLog
-	admit            func() (release func(), admitted bool)
+	// forwardErr, when set, receives a failed forward's raw transport error,
+	// which is never logged; only in-package tests set it.
+	forwardErr func(error)
+	now        func() time.Time
+	nonce      func() (string, error)
+	limiter    *limiter
+	refusals   *Refusals
+	refusalLog refusalLog
+	admit      func() (release func(), admitted bool)
 }
 
 func New(cfg config.WebhookBridgeConfig, opts Options) (*Server, error) {
@@ -256,7 +259,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	resp, err := s.httpClient.Do(forwardReq)
 	if err != nil {
-		s.logger.Warn("webhook bridge runtime forward failed", "error", err)
+		// The transport error names the target URL (GW-16), so only a closed
+		// cause is logged.
+		s.logger.Warn("webhook bridge runtime forward failed", "cause", forwardFailureCause(err))
+		if s.forwardErr != nil {
+			s.forwardErr(err)
+		}
 		http.Error(w, "runtime webhook unavailable", http.StatusBadGateway)
 		return
 	}
@@ -378,4 +386,16 @@ func redactHost(remoteAddr string) string {
 		return "invalid"
 	}
 	return host
+}
+
+// forwardFailureCause reduces a failed forward's transport error to a closed
+// cause that names no endpoint: timeout or unreachable.
+func forwardFailureCause(err error) string {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "timeout"
+	}
+	if netErr, ok := errors.AsType[net.Error](err); ok && netErr.Timeout() {
+		return "timeout"
+	}
+	return "unreachable"
 }
