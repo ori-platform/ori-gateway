@@ -19,6 +19,9 @@ type Mutex[V any] struct {
 	mu    sync.Mutex
 	build func() V
 	view  atomic.Pointer[V]
+	// published counts the views published, so a test can bound how many
+	// sections a caller takes.
+	published atomic.Uint64
 }
 
 // Init sets build and publishes the first view. It is called once, before
@@ -32,14 +35,19 @@ func (m *Mutex[V]) Init(build func() V) {
 // Lock locks the mutex.
 func (m *Mutex[V]) Lock() { m.mu.Lock() }
 
-// Unlock publishes the view, then unlocks the mutex.
+// Unlock publishes the view, then unlocks the mutex, even when build
+// panics.
 func (m *Mutex[V]) Unlock() {
+	defer m.mu.Unlock()
 	if m.build != nil {
 		v := m.build()
 		m.view.Store(&v)
+		m.published.Add(1)
 	}
-	m.mu.Unlock()
 }
+
+// Publications is the number of views published since Init.
+func (m *Mutex[V]) Publications() uint64 { return m.published.Load() }
 
 // View is the view the last Unlock published, read without the lock, or the
 // zero view before Init.

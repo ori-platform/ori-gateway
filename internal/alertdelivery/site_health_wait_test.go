@@ -4,7 +4,9 @@
 package alertdelivery
 
 import (
+	"context"
 	"net/http"
+	"sync"
 	"testing"
 	"time"
 )
@@ -53,4 +55,34 @@ func TestSiteHealthReadsNeverWaitOnAWrite(t *testing.T) {
 	h.fwd.mu.Lock()
 	answersWithin(t, "UnauthenticatedRefusals", func() { h.fwd.UnauthenticatedRefusals(device) })
 	h.fwd.mu.Unlock()
+}
+
+// TestADispatchTakesOneStoreSection: a dispatch tick judges every record's
+// hold in the one store section its list takes, so the store's site-health
+// view is built once per tick, not once per record.
+func TestADispatchTakesOneStoreSection(t *testing.T) {
+	h := newForwardHarness(t, 64, func(w http.ResponseWriter, _ *http.Request, digest string) {
+		answerJSON(w, http.StatusOK, "accepted", "", digest)
+	})
+	records := testRecords(t)
+	if len(records) < 2 {
+		t.Fatalf("corpus holds %d records, want at least 2", len(records))
+	}
+	for _, record := range records {
+		e := h.commit(t, "", record)
+		if _, err := h.store.Hold(e.Digest, "not_owned"); err != nil {
+			t.Fatal(err)
+		}
+		h.fwd.pending[e.Digest] = &attempt{next: h.clock.now().Add(time.Hour)}
+	}
+	before := h.store.mu.Publications()
+	var wg sync.WaitGroup
+	h.fwd.dispatch(context.Background(), &wg)
+	wg.Wait()
+	if got := h.store.mu.Publications() - before; got != 1 {
+		t.Fatalf("a dispatch of %d held records took %d store sections, want 1", len(records), got)
+	}
+	if h.hits.Load() != 0 {
+		t.Fatalf("a record backing off on a live hold was sent %d times", h.hits.Load())
+	}
 }

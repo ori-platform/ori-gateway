@@ -497,6 +497,9 @@ type Entry struct {
 	Digest    string
 	Device    string
 	Committed time.Time
+	// HoldEnded is whether the record is on a hold whose deadline had
+	// passed when the list was read, as HoldEnded reports it.
+	HoldEnded bool
 }
 
 // Entries lists the records in custody, oldest first. While the store is
@@ -506,7 +509,11 @@ func (s *Store) Entries() []Entry {
 	defer s.mu.Unlock()
 	out := make([]Entry, 0, len(s.held))
 	for digest, h := range s.held {
-		out = append(out, Entry{Digest: digest, Device: h.device, Committed: h.committed})
+		e := Entry{Digest: digest, Device: h.device, Committed: h.committed}
+		if h.hold != nil {
+			e.HoldEnded = holdEnded(*h.hold, s.holdNowLocked(*h.hold))
+		}
+		out = append(out, e)
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if !out[i].Committed.Equal(out[j].Committed) {

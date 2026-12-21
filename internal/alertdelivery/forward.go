@@ -175,7 +175,9 @@ func (f *Forwarder) Run(ctx context.Context) error {
 }
 
 // dispatch starts a send for each record due, oldest first, while fewer
-// than MaxForwardRequests are in flight.
+// than MaxForwardRequests are in flight. Every record's hold is judged in the
+// one store section Entries takes: a store section per record would rebuild
+// the store's site-health view once for each.
 func (f *Forwarder) dispatch(ctx context.Context, wg *sync.WaitGroup) {
 	entries := f.store.Entries()
 	now := f.now()
@@ -200,7 +202,7 @@ func (f *Forwarder) dispatch(ctx context.Context, wg *sync.WaitGroup) {
 		if a := f.pending[e.Digest]; a != nil && now.Before(a.next) {
 			// A hold ends at its deadline, not at the next send its
 			// back-off allows.
-			if ended, _ := f.store.HoldEnded(e.Digest); !ended {
+			if !e.HoldEnded {
 				continue
 			}
 		}
