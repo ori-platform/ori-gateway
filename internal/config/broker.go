@@ -94,7 +94,7 @@ var gatewayKeys = map[string]map[string]bool{
 		"auth": true, "encryption": true, "custody": true, "tls": true,
 		"broker_posture": true,
 	},
-	"auth":       {"enabled": true, "shared_secret_env": true, "previous_shared_secret_env": true},
+	"auth":       {"enabled": true, "devices": true},
 	"encryption": {"enabled": true},
 	"custody":    {"secret_env": true},
 	"tls":        {"ca_certfile": true},
@@ -107,7 +107,6 @@ var gatewayKeys = map[string]map[string]bool{
 // section ("" is the gateway section itself).
 var gatewayStringKeys = map[string][]string{
 	"":        {"broker_url", "broker_username", "broker_password_env"},
-	"auth":    {"previous_shared_secret_env", "shared_secret_env"},
 	"custody": {"secret_env"},
 	"tls":     {"ca_certfile"},
 }
@@ -139,6 +138,9 @@ func checkGatewayShape(doc *yaml.Node) error {
 			}
 		}
 	}
+	if err := checkDeviceEntriesShape(gatewayAuthMapping(gateway), RuleUnknownGatewayKey); err != nil {
+		return err
+	}
 	for _, key := range gatewayStringKeys[""] {
 		if err := checkStringNode(mappingValue(gateway, key), "gateway."+key); err != nil {
 			return err
@@ -158,7 +160,20 @@ func checkGatewayShape(doc *yaml.Node) error {
 			}
 		}
 	}
+	if err := checkDeviceEntriesShape(gatewayAuthMapping(gateway), RuleWrongType); err != nil {
+		return err
+	}
 	return checkAuthEnabled(mappingValue(gateway, "auth"))
+}
+
+// gatewayAuthMapping is the gateway.auth mapping, or nil when it is absent or
+// not a mapping.
+func gatewayAuthMapping(gateway *yaml.Node) *yaml.Node {
+	auth := resolveAlias(mappingValue(gateway, "auth"))
+	if auth == nil || auth.Kind != yaml.MappingNode {
+		return nil
+	}
+	return auth
 }
 
 // checkAuthEnabled applies gateway-config/v3 gateway.auth: enabled, where
@@ -287,8 +302,6 @@ func secretNames(doc *yaml.Node) []SecretKey {
 		key, fallback string
 		path          []string
 	}{
-		{"gateway.auth.previous_shared_secret_env", "", []string{"gateway", "auth", "previous_shared_secret_env"}},
-		{"gateway.auth.shared_secret_env", DefaultGatewayAuthSecretEnv, []string{"gateway", "auth", "shared_secret_env"}},
 		{"gateway.custody.secret_env", "", []string{"gateway", "custody", "secret_env"}},
 		{"evidence.secret_env", "", []string{"evidence", "secret_env"}},
 		{"provider.cloud_llm.api_key_env", "", []string{"provider", "cloud_llm", "api_key_env"}},
@@ -298,7 +311,7 @@ func secretNames(doc *yaml.Node) []SecretKey {
 		{"webhook_bridge.hmac_secret_env", DefaultWebhookBridgeHMACSecretEnv, []string{"webhook_bridge", "hmac_secret_env"}},
 		{"alert_delivery.secret_env", "", []string{"alert_delivery", "secret_env"}},
 	}
-	var out []SecretKey
+	out := deviceSecretNames(doc)
 	for _, k := range keys {
 		if env := writtenName(doc, k.fallback, k.path...); env != "" {
 			out = append(out, SecretKey{Key: k.key, Env: env})
@@ -310,10 +323,13 @@ func secretNames(doc *yaml.Node) []SecretKey {
 // AlertDeliveryCredentialEnvs are the credential names alert_delivery rule 8
 // compares alert_delivery.secret_env against, each as SecretKeys holds it.
 func (c Config) AlertDeliveryCredentialEnvs() []string {
-	return []string{
-		c.SecretEnv("gateway.auth.shared_secret_env"), c.SecretEnv("gateway.auth.previous_shared_secret_env"),
-		c.SecretEnv("gateway.custody.secret_env"), c.SecretEnv("evidence.secret_env"),
+	var envs []string
+	for _, k := range c.SecretKeys {
+		if isDeviceSecretKey(k.Key) {
+			envs = append(envs, k.Env)
+		}
 	}
+	return append(envs, c.SecretEnv("gateway.custody.secret_env"), c.SecretEnv("evidence.secret_env"))
 }
 
 // SecretEnv is the variable name the secret key holds in SecretKeys, or ""

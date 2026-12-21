@@ -196,7 +196,7 @@ cloud_hop:
 	want := CloudHopConfig{
 		Enabled: true, EndpointEnv: "ORI_CLOUD_HOP_ENDPOINT", ClientIDEnv: "ORI_CLOUD_HOP_CLIENT_ID",
 		SecretEnv: "ORI_CLOUD_HOP_SECRET", SiteHealth: true, NodeState: true,
-		OtherSecretEnvs: []string{DefaultGatewayAuthSecretEnv},
+		OtherSecretEnvs: []string{"GATEWAY_SHARED_SECRET"},
 	}
 	if !reflect.DeepEqual(cfg.CloudHop, want) {
 		t.Fatalf("cloud_hop = %+v, want %+v", cfg.CloudHop, want)
@@ -238,7 +238,7 @@ cloud_hop:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{DefaultGatewayAuthSecretEnv, "ORI_ALERT_SECRET"}; !reflect.DeepEqual(cfg.CloudHop.OtherSecretEnvs, want) {
+	if want := []string{"GATEWAY_SHARED_SECRET", "ORI_ALERT_SECRET"}; !reflect.DeepEqual(cfg.CloudHop.OtherSecretEnvs, want) {
 		t.Fatalf("rule 5's other names %v, want %v", cfg.CloudHop.OtherSecretEnvs, want)
 	}
 }

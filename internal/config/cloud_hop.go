@@ -212,9 +212,10 @@ func readCloudHop(doc *yaml.Node) (CloudHopConfig, error) {
 		return CloudHopConfig{}, cloudHopRefusal(CloudHopRuleNoKindEnabled, "cloud_hop enables no kind")
 	}
 	// 5. secret_env_shared, by name only.
+	for _, device := range deviceSecretNames(doc) {
+		cfg.OtherSecretEnvs = append(cfg.OtherSecretEnvs, device.Env)
+	}
 	for _, other := range []string{
-		writtenName(doc, DefaultGatewayAuthSecretEnv, "gateway", "auth", "shared_secret_env"),
-		writtenName(doc, "", "gateway", "auth", "previous_shared_secret_env"),
 		writtenName(doc, "", "gateway", "custody", "secret_env"),
 		writtenName(doc, "", "evidence", "secret_env"),
 		writtenName(doc, "", "alert_delivery", "secret_env"),
