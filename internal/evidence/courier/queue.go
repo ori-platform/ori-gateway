@@ -13,13 +13,13 @@ import (
 	"github.com/ori-platform/ori-gateway/internal/evidence/faults"
 	"github.com/ori-platform/ori-gateway/internal/evidence/signingclock"
 	"github.com/ori-platform/ori-gateway/internal/gatewaystate"
+	"github.com/ori-platform/ori-gateway/internal/viewlock"
 	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -144,7 +144,11 @@ type QueueOptions struct {
 // entry is fsynced before Enqueue returns, which is the boundary after which a
 // custody acknowledgement may be issued.
 type DurableQueue struct {
-	mu       sync.Mutex
+	// mu publishes, at every unlock, the status snapshot site health reads
+	// without it, so status never waits on a write a section holds mu
+	// across.
+	mu viewlock.Mutex[queueSnapshot]
+
 	dir      string
 	maxItems int
 	maxBytes int64
@@ -348,6 +352,9 @@ func openDurableQueue(opts QueueOptions, returnStore bool) (*DurableQueue, error
 	if err := q.load(); err != nil {
 		return nil, err
 	}
+	// The first view is the loaded queue's, so site health never reads an
+	// empty queue for one a restart holds.
+	q.mu.Init(q.snapshotLocked)
 	// Probed immediately after opening; a failure is reported as the store's
 	// store_unavailable, not as a failure to open.
 	_ = q.Probe()

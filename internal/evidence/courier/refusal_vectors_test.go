@@ -970,6 +970,11 @@ func TestRefusalPolicyVectorSequences(t *testing.T) {
 						}
 					}
 					if persistFails {
+						// The attempt is seen before its outcome is written: wait
+						// for the attempt, which holds the lane's delivery lock
+						// until its write has been tried, before the directory is
+						// writable again. Status does not wait on that write.
+						quiesceLanes(worker, key)()
 						restore()
 						id := q.firstID(key)
 						if _, ok := q.HoldFor(id); ok {

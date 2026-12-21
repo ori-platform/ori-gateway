@@ -725,7 +725,9 @@ custody. An incident is acknowledged exactly while that count equals its
 member count, so a distinct member archived after it reopens the incident and
 a member archived again does not; the acknowledgement that no longer covers
 it stays recorded. Every unacknowledged incident is projected in site health.
-Verified by `TestAcknowledgementIsAlertOnly`,
+Site health reads the queue's and each lane's status as their last write left
+it, never waiting on a write in progress. Verified by
+`TestDeliveryStatusNeverWaitsOnAWrite`, `TestAcknowledgementIsAlertOnly`,
 `TestIncidentReopensOnNewRefusal`, `TestTheOperatorSocketCorpus` and
 `TestIncidentSequences`. Lane capacity, lane head
 selection and the retirement handoff's signal are each decided in one place
@@ -1779,8 +1781,10 @@ the device's durable counts by each rejection reason; `rejected_store_state`;
 latest held-back answer, a record whose hold has ended counting until it is
 moved out; and `unauthenticated_refusals`, the device's sends answered with
 the unauthenticated form under 400 this run, a retry included. Disabled,
-every count is zero and both states read `disabled`.
-Verified by `TestAlertDeliveryConfigVectors`, `TestJudgeRecordVectors`,
+every count is zero and both states read `disabled`. Site health reads custody
+and rejections as the store's last write left them, never waiting on a write
+in progress. Verified by `TestSiteHealthReadsNeverWaitOnAWrite`,
+`TestADispatchTakesOneStoreSection`, `TestAlertDeliveryConfigVectors`, `TestJudgeRecordVectors`,
 `TestSignatureFormIsCanonical`,
 `TestCarriageSequenceVectors`, `TestCustodySurvivesARestart`,
 `TestAnUnreadableStoreChangesNothing`, `TestAWriteFailureIsStoreUnavailable`,
@@ -2189,7 +2193,9 @@ leading zero, at most 2^53 − 1), checks `device_id` against
 `after` in ascending `seq` with `highest_seq`, and is a bare 503 while the
 store cannot be read, serving nothing. Site health carries `app_notices`, one
 `state` per configured device (`unavailable`, `full` or `available`), only
-while `lan_app` is enabled; only `unavailable` degrades. Verified by
+while `lan_app` is enabled; only `unavailable` degrades. Site health reads that
+state as the store's last write left it, never waiting on a write in
+progress. Verified by `TestStateNeverWaitsOnAWrite`,
 `TestTheStoreBoundsAreTheContracts`, `TestNoticeCases`,
 `TestNoticeCasesAreJudgedOnTheTopicsDevice`, `TestStoreSequences`,
 `TestCursorCases`, `TestASignedNoticeIsAcceptedAndAcknowledged`,

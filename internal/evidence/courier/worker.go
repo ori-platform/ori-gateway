@@ -10,6 +10,7 @@ import (
 	"github.com/ori-platform/ori-gateway/internal/contracts"
 	"github.com/ori-platform/ori-gateway/internal/evidence/faults"
 	"github.com/ori-platform/ori-gateway/internal/evidence/refusal"
+	"github.com/ori-platform/ori-gateway/internal/viewlock"
 	"log/slog"
 	"net/http"
 	"sort"
@@ -171,6 +172,7 @@ func (w *DeliveryWorker) lane(key LaneKey) *deliveryLane {
 		return l
 	}
 	l := &deliveryLane{w: w, device: key.Device, lane: key.Lane, wake: make(chan struct{}, 1)}
+	l.mu.Init(l.viewLocked)
 	w.lanes[key] = l
 	if w.runCtx != nil {
 		w.startLocked(l)
@@ -252,8 +254,10 @@ type deliveryLane struct {
 	lane   Lane
 	wake   chan struct{}
 
-	deliveryMu    sync.Mutex
-	mu            sync.Mutex
+	deliveryMu sync.Mutex
+	// mu publishes, at every unlock, the view Status reads without it: a
+	// section can hold mu across a queue call, and so across its write.
+	mu            viewlock.Mutex[laneView]
 	lastFailureAt time.Time
 	lastError     string
 	// notBefore is the persisted wall-clock instant a backed-off head may next
@@ -276,6 +280,28 @@ type deliveryLane struct {
 	attempted         QueuedArtifact
 	attemptReason     string
 	attemptGeneration uint64
+}
+
+// laneView is the lane state Status reports.
+type laneView struct {
+	lastFailureAt   time.Time
+	lastError       string
+	held            *heldHead
+	waitsForHandoff bool
+	attempts        int
+}
+
+// viewLocked is the lane's view; l.mu is held.
+func (l *deliveryLane) viewLocked() laneView {
+	v := laneView{
+		lastFailureAt: l.lastFailureAt, lastError: l.lastError,
+		waitsForHandoff: l.stall != nil && l.stall.waitsForHandoff, attempts: l.attempts,
+	}
+	if l.held != nil {
+		held := *l.held
+		v.held = &held
+	}
+	return v
 }
 
 // heldHead is a lane head the evidence authority refused terminally, and its
@@ -416,7 +442,7 @@ func (l *deliveryLane) run(ctx context.Context) {
 				continue
 			}
 			// Every failure path writes the lane's next state and the failure
-			// in one critical section of the lane lock (see laneStateLocked),
+			// in one critical section of the lane lock (see laneState),
 			// so no status read sees one without the other.
 			if errors.Is(err, errChannelPermanentRefusal) {
 				l.failWithoutBackoff(head, err, false)
@@ -1150,24 +1176,25 @@ func (l *deliveryLane) clearStall() {
 	}
 }
 
-// laneStateLocked is the lane's entry as Status reports it, read under l.mu.
-// Every write that changes it on a delivery outcome (held, the stall's wait,
-// attempts) is made in the same section as the failure it reports.
-func (l *deliveryLane) laneStateLocked(pending int) DeviceDeliveryStatus {
+// laneState is the lane's entry as Status reports it, from its published
+// view. Every write that changes it on a delivery outcome (held, the stall's
+// wait, attempts) is made in the same section as the failure it reports, so
+// one view carries both.
+func (l *deliveryLane) laneState(v laneView, pending int) DeviceDeliveryStatus {
 	entry := DeviceDeliveryStatus{DeviceID: l.device, Lane: l.lane, Pending: pending}
 	switch {
 	case pending == 0:
-	case l.held != nil:
-		r := l.held.record
+	case v.held != nil:
+		r := v.held.record
 		entry.State = DeviceHeld
 		entry.Held = &HeldStatus{
 			QueueRecord: r.QueueRecord, ArtifactDigest: r.ArtifactDigest, ArtifactType: r.ArtifactType,
 			RefusalStatus: r.RefusalStatus, Reason: r.Reason, FirstHeldAt: time.UnixMilli(r.FirstHeldAtMS),
-			Acknowledged: r.Acknowledged, Persisted: l.held.persisted,
+			Acknowledged: r.Acknowledged, Persisted: v.held.persisted,
 		}
-	case l.stall != nil && l.stall.waitsForHandoff:
+	case v.waitsForHandoff:
 		entry.State = DeviceWaitingHandoff
-	case l.attempts > 0:
+	case v.attempts > 0:
 		// Backing off is the head's own state: it has backed off at least
 		// once, in this process or a restored one. lastError is the lane's
 		// last event, which an archive sets while the next head delivers
@@ -1281,12 +1308,11 @@ func (w *DeliveryWorker) Status() DeliveryStatus {
 	heldAll := true
 	for _, l := range lanes {
 		pending := counts[l.key()]
-		l.mu.Lock()
-		entry := l.laneStateLocked(pending)
-		if l.lastError != "" && l.lastFailureAt.After(status.LastFailureAt) {
-			status.LastFailureAt, status.LastError = l.lastFailureAt, l.lastError
+		v := l.mu.View()
+		entry := l.laneState(v, pending)
+		if v.lastError != "" && v.lastFailureAt.After(status.LastFailureAt) {
+			status.LastFailureAt, status.LastError = v.lastFailureAt, v.lastError
 		}
-		l.mu.Unlock()
 		if entry.State != "" {
 			status.Devices = append(status.Devices, entry)
 			listed += entry.Pending

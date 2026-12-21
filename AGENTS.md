@@ -170,7 +170,8 @@ only: its managing runtime carries its `firmware_anchor_registration` in its
 registration lane, and with reserved shares its share is the registration
 reserve alone. The
 evidence channel shares nothing with fleet, and transport errors are reduced
-before logs or status.
+before logs or status. Site health reads the queue's status as its last write
+left it, never waiting on a write.
 
 20. `GW-20` Contract vectors are vendored, and an unmet case is pinned, never
 skipped. Tests read `ori-specs` vectors only through `internal/specvectors`,
@@ -235,7 +236,7 @@ each link's own and unchanged.
 to 7 in `internal/alertdelivery` alone, committed durably before `queued` is
 acknowledged, and answered with an acknowledgement signed from the shared
 signing clock; an unavailable custody store degrades the gateway and its
-heartbeat. Nothing retires a record but the forwarding hop's contract:
+heartbeat, and site health reads custody without waiting on a write. Nothing retires a record but the forwarding hop's contract:
 only a bound authenticated 200 retires one, and only a bound 400 or 422 or
 the end of its 7-day hold rejects one, into the durable rejected store
 before it leaves custody.
@@ -265,7 +266,8 @@ each stored answer destroys every product session it revokes. App notices
 (app-notice/v1) are subscribed only while `lan_app` is on, answered `accepted`
 only once durable in the app-notice store in `gateway.state_directory` (500
 per device, a refused commit changing nothing), and read by product sessions
-over `GET /lan/v1/notices`; a notice is display text, never authority.
+over `GET /lan/v1/notices`; a notice is display text, never authority. Site
+health reads the store's state without waiting on a write.
 
 ## Verification
 

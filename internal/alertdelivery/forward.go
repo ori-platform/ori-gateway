@@ -73,9 +73,15 @@ type Forwarder struct {
 	// lines writes one paced line per outcome.
 	lines *logpace.Pacer
 
+	// mu guards the dispatch state. dispatch holds it while it asks the
+	// store about holds, so it can wait on a store write.
 	mu       sync.Mutex
 	pending  map[string]*attempt
 	inFlight map[string]bool
+
+	// unauthMu guards unauth alone, so site health, which reads it, never
+	// waits behind mu.
+	unauthMu sync.Mutex
 	unauth   map[string]int64
 }
 
@@ -169,7 +175,9 @@ func (f *Forwarder) Run(ctx context.Context) error {
 }
 
 // dispatch starts a send for each record due, oldest first, while fewer
-// than MaxForwardRequests are in flight.
+// than MaxForwardRequests are in flight. Every record's hold is judged in the
+// one store section Entries takes: a store section per record would rebuild
+// the store's site-health view once for each.
 func (f *Forwarder) dispatch(ctx context.Context, wg *sync.WaitGroup) {
 	entries := f.store.Entries()
 	now := f.now()
@@ -194,7 +202,7 @@ func (f *Forwarder) dispatch(ctx context.Context, wg *sync.WaitGroup) {
 		if a := f.pending[e.Digest]; a != nil && now.Before(a.next) {
 			// A hold ends at its deadline, not at the next send its
 			// back-off allows.
-			if ended, _ := f.store.HoldEnded(e.Digest); !ended {
+			if !e.HoldEnded {
 				continue
 			}
 		}
@@ -273,9 +281,9 @@ func (f *Forwarder) forward(ctx context.Context, e Entry) {
 		f.backoff(e, string(verdict.Class), status, backoffCeiling, retryAfter(header.Get("Retry-After")))
 	case ClassUnauthenticated:
 		if status == http.StatusBadRequest {
-			f.mu.Lock()
+			f.unauthMu.Lock()
 			f.unauth[e.Device]++
-			f.mu.Unlock()
+			f.unauthMu.Unlock()
 		}
 		f.backoff(e, string(verdict.Class), status, backoffCeiling, 0)
 	default:
@@ -388,7 +396,7 @@ func (f *Forwarder) UnauthenticatedRefusals(device string) int64 {
 	if f == nil {
 		return 0
 	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
+	f.unauthMu.Lock()
+	defer f.unauthMu.Unlock()
 	return f.unauth[device]
 }

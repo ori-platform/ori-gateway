@@ -243,7 +243,5 @@ func (q *DurableQueue) recordRemovedCarriageLocked(device string) error {
 // keepsIncompatible reports whether the store keeps an artifact outside every
 // lane, which return_path_incompatible reports.
 func (q *DurableQueue) keepsIncompatible() bool {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	return len(q.kept) > 0
+	return q.statusSnapshot().keepsIncompatible
 }

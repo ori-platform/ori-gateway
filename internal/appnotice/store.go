@@ -20,6 +20,7 @@ import (
 
 	"github.com/ori-platform/ori-gateway/internal/contracts"
 	"github.com/ori-platform/ori-gateway/internal/evidence/durable"
+	"github.com/ori-platform/ori-gateway/internal/viewlock"
 )
 
 const (
@@ -123,7 +124,11 @@ type Store struct {
 	// never waits on a commit's write.
 	available atomic.Bool
 
-	mu      sync.Mutex
+	// mu publishes, at every unlock, each device's state for site health
+	// while the store is available, a device it omits reading available; site
+	// health reads it without mu, so it never waits on a write a section
+	// holds mu across.
+	mu      viewlock.Mutex[map[string]string]
 	devices map[string]*deviceNotices
 	slots   map[int]bool
 	// undo holds each file a refused commit renamed into place, whose undo
@@ -155,6 +160,7 @@ func Open(dir string, now func() time.Time) *Store {
 		now = time.Now
 	}
 	s := &Store{dir: dir, now: now, syncDir: durable.SyncDirectory, remove: os.Remove, undo: map[string][]byte{}, idle: make(chan struct{})}
+	s.mu.Init(s.statesLocked)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.beginWrite() {
@@ -419,22 +425,31 @@ func (s *Store) Serve(device string, notices []Held) {
 
 // State is device's store state for site health: unavailable while the
 // store cannot be read or written, full while it holds MaxPerDevice of the
-// device's notices and none is served, and available otherwise.
+// device's notices and none is served, and available otherwise. It reads the
+// published states, never waiting on a write.
 func (s *Store) State(device string) string {
 	if !s.available.Load() {
 		return StateUnavailable
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	d := s.devices[device]
-	if d != nil && d.highest() >= MaxSeq {
-		// Commit refuses store_unavailable at the seq bound.
-		return StateUnavailable
-	}
-	if d != nil && d.full() {
-		return StateFull
+	if state, ok := s.mu.View()[device]; ok {
+		return state
 	}
 	return StateAvailable
+}
+
+// statesLocked is each device's state that is not available; mu is held.
+func (s *Store) statesLocked() map[string]string {
+	states := map[string]string{}
+	for device, d := range s.devices {
+		switch {
+		case d.highest() >= MaxSeq:
+			// Commit refuses store_unavailable at the seq bound.
+			states[device] = StateUnavailable
+		case d.full():
+			states[device] = StateFull
+		}
+	}
+	return states
 }
 
 // reloadLocked reads every notice the directory holds, after a probe write
