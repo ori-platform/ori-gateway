@@ -27,6 +27,7 @@ func alertConfigDocument(t *testing.T, document map[string]any) string {
 	gateway["broker_url"] = "tcp://localhost:1883"
 	gateway["device_ids"] = []any{"site-a-edge-01"}
 	document["gateway"] = gateway
+	addDeviceSecrets(document)
 	document["provider"] = map[string]any{"name": "echo"}
 	if evidence, ok := document["evidence"].(map[string]any); ok && evidence["enabled"] == true {
 		for key, value := range map[string]string{
@@ -149,6 +150,13 @@ func TestAlertDeliveryTransportConfigVectors(t *testing.T) {
 			decoder.UseNumber()
 			if err := decoder.Decode(&document); err != nil {
 				t.Fatal(err)
+			}
+			if reliesOnV2DefaultSecret(document) {
+				_, err := Load(writeConfig(t, alertConfigDocument(t, document)))
+				if observed := v2DefaultSecretVerdict(err); observed != "" {
+					t.Fatal(observed)
+				}
+				return
 			}
 			cfg, err := Load(writeConfig(t, alertConfigDocument(t, document)))
 			checkAlertVerdict(t, err, tc.Valid, tc.Rule)

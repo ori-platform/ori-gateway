@@ -92,7 +92,7 @@ func brokerConnectionDocument(t *testing.T, tc brokerConnectionCase) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return string(document)
+	return string(withDeviceSecrets(t, document))
 }
 
 // TestBrokerConnectionVectors loads every gateway-config/v2 broker-connection
@@ -142,6 +142,8 @@ func TestBrokerConnectionVectors(t *testing.T) {
 			case brokerCaseDisablesAuth(tc) && authDisabled:
 				// A refused case that disables authentication may be refused
 				// under its own rule or under auth_disabled.
+			case reliesOnV2DefaultSecret(map[string]any{"gateway": tc.Gateway}):
+				observed = v2DefaultSecretVerdict(err)
 			case !tc.Valid:
 				switch {
 				case err == nil:

@@ -101,7 +101,7 @@ func TestStateDirectoryVectors(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			cfg, err := Load(writeConfig(t, string(document)))
+			cfg, err := Load(writeConfig(t, string(withDeviceSecrets(t, document))))
 			observed := ""
 			var refusal *BrokerRuleError
 			authDisabled := errors.As(err, &refusal) && refusal.Rule == RuleAuthDisabled

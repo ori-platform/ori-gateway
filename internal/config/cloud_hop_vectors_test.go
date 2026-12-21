@@ -177,8 +177,12 @@ func TestCloudHopLoadsThroughLoad(t *testing.T) {
 	base := `
 gateway:
   broker_url: "tcp://localhost:1883"
-  device_ids: ["site-a-edge-01"]
+  device_ids: ["site-a-edge-01", "site-a-edge-02"]
   state_directory: /var/lib/ori-gateway/state
+  auth:
+    devices:
+      site-a-edge-01: {secret_env: ORI_EDGE_01_SECRET, previous_secret_env: ORI_EDGE_01_PREVIOUS}
+      site-a-edge-02: {secret_env: ORI_EDGE_02_SECRET}
 provider:
   name: echo
 `
@@ -196,7 +200,7 @@ cloud_hop:
 	want := CloudHopConfig{
 		Enabled: true, EndpointEnv: "ORI_CLOUD_HOP_ENDPOINT", ClientIDEnv: "ORI_CLOUD_HOP_CLIENT_ID",
 		SecretEnv: "ORI_CLOUD_HOP_SECRET", SiteHealth: true, NodeState: true,
-		OtherSecretEnvs: []string{"GATEWAY_SHARED_SECRET"},
+		OtherSecretEnvs: []string{"ORI_EDGE_01_PREVIOUS", "ORI_EDGE_01_SECRET", "ORI_EDGE_02_SECRET"},
 	}
 	if !reflect.DeepEqual(cfg.CloudHop, want) {
 		t.Fatalf("cloud_hop = %+v, want %+v", cfg.CloudHop, want)
@@ -238,7 +242,7 @@ cloud_hop:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"GATEWAY_SHARED_SECRET", "ORI_ALERT_SECRET"}; !reflect.DeepEqual(cfg.CloudHop.OtherSecretEnvs, want) {
+	if want := []string{"ORI_EDGE_01_PREVIOUS", "ORI_EDGE_01_SECRET", "ORI_EDGE_02_SECRET", "ORI_ALERT_SECRET"}; !reflect.DeepEqual(cfg.CloudHop.OtherSecretEnvs, want) {
 		t.Fatalf("rule 5's other names %v, want %v", cfg.CloudHop.OtherSecretEnvs, want)
 	}
 }
