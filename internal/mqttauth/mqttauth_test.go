@@ -81,7 +81,7 @@ func TestVerifierRejectsStalePayload(t *testing.T) {
 	}
 	verifier, err := NewVerifier(Config{
 		Credentials: testCredentials(t, "site-local-secret", ""),
-		MaxSkew:      time.Minute,
+		MaxSkew:     time.Minute,
 		Now: func() time.Time {
 			return signedAt.Add(2 * time.Minute)
 		},
