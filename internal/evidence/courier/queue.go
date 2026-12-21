@@ -315,7 +315,6 @@ func openDurableQueue(opts QueueOptions, returnStore bool) (*DurableQueue, error
 		stoppedDeviceBytes: make(map[string]int64),
 		stoppedBounds:      newStoppedBounds(opts),
 	}
-	q.mu.Init(q.snapshotLocked)
 	if len(opts.Devices) > 0 {
 		q.configured = make(map[string]bool, len(opts.Devices)+len(opts.FirmwareDevices))
 		for _, device := range opts.Devices {
@@ -353,6 +352,9 @@ func openDurableQueue(opts QueueOptions, returnStore bool) (*DurableQueue, error
 	if err := q.load(); err != nil {
 		return nil, err
 	}
+	// The first view is the loaded queue's, so site health never reads an
+	// empty queue for one a restart holds.
+	q.mu.Init(q.snapshotLocked)
 	// Probed immediately after opening; a failure is reported as the store's
 	// store_unavailable, not as a failure to open.
 	_ = q.Probe()

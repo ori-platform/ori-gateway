@@ -173,18 +173,24 @@ func (q *DurableQueue) archiveMemberLocked(key IncidentRecord, digest string) er
 	return err
 }
 
-// statusSnapshot reads the queue's counts and every incident's summary under
-// one acquisition of the queue lock, so an archive, which adds a member and
-// removes its record under that lock, is seen either wholly before or wholly
-// after: an archived instance is never both pending and a member. A re-offer
-// of a member's bytes is queued like any admission and counted as pending
-// while the incident stays unchanged (gateway-evidence-carriage/v1: archiving
-// a digest that is already a member changes no field). It reads count and
-// first and latest members without copying the member list. Pending and
-// the lane counts are active entries only; stopped custody is reported
-// apart, with whether it is at or beyond a stopped-custody bound, under the
-// same lock.
-func (q *DurableQueue) statusSnapshot() queueSnapshot { return q.mu.View() }
+// statusSnapshot is the queue's counts and every incident's summary as the
+// last section of the queue lock left them, read without the lock. Each view
+// is built whole under that lock, so an archive, which adds a member and
+// removes its record under it, is seen either wholly before or wholly after:
+// an archived instance is never both pending and a member. A re-offer of a
+// member's bytes is queued like any admission and counted as pending while
+// the incident stays unchanged (gateway-evidence-carriage/v1: archiving a
+// digest that is already a member changes no field). Pending and the lane
+// counts are active entries only; stopped custody is reported apart, with
+// whether it is at or beyond a stopped-custody bound, from the same view.
+// The caller gets its own copies of the view's map and lists.
+func (q *DurableQueue) statusSnapshot() queueSnapshot {
+	v := q.mu.View()
+	v.lanes = maps.Clone(v.lanes)
+	v.incidents = slices.Clone(v.incidents)
+	v.stopped = slices.Clone(v.stopped)
+	return v
+}
 
 // snapshotLocked is the queue's status as site health reads it; q.mu is
 // held.
