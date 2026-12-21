@@ -60,6 +60,8 @@ func TestHistoryPointReadsANotReportedPointWithoutAReceiptAsUnknown(t *testing.T
 		`{"value":1,"timestamp":2,"received_at_ms":3.0,"producer_time":"not_reported"}`:  ProducerTimeUnknown,
 		`{"value":1,"timestamp":2,"received_at_ms":null,"producer_time":"not_reported"}`: ProducerTimeUnknown,
 		`{"value":1,"timestamp":2,"producer_time":"reported"}`:                           ProducerTimeReported,
+
+		// No producer_time member at all.
 		`{"value":1,"timestamp":2}`: ProducerTimeUnknown,
 	}
 	for text, want := range cases {
