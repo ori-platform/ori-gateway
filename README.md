@@ -5,7 +5,7 @@
   <h3><strong>The site coordinator for Ori devices.</strong></h3>
 
 [![License](https://img.shields.io/badge/license-Apache%202.0-1E6B4A?style=flat-square)](LICENSE)
-[![Go](https://img.shields.io/badge/go-1.26-1E6B4A?style=flat-square)](https://go.dev)
+[![Go](https://img.shields.io/badge/go-1.27-1E6B4A?style=flat-square)](https://go.dev)
 [![CI](https://github.com/ori-platform/ori-gateway/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ori-platform/ori-gateway/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/badge/release-v1.0.0-1E6B4A?style=flat-square)](#release-status)
 [![Runs on](https://img.shields.io/badge/runs%20on-Linux%20%C2%B7%20macOS-C8A951?style=flat-square)](#quick-start--a-laptop-and-a-broker)
@@ -120,7 +120,7 @@ Devices hand the gateway their evidence. The gateway commits the exact bytes to 
 
 ## Quick start — a laptop and a broker
 
-You need Go 1.26 and an MQTT broker. Mosquitto is the simplest: `brew install mosquitto` or `apt install mosquitto`.
+You need Go 1.27 and an MQTT broker. Mosquitto is the simplest: `brew install mosquitto` or `apt install mosquitto`.
 
 ```bash
 git clone https://github.com/ori-platform/ori-gateway.git
