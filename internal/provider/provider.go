@@ -36,7 +36,5 @@ func (p EchoProvider) Reason(_ context.Context, req contracts.ReasoningRequest) 
 		Model:      p.Name(),
 		TokensUsed: 0,
 		LatencyMS:  0,
-		Confidence: 0,
-		ActionTier: req.ActionTierHint,
 	}, nil
 }

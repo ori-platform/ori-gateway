@@ -1241,7 +1241,6 @@ sent an outbound evidence carriage keeps its bytes and carries it again.
 | --- | --- | --- | --- |
 | `ori/{device_id}/runtime/heartbeat` | 65,536 | 1 a second, bursts of 5 | 128 KiB a second, bursts of 256 KiB |
 | `ori/{device_id}/reasoning/request` | 262,144 | 10 a second, bursts of 20 | 512 KiB a second, bursts of 1 MiB |
-| `ori/{device_id}/tier_c/enrichment/request` | 262,144 | 2 a second, bursts of 10 | 256 KiB a second, bursts of 512 KiB |
 | `ori/{device_id}/export/response/{request_id}` | 4,194,304 | 20 a second, bursts of 64 | 4 MiB a second, bursts of 16 MiB |
 | `ori/{device_id}/evidence/outbound` | 1,572,864 | 20 a second, bursts of 160 | 2 MiB a second, bursts of 4 MiB |
 | `ori/{device_id}/evidence/inbound/ack` | 16,384 | 20 a second, bursts of 64 | 64 KiB a second, bursts of 256 KiB |
@@ -1285,7 +1284,6 @@ detect it.
 | --- | --- |
 | `ori/{device_id}/gateway/health` | the gateway |
 | `ori/{device_id}/reasoning/response` | the gateway |
-| `ori/{device_id}/tier_c/enrichment/response` | the gateway |
 | `ori/{device_id}/export/request` | the gateway |
 | `ori/{device_id}/evidence/outbound/ack` | the gateway |
 | `ori/{device_id}/evidence/inbound` | the gateway |
@@ -1294,7 +1292,6 @@ detect it.
 | `ori/{device_id}/runtime/alert-delivery/ack` | the gateway |
 | `ori/{device_id}/runtime/heartbeat` | runtime `{device_id}` |
 | `ori/{device_id}/reasoning/request` | runtime `{device_id}` |
-| `ori/{device_id}/tier_c/enrichment/request` | runtime `{device_id}` |
 | `ori/{device_id}/export/response/{request_id}` | runtime `{device_id}` |
 | `ori/{device_id}/evidence/outbound` | runtime `{device_id}` |
 | `ori/{device_id}/evidence/inbound/ack` | runtime `{device_id}` |
@@ -1315,7 +1312,6 @@ each side what it subscribes to.
 user ori-gateway
 topic write ori/+/gateway/health
 topic write ori/+/reasoning/response
-topic write ori/+/tier_c/enrichment/response
 topic write ori/+/export/request
 topic write ori/+/evidence/outbound/ack
 topic write ori/+/evidence/inbound
@@ -1324,7 +1320,6 @@ topic write ori/+/lan/disclosure/request
 topic write ori/+/runtime/alert-delivery/ack
 topic read ori/+/runtime/heartbeat
 topic read ori/+/reasoning/request
-topic read ori/+/tier_c/enrichment/request
 topic read ori/+/export/response/+
 topic read ori/+/evidence/outbound
 topic read ori/+/evidence/inbound/ack
@@ -1337,7 +1332,6 @@ topic read ori/+/runtime/alert-delivery
 # only its own Gateway -> Runtime topics and the gateway's health.
 pattern write ori/%u/runtime/heartbeat
 pattern write ori/%u/reasoning/request
-pattern write ori/%u/tier_c/enrichment/request
 pattern write ori/%u/export/response/+
 pattern write ori/%u/evidence/outbound
 pattern write ori/%u/evidence/inbound/ack
@@ -1346,7 +1340,6 @@ pattern write ori/%u/lan/disclosure/response/+
 pattern write ori/%u/runtime/posture
 pattern write ori/%u/runtime/alert-delivery
 pattern read ori/%u/reasoning/response
-pattern read ori/%u/tier_c/enrichment/response
 pattern read ori/%u/export/request
 pattern read ori/%u/evidence/outbound/ack
 pattern read ori/%u/evidence/inbound
@@ -1400,10 +1393,10 @@ gateway started, one member for each family above. Abbreviated to one family:
 }
 ```
 
-`volume_dropped` also counts reasoning and enrichment requests, outbound
+`volume_dropped` also counts reasoning requests, outbound
 evidence carriages and inbound evidence acknowledgements dropped because their
-device already held its family's burst (20 reasoning requests, 10 enrichment
-requests, 160 carriages and 64 acknowledgements waiting or being handled).
+device already held its family's burst (20 reasoning requests, 160 carriages
+and 64 acknowledgements waiting or being handled).
 These are logged apart from rate drops, with the family, as `WARN mqtt ingress
 dropped messages over what one device may hold`. A dropped request is not
 answered; its runtime times out and falls back. A dropped carriage is not
@@ -1419,23 +1412,21 @@ which client sent a refused message. `mqtt_ingress` counts refusals only: it
 reports no publishing identity and no ACL, so it is no evidence that the
 publish grant above is deployed. Check the broker's configuration for that.
 A drop over what one device may hold can also mean the gateway itself is
-slow: a slow reasoning or enrichment provider, or slow evidence storage.
+slow: a slow reasoning provider, or slow evidence storage.
 Check the provider's latency and the storage before the runtime.
 
 Provider calls are bounded site-wide: the gateway makes at most 4 reasoning
-provider calls at once and 2 enrichment provider calls at once, however many
-devices send requests, and no setting changes either number. A request that
-finds its family's calls all busy waits for one, on its own, without holding
-any other message, a runtime heartbeat included. Waiting spends the request's
-own timeout: for reasoning the provider timeout, or the request's `timeout_ms`
-where that is shorter; for enrichment the request's `timeout_ms`, which the
-gateway does not cap. The provider call gets only what the wait left of it. A request that
-is still waiting when its timeout ends is answered with the usual error
-response, `provider timeout`. At most 16 reasoning and 8 enrichment requests
-wait at once; one that finds the waiting room full is answered at once with
-`provider error`. Both answers carry the request's own identifiers.
+provider calls at once, however many devices send requests, and no setting
+changes that number. A request that finds the calls all busy waits for one, on
+its own, without holding any other message, a runtime heartbeat included.
+Waiting spends the request's own timeout: the provider timeout, or the
+request's `timeout_ms` where that is shorter. The provider call gets only what
+the wait left of it. A request that is still waiting when its timeout ends is
+answered with the usual error response, `provider timeout`. At most 16
+requests wait at once; one that finds the waiting room full is answered at
+once with `provider error`. Both answers carry the request's own identifiers.
 These are shared limits, not shares per device: one device's requests can
-occupy all of a family's calls and waiting room.
+occupy all of the calls and the waiting room.
 Waiting until the timeout ends does not guarantee that the answer reaches the
 runtime before the runtime's own timeout, so a runtime may fall back first.
 The gateway logs `provider capacity reached; requests waited for a provider
@@ -2264,9 +2255,15 @@ or `cloud_hop.weekly_report` is refused at load, whatever the value, `false`
 and an empty mapping included, and whether or not the hop is enabled. The
 refusal names the key, `reporting.weekly_report` or `cloud_hop.weekly_report`.
 
-Delete the key and start again. `reporting.provider` and `reporting.gemini`
-stay in the configuration, for Tier C enrichment; this release wires no
-enrichment provider, so nothing connects with them. The cloud hop's other
+Delete the key and start again.
+
+The gateway no longer serves Tier C enrichment (gateway-api/v3): it subscribes
+to no `ori/{device_id}/tier_c/enrichment/...` topic, and a configuration that
+still sets `reporting.tier_c_enrichment` is refused at load as
+`tier_c_enrichment_removed`, whatever the value, `enabled: false` included.
+Delete the section and start again, and drop the enrichment topics from the
+broker's ACLs. `reporting.provider` and `reporting.gemini` may stay: they are
+accepted and unused, and nothing connects with them. The cloud hop's other
 kinds are unchanged. A
 local report directory that file delivery wrote into is no longer written;
 its files are yours to keep or remove.

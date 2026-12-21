@@ -594,7 +594,6 @@ func TestSignedHeartbeatIncludesWebhookBridgeInCanonicalPayload(t *testing.T) {
 		Status:        beat.Status,
 		UptimeS:       beat.UptimeS,
 		Provider:      beat.Provider,
-		SIMAvailable:  beat.SIMAvailable,
 		TimestampMS:   beat.TimestampMS,
 		WebhookBridge: beat.WebhookBridge,
 	}, "dev-01", oneDevice(t))
@@ -623,10 +622,9 @@ func TestPublishFromBrokerRejectsNilClient(t *testing.T) {
 	}
 }
 
-// TestHeartbeatCarriesSIMAvailableFalse: gateway-api/v2 freezes the
-// heartbeat's sim_available member, and gateway-config/v3 configures no
-// probe, so every heartbeat carries it, false.
-func TestHeartbeatCarriesSIMAvailableFalse(t *testing.T) {
+// TestHeartbeatCarriesNoSIMAvailable: gateway-api/v3's heartbeat drops
+// v2's sim_available member, so no published heartbeat carries it.
+func TestHeartbeatCarriesNoSIMAvailable(t *testing.T) {
 	payloads := make(chan []byte, 1)
 	publish := func(_ context.Context, _ string, payload []byte) error {
 		select {
@@ -651,8 +649,8 @@ func TestHeartbeatCarriesSIMAvailableFalse(t *testing.T) {
 		if err := json.Unmarshal(payload, &members); err != nil {
 			t.Fatal(err)
 		}
-		if got, ok := members["sim_available"]; !ok || string(got) != "false" {
-			t.Fatalf("sim_available = %q (present %v), want false in %s", got, ok, payload)
+		if _, ok := members["sim_available"]; ok {
+			t.Fatalf("heartbeat carries sim_available: %s", payload)
 		}
 	case <-time.After(time.Second):
 		t.Fatal("no heartbeat published")

@@ -14,7 +14,6 @@ import (
 const (
 	GatewayReasoningRequestTopicFilter = "ori/+/reasoning/request"
 	RuntimeNodeHeartbeatTopicFilter    = "ori/+/runtime/heartbeat"
-	TierCEnrichmentRequestTopicFilter  = "ori/+/tier_c/enrichment/request"
 	EvidenceOutboundTopicFilter        = "ori/+/evidence/outbound"
 	HeartbeatMessageType               = "gateway.heartbeat"
 	RuntimeHeartbeatMessageType        = "runtime.heartbeat"
@@ -22,8 +21,6 @@ const (
 	ExportResponseMessageType          = "export_response"
 	ReasoningRequestMessageType        = "reasoning_request"
 	ReasoningResponseMessageType       = "reasoning_response"
-	TierCEnrichmentRequestMessageType  = "tier_c_enrichment_request"
-	TierCEnrichmentResponseMessageType = "tier_c_enrichment_response"
 	EvidenceOutboundAckMessageType     = "evidence_outbound_ack"
 	EvidenceInboundMessageType         = "evidence_inbound"
 	AlertDeliveryAckMessageType        = "alert_delivery_ack"
@@ -110,17 +107,14 @@ type ReasoningRequest struct {
 }
 
 type ReasoningResponse struct {
-	RequestID      string         `json:"request_id"`
-	DeviceID       string         `json:"device_id"`
-	Text           string         `json:"text"`
-	Model          string         `json:"model"`
-	TokensUsed     int            `json:"tokens_used"`
-	LatencyMS      int64          `json:"latency_ms"`
-	Confidence     float64        `json:"confidence"`
-	ActionTier     string         `json:"action_tier"`
-	ProposedAction *string        `json:"proposed_action"`
-	Error          *string        `json:"error,omitempty"`
-	Auth           *HeartbeatAuth `json:"auth,omitempty"`
+	RequestID  string         `json:"request_id"`
+	DeviceID   string         `json:"device_id"`
+	Text       string         `json:"text"`
+	Model      string         `json:"model"`
+	TokensUsed int            `json:"tokens_used"`
+	LatencyMS  int64          `json:"latency_ms"`
+	Error      *string        `json:"error,omitempty"`
+	Auth       *HeartbeatAuth `json:"auth,omitempty"`
 }
 
 type HeartbeatAuth struct {
@@ -133,7 +127,6 @@ type Heartbeat struct {
 	Status        string                `json:"status"`
 	UptimeS       float64               `json:"uptime_s"`
 	Provider      string                `json:"provider"`
-	SIMAvailable  bool                  `json:"sim_available"`
 	TimestampMS   int64                 `json:"timestamp_ms"`
 	WebhookBridge *WebhookBridgePosture `json:"webhook_bridge,omitempty"`
 	Auth          *HeartbeatAuth        `json:"auth,omitempty"`
@@ -397,35 +390,10 @@ func deviceIDFromEvidenceTopic(topic, direction string, ack bool) (string, error
 	return parts[1], nil
 }
 
-func TierCEnrichmentRequestTopic(deviceID string) (string, error) {
-	if err := validateMQTTDeviceID(deviceID); err != nil {
-		return "", err
-	}
-	return fmt.Sprintf("ori/%s/tier_c/enrichment/request", deviceID), nil
-}
-
-func TierCEnrichmentResponseTopic(deviceID string) (string, error) {
-	if err := validateMQTTDeviceID(deviceID); err != nil {
-		return "", err
-	}
-	return fmt.Sprintf("ori/%s/tier_c/enrichment/response", deviceID), nil
-}
-
 func DeviceIDFromRuntimeNodeHeartbeatTopic(topic string) (string, error) {
 	parts := strings.Split(topic, "/")
 	if len(parts) != 4 || parts[0] != "ori" || parts[2] != "runtime" || parts[3] != "heartbeat" {
 		return "", fmt.Errorf("invalid runtime heartbeat topic %q", topic)
-	}
-	if err := validateMQTTDeviceID(parts[1]); err != nil {
-		return "", err
-	}
-	return parts[1], nil
-}
-
-func DeviceIDFromTierCEnrichmentRequestTopic(topic string) (string, error) {
-	parts := strings.Split(topic, "/")
-	if len(parts) != 5 || parts[0] != "ori" || parts[2] != "tier_c" || parts[3] != "enrichment" || parts[4] != "request" {
-		return "", fmt.Errorf("invalid tier c enrichment request topic %q", topic)
 	}
 	if err := validateMQTTDeviceID(parts[1]); err != nil {
 		return "", err
@@ -498,19 +466,16 @@ func validateMQTTRequestID(requestID string) error {
 // NewErrorResponse builds a reasoning error response: its error holds at most
 // MaxErrorScalars scalars and its other free-form strings are empty, so it
 // fits the Payload Size floor (gateway-api/v2).
-func NewErrorResponse(requestID string, deviceID string, actionTier string, message string) ReasoningResponse {
+func NewErrorResponse(requestID string, deviceID string, message string) ReasoningResponse {
 	bounded := BoundedError(message)
 	return ReasoningResponse{
-		RequestID:      requestID,
-		DeviceID:       deviceID,
-		Text:           "",
-		Model:          "",
-		TokensUsed:     0,
-		LatencyMS:      0,
-		Confidence:     0,
-		ActionTier:     actionTier,
-		ProposedAction: nil,
-		Error:          &bounded,
+		RequestID:  requestID,
+		DeviceID:   deviceID,
+		Text:       "",
+		Model:      "",
+		TokensUsed: 0,
+		LatencyMS:  0,
+		Error:      &bounded,
 	}
 }
 
@@ -545,9 +510,6 @@ func ValidateResponseForRequest(req ReasoningRequest, resp ReasoningResponse) er
 	}
 	if req.DeviceID != resp.DeviceID {
 		return fmt.Errorf("response device_id %q does not match device_id %q", resp.DeviceID, req.DeviceID)
-	}
-	if !IsValidActionTier(resp.ActionTier) {
-		return fmt.Errorf("action_tier must be A, B, C, or D")
 	}
 	return nil
 }

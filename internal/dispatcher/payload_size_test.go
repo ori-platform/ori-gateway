@@ -6,7 +6,6 @@ package dispatcher
 import (
 	"context"
 	"encoding/json"
-	"math"
 	"strings"
 	"testing"
 	"time"
@@ -36,7 +35,7 @@ func TestRequiredRepliesFitTheFloor(t *testing.T) {
 		Credentials: creds, Now: func() time.Time { return time.UnixMilli(topInt) },
 	})
 	req := contracts.ReasoningRequest{RequestID: routing, DeviceID: routing, ActionTierHint: contracts.ActionTierA}
-	payload, err := d.encodeResponse(req, contracts.NewErrorResponse(routing, routing, contracts.ActionTierA, strings.Repeat("\U0001F600", 1000)))
+	payload, err := d.encodeResponse(req, contracts.NewErrorResponse(routing, routing, strings.Repeat("\U0001F600", 1000)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +58,7 @@ func TestAnOversizeReasoningResponseIsReplacedByResponseTooLarge(t *testing.T) {
 	pub := &fakePublisher{}
 	prov := &fakeProvider{response: contracts.ReasoningResponse{
 		RequestID: "req-1", Text: strings.Repeat("x", contracts.PayloadMaxima[contracts.FamilyReasoningResponse]),
-		Model: "fake-model", Confidence: 0.5, ActionTier: contracts.ActionTierC,
+		Model: "fake-model",
 	}}
 	d := newTestDispatcher(t, pub, prov, Options{ProviderTimeoutMS: 1000})
 	if err := d.HandleRequest(context.Background(), "ori/site-a/reasoning/request", validPayload(t, nil)); err != nil {
@@ -129,7 +128,7 @@ func TestAProviderReturnedErrorIsSentAsTheBoundedErrorResponse(t *testing.T) {
 	for _, message := range []string{"provider refused", strings.Repeat("E", 5000)} {
 		pub := &fakePublisher{}
 		prov := &fakeProvider{response: contracts.ReasoningResponse{
-			RequestID: "req-1", ActionTier: contracts.ActionTierC, Error: &message,
+			RequestID: "req-1", Error: &message,
 			Text: "retained text", Model: "retained model", TokensUsed: 7,
 		}}
 		d := newTestDispatcher(t, pub, prov, Options{ProviderTimeoutMS: 1000})
@@ -142,23 +141,5 @@ func TestAProviderReturnedErrorIsSentAsTheBoundedErrorResponse(t *testing.T) {
 			!strings.HasPrefix(message, *resp.Error) || resp.Text != "" || resp.Model != "" || resp.RequestID != "req-1" {
 			t.Fatalf("%d bytes, response %+v; want the bounded, correlated error response", len(payload), resp)
 		}
-	}
-}
-
-// TestAResponseThatCannotBeEncodedIsAnsweredWithAnError has a provider
-// return a NaN confidence, which JSON cannot carry: the request is still
-// answered, with the family's correlated error response.
-func TestAResponseThatCannotBeEncodedIsAnsweredWithAnError(t *testing.T) {
-	pub := &fakePublisher{}
-	prov := &fakeProvider{response: contracts.ReasoningResponse{
-		RequestID: "req-1", Text: "x", Model: "m", Confidence: math.NaN(), ActionTier: contracts.ActionTierC,
-	}}
-	d := newTestDispatcher(t, pub, prov, Options{ProviderTimeoutMS: 1000})
-	if err := d.HandleRequest(context.Background(), "ori/site-a/reasoning/request", validPayload(t, nil)); err != nil {
-		t.Fatalf("HandleRequest = %v, want the request answered", err)
-	}
-	resp := pub.publishedResponse(t)
-	if resp.Error == nil || resp.RequestID != "req-1" {
-		t.Fatalf("response = %+v, want a correlated error response", resp)
 	}
 }

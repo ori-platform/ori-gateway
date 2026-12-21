@@ -19,18 +19,17 @@ import (
 // signing input (gateway-api/v3 Heartbeat Auth Envelope).
 func TestSignHeartbeatUsesRuntimeCompatibleCanonicalString(t *testing.T) {
 	beat := contracts.Heartbeat{
-		Status:       StatusHealthy,
-		UptimeS:      12.5,
-		Provider:     "llama_cpp",
-		SIMAvailable: false,
-		TimestampMS:  1234567890000,
+		Status:      StatusHealthy,
+		UptimeS:     12.5,
+		Provider:    "llama_cpp",
+		TimestampMS: 1234567890000,
 	}
 	creds := mqttauthtest.Devices(t, map[string]mqttauth.DeviceSecret{
 		"dev-01": {Current: "dev-01-secret", Previous: "dev-01-old"},
 		"dev-02": {Current: "dev-02-secret"},
 	}, nil)
 
-	canonical := `{"provider":"llama_cpp","sim_available":false,"status":"healthy","timestamp_ms":1234567890000,"uptime_s":12.5}`
+	canonical := `{"provider":"llama_cpp","status":"healthy","timestamp_ms":1234567890000,"uptime_s":12.5}`
 	gotCanonical, err := mqttauth.CanonicalJSONWithoutAuth(beat)
 	if err != nil {
 		t.Fatal(err)

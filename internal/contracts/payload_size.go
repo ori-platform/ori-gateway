@@ -15,8 +15,6 @@ const (
 	FamilyRuntimeHeartbeat    = "ori/{device_id}/runtime/heartbeat"
 	FamilyReasoningRequest    = "ori/{device_id}/reasoning/request"
 	FamilyReasoningResponse   = "ori/{device_id}/reasoning/response"
-	FamilyEnrichmentRequest   = "ori/{device_id}/tier_c/enrichment/request"
-	FamilyEnrichmentResponse  = "ori/{device_id}/tier_c/enrichment/response"
 	FamilyExportRequest       = "ori/{device_id}/export/request"
 	FamilyExportResponse      = "ori/{device_id}/export/response/{request_id}"
 	FamilyEvidenceOutbound    = "ori/{device_id}/evidence/outbound"
@@ -53,8 +51,6 @@ var PayloadMaxima = map[string]int{
 	FamilyRuntimeHeartbeat:        65536,
 	FamilyReasoningRequest:        262144,
 	FamilyReasoningResponse:       262144,
-	FamilyEnrichmentRequest:       262144,
-	FamilyEnrichmentResponse:      262144,
 	FamilyExportRequest:           16384,
 	FamilyExportResponse:          4194304,
 	FamilyEvidenceOutbound:        1572864,
@@ -78,7 +74,6 @@ var PayloadMaxima = map[string]int{
 var ReceivedFamilies = []string{
 	FamilyRuntimeHeartbeat,
 	FamilyReasoningRequest,
-	FamilyEnrichmentRequest,
 	FamilyExportResponse,
 	FamilyEvidenceOutbound,
 	FamilyEvidenceInboundAck,
@@ -105,7 +100,7 @@ const (
 	// MaxErrorScalars bounds the Unicode scalar values of an error response's
 	// error member.
 	MaxErrorScalars = 128
-	// ErrorResponseTooLarge replaces a reasoning or enrichment response over
+	// ErrorResponseTooLarge replaces a reasoning response over
 	// its topic's maximum.
 	ErrorResponseTooLarge = "response_too_large"
 	// maxRoutingID bounds a device_id or request_id on this hop.

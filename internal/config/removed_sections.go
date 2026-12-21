@@ -12,9 +12,10 @@ import (
 
 // Load rules of gateway-config/v3 Removed sections.
 const (
-	RuleSIMRemoved          = "sim_removed"
-	RuleFleetRemoved        = "fleet_removed"
-	RuleWeeklyReportRemoved = "weekly_report_removed"
+	RuleSIMRemoved             = "sim_removed"
+	RuleFleetRemoved           = "fleet_removed"
+	RuleWeeklyReportRemoved    = "weekly_report_removed"
+	RuleTierCEnrichmentRemoved = "tier_c_enrichment_removed"
 )
 
 // RemovedSectionError refuses a configuration that carries a section
@@ -29,7 +30,8 @@ func (e *RemovedSectionError) Error() string {
 }
 
 // checkRemovedSections refuses a document with a top-level sim or fleet key,
-// or a weekly_report key in reporting or in cloud_hop, whatever its value,
+// a weekly_report key in reporting or in cloud_hop, or a tier_c_enrichment
+// key in reporting, whatever its value,
 // false, null and an empty mapping included, and whatever cloud_hop.enabled
 // is (gateway-config/v3 Removed sections).
 func checkRemovedSections(doc *yaml.Node) error {
@@ -42,6 +44,7 @@ func checkRemovedSections(doc *yaml.Node) error {
 		{[]string{"fleet"}, RuleFleetRemoved},
 		{[]string{"reporting", "weekly_report"}, RuleWeeklyReportRemoved},
 		{[]string{"cloud_hop", "weekly_report"}, RuleWeeklyReportRemoved},
+		{[]string{"reporting", "tier_c_enrichment"}, RuleTierCEnrichmentRemoved},
 	} {
 		node := root
 		for _, key := range removed.path {

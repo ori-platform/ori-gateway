@@ -57,8 +57,6 @@ var IngressRates = map[string]IngressRate{
 	contracts.FamilyRuntimeHeartbeat: {PerSecond: 1, Burst: 5, BytesPerSecond: 128 << 10, BurstBytes: 256 << 10},
 	// A runtime sends one request per gateway escalation.
 	contracts.FamilyReasoningRequest: {PerSecond: 10, Burst: 20, BytesPerSecond: 512 << 10, BurstBytes: 1 << 20},
-	// An enrichment request follows an operator's Tier C proposal.
-	contracts.FamilyEnrichmentRequest: {PerSecond: 2, Burst: 10, BytesPerSecond: 256 << 10, BurstBytes: 512 << 10},
 	// Export responses answer the gateway's own paged requests, one page each.
 	// The runtime never resends a page and serves at most four requests at
 	// once, so the burst holds four pages at the maximum.

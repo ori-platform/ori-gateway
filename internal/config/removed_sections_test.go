@@ -43,11 +43,18 @@ provider:
 		{"weekly_report through an alias", valid + "base: &r\n  weekly_report: {}\nreporting: *r\n", RuleWeeklyReportRemoved},
 		{"cloud_hop weekly_report false", valid + "cloud_hop:\n  weekly_report: false\n", RuleWeeklyReportRemoved},
 		{"cloud_hop weekly_report with the hop absent", valid + "cloud_hop:\n  enabled: false\n  weekly_report: null\n", RuleWeeklyReportRemoved},
+		{"tier_c_enrichment enabled", valid + "reporting:\n  provider: echo\n  tier_c_enrichment:\n    enabled: true\n", RuleTierCEnrichmentRemoved},
+		{"tier_c_enrichment disabled", valid + "reporting:\n  tier_c_enrichment:\n    enabled: false\n", RuleTierCEnrichmentRemoved},
+		{"tier_c_enrichment false", valid + "reporting:\n  tier_c_enrichment: false\n", RuleTierCEnrichmentRemoved},
+		{"tier_c_enrichment null", valid + "reporting:\n  tier_c_enrichment:\n", RuleTierCEnrichmentRemoved},
+		{"tier_c_enrichment empty mapping", valid + "reporting:\n  tier_c_enrichment: {}\n", RuleTierCEnrichmentRemoved},
+		{"tier_c_enrichment through an alias", valid + "base: &r\n  tier_c_enrichment: {}\nreporting: *r\n", RuleTierCEnrichmentRemoved},
 		// Judged before every other load rule: the gateway section here
 		// breaks one.
 		{"before the gateway shape", "gateway:\n  broker_url: 7\nsim: {}\n", RuleSIMRemoved},
 		{"before evidence types", valid + "evidence:\n  enabled: \"yes\"\nfleet: {}\n", RuleFleetRemoved},
-		{"before the reporting rules", valid + "reporting:\n  provider: bogus\n  weekly_report: {}\n", RuleWeeklyReportRemoved},
+		{"beside an unknown reporting provider", valid + "reporting:\n  provider: bogus\n  weekly_report: {}\n", RuleWeeklyReportRemoved},
+		{"tier_c_enrichment before the gateway shape", "gateway:\n  broker_url: 7\nreporting:\n  tier_c_enrichment: {}\n", RuleTierCEnrichmentRemoved},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -55,6 +62,37 @@ provider:
 			var refusal *RemovedSectionError
 			if !errors.As(err, &refusal) || refusal.Rule != tc.rule {
 				t.Fatalf("Load = %v, want %s", err, tc.rule)
+			}
+		})
+	}
+}
+
+// TestReportingKeysAreAcceptedAndUnused: gateway-config/v3 reporting holds no
+// feature, and no rule reads reporting.provider or reporting.gemini, so any
+// value of either loads.
+func TestReportingKeysAreAcceptedAndUnused(t *testing.T) {
+	const valid = `
+gateway:
+  broker_url: "tcp://localhost:1883"
+  state_directory: "/var/lib/ori-gateway/state"
+  device_ids: ["dev-01"]
+  auth:
+    devices:
+      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}
+provider:
+  name: echo
+`
+	for name, reporting := range map[string]string{
+		"echo alone":              "reporting:\n  provider: echo\n",
+		"gemini without a key":    "reporting:\n  provider: gemini\n",
+		"gemini with its section": "reporting:\n  provider: gemini\n  gemini:\n    api_key_env: GEMINI_API_KEY\n    model: gemini-2.5-flash\n",
+		"an unknown provider":     "reporting:\n  provider: bogus\n",
+		"gemini section alone":    "reporting:\n  gemini:\n    model: \"\"\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("ORI_GATEWAY_SECRET_DEV_01", "dev-01-secret-0123456789abcdef0123")
+			if _, err := Load(writeConfig(t, valid+reporting)); err != nil {
+				t.Fatalf("Load = %v, want the reporting keys accepted", err)
 			}
 		})
 	}

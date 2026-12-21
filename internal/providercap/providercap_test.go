@@ -63,7 +63,7 @@ func TestTheWaitingBoundRefusesAtOnceAndFreesOnExit(t *testing.T) {
 
 func TestWaitsAreLoggedPacedByFamilyOnly(t *testing.T) {
 	logs := &syncBuffer{}
-	l := New("enrichment_request", 1, 1, slog.New(slog.NewTextHandler(logs, nil)))
+	l := New("reasoning_request", 1, 1, slog.New(slog.NewTextHandler(logs, nil)))
 	now := time.Unix(1000, 0)
 	var mu sync.Mutex
 	l.now = func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
@@ -83,7 +83,7 @@ func TestWaitsAreLoggedPacedByFamilyOnly(t *testing.T) {
 		t.Fatalf("%d log lines for one burst, want it paced:\n%s", got, logs.String())
 	}
 	out := logs.String()
-	if !strings.Contains(out, "family=enrichment_request") {
+	if !strings.Contains(out, "family=reasoning_request") {
 		t.Fatalf("log names no family:\n%s", out)
 	}
 	for _, forbidden := range []string{"device", "request_id", "proposal", "topic"} {

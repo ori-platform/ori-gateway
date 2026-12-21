@@ -17,7 +17,6 @@ import (
 	"github.com/ori-platform/ori-gateway/internal/broker"
 	"github.com/ori-platform/ori-gateway/internal/config"
 	"github.com/ori-platform/ori-gateway/internal/contracts"
-	"github.com/ori-platform/ori-gateway/internal/enrichment"
 	"github.com/ori-platform/ori-gateway/internal/mqttauth"
 	"github.com/ori-platform/ori-gateway/internal/runtimeclient"
 )
@@ -28,8 +27,8 @@ func withMember(payload []byte, member string) []byte {
 }
 
 // TestAPayloadTheMemberRuleRefusesChangesNothing runs the gateway on a real
-// MQTT broker, signed. For the reasoning and enrichment
-// requests, a case variant and a duplicate of each binding member, and
+// MQTT broker, signed. For the reasoning
+// request, a case variant and a duplicate of each binding member, and
 // trailing bytes, are refused before any handler: no reply, no provider call,
 // a log line with the reason. A runtime heartbeat with trailing bytes leaves
 // the site view untouched. The same request with an unknown member, and the
@@ -45,21 +44,14 @@ func memberRuleThroughTheGateway(t *testing.T) {
 	cfg := validConfig()
 	cfg.Gateway.BrokerURL = brokerURL
 	cfg.SiteHealth = config.SiteHealthConfig{Enabled: true, ListenAddr: siteAddr}
-	cfg.Reporting = config.ReportingConfig{
-		Provider:        config.ReportingProviderGemini,
-		Gemini:          config.ReportingGeminiConfig{APIKeyEnv: "GEMINI_API_KEY", Model: "gemini-2.5-flash"},
-		TierCEnrichment: config.TierCEnrichmentConfig{Enabled: true},
-	}
 	t.Setenv("GATEWAY_ENVELOPE", secret)
 	setDeviceSecrets(t, &cfg, secret)
 	cfg.Gateway.StateDirectory = filepath.Join(t.TempDir(), "gateway-state")
 	var logs syncBuffer
 	prov := &fakeProvider{healthy: true}
-	enricher := &fakeTierCEnrichmentProvider{}
 	deps := baseDeps(t, cfg, newFakeBroker(), prov, newFakeHeartbeat())
 	deps.logger = slog.New(slog.NewTextHandler(&logs, nil))
 	deps.newBroker = func(opts broker.Options) (brokerClient, error) { return broker.New(opts) }
-	deps.newTierCEnrichmentProvider = func(config.ReportingConfig) (enrichment.Provider, error) { return enricher, nil }
 	deps.newRuntimeClient = func(brokerClient, ...runtimeclient.MQTTClientOption) (runtimeclient.Client, error) {
 		return &runtimeclient.FakeClient{}, nil
 	}
@@ -68,7 +60,7 @@ func memberRuleThroughTheGateway(t *testing.T) {
 	go func() { done <- runGateway(ctx, "gateway.yaml", deps) }()
 	t.Cleanup(func() { cancel(); <-done })
 	waitUntil(t, "site health", func() bool { ingress, _ := siteIngress(t, siteAddr); return ingress != nil })
-	peer := newRuntimePeer(t, brokerURL, "ori/dev-01/reasoning/response", "ori/dev-01/tier_c/enrichment/response")
+	peer := newRuntimePeer(t, brokerURL, "ori/dev-01/reasoning/response")
 
 	// sign adds extra members, then signs.
 	sign := func(value any, messageType, requestID string, extra map[string]any) []byte {
@@ -98,14 +90,6 @@ func memberRuleThroughTheGateway(t *testing.T) {
 			Prompt: "Explain anomaly.", ActionTierHint: contracts.ActionTierC, TimeoutMS: 1000,
 		}, contracts.ReasoningRequestMessageType, requestID, extra)
 	}
-	enrichmentRequest := func(requestID string, extra map[string]any) []byte {
-		var req contracts.TierCEnrichmentRequest
-		if err := json.Unmarshal(validTierCEnrichmentRequestPayload(t), &req); err != nil {
-			t.Fatal(err)
-		}
-		req.RequestID = requestID
-		return sign(req, contracts.TierCEnrichmentRequestMessageType, requestID, extra)
-	}
 
 	type refusedCase struct {
 		payload []byte
@@ -115,7 +99,7 @@ func memberRuleThroughTheGateway(t *testing.T) {
 	// the runtime's authenticator, so in the signed run only the member rule
 	// can refuse it. A duplicate cannot be represented in what the
 	// authenticator signs, so it is added to the signed bytes.
-	var reasoningRefused, enrichmentRefused []refusedCase
+	var reasoningRefused []refusedCase
 	for _, member := range []struct {
 		variant, exact string
 		value          any
@@ -129,31 +113,16 @@ func memberRuleThroughTheGateway(t *testing.T) {
 			refusedCase{reasoning("req-refused", map[string]any{member.variant: member.value}), contracts.ReasonCaseVariantMember},
 			refusedCase{withMember(reasoning("req-refused", nil), `"`+member.exact+`":`+value), contracts.ReasonDuplicateMember})
 	}
-	reasoningRefused = append(reasoningRefused, refusedCase{append(reasoning("req-trailing", nil), " trailing"...), contracts.ReasonTrailingData})
-	for _, member := range []struct {
-		variant, exact string
-		value          any
-	}{
-		{"REQUEST_ID", "request_id", "forged"},
-		{"Proposal_Id", "proposal_id", "P0000001"},
-		{"Device_ID", "device_id", "dev-02"},
-	} {
-		value := string(mustJSON(t, member.value))
-		enrichmentRefused = append(enrichmentRefused,
-			refusedCase{enrichmentRequest("enrich-refused", map[string]any{member.variant: member.value}), contracts.ReasonCaseVariantMember},
-			refusedCase{withMember(enrichmentRequest("enrich-refused", nil), `"`+member.exact+`":`+value), contracts.ReasonDuplicateMember})
-	}
-	enrichmentRefused = append(enrichmentRefused, refusedCase{append(enrichmentRequest("enrich-trailing", nil), "\n{}"...), contracts.ReasonTrailingData})
+	reasoningRefused = append(reasoningRefused,
+		refusedCase{append(reasoning("req-trailing", nil), " trailing"...), contracts.ReasonTrailingData},
+		refusedCase{append(reasoning("req-trailing-object", nil), "\n{}"...), contracts.ReasonTrailingData})
 	want := map[string]int{}
-	for _, c := range append(slices.Clone(reasoningRefused), enrichmentRefused...) {
+	for _, c := range reasoningRefused {
 		want[c.reason]++
 	}
 
 	for _, c := range reasoningRefused {
 		peer.publish(t, "ori/dev-01/reasoning/request", c.payload)
-	}
-	for _, c := range enrichmentRefused {
-		peer.publish(t, "ori/dev-01/tier_c/enrichment/request", c.payload)
 	}
 	heartbeat := sign(contracts.RuntimeNodeHeartbeat{
 		DeviceID: "dev-01", Status: "healthy", LastSeenMS: deps.now().UnixMilli(), ActiveTriggers: []string{},
@@ -165,12 +134,9 @@ func memberRuleThroughTheGateway(t *testing.T) {
 	unknown := map[string]any{"x_note": "additive"}
 	peer.publish(t, "ori/dev-01/reasoning/request", reasoning("req-clean", nil))
 	peer.publish(t, "ori/dev-01/reasoning/request", reasoning("req-unknown", unknown))
-	peer.publish(t, "ori/dev-01/tier_c/enrichment/request", enrichmentRequest("enrich-clean", nil))
-	peer.publish(t, "ori/dev-01/tier_c/enrichment/request", enrichmentRequest("enrich-unknown", unknown))
 
 	waitUntil(t, "the admitted requests to be answered", func() bool {
-		return len(peer.received("ori/dev-01/reasoning/response")) >= 2 &&
-			len(peer.received("ori/dev-01/tier_c/enrichment/response")) >= 2
+		return len(peer.received("ori/dev-01/reasoning/response")) >= 2
 	})
 	// Each refusal is counted in the paced log; the lines after the first
 	// for a family and reason come within the pacing interval.
@@ -206,17 +172,11 @@ func memberRuleThroughTheGateway(t *testing.T) {
 	if got := answered("ori/dev-01/reasoning/response"); strings.Join(got, ",") != "req-clean,req-unknown" {
 		t.Fatalf("reasoning answered %v, want only the clean and the unknown-member requests", got)
 	}
-	if got := answered("ori/dev-01/tier_c/enrichment/response"); strings.Join(got, ",") != "enrich-clean,enrich-unknown" {
-		t.Fatalf("enrichment answered %v, want only the clean and the unknown-member requests", got)
-	}
 	prov.mu.Lock()
 	reasoned := len(prov.requests)
 	prov.mu.Unlock()
-	enricher.mu.Lock()
-	enriched := len(enricher.requests)
-	enricher.mu.Unlock()
-	if reasoned != 2 || enriched != 2 {
-		t.Fatalf("providers saw %d reasoning and %d enrichment requests, want 2 each", reasoned, enriched)
+	if reasoned != 2 {
+		t.Fatalf("the provider saw %d reasoning requests, want 2", reasoned)
 	}
 	if _, nodes := siteIngress(t, siteAddr); strings.Contains(string(mustJSON(t, nodes)), `"gateway_observed":true`) {
 		t.Fatalf("a heartbeat with trailing bytes changed the site view: %s", mustJSON(t, nodes))

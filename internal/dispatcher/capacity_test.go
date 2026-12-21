@@ -62,7 +62,7 @@ func (p *gateProvider) Reason(ctx context.Context, req contracts.ReasoningReques
 		return contracts.ReasoningResponse{}, ctx.Err()
 	}
 	return contracts.ReasoningResponse{
-		RequestID: req.RequestID, Text: "ok", Model: "gate", Confidence: 0.5, ActionTier: req.ActionTierHint,
+		RequestID: req.RequestID, Text: "ok", Model: "gate",
 	}, nil
 }
 

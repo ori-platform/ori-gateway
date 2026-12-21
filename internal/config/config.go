@@ -73,11 +73,6 @@ const (
 	CloudVendorGemini           = "gemini"
 	CloudVendorDeepSeek         = "deepseek"
 	CloudVendorOpenAICompatible = "openai_compatible"
-
-	ReportingProviderGemini = "gemini"
-	// ReportingProviderEcho is gateway-config/v3's deterministic test value:
-	// no network, no credential, no reporting.gemini section.
-	ReportingProviderEcho = "echo"
 )
 
 // Config is the root gateway configuration loaded from gateway.yaml.
@@ -323,22 +318,18 @@ type CloudLLMConfig struct {
 	BaseURL   string `yaml:"base_url"`
 }
 
-// ReportingConfig configures the advisory enrichment provider.
-// It is intentionally separate from ProviderConfig, which handles Tier 3 reasoning.
+// ReportingConfig holds gateway-config/v3's reporting keys, accepted and
+// unused: no rule reads them and no provider is built from them. It is
+// separate from ProviderConfig, which handles Tier 3 reasoning.
 type ReportingConfig struct {
-	Provider        string                `yaml:"provider"`
-	Gemini          ReportingGeminiConfig `yaml:"gemini"`
-	TierCEnrichment TierCEnrichmentConfig `yaml:"tier_c_enrichment"`
+	Provider string                `yaml:"provider"`
+	Gemini   ReportingGeminiConfig `yaml:"gemini"`
 }
 
 type ReportingGeminiConfig struct {
 	APIKeyEnv string `yaml:"api_key_env"`
 	Model     string `yaml:"model"`
 	BaseURL   string `yaml:"base_url"`
-}
-
-type TierCEnrichmentConfig struct {
-	Enabled bool `yaml:"enabled"`
 }
 
 // SiteHealthConfig configures the optional site health HTTP export server.
@@ -476,7 +467,8 @@ func Load(path string) (Config, error) {
 		return Config{}, fmt.Errorf("parse config %q: %w", path, err)
 	}
 	// A key repeated anywhere is a parse failure, refused before every load
-	// rule; then the removed sim, fleet and weekly_report sections are refused
+	// rule; then the removed sim, fleet, weekly_report and tier_c_enrichment
+	// sections are refused
 	// before any other load rule (gateway-config/v3 Removed sections).
 	if err := checkRepeatedKeys(&doc); err != nil {
 		return Config{}, fmt.Errorf("parse config %q: %w", path, err)
@@ -693,10 +685,6 @@ func (f *fileConfig) normalize() (Config, error) {
 	}
 
 	if err := validateProvider(cfg.Provider); err != nil {
-		return Config{}, err
-	}
-
-	if err := validateReporting(cfg.Reporting); err != nil {
 		return Config{}, err
 	}
 
@@ -1243,52 +1231,6 @@ func normalizeReportingStrings(reporting ReportingConfig) ReportingConfig {
 	reporting.Gemini.Model = strings.TrimSpace(reporting.Gemini.Model)
 	reporting.Gemini.BaseURL = strings.TrimSpace(reporting.Gemini.BaseURL)
 	return reporting
-}
-
-func validateReporting(reporting ReportingConfig) error {
-	if reporting.Provider != "" && !isKnownReportingProvider(reporting.Provider) {
-		return fmt.Errorf(
-			"reporting.provider %q is unknown (allowed: gemini, echo)",
-			reporting.Provider,
-		)
-	}
-
-	if !reporting.TierCEnrichment.Enabled {
-		return nil
-	}
-
-	if reporting.Provider == "" {
-		return fmt.Errorf("reporting.provider must not be empty when reporting features are enabled")
-	}
-	if !isKnownReportingProvider(reporting.Provider) {
-		return fmt.Errorf(
-			"reporting.provider %q is unknown (allowed: gemini, echo)",
-			reporting.Provider,
-		)
-	}
-
-	if reporting.Provider == ReportingProviderGemini {
-		if reporting.Gemini.APIKeyEnv == "" {
-			return fmt.Errorf("reporting.gemini.api_key_env must not be empty when reporting features are enabled")
-		}
-		if strings.ContainsAny(reporting.Gemini.APIKeyEnv, " \t\r\n") {
-			return fmt.Errorf("reporting.gemini.api_key_env must be an environment variable name")
-		}
-		if reporting.Gemini.Model == "" {
-			return fmt.Errorf("reporting.gemini.model must not be empty when reporting features are enabled")
-		}
-	}
-
-	return nil
-}
-
-func isKnownReportingProvider(name string) bool {
-	switch name {
-	case ReportingProviderGemini, ReportingProviderEcho:
-		return true
-	default:
-		return false
-	}
 }
 
 // loopbackHost reports whether u's host is localhost or a loopback address,

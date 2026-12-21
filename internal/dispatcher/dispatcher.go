@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"math"
 	"sync"
 	"time"
 
@@ -52,12 +51,6 @@ var (
 	// it is neither a delivery failure nor a delivered reply.
 	ErrRequestInFlight = errors.New("dispatcher: request_id already in flight")
 )
-
-// confidenceDecimals bounds `confidence` to four decimal places at emission.
-// Go and CPython spell a non-zero float below 1e-4 differently, and the
-// runtime verifies a signed response by re-serialising it, so an emitted
-// value is either exactly 0 or at least 0.0001.
-const confidenceDecimals = 1e4
 
 // Publisher is the MQTT subset Dispatcher needs. broker.Client satisfies this.
 type Publisher interface {
@@ -177,11 +170,11 @@ func (d *Dispatcher) HandleRequest(ctx context.Context, topic string, payload []
 
 	resp, err := d.callProvider(ctx, req)
 	if err != nil {
-		resp = contracts.NewErrorResponse(req.RequestID, req.DeviceID, req.ActionTierHint, providerErrorMessage(err))
+		resp = contracts.NewErrorResponse(req.RequestID, req.DeviceID, providerErrorMessage(err))
 	} else {
 		resp.DeviceID = req.DeviceID
 		if err := contracts.ValidateResponseForRequest(req, resp); err != nil {
-			resp = contracts.NewErrorResponse(req.RequestID, req.DeviceID, req.ActionTierHint, "provider returned invalid response")
+			resp = contracts.NewErrorResponse(req.RequestID, req.DeviceID, "provider returned invalid response")
 		}
 	}
 
@@ -260,15 +253,11 @@ func (d *Dispatcher) publishResponse(req contracts.ReasoningRequest, resp contra
 		return fmt.Errorf("dispatcher: response topic: %w", err)
 	}
 	payload, err := d.encodeResponse(req, resp)
-	if err != nil {
-		// A response that cannot be encoded, such as one carrying a NaN, is
-		// answered by the family's error response, still correlated (GW-2).
-		payload, err = d.encodeResponse(req, contracts.NewErrorResponse(req.RequestID, req.DeviceID, req.ActionTierHint, "provider returned invalid response"))
-	} else if len(payload) > contracts.PayloadMaxima[contracts.FamilyReasoningResponse] {
+	if err == nil && len(payload) > contracts.PayloadMaxima[contracts.FamilyReasoningResponse] {
 		// A response over its topic's maximum is never published; the family's
 		// error response goes in its place, so the runtime does not wait out
 		// its timeout (gateway-api/v2 Payload Size).
-		payload, err = d.encodeResponse(req, contracts.NewErrorResponse(req.RequestID, req.DeviceID, req.ActionTierHint, contracts.ErrorResponseTooLarge))
+		payload, err = d.encodeResponse(req, contracts.NewErrorResponse(req.RequestID, req.DeviceID, contracts.ErrorResponseTooLarge))
 	}
 	if err != nil {
 		// No reply can be built for an accepted request: a delivery failure,
@@ -288,9 +277,8 @@ func (d *Dispatcher) encodeResponse(req contracts.ReasoningRequest, resp contrac
 	// family's error response: a bounded error and no other free-form content
 	// (gateway-api/v2 Payload Size).
 	if resp.Error != nil {
-		resp = contracts.NewErrorResponse(req.RequestID, req.DeviceID, req.ActionTierHint, *resp.Error)
+		resp = contracts.NewErrorResponse(req.RequestID, req.DeviceID, *resp.Error)
 	}
-	resp.Confidence = math.Round(resp.Confidence*confidenceDecimals) / confidenceDecimals
 	resp.Auth = nil
 	signedAt, err := d.signingClock.Next()
 	if err != nil {

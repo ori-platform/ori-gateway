@@ -31,34 +31,27 @@ type interopFixture struct {
 }
 
 type interopResponse struct {
-	Name               string          `json:"name"`
-	RequestID          string          `json:"request_id"`
-	ProviderConfidence float64         `json:"provider_confidence"`
-	EmittedConfidence  float64         `json:"emitted_confidence"`
-	ProviderError      string          `json:"provider_error,omitempty"`
-	Response           json.RawMessage `json:"response"`
+	Name          string          `json:"name"`
+	RequestID     string          `json:"request_id"`
+	ProviderError string          `json:"provider_error,omitempty"`
+	Response      json.RawMessage `json:"response"`
 }
 
 func TestGatewaySignedResponsesMatchTheRuntimeInteropFixture(t *testing.T) {
 	const secret = "published-test-reasoning-envelope-secret"
 	fixture := interopFixture{Secret: secret, SignedAt: fixedNow().UnixMilli(), DeviceID: "site-a"}
 	for _, tc := range []struct {
-		name       string
-		requestID  string
-		confidence float64
-		err        error
+		name      string
+		requestID string
+		err       error
 	}{
-		{"below_agreement_zone_rounds_to_zero", "interop-1", 0.000042, nil},
-		{"half_unit_rounds_up", "interop-2", 0.00005, nil},
-		{"ordinary_confidence", "interop-3", 0.93, nil},
-		{"five_decimals_round_to_four", "interop-4", 0.123456, nil},
-		{"unit_confidence", "interop-5", 1, nil},
-		{"error_response", "interop-6", 0, errors.New("provider unavailable")},
+		{"reply", "interop-1", nil},
+		{"error_response", "interop-2", errors.New("provider unavailable")},
 	} {
 		pub := &fakePublisher{}
 		prov := &fakeProvider{err: tc.err}
 		if tc.err == nil {
-			prov.response = contracts.ReasoningResponse{RequestID: tc.requestID, Text: "Ikẹjà ✓ 電力 — " + tc.name, Model: "fake-model", TokensUsed: 3, LatencyMS: 4, Confidence: tc.confidence, ActionTier: contracts.ActionTierC}
+			prov.response = contracts.ReasoningResponse{RequestID: tc.requestID, Text: "Ikẹjà ✓ 電力 — " + tc.name, Model: "fake-model", TokensUsed: 3, LatencyMS: 4}
 		}
 		d := newTestDispatcher(t, pub, prov, Options{
 			ProviderTimeoutMS: 1000,
@@ -71,13 +64,8 @@ func TestGatewaySignedResponsesMatchTheRuntimeInteropFixture(t *testing.T) {
 			t.Fatal(err)
 		}
 		emitted := pub.onlyPayload(t)
-		var resp contracts.ReasoningResponse
-		if err := json.Unmarshal(emitted, &resp); err != nil {
-			t.Fatal(err)
-		}
 		fixture.Cases = append(fixture.Cases, interopResponse{
-			Name: tc.name, RequestID: tc.requestID, ProviderConfidence: tc.confidence,
-			EmittedConfidence: resp.Confidence, ProviderError: errText(tc.err), Response: json.RawMessage(emitted),
+			Name: tc.name, RequestID: tc.requestID, ProviderError: errText(tc.err), Response: json.RawMessage(emitted),
 		})
 	}
 	encoded, err := json.MarshalIndent(fixture, "", "  ")

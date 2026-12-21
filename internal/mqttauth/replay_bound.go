@@ -16,7 +16,6 @@ import (
 var hmacFamilies = []string{
 	contracts.FamilyRuntimeHeartbeat,
 	contracts.FamilyReasoningRequest,
-	contracts.FamilyEnrichmentRequest,
 	contracts.FamilyExportResponse,
 	contracts.FamilyEvidenceInboundAck,
 	contracts.FamilyRuntimeAppNotice,

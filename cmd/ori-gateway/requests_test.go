@@ -23,7 +23,6 @@ import (
 	"github.com/ori-platform/ori-gateway/internal/broker"
 	"github.com/ori-platform/ori-gateway/internal/config"
 	"github.com/ori-platform/ori-gateway/internal/contracts"
-	"github.com/ori-platform/ori-gateway/internal/enrichment"
 	"github.com/ori-platform/ori-gateway/internal/mqttauth"
 	"github.com/ori-platform/ori-gateway/internal/provider"
 	"github.com/ori-platform/ori-gateway/internal/runtimeclient"
@@ -272,11 +271,11 @@ func TestAPanickingRequestIsRecoveredAndReleased(t *testing.T) {
 
 func TestRequestDeviceSegment(t *testing.T) {
 	for topic, want := range map[string]string{
-		"ori/dev-01/reasoning/request":         "dev-01",
-		"ori/dev-01/tier_c/enrichment/request": "dev-01",
-		"ori//reasoning/request":               "",
-		"other/dev-01/reasoning/request":       "",
-		"ori/dev-01":                           "dev-01",
+		"ori/dev-01/reasoning/request":     "dev-01",
+		"ori/dev-01/evidence/outbound/ack": "dev-01",
+		"ori//reasoning/request":           "",
+		"other/dev-01/reasoning/request":   "",
+		"ori/dev-01":                       "dev-01",
 	} {
 		if got := requestDeviceSegment(topic); got != want {
 			t.Errorf("requestDeviceSegment(%q) = %q, want %q", topic, got, want)
@@ -448,58 +447,6 @@ func TestAnOrderedPoolBoundsWhatADeviceHolds(t *testing.T) {
 	gate.close()
 	if len(pool.held) != 0 || len(pool.queued) != 0 {
 		t.Fatalf("state left after the gate closed: held %v queued %v", pool.held, pool.queued)
-	}
-}
-
-// TestABurstOfEnrichmentRequestsIsAnsweredWithoutStalling is the enrichment
-// family's burst through a real broker: every request is answered well
-// within the 5s publish timeout.
-func TestABurstOfEnrichmentRequestsIsAnsweredWithoutStalling(t *testing.T) {
-	brokerURL := startEmbeddedBroker(t)
-	siteAddr := loopbackAddr(t)
-	cfg := validConfig()
-	cfg.Gateway.BrokerURL = brokerURL
-	cfg.SiteHealth = config.SiteHealthConfig{Enabled: true, ListenAddr: siteAddr}
-	cfg.Reporting = config.ReportingConfig{
-		Provider:        config.ReportingProviderGemini,
-		Gemini:          config.ReportingGeminiConfig{APIKeyEnv: "GEMINI_API_KEY", Model: "gemini-2.5-flash"},
-		TierCEnrichment: config.TierCEnrichmentConfig{Enabled: true},
-	}
-	deps := baseDeps(t, cfg, newFakeBroker(), &fakeProvider{healthy: true}, newFakeHeartbeat())
-	deps.newBroker = func(opts broker.Options) (brokerClient, error) { return broker.New(opts) }
-	deps.newTierCEnrichmentProvider = func(config.ReportingConfig) (enrichment.Provider, error) {
-		return &fakeTierCEnrichmentProvider{}, nil
-	}
-	deps.newRuntimeClient = func(brokerClient, ...runtimeclient.MQTTClientOption) (runtimeclient.Client, error) {
-		return &runtimeclient.FakeClient{}, nil
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- runGateway(ctx, "gateway.yaml", deps) }()
-	t.Cleanup(func() { cancel(); <-done })
-	waitUntil(t, "site health", func() bool { ingress, _ := siteIngress(t, siteAddr); return ingress != nil })
-	peer := newRuntimePeer(t, brokerURL, "ori/dev-01/tier_c/enrichment/response")
-
-	const burst = 8
-	started := time.Now()
-	for i := range burst {
-		var req contracts.TierCEnrichmentRequest
-		if err := json.Unmarshal(validTierCEnrichmentRequestPayload(t), &req); err != nil {
-			t.Fatal(err)
-		}
-		req.RequestID = fmt.Sprintf("enrich-%d", i)
-		auth, err := mqttauth.Sign(req, contracts.TierCEnrichmentRequestMessageType, req.DeviceID, req.RequestID, defaultTestNow.UnixMilli(), defaultTestGatewaySecret)
-		if err != nil {
-			t.Fatal(err)
-		}
-		req.Auth = &auth
-		peer.publish(t, "ori/dev-01/tier_c/enrichment/request", mustJSON(t, req))
-	}
-	waitUntil(t, "every enrichment request in the burst to be answered", func() bool {
-		return len(peer.received("ori/dev-01/tier_c/enrichment/response")) == burst
-	})
-	if elapsed := time.Since(started); elapsed >= 4*time.Second {
-		t.Fatalf("the burst took %v to answer, want well within the 5s publish timeout", elapsed)
 	}
 }
 

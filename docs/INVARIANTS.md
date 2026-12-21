@@ -14,13 +14,13 @@ incoming request is valid enough to correlate. Verified by:
 `TestDispatcherProviderPanicResponse`,
 `TestDispatcherProviderInvalidResponsePublishesErrorResponse`,
 `TestDispatcherPublishFailureIsSurfaced`, and
-`TestAResponseThatCannotBeEncodedIsAnsweredWithAnError`.
+`TestEmittedReplyCarriesNoActionReport`.
 
 ## GW-3: Providers must satisfy one shared interface
 
 Provider-specific settings belong in config, not in the provider interface.
 Tier 3 reasoning providers are selected through the reasoning provider factory
-only. The Tier C enrichment provider must not be routed through that factory.
+only. Nothing in `reporting` is routed through that factory.
 Verified by `TestReportingProviderDoesNotAffectReasoningProvider`.
 
 ## GW-4: Gateway never changes action authority
@@ -176,13 +176,15 @@ in the gateway request proxy.
 No direct test currently enforces this; it is enforced by code review and by
 keeping durable reasoning stores out of the gateway request path.
 
-## GW-10: The Tier C enrichment provider is separate from Tier 3 reasoning providers
+## GW-10: The `reporting` keys are separate from Tier 3 reasoning providers
 
-The Tier C enrichment provider, `reporting.provider`, uses reporting-specific
-config and must not be wired into the Tier 3 reasoning provider factory.
-`reporting.provider: echo` needs no key and no `reporting.gemini` section.
-This release wires no enrichment provider: the keys are loaded and checked,
-and nothing connects with them.
+gateway-config/v3 defines no reporting feature. `reporting.provider` and
+`reporting.gemini.*` are accepted and unused: no rule reads them, no provider
+is built from them, and they never reach the Tier 3 reasoning provider
+factory. gateway-api/v3 removes Tier C enrichment: the gateway serves no
+enrichment topic, and gateway-config/v3 *Removed sections* refuses a
+configuration that sets `reporting.tier_c_enrichment`, whatever its value,
+under `tier_c_enrichment_removed`, before any other load rule.
 The gateway builds no weekly report. gateway-config/v3 *Removed sections*
 refuses a configuration that sets `reporting.weekly_report` or
 `cloud_hop.weekly_report`, whatever its value and whatever `cloud_hop.enabled`
@@ -190,17 +192,20 @@ is, under `weekly_report_removed`, before any other load rule; the cloud hop
 has no `weekly_report` kind.
 Verified by `TestReportingProviderDoesNotAffectReasoningProvider`,
 `TestReportingAcceptsTheEchoProviderWithoutAGeminiSection`,
+`TestReportingKeysAreAcceptedAndUnused`,
+`TestMainSubscribesToNoEnrichmentTopic`,
 `TestRemovedSectionsAreRefused`,
 `TestWeeklyReportIsRefusedBeforeEveryOtherLoadRule` and
 `TestCloudHopConfigVectors`.
 
-## GW-11: Gateway enrichment never changes action authority
+## GW-11: Retired
 
-Tier C explanation enrichment is advisory. It must not promote, downgrade,
-approve, reject, bypass, or execute runtime action tiers. Runtime remains the
-physical action authority. Verified by
-`TestTierCEnrichmentCannotChangeActionAuthority` and
-`TestTierCEnrichmentDropsInjectedAuthorityFields`.
+Tier C enrichment is removed (gateway-api/v3), and the number is not reused.
+The gateway sends nothing that could change a runtime action tier: a reasoning
+reply carries no `action_tier`, `confidence` or `proposed_action`, and the
+runtime remains the physical action authority (GW-4). Verified by
+`TestReasoningReplyAndHeartbeatCarryNoDroppedMember` and
+`TestEmittedReplyCarriesNoActionReport`.
 
 ## GW-12: Reporting provider credentials stay out of runtime config
 
@@ -208,7 +213,7 @@ Gemini/API keys and equivalent product-provider credentials belong in gateway
 or product environment variables only. Secret values must never be committed,
 and runtime config examples must remain provider-neutral.
 Only environment variable names may appear in gateway config. Verified by
-`TestReportingAPIKeyEnvMustBeEnvVarName`.
+`TestCloudLLMAPIKeyEnvMustBeEnvVarName`.
 
 Nor does the standard library's debug output expose them: before anything
 starts, the gateway refuses to start when GODEBUG contains `http2debug`
@@ -227,8 +232,8 @@ The SIM and fleet stubs are removed, and the number is not reused. The gateway
 has no SIM module and touches no modem or serial hardware. gateway-config/v3
 *Removed sections* refuses a configuration carrying `sim` or `fleet`, under
 `sim_removed` or `fleet_removed`, before any other load rule. The heartbeat
-keeps gateway-api/v2's `sim_available`, always false. Verified by
-`TestRemovedSectionsAreRefused` and `TestHeartbeatCarriesSIMAvailableFalse`.
+carries no `sim_available` (gateway-api/v3). Verified by
+`TestRemovedSectionsAreRefused` and `TestHeartbeatCarriesNoSIMAvailable`.
 
 ## GW-14: Gateway data access goes through runtime-owned interfaces
 
@@ -289,7 +294,7 @@ the broker. Long-running app tasks must be supervised through the shared
 `errgroup`-backed supervisor rather than open-coded result channels, so adding a
 new runner does not require updating every early-return drain path by hand.
 Every broker callback, on both broker clients, runs through one callback gate,
-and reasoning and enrichment requests and evidence carriages and
+and reasoning requests and evidence carriages and
 acknowledgements, which run off the callback, and posture fetches started from
 the runtime heartbeat callback are owned the same way: once shutdown begins
 none starts, and `runGateway` does not return while one is still running. A
@@ -1224,8 +1229,8 @@ node-state records (`contracts.RetainedFamilies`), whose broker copy is judged
 like any record.
 Posture records are queued off the client's ordered delivery, a bounded
 queue per run whose overflow is a counted volume drop, so a store write never
-holds another message. No setting raises or lowers a maximum or a rate. Reasoning and
-enrichment requests, outbound evidence carriages and inbound evidence
+holds another message. No setting raises or lowers a maximum or a rate. Reasoning
+requests, outbound evidence carriages and inbound evidence
 acknowledgements are handled off the client's ordered delivery, so neither a
 provider call nor a reply or acknowledgement waiting for its PUBACK holds any
 other message. A device's carriages and acknowledgements share one queue and
@@ -1241,15 +1246,13 @@ message the pool's stop gate refuses, after the decision to stop, reserves no
 place and adds no held-limit drop; size and rate are judged before it, so such
 a message can still be counted a size or volume refusal. A pool refuses to subscribe a topic
 outside the families it serves.
-Provider calls are bounded site-wide, separately for the reasoning provider
-(4 calls at once, 16 requests waiting) and the enrichment provider (2 calls,
-8 waiting), by constants the gateway owns for a Pi-class host; no request or
+Provider calls are bounded site-wide, for the reasoning provider (4 calls at
+once, 16 requests waiting), by constants the gateway owns for a Pi-class host; no request or
 setting raises them (`internal/providercap`, a counting semaphore and a count
 of waiters). A request is verified first, then finds the cap full and waits on
 its own goroutine, never on the broker callback, within the one budget it
-already has: for reasoning the provider timeout, or the request's `timeout_ms`
-where that is shorter; for enrichment the request's `timeout_ms`, which the
-gateway does not cap. The limits are shared by every device, not divided among
+already has: the provider timeout, or the request's `timeout_ms` where that is
+shorter. The limits are shared by every device, not divided among
 them. The budget starts before the slot is taken, so the wait and the call
 spend it together and taking a slot never restarts it. A request whose budget
 ends while it waits, or the stop decided while it waits, is answered through
@@ -1264,12 +1267,12 @@ budget ends does not guarantee the error reaches the runtime before its own
 timeout, so a runtime must not rely on a prompt fallback. Waits and answered
 refusals are logged paced, with the family and counts only.
 Every required reply
-the gateway produces (reasoning and enrichment error responses, the outbound
+the gateway produces (reasoning error responses, the outbound
 evidence acknowledgement, the gateway heartbeat) fits the 4096-byte floor at
 the contract's bounds: an error response, whoever built it, carries an `error`
-of at most 128 scalars and no other free-form content, and a reasoning or
-enrichment request whose `request_id`, or enrichment `proposal_id`, is outside
-`^[A-Za-z0-9._-]{1,128}$` is refused unanswered. A reasoning or enrichment
+of at most 128 scalars and no other free-form content, and a reasoning
+request whose `request_id` is outside
+`^[A-Za-z0-9._-]{1,128}$` is refused unanswered. A reasoning
 response over its maximum is replaced by the error `response_too_large`. An
 inbound evidence acknowledgement that decides nothing the gateway holds, and
 an export response whose request is no longer pending, add no replay state. Inbound evidence is published as canonical JSON, and staging
@@ -1290,7 +1293,6 @@ Verified by `TestEverySubscriptionHasAPayloadMaximum`,
 `TestABurstOfOutboundCarriagesIsAcknowledgedWithoutStalling`,
 `TestAnOrderedPoolKeepsEachDevicesArrivalOrder`,
 `TestAnOrderedPoolBoundsWhatADeviceHolds`,
-`TestABurstOfEnrichmentRequestsIsAnsweredWithoutStalling`,
 `TestCarriagesAndAcknowledgementsShareEachDevicesOrder`,
 `TestTheRunningGatewayKeepsEachDevicesEvidenceOrder`,
 `TestAPoolRefusesATopicOutsideItsFamilies`,
@@ -1314,12 +1316,6 @@ Verified by `TestEverySubscriptionHasAPayloadMaximum`,
 `TestTheWaitingBoundHoldsAndAnOverBoundRequestIsAnsweredAtOnce`,
 `TestAStopReleasesWaitersPromptly`,
 `TestASlotIsReleasedOnPanicAndOnError`,
-`TestEnrichmentCallsAreBoundedSiteWide`,
-`TestAnEnrichmentRequestWaitingOnTheCapIsAnsweredWithinItsBudget`,
-`TestTheEnrichmentBudgetIncludesTheWaitForASlot`,
-`TestTheEnrichmentWaitingBoundHoldsAndAnOverBoundRequestIsAnsweredAtOnce`,
-`TestAnEnrichmentSlotIsReleasedOnPanicErrorAndStop`,
-`TestAStopReleasesWaitingEnrichmentRequests`,
 `TestTheWaitingBoundRefusesAtOnceAndFreesOnExit`,
 `TestASlotIsNeverUsedOnceTheRequestHasEnded`,
 `TestWaitsAreLoggedPacedByFamilyOnly`,
@@ -1479,7 +1475,7 @@ setting (`TestOneDevicesReplayStateNeverTouchesAnothers`,
 Every envelope the gateway signs takes `signed_at_ms` from a signing clock: the
 evidence families from their own durable clocks, and every envelope signed
 under the runtime–gateway HMAC outside the evidence path (today the heartbeat,
-reasoning and enrichment responses and export requests) from one shared
+reasoning responses and export requests) from one shared
 `mqttauth.SigningClock`, the message clock. A signer added later on that path,
 such as a LAN one, uses it too. Within a process no clock repeats a value.
 The gateway keeps the message clock's mark in `gateway.state_directory` under

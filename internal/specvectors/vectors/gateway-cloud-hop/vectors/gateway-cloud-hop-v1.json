@@ -19397,7 +19397,7 @@
     },
     {
       "name": "accepted_reporting_without_weekly_report",
-      "note": "reporting holding only tier_c_enrichment, disabled: the section stays, without weekly_report.",
+      "note": "reporting holding only provider echo: the section stays, without weekly_report and without any removed key.",
       "document": {
         "gateway": {
           "device_ids": [
@@ -19434,9 +19434,7 @@
           "secret_env": "ORI_CLOUD_HOP_SECRET"
         },
         "reporting": {
-          "tier_c_enrichment": {
-            "enabled": false
-          }
+          "provider": "echo"
         }
       },
       "valid": true,

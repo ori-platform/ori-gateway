@@ -20,8 +20,7 @@ import (
 )
 
 const (
-	defaultLlamaCppConfidence = 0.7
-	maxLlamaCppResponseBytes  = 1 << 20
+	maxLlamaCppResponseBytes = 1 << 20
 )
 
 // LlamaCppProvider calls a llama.cpp server completion endpoint for LAN reasoning.
@@ -133,8 +132,6 @@ func (p *LlamaCppProvider) Reason(ctx context.Context, req contracts.ReasoningRe
 		Model:      model,
 		TokensUsed: decoded.tokensUsed(),
 		LatencyMS:  p.now().Sub(started).Milliseconds(),
-		Confidence: defaultLlamaCppConfidence,
-		ActionTier: req.ActionTierHint,
 	}, nil
 }
 

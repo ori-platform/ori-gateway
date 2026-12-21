@@ -130,8 +130,6 @@ func (p *fakeProvider) Reason(ctx context.Context, req contracts.ReasoningReques
 			Model:      "fake-model",
 			TokensUsed: 3,
 			LatencyMS:  4,
-			Confidence: 0.8,
-			ActionTier: req.ActionTierHint,
 		}
 	}
 	return resp, nil
@@ -205,7 +203,7 @@ func TestDispatcherSuccess(t *testing.T) {
 		t.Fatalf("provider calls = %d", prov.callCount())
 	}
 	resp := pub.publishedResponse(t)
-	if resp.RequestID != "req-1" || resp.Text != "reasoned response" || resp.ActionTier != contracts.ActionTierC || resp.Error != nil {
+	if resp.RequestID != "req-1" || resp.Text != "reasoned response" || resp.Error != nil {
 		t.Fatalf("unexpected response: %#v", resp)
 	}
 	if _, ok := prov.providerDeadline(); !ok {
@@ -223,7 +221,7 @@ func TestDispatcherTimeoutErrorResponse(t *testing.T) {
 		t.Fatal(err)
 	}
 	resp := pub.publishedResponse(t)
-	if resp.RequestID != "req-1" || resp.ActionTier != contracts.ActionTierC || resp.Error == nil || *resp.Error != "provider timeout" {
+	if resp.RequestID != "req-1" || resp.Error == nil || *resp.Error != "provider timeout" {
 		t.Fatalf("unexpected timeout response: %#v", resp)
 	}
 }
@@ -252,7 +250,7 @@ func TestDispatcherPublishUsesIndependentTimeout(t *testing.T) {
 	pub := &fakePublisher{}
 	prov := &fakeProvider{}
 	d := newTestDispatcher(t, pub, prov, Options{ProviderTimeoutMS: 1000, PublishTimeout: 200 * time.Millisecond})
-	if err := d.publishResponse(contracts.ReasoningRequest{DeviceID: "site-a"}, contracts.ReasoningResponse{RequestID: "req-1", ActionTier: contracts.ActionTierC}); err != nil {
+	if err := d.publishResponse(contracts.ReasoningRequest{DeviceID: "site-a"}, contracts.ReasoningResponse{RequestID: "req-1"}); err != nil {
 		t.Fatal(err)
 	}
 	deadline, ok := pub.publishDeadline()
@@ -371,10 +369,9 @@ func TestDispatcherAllowsEmptyTopicForInternalCallers(t *testing.T) {
 func TestDispatcherProviderInvalidResponsePublishesErrorResponse(t *testing.T) {
 	pub := &fakePublisher{}
 	prov := &fakeProvider{response: contracts.ReasoningResponse{
-		RequestID:  "wrong-id",
-		Text:       "bad",
-		Model:      "fake",
-		ActionTier: contracts.ActionTierC,
+		RequestID: "wrong-id",
+		Text:      "bad",
+		Model:     "fake",
 	}}
 	d := newTestDispatcher(t, pub, prov, Options{ProviderTimeoutMS: 1000})
 
@@ -438,7 +435,7 @@ func TestDispatcherConcurrentDuplicateRequestIDPublishesOnce(t *testing.T) {
 		t.Fatalf("provider/publish calls = %d/%d", prov.callCount(), pub.callCount())
 	}
 	resp := pub.publishedResponse(t)
-	if resp.RequestID != "req-1" || resp.ActionTier != contracts.ActionTierC {
+	if resp.RequestID != "req-1" {
 		t.Fatalf("unexpected response: %#v", resp)
 	}
 }
@@ -459,7 +456,7 @@ func TestDispatcherSequentialDuplicateRequestIDResponsesAreCorrelated(t *testing
 	}
 	for i := range 2 {
 		resp := pub.responseAt(t, i)
-		if resp.RequestID != "req-1" || resp.ActionTier != contracts.ActionTierC {
+		if resp.RequestID != "req-1" {
 			t.Fatalf("response %d not correlated: %#v", i, resp)
 		}
 	}

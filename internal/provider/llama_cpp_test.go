@@ -90,7 +90,7 @@ func TestLlamaCppProviderCompletion(t *testing.T) {
 			t.Fatalf("prompt missing %q: %q", want, gotPrompt)
 		}
 	}
-	if resp.RequestID != req.RequestID || resp.ActionTier != contracts.ActionTierC {
+	if resp.RequestID != req.RequestID {
 		t.Fatalf("correlation/tier not preserved: %#v", resp)
 	}
 	if resp.Text != "Reduce generator runtime by checking grid return first." {
@@ -104,9 +104,6 @@ func TestLlamaCppProviderCompletion(t *testing.T) {
 	}
 	if resp.LatencyMS != 123 {
 		t.Fatalf("latency = %d, want 123", resp.LatencyMS)
-	}
-	if resp.Confidence != defaultLlamaCppConfidence {
-		t.Fatalf("confidence = %f", resp.Confidence)
 	}
 }
 

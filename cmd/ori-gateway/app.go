@@ -33,7 +33,6 @@ import (
 	"github.com/ori-platform/ori-gateway/internal/config"
 	"github.com/ori-platform/ori-gateway/internal/contracts"
 	"github.com/ori-platform/ori-gateway/internal/dispatcher"
-	"github.com/ori-platform/ori-gateway/internal/enrichment"
 	"github.com/ori-platform/ori-gateway/internal/evidence/courier"
 	"github.com/ori-platform/ori-gateway/internal/gatewaystate"
 	"github.com/ori-platform/ori-gateway/internal/heartbeat"
@@ -87,11 +86,10 @@ type cloudHopSender interface {
 }
 
 type appDependencies struct {
-	loadConfig                 func(path string) (config.Config, error)
-	newProvider                func(cfg config.ProviderConfig) (provider.Provider, error)
-	newTierCEnrichmentProvider func(cfg config.ReportingConfig) (enrichment.Provider, error)
-	newBroker                  func(opts broker.Options) (brokerClient, error)
-	newWebhookBridge           func(cfg config.WebhookBridgeConfig, opts webhookbridge.Options) (webhookBridgeRunner, error)
+	loadConfig       func(path string) (config.Config, error)
+	newProvider      func(cfg config.ProviderConfig) (provider.Provider, error)
+	newBroker        func(opts broker.Options) (brokerClient, error)
+	newWebhookBridge func(cfg config.WebhookBridgeConfig, opts webhookbridge.Options) (webhookBridgeRunner, error)
 	// listenLanApp opens the LAN application listener; nil is a TCP listen.
 	// Tests only.
 	listenLanApp     lanapp.ListenFunc
@@ -129,9 +127,6 @@ func defaultDependencies() appDependencies {
 	return appDependencies{
 		loadConfig:  config.Load,
 		newProvider: provider.NewFromConfig,
-		newTierCEnrichmentProvider: func(config.ReportingConfig) (enrichment.Provider, error) {
-			return nil, fmt.Errorf("tier C enrichment reporting provider is not wired")
-		},
 		newBroker: func(opts broker.Options) (brokerClient, error) {
 			return broker.New(opts)
 		},
@@ -1307,47 +1302,6 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 		}
 	}
 
-	if cfg.Reporting.TierCEnrichment.Enabled {
-		enrichmentProvider, err := deps.newTierCEnrichmentProvider(cfg.Reporting)
-		if err != nil {
-			shutdownRunners()
-			return fmt.Errorf("construct tier c enrichment provider: %w", err)
-		}
-		enrichmentOptions := enrichment.Options{Logger: deps.logger, Now: deps.now, SigningClock: signingClock}
-		verifier, err := mqttauth.NewVerifier(mqttauth.Config{
-			Credentials: gatewayCreds,
-			Now:         deps.now,
-			Logger:      deps.logger,
-		})
-		if err != nil {
-			shutdownRunners()
-			return fmt.Errorf("construct tier c enrichment verifier: %w", err)
-		}
-		enrichmentOptions.AuthVerifier = verifier
-		enrichmentOptions.Credentials = gatewayCreds
-		enrichmentHandler, err := enrichment.NewHandler(client, enrichmentProvider, enrichmentOptions)
-		if err != nil {
-			shutdownRunners()
-			return fmt.Errorf("construct tier c enrichment handler: %w", err)
-		}
-		enrichmentRequests := newRequestPool(cfg.Gateway.DeviceIDs, callbacks, ingress, deps.logger, contracts.FamilyEnrichmentRequest)
-		for _, deviceID := range cfg.Gateway.DeviceIDs {
-			topic, err := contracts.TierCEnrichmentRequestTopic(deviceID)
-			if err != nil {
-				shutdownRunners()
-				return fmt.Errorf("tier c enrichment request topic: %w", err)
-			}
-			if err := enrichmentRequests.subscribe(runCtx, client, topic, broker.QoSReasoning, func(topic string, payload []byte) {
-				if err := enrichmentHandler.HandleRequest(runCtx, topic, payload); err != nil {
-					deps.logger.Warn("tier c enrichment request handling failed", "topic", topic, "error", err)
-				}
-			}); err != nil {
-				shutdownRunners()
-				return stopCause(fmt.Errorf("subscribe tier c enrichment requests: %w", err))
-			}
-		}
-	}
-
 	if siteProjection {
 		siteProjector := site.NewProjector(siteRegistry, site.ProjectOptions{
 			ExpectedDeviceIDs: cfg.Gateway.DeviceIDs,
@@ -1770,9 +1724,6 @@ func normalizeDependencies(deps appDependencies) appDependencies {
 	}
 	if deps.newProvider == nil {
 		deps.newProvider = defaults.newProvider
-	}
-	if deps.newTierCEnrichmentProvider == nil {
-		deps.newTierCEnrichmentProvider = defaults.newTierCEnrichmentProvider
 	}
 	if deps.newBroker == nil {
 		deps.newBroker = defaults.newBroker
