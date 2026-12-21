@@ -304,7 +304,17 @@ func TestAPreviousSecretEqualToItsCurrentIsHeldAsNone(t *testing.T) {
 // refused and records nothing.
 func TestAFirmwareDeviceHoldsASecretOnItsEvidenceTopicsAlone(t *testing.T) {
 	creds := twoDevices(t)
-	for messageType := range firmwareMessageTypes {
+	// The contract's evidence types, written out, so a type missing from
+	// firmwareMessageTypes is seen as well as an extra one.
+	evidenceTypes := []string{
+		contracts.EvidenceInboundMessageType,
+		contracts.EvidenceInboundAckMessageType,
+		contracts.EvidenceOutboundAckMessageType,
+	}
+	if len(firmwareMessageTypes) != len(evidenceTypes) {
+		t.Fatalf("firmwareMessageTypes holds %d types, want the %d evidence types", len(firmwareMessageTypes), len(evidenceTypes))
+	}
+	for _, messageType := range evidenceTypes {
 		if got, ok := creds.secretFor("fw-a", messageType); !ok || got.Current != secretA || got.Previous != secretAPrevious {
 			t.Fatalf("fw-a does not hold dev-a's secrets for its evidence type %s", messageType)
 		}
