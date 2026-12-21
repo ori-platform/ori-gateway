@@ -22,12 +22,6 @@ func TestExportRequestEmitsNoExponentNotation(t *testing.T) {
 			SinceMS: positiveMS(1755820000000), UntilMS: positiveMS(1755830000000), Limit: 100,
 			Params: map[string]any{"sensor_id": "load-current", "bucket_ms": int64(60000)},
 		},
-		{
-			RequestID: "req-2", ExportType: "reasoning_log", DeviceID: "dev-01",
-			Params: reasoningLogParams(ReasoningLogRequest{
-				TierUsed: "local_slm", ReasoningStatus: "ok", CorrelationID: "corr-1",
-			}),
-		},
 	}
 	for _, req := range requests {
 		raw, err := json.Marshal(req)

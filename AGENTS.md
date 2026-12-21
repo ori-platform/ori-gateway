@@ -120,8 +120,8 @@ load, and an unset or empty shared secret stops the start. Export requests
 must be HMAC-signed and export responses must be verified with
 current-or-previous gateway secrets.
 When `gateway.encryption.enabled=true`, sensitive runtime export responses
-(`sensor_history`, `action_log`, `reasoning_log`, `tier_c_decision_log`) are
-opened after HMAC verification in gateway-api/v2's `ori.gateway_export.v1`
+(`sensor_history` and `tier_c_decision_log`, the sensitive exports the
+gateway requests) are opened after HMAC verification in gateway-api/v2's `ori.gateway_export.v1`
 format only, under the one secret whose HKDF-derived `key_id` they name, with
 associated data built from the request; the earlier `scheme` envelope is
 refused, and a trimmed secret under 32 bytes or holding U+001C–U+001F stops

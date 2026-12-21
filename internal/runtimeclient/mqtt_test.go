@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"strconv"
 	"strings"
 	"sync"
@@ -400,7 +399,10 @@ func TestMQTTRuntimeClientHealthLeavesAbsentPostureNil(t *testing.T) {
 	}
 }
 
-func TestMQTTRuntimeClientSensorHistoryBucketed(t *testing.T) {
+// TestMQTTRuntimeClientSensorHistoryPages: the sensor_history items come back
+// as admitted, numbers as json.Number in their own spelling, with the window,
+// sensor and bucket asked for sent as given.
+func TestMQTTRuntimeClientSensorHistoryPages(t *testing.T) {
 	b := newFakeBroker()
 	client := newTestMQTTClient(t, b, "history-1")
 	b.publishHook = func(_ string, payload []byte) {
@@ -413,163 +415,26 @@ func TestMQTTRuntimeClientSensorHistoryBucketed(t *testing.T) {
 			"complete":    true,
 			"items": []any{map[string]any{
 				"sensor_id":      "current-main",
-				"sensor_type":    "current_clamp",
-				"unit":           "A",
-				"start_ms":       float64(1000),
-				"end_ms":         float64(2000),
-				"avg_value":      nil,
-				"value":          4.2,
-				"min_value":      3.9,
-				"max_value":      4.8,
-				"sample_count":   float64(12),
-				"quality":        0.98,
-				"received_at_ms": float64(2450),
+				"avg_value":      json.Number("4.20"),
+				"sample_count":   json.Number("12"),
+				"received_at_ms": json.Number("2450"),
 			}},
 		})
 	}
 
-	rows, err := client.SensorHistory(context.Background(), SensorHistoryRequest{
-		DeviceID: "edge-1", SinceMS: 1, UntilMS: 2, Limit: 50,
-		SensorID: "current-main",
-		BucketMS: DefaultWeeklyReportBucketMS,
-	})
+	rows, err := readSensorHistory(context.Background(), client, SensorHistoryWindow{DeviceID: "edge-1", SensorID: "current-main", SinceMS: 1, UntilMS: 2, BucketMS: 3_600_000})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rows) != 1 || rows[0].AvgValue != 4.2 || rows[0].Samples != 12 {
-		t.Fatalf("unexpected history rows: %#v", rows)
+	if len(rows) != 1 || rows[0]["avg_value"] != json.Number("4.20") || rows[0]["received_at_ms"] != json.Number("2450") {
+		t.Fatalf("items not as admitted: %#v", rows)
 	}
-	if rows[0].ReceivedAtMS != 2450 {
-		t.Fatalf("the receipt did not travel with the row: %#v", rows[0])
-	}
-
 	requests := b.publishedRequests()
-	if got := requests[0].Params["bucket_ms"]; got != float64(DefaultWeeklyReportBucketMS) {
-		t.Fatalf("bucket_ms = %#v, want %d", got, DefaultWeeklyReportBucketMS)
+	if got := requests[0].Params["bucket_ms"]; got != float64(3_600_000) {
+		t.Fatalf("bucket_ms = %#v", got)
 	}
 	if got := requests[0].Params["sensor_id"]; got != "current-main" {
 		t.Fatalf("sensor_id = %#v", got)
-	}
-}
-
-func TestMQTTRuntimeClientActionLog(t *testing.T) {
-	b := newFakeBroker()
-	client := newTestMQTTClient(t, b, "actions-1")
-	b.publishHook = func(_ string, payload []byte) {
-		var req exportRequest
-		if err := json.Unmarshal(payload, &req); err != nil {
-			t.Fatal(err)
-		}
-		b.respond(req.DeviceID, req.RequestID, map[string]any{
-			"export_type": "action_log",
-			"complete":    true,
-			"items": []any{map[string]any{
-				"device_id":               "edge-1",
-				"timestamp":               float64(3000),
-				"action_name":             "alert_whatsapp",
-				"tier":                    "A",
-				"trigger_name":            "overcurrent",
-				"sensor_type":             "current_clamp",
-				"safe_default_used":       false,
-				"executed":                true,
-				"action_taken":            "alert_whatsapp",
-				"attestation_status":      "signed",
-				"attestation_seq":         float64(42),
-				"input_attestation_grade": "attested",
-				"input_posture":           "hardware_key",
-			}},
-		})
-	}
-
-	rows, err := client.ActionLog(context.Background(), ActionLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: 10})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(rows) != 1 || rows[0].ActionName != "alert_whatsapp" || !rows[0].Success || rows[0].ActionTaken != "alert_whatsapp" {
-		t.Fatalf("unexpected action rows: %#v", rows)
-	}
-	if rows[0].AttestationStatus != "signed" || rows[0].AttestationSeq == nil || *rows[0].AttestationSeq != 42 {
-		t.Fatalf("action attestation fields not mapped: %#v", rows[0])
-	}
-	if rows[0].InputAttestationGrade != "attested" || rows[0].InputPosture != "hardware_key" {
-		t.Fatalf("action input evidence fields not mapped: %#v", rows[0])
-	}
-}
-
-func TestMQTTRuntimeClientActionLogPreservesNullAttestationSequence(t *testing.T) {
-	b := newFakeBroker()
-	client := newTestMQTTClient(t, b, "actions-pending")
-	b.publishHook = func(_ string, payload []byte) {
-		var req exportRequest
-		if err := json.Unmarshal(payload, &req); err != nil {
-			t.Fatal(err)
-		}
-		b.respond(req.DeviceID, req.RequestID, map[string]any{
-			"export_type": "action_log",
-			"complete":    true,
-			"items": []any{map[string]any{
-				"device_id":          "edge-1",
-				"timestamp":          float64(3000),
-				"action_name":        "open_relay",
-				"tier":               "C",
-				"attestation_status": "pending",
-				"attestation_seq":    nil,
-			}},
-		})
-	}
-
-	rows, err := client.ActionLog(context.Background(), ActionLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: 10})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(rows) != 1 || rows[0].AttestationStatus != "pending" || rows[0].AttestationSeq != nil {
-		t.Fatalf("null attestation sequence not preserved: %#v", rows)
-	}
-}
-
-func TestMQTTRuntimeClientTierCDecisionLog(t *testing.T) {
-	b := newFakeBroker()
-	client := newTestMQTTClient(t, b, "tierc-1")
-	b.publishHook = func(_ string, payload []byte) {
-		var req exportRequest
-		if err := json.Unmarshal(payload, &req); err != nil {
-			t.Fatal(err)
-		}
-		b.respond(req.DeviceID, req.RequestID, map[string]any{
-			"export_type": "tier_c_decision_log",
-			"complete":    true,
-			"items": []any{map[string]any{
-				"device_id":           "edge-1",
-				"proposal_id":         "abc123",
-				"created_at":          float64(4000),
-				"skill_name":          "energy-anomaly-detector",
-				"trigger_name":        "overcurrent",
-				"sensor_id":           "current-main",
-				"sensor_type":         "current_clamp",
-				"reading_value":       7.5,
-				"history_window":      []any{map[string]any{"sensor_id": "current-main", "timestamp": float64(3900), "value": 4.2}},
-				"proposed_action":     "open safety circuit",
-				"operator_decision":   "approved",
-				"decision_latency_ms": float64(12500),
-				"safe_default_used":   false,
-				"final_action_result": map[string]any{"relay": "open"},
-				"site_type":           "pharmacy",
-				"location":            "Lagos",
-				"timezone":            "Africa/Lagos",
-				"later_outcome":       map[string]any{"stable": true},
-			}},
-		})
-	}
-
-	rows, err := client.TierCDecisionLog(context.Background(), TierCDecisionLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: 10})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(rows) != 1 || rows[0].ProposalID != "abc123" || rows[0].HistoryWindow[0].Value != 4.2 {
-		t.Fatalf("unexpected Tier C rows: %#v", rows)
-	}
-	if rows[0].FinalActionResult["relay"] != "open" || rows[0].LaterOutcome["stable"] != true {
-		t.Fatalf("nested maps not preserved: %#v", rows[0])
 	}
 }
 
@@ -677,11 +542,6 @@ func TestTierCDecisionPagesTakesEveryPage(t *testing.T) {
 	if len(seen) != 2500 || seen[0] != "p0" || seen[2499] != "p2499" || len(requests) != 3 {
 		t.Fatalf("visited %d items over %d requests", len(seen), len(requests))
 	}
-	// The accumulating exports keep their bound.
-	requests = nil
-	if _, err := client.TierCDecisionLog(context.Background(), TierCDecisionLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: 1000}); err == nil || !strings.Contains(err.Error(), "max item limit") {
-		t.Fatalf("TierCDecisionLog over MaxLimit: %v", err)
-	}
 }
 
 // TestTierCDecisionPagesStopsWhenTheVisitorStops requests no page after the
@@ -720,116 +580,24 @@ func TestTierCDecisionPagesSignalsARestart(t *testing.T) {
 	}
 }
 
-func TestMQTTRuntimeClientReasoningLog(t *testing.T) {
+func TestMQTTRuntimeClientSensitiveExportRuntimeError(t *testing.T) {
 	b := newFakeBroker()
-	client := newTestMQTTClient(t, b, "reasoning-1")
+	client := newTestMQTTClient(t, b, "sensitive-error-1")
 	b.publishHook = func(_ string, payload []byte) {
 		var req exportRequest
 		if err := json.Unmarshal(payload, &req); err != nil {
 			t.Fatal(err)
 		}
-		if req.ExportType != "reasoning_log" {
-			t.Fatalf("export_type = %q", req.ExportType)
-		}
 		b.respond(req.DeviceID, req.RequestID, map[string]any{
-			"export_type": "reasoning_log",
+			"export_type": "tier_c_decision_log",
 			"complete":    true,
-			"items": []any{map[string]any{
-				"device_id":        "edge-1",
-				"timestamp":        float64(5000),
-				"trigger_name":     "overcurrent",
-				"tier_used":        "gateway",
-				"model":            "llama-3.2-3b",
-				"prompt":           "explain",
-				"response":         "voltage sag caused current spike",
-				"reasoning_source": "gateway_model",
-				"tokens_used":      float64(42),
-				"latency_ms":       float64(1250),
-				"reasoning_status": "complete",
-				"correlation_id":   "corr-1",
-			}},
-		})
-	}
-
-	rows, err := client.ReasoningLog(context.Background(), ReasoningLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: 10})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(rows) != 1 {
-		t.Fatalf("rows = %d", len(rows))
-	}
-	row := rows[0]
-	if row.CorrelationID != "corr-1" || row.ReasoningStatus != "complete" || row.LatencyMS != 1250 {
-		t.Fatalf("reasoning row not mapped: %#v", row)
-	}
-	if row.CreatedAtMS != 5000 || row.Model != "llama-3.2-3b" || row.TriggerName != "overcurrent" {
-		t.Fatalf("reasoning timestamp/model/trigger not mapped: %#v", row)
-	}
-}
-
-func TestMQTTRuntimeClientReasoningLogFiltersForwarded(t *testing.T) {
-	b := newFakeBroker()
-	client := newTestMQTTClient(t, b, "reasoning-filter-1")
-	b.publishHook = func(_ string, payload []byte) {
-		var req exportRequest
-		if err := json.Unmarshal(payload, &req); err != nil {
-			t.Fatal(err)
-		}
-		if req.ExportType != "reasoning_log" {
-			t.Fatalf("export_type = %q", req.ExportType)
-		}
-		wantParams := map[string]any{
-			"tier_used":        "gateway",
-			"reasoning_status": "incomplete",
-			"correlation_id":   "corr-1",
-		}
-		for key, want := range wantParams {
-			if got := req.Params[key]; got != want {
-				t.Fatalf("param %s = %#v, want %#v in %#v", key, got, want, req.Params)
-			}
-		}
-		if _, sent := req.Params["action_tier"]; sent {
-			t.Fatalf("the action_tier filter gateway-api/v2 removed was sent: %#v", req.Params)
-		}
-		b.respond(req.DeviceID, req.RequestID, map[string]any{
-			"export_type": "reasoning_log",
-			"complete":    true,
+			"error":       "tier c log unavailable",
 			"items":       []any{},
 		})
 	}
 
-	rows, err := client.ReasoningLog(context.Background(), ReasoningLogRequest{
-		DeviceID: "edge-1", SinceMS: 1, UntilMS: 2, Limit: 10,
-		TierUsed:        "gateway",
-		ReasoningStatus: "incomplete",
-		CorrelationID:   "corr-1",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(rows) != 0 {
-		t.Fatalf("expected empty rows, got %#v", rows)
-	}
-}
-
-func TestMQTTRuntimeClientReasoningLogRuntimeError(t *testing.T) {
-	b := newFakeBroker()
-	client := newTestMQTTClient(t, b, "reasoning-error-1")
-	b.publishHook = func(_ string, payload []byte) {
-		var req exportRequest
-		if err := json.Unmarshal(payload, &req); err != nil {
-			t.Fatal(err)
-		}
-		b.respond(req.DeviceID, req.RequestID, map[string]any{
-			"export_type": "reasoning_log",
-			"complete":    true,
-			"error":       "reasoning log unavailable",
-			"items":       []any{},
-		})
-	}
-
-	_, err := client.ReasoningLog(context.Background(), ReasoningLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: 10})
-	if err == nil || !strings.Contains(err.Error(), "the runtime reported an error") || strings.Contains(err.Error(), "reasoning log unavailable") {
+	_, err := readTierC(context.Background(), client, TierCDecisionLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: 10})
+	if err == nil || !strings.Contains(err.Error(), "the runtime reported an error") || strings.Contains(err.Error(), "tier c log unavailable") {
 		t.Fatalf("expected the runtime error without its page text, got %v", err)
 	}
 }
@@ -865,7 +633,7 @@ func TestMQTTRuntimeClientIgnoresUnmatchedResponseID(t *testing.T) {
 
 func TestMQTTRuntimeClientSubscribesOnceForConcurrentFirstRequests(t *testing.T) {
 	b := newFakeBroker()
-	client := newTestMQTTClient(t, b, "concurrent-health", "concurrent-actions")
+	client := newTestMQTTClient(t, b, "concurrent-health", "concurrent-tierc")
 	b.publishHook = func(_ string, payload []byte) {
 		var req exportRequest
 		if err := json.Unmarshal(payload, &req); err != nil {
@@ -879,9 +647,9 @@ func TestMQTTRuntimeClientSubscribesOnceForConcurrentFirstRequests(t *testing.T)
 				"complete":    true,
 				"items":       []any{map[string]any{"device_id": "edge-1", "status": "healthy"}},
 			})
-		case "action_log":
+		case "tier_c_decision_log":
 			b.respond(req.DeviceID, req.RequestID, map[string]any{
-				"export_type": "action_log",
+				"export_type": "tier_c_decision_log",
 				"complete":    true,
 				"items":       []any{},
 			})
@@ -898,7 +666,7 @@ func TestMQTTRuntimeClientSubscribesOnceForConcurrentFirstRequests(t *testing.T)
 	}()
 	go func() {
 		defer wg.Done()
-		_, err := client.ActionLog(context.Background(), ActionLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: 10})
+		_, err := readTierC(context.Background(), client, TierCDecisionLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: 10})
 		errCh <- err
 	}()
 	wg.Wait()
@@ -923,25 +691,25 @@ func TestMQTTRuntimeClientPaginatesUntilComplete(t *testing.T) {
 		}
 		if req.PageToken == "" {
 			b.respond(req.DeviceID, req.RequestID, map[string]any{
-				"export_type":     "action_log",
+				"export_type":     "tier_c_decision_log",
 				"complete":        false,
 				"next_page_token": "1",
-				"items":           []any{map[string]any{"action_name": "first", "timestamp": float64(1)}},
+				"items":           []any{map[string]any{"proposal_id": "first"}},
 			})
 			return
 		}
 		b.respond(req.DeviceID, req.RequestID, map[string]any{
-			"export_type": "action_log",
+			"export_type": "tier_c_decision_log",
 			"complete":    true,
-			"items":       []any{map[string]any{"action_name": "second", "timestamp": float64(2)}},
+			"items":       []any{map[string]any{"proposal_id": "second"}},
 		})
 	}
 
-	rows, err := client.ActionLog(context.Background(), ActionLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: 1})
+	rows, err := readTierC(context.Background(), client, TierCDecisionLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rows) != 2 || rows[0].ActionName != "first" || rows[1].ActionName != "second" {
+	if len(rows) != 2 || rows[0]["proposal_id"] != "first" || rows[1]["proposal_id"] != "second" {
 		t.Fatalf("pagination not assembled: %#v", rows)
 	}
 	requests := b.publishedRequests()
@@ -971,14 +739,14 @@ func TestMQTTRuntimeClientRejectsRepeatedPageToken(t *testing.T) {
 			t.Fatal(err)
 		}
 		b.respond(req.DeviceID, req.RequestID, map[string]any{
-			"export_type":     "action_log",
+			"export_type":     "tier_c_decision_log",
 			"complete":        false,
 			"next_page_token": "same-token",
 			"items":           []any{},
 		})
 	}
 
-	_, err := client.ActionLog(context.Background(), ActionLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: 10})
+	_, err := readTierC(context.Background(), client, TierCDecisionLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: 10})
 	if err == nil || !strings.Contains(err.Error(), "repeated a next_page_token") || strings.Contains(err.Error(), "same-token") {
 		t.Fatalf("expected repeated page token error without the token, got %v", err)
 	}
@@ -1080,11 +848,11 @@ func TestMQTTRuntimeClientDecryptsSensitiveExportResponse(t *testing.T) {
 		}
 		b.respondRaw("edge-1", "history-secure", signedExportPayload(t, encrypted, exportCurrentSecret, now))
 	}
-	rows, err := client.SensorHistory(context.Background(), SensorHistoryRequest{DeviceID: "edge-1", SinceMS: 1, UntilMS: 2, Limit: 10, SensorID: "current-main"})
+	rows, err := readSensorHistory(context.Background(), client, SensorHistoryWindow{DeviceID: "edge-1", SensorID: "current-main", SinceMS: 1, UntilMS: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rows) != 1 || rows[0].AvgValue != 4.2 {
+	if len(rows) != 1 || rows[0]["value"] != json.Number("4.2") {
 		t.Fatalf("unexpected rows: %#v", rows)
 	}
 }
@@ -1112,7 +880,7 @@ func TestMQTTRuntimeClientRejectsTamperedEncryptedExportResponse(t *testing.T) {
 		envelope["ciphertext"] = "AAAA" + envelope["ciphertext"].(string)
 		b.respondRaw("edge-1", "history-tampered", signedExportPayload(t, encrypted, exportCurrentSecret, now))
 	}
-	_, err = client.SensorHistory(context.Background(), SensorHistoryRequest{DeviceID: "edge-1", SinceMS: 1, UntilMS: 2, Limit: 10, SensorID: "current-main"})
+	_, err = readSensorHistory(context.Background(), client, SensorHistoryWindow{DeviceID: "edge-1", SensorID: "current-main", SinceMS: 1, UntilMS: 2})
 	if err == nil || !strings.Contains(err.Error(), mqttauth.ReasonExportDecryptionFailed) {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1135,7 +903,7 @@ func TestMQTTRuntimeClientRejectsPlainSensitiveExportWhenEncryptionEnabled(t *te
 		plain = withEnvelope(plain)
 		b.respondRaw("edge-1", "history-plain", signedExportPayload(t, plain, exportCurrentSecret, now))
 	}
-	_, err = client.SensorHistory(context.Background(), SensorHistoryRequest{DeviceID: "edge-1", SinceMS: 1, UntilMS: 2, Limit: 10, SensorID: "current-main"})
+	_, err = readSensorHistory(context.Background(), client, SensorHistoryWindow{DeviceID: "edge-1", SensorID: "current-main", SinceMS: 1, UntilMS: 2})
 	if err == nil || !strings.Contains(err.Error(), mqttauth.ReasonExportFormatUnknown) {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1168,40 +936,23 @@ func TestMQTTRuntimeClientPreservesEncryptionOptionError(t *testing.T) {
 	}
 }
 
-func TestReceiptValueReadsOnlyAPositiveInstant(t *testing.T) {
-	cases := map[string]struct {
-		value any
-		want  int64
-	}{
-		"absent":       {nil, 0},
-		"null":         {nil, 0},
-		"string":       {"2450", 0},
-		"bool":         {true, 0},
-		"object":       {map[string]any{}, 0},
-		"negative":     {float64(-5), 0},
-		"zero":         {float64(0), 0},
-		"fraction":     {float64(2450.7), 0},
-		"huge":         {9.9e18, 0},
-		"beyond-range": {1e300, 0},
-		"exact-limit":  {float64(1 << 53), 0},
-		"rounded-up":   {float64(9007199254740993), 0},
-		"last-exact":   {float64(1<<53 - 1), 1<<53 - 1},
-		"exact-digits": {json.Number("9007199254740993"), 0},
-		"exact-below":  {json.Number("9007199254740991"), 9007199254740991},
-		"exact-frac":   {json.Number("2450.7"), 0},
-		"exact-neg":    {json.Number("-5"), 0},
-		"exact-value":  {json.Number("1717000000480"), 1717000000480},
-		"infinite":     {math.Inf(1), 0},
-		"nan":          {math.NaN(), 0},
-		"instant":      {float64(1717000000480), 1717000000480},
+// TestAnExportThatHoldsMoreThanMaxLimitItemsIsRefused: an export read whole
+// (health) fails past MaxLimit items instead of growing without bound.
+func TestAnExportThatHoldsMoreThanMaxLimitItemsIsRefused(t *testing.T) {
+	b := newFakeBroker()
+	client := newTestMQTTClient(t, b, "overflow-1")
+	b.publishHook = func(_ string, payload []byte) {
+		var req exportRequest
+		if err := json.Unmarshal(payload, &req); err != nil {
+			t.Fatal(err)
+		}
+		items := make([]any, 0, MaxLimit+1)
+		for range MaxLimit + 1 {
+			items = append(items, map[string]any{"device_id": "edge-1"})
+		}
+		b.respond(req.DeviceID, req.RequestID, map[string]any{"export_type": "health", "complete": true, "items": items})
 	}
-	for name, tc := range cases {
-		item := map[string]any{}
-		if name != "absent" {
-			item["received_at_ms"] = tc.value
-		}
-		if got := receiptValue(item, "received_at_ms"); got != tc.want {
-			t.Fatalf("%s: receiptValue = %d, want %d", name, got, tc.want)
-		}
+	if _, err := client.Health(context.Background(), HealthRequest{DeviceID: "edge-1"}); err == nil || !strings.Contains(err.Error(), "max item limit") {
+		t.Fatalf("Health over MaxLimit: %v", err)
 	}
 }

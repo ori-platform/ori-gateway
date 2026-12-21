@@ -197,8 +197,8 @@ func TestAnExportPageMissingAnEnvelopeMemberFailsTheExport(t *testing.T) {
 						return
 					}
 					page := map[string]any{
-						"request_id": req.RequestID, "export_type": "action_log", "device_id": req.DeviceID,
-						"items": []any{map[string]any{"action_name": "relay_off"}}, "next_page_token": "", "complete": true, "error": nil,
+						"request_id": req.RequestID, "export_type": "tier_c_decision_log", "device_id": req.DeviceID,
+						"items": []any{map[string]any{"proposal_id": "relay_off"}}, "next_page_token": "", "complete": true, "error": nil,
 					}
 					delete(page, missing)
 					// Signed under the request's own identifiers.
@@ -215,7 +215,7 @@ func TestAnExportPageMissingAnEnvelopeMemberFailsTheExport(t *testing.T) {
 					}
 					b.respondRaw(req.DeviceID, req.RequestID, encoded)
 				}
-				rows, err := c.ActionLog(context.Background(), ActionLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: 10})
+				rows, err := readTierC(context.Background(), c, TierCDecisionLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: 10})
 				binding := missing == "request_id" || missing == "device_id"
 				switch {
 				case missing == "":

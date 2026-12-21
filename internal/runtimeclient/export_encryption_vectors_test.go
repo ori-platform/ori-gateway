@@ -248,7 +248,7 @@ func TestThePreviousSecretOpensOnlyItsOwnKeyID(t *testing.T) {
 			t.Fatal(err)
 		}
 		b.publishHook = func(_ string, _ []byte) {
-			plain := withEnvelope(map[string]any{"request_id": "r", "device_id": "edge-1", "export_type": "action_log"})
+			plain := withEnvelope(map[string]any{"request_id": "r", "device_id": "edge-1", "export_type": "tier_c_decision_log"})
 			sealed, err := exportseal.Payload(previous, plain)
 			if err != nil {
 				t.Error(err)
@@ -257,7 +257,7 @@ func TestThePreviousSecretOpensOnlyItsOwnKeyID(t *testing.T) {
 			// Signed under the current secret, so only the key decides.
 			b.respondRaw("edge-1", "r", signedExportPayload(t, sealed, current, now))
 		}
-		_, err = c.exportAll(context.Background(), exportRequest{DeviceID: "edge-1", ExportType: "action_log"})
+		_, err = c.exportAll(context.Background(), exportRequest{DeviceID: "edge-1", ExportType: "tier_c_decision_log"})
 		refusal, refused := errors.AsType[*mqttauth.ExportRefusal](err)
 		switch {
 		case holdsPrevious && err != nil:
@@ -281,7 +281,7 @@ func TestExportRequestsAreSignedUnderTheCurrentSecretOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _ = c.exportAll(context.Background(), exportRequest{DeviceID: "edge-1", ExportType: "action_log"})
+	_, _ = c.exportAll(context.Background(), exportRequest{DeviceID: "edge-1", ExportType: "tier_c_decision_log"})
 	b.mu.Lock()
 	published := b.publishes
 	b.mu.Unlock()

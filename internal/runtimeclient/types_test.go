@@ -37,69 +37,6 @@ func TestHealthSnapshotOmitsAbsentPostureFields(t *testing.T) {
 	}
 }
 
-func TestSensorHistoryRequestValidation(t *testing.T) {
-	_, err := NormalizeSensorHistoryRequest(SensorHistoryRequest{BoundedWindow: validWindow(), SensorID: "sensor-1"})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	cases := []struct {
-		name string
-		req  SensorHistoryRequest
-	}{
-		{name: "missing device", req: SensorHistoryRequest{BoundedWindow: BoundedWindow{SinceMS: 1, Limit: 10}, SensorID: "sensor-1"}},
-		{name: "missing since", req: SensorHistoryRequest{BoundedWindow: BoundedWindow{DeviceID: "edge-1", Limit: 10}, SensorID: "sensor-1"}},
-		{name: "until equal since", req: SensorHistoryRequest{BoundedWindow: BoundedWindow{DeviceID: "edge-1", SinceMS: 10, UntilMS: 10, Limit: 10}, SensorID: "sensor-1"}},
-		{name: "until before since", req: SensorHistoryRequest{BoundedWindow: BoundedWindow{DeviceID: "edge-1", SinceMS: 10, UntilMS: 9, Limit: 10}, SensorID: "sensor-1"}},
-		{name: "zero limit", req: SensorHistoryRequest{BoundedWindow: BoundedWindow{DeviceID: "edge-1", SinceMS: 1}, SensorID: "sensor-1"}},
-		{name: "negative limit", req: SensorHistoryRequest{BoundedWindow: BoundedWindow{DeviceID: "edge-1", SinceMS: 1, Limit: -1}, SensorID: "sensor-1"}},
-		{name: "missing sensor", req: SensorHistoryRequest{BoundedWindow: validWindow()}},
-		{name: "negative bucket", req: SensorHistoryRequest{BoundedWindow: validWindow(), SensorID: "sensor-1", BucketMS: -1}},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if _, err := NormalizeSensorHistoryRequest(tc.req); err == nil {
-				t.Fatal("expected validation error")
-			}
-		})
-	}
-}
-
-func TestSensorHistoryRequestCarriesBucketMS(t *testing.T) {
-	req, err := NormalizeSensorHistoryRequest(SensorHistoryRequest{
-		BoundedWindow: validWindow(),
-		SensorID:      "current-main",
-		BucketMS:      DefaultWeeklyReportBucketMS,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if req.BucketMS != DefaultWeeklyReportBucketMS {
-		t.Fatalf("bucket_ms = %d, want %d", req.BucketMS, DefaultWeeklyReportBucketMS)
-	}
-}
-
-func TestActionLogRequestValidation(t *testing.T) {
-	req, err := NormalizeActionLogRequest(ActionLogRequest{BoundedWindow: validWindow()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if req.Limit != 10 {
-		t.Fatalf("limit = %d, want 10", req.Limit)
-	}
-
-	if _, err := NormalizeActionLogRequest(ActionLogRequest{SinceMS: 1, Limit: 10}); err == nil {
-		t.Fatal("expected missing device_id to fail")
-	}
-	if _, err := NormalizeActionLogRequest(ActionLogRequest{DeviceID: "edge-1", SinceMS: 1}); err == nil {
-		t.Fatal("expected missing limit to fail")
-	}
-	if _, err := NormalizeActionLogRequest(ActionLogRequest{DeviceID: "edge-1", SinceMS: 5, UntilMS: 4, Limit: 10}); err == nil {
-		t.Fatal("expected invalid window to fail")
-	}
-}
-
 func TestTierCDecisionLogRequestValidation(t *testing.T) {
 	req, err := NormalizeTierCDecisionLogRequest(TierCDecisionLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: MaxLimit + 50})
 	if err != nil {
@@ -119,31 +56,9 @@ func TestTierCDecisionLogRequestValidation(t *testing.T) {
 
 func TestFakeRuntimeDataClient(t *testing.T) {
 	client := &FakeClient{
-		HealthSnapshot: HealthSnapshot{DeviceID: "edge-1", Status: "healthy"},
-		SensorHistoryRows: []SensorAggregate{{
-			DeviceID: "edge-1",
-			SensorID: "current-main",
-			AvgValue: 4.2,
-		}},
-		ActionLogRows: []ActionLogEntry{{
-			DeviceID:   "edge-1",
-			ActionName: "alert_whatsapp",
-			Tier:       "A",
-		}},
-		TierCDecisionLogRows: []TierCDecisionEntry{{
-			DeviceID:          "edge-1",
-			ProposalID:        "abc123",
-			OperatorDecision:  "approved",
-			HistoryWindow:     []HistorySample{{SensorID: "current-main", Value: 4.2}},
-			FinalActionResult: map[string]any{"relay": "open"},
-			LaterOutcome:      map[string]any{"stable": true},
-		}},
-		ReasoningLogRows: []ReasoningLogEntry{{
-			DeviceID:        "edge-1",
-			TierUsed:        "gateway",
-			ReasoningStatus: "complete",
-			CorrelationID:   "corr-1",
-		}},
+		HealthSnapshot:        HealthSnapshot{DeviceID: "edge-1", Status: "healthy"},
+		SensorHistoryItemRows: []map[string]any{{"sensor_id": "current-main", "avg_value": 4.2}},
+		TierCDecisionItemRows: []map[string]any{{"proposal_id": "abc123"}},
 	}
 
 	ctx := context.Background()
@@ -155,101 +70,50 @@ func TestFakeRuntimeDataClient(t *testing.T) {
 		t.Fatalf("unexpected health device: %q", health.DeviceID)
 	}
 
-	history, err := client.SensorHistory(ctx, SensorHistoryRequest{BoundedWindow: validWindow(), SensorID: "current-main", BucketMS: DefaultWeeklyReportBucketMS})
+	window := SensorHistoryWindow{DeviceID: "edge-1", SensorID: "current-main", SinceMS: 1, UntilMS: 2, BucketMS: 3_600_000}
+	var history []map[string]any
+	err = client.SensorHistoryPages(ctx, window, func(page []map[string]any, _ bool) bool { history = append(history, page...); return true })
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(history) != 1 || history[0].AvgValue != 4.2 {
+	if len(history) != 1 || history[0]["avg_value"] != 4.2 {
 		t.Fatalf("unexpected history: %#v", history)
 	}
-	if client.LastSensorHistoryRequest().BucketMS != DefaultWeeklyReportBucketMS {
-		t.Fatalf("fake did not preserve bucket_ms: %d", client.LastSensorHistoryRequest().BucketMS)
-	}
-	if client.LastSensorHistoryRequest().Limit != 10 {
-		t.Fatalf("fake did not preserve normalized request limit: %d", client.LastSensorHistoryRequest().Limit)
+	if client.LastSensorHistoryWindow() != window {
+		t.Fatalf("fake did not preserve the window: %#v", client.LastSensorHistoryWindow())
 	}
 
-	actions, err := client.ActionLog(ctx, ActionLogRequest{BoundedWindow: validWindow()})
+	var decisions []map[string]any
+	err = client.TierCDecisionPages(ctx, TierCDecisionLogRequest{BoundedWindow: validWindow()}, func(page []map[string]any, _ bool) bool { decisions = append(decisions, page...); return true })
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(actions) != 1 || actions[0].ActionName != "alert_whatsapp" {
-		t.Fatalf("unexpected actions: %#v", actions)
-	}
-
-	decisions, err := client.TierCDecisionLog(ctx, TierCDecisionLogRequest{BoundedWindow: validWindow()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(decisions) != 1 || decisions[0].ProposalID != "abc123" {
+	if len(decisions) != 1 || decisions[0]["proposal_id"] != "abc123" {
 		t.Fatalf("unexpected decisions: %#v", decisions)
 	}
-
-	reasoning, err := client.ReasoningLog(ctx, ReasoningLogRequest{
-		BoundedWindow:   validWindow(),
-		TierUsed:        "gateway",
-		ReasoningStatus: "complete",
-		CorrelationID:   "corr-1",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(reasoning) != 1 || reasoning[0].CorrelationID != "corr-1" {
-		t.Fatalf("unexpected reasoning rows: %#v", reasoning)
-	}
-	if client.LastReasoningLogRequest().TierUsed != "gateway" {
-		t.Fatalf("fake did not preserve reasoning filter: %#v", client.LastReasoningLogRequest())
+	if client.LastTierCDecisionLogRequest().Limit != 10 {
+		t.Fatalf("fake did not preserve the normalized request limit: %d", client.LastTierCDecisionLogRequest().Limit)
 	}
 }
 
 func TestFakeRuntimeDataClientReturnsCopies(t *testing.T) {
-	attestationSeq := int64(42)
 	client := &FakeClient{
-		ActionLogRows: []ActionLogEntry{{
-			AttestationSeq: &attestationSeq,
-		}},
-		TierCDecisionLogRows: []TierCDecisionEntry{{
-			HistoryWindow:     []HistorySample{{SensorID: "current-main", Value: 4.2}},
-			FinalActionResult: map[string]any{"relay": "open"},
-			LaterOutcome:      map[string]any{"stable": true},
-		}},
-		ReasoningLogRows: []ReasoningLogEntry{{CorrelationID: "corr-1"}},
+		TierCDecisionItemRows: []map[string]any{{"proposal_id": "abc123"}},
+		SensorHistoryItemRows: []map[string]any{{"sensor_id": "current-main"}},
 	}
-
-	actions, err := client.ActionLog(context.Background(), ActionLogRequest{BoundedWindow: validWindow()})
-	if err != nil {
+	keep := func(page []map[string]any, _ bool) bool { page[0]["tampered"] = true; return true }
+	if err := client.TierCDecisionPages(context.Background(), TierCDecisionLogRequest{BoundedWindow: validWindow()}, keep); err != nil {
 		t.Fatal(err)
 	}
-	*actions[0].AttestationSeq = 99
-	if got := *client.ActionLogRows[0].AttestationSeq; got != 42 {
-		t.Fatalf("action attestation sequence aliased into fake storage: %v", got)
+	if _, ok := client.TierCDecisionItemRows[0]["tampered"]; ok {
+		t.Fatal("a Tier C item aliased into fake storage")
 	}
-
-	decisions, err := client.TierCDecisionLog(context.Background(), TierCDecisionLogRequest{BoundedWindow: validWindow()})
-	if err != nil {
+	window := SensorHistoryWindow{DeviceID: "edge-1", SensorID: "current-main", SinceMS: 1, UntilMS: 2}
+	if err := client.SensorHistoryPages(context.Background(), window, keep); err != nil {
 		t.Fatal(err)
 	}
-	decisions[0].HistoryWindow[0].Value = 99
-	decisions[0].FinalActionResult["relay"] = "closed"
-	decisions[0].LaterOutcome["stable"] = false
-	stored := client.TierCDecisionLogRows[0]
-	if stored.HistoryWindow[0].Value != 4.2 {
-		t.Fatalf("history window aliased into fake storage: %v", stored.HistoryWindow[0].Value)
-	}
-	if stored.FinalActionResult["relay"] != "open" {
-		t.Fatalf("final result aliased into fake storage: %v", stored.FinalActionResult["relay"])
-	}
-	if stored.LaterOutcome["stable"] != true {
-		t.Fatalf("later outcome aliased into fake storage: %v", stored.LaterOutcome["stable"])
-	}
-
-	reasoning, err := client.ReasoningLog(context.Background(), ReasoningLogRequest{BoundedWindow: validWindow()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	reasoning[0].CorrelationID = "tampered"
-	if client.ReasoningLogRows[0].CorrelationID != "corr-1" {
-		t.Fatalf("reasoning rows aliased into fake storage: %v", client.ReasoningLogRows[0].CorrelationID)
+	if _, ok := client.SensorHistoryItemRows[0]["tampered"]; ok {
+		t.Fatal("a sensor history item aliased into fake storage")
 	}
 }
 
@@ -258,7 +122,7 @@ func TestFakeRuntimeDataClientValidatesBeforeContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	_, err := client.SensorHistory(ctx, SensorHistoryRequest{})
+	err := client.SensorHistoryPages(ctx, SensorHistoryWindow{}, func([]map[string]any, bool) bool { return true })
 	if err == nil || errors.Is(err, context.Canceled) {
 		t.Fatalf("expected validation error before context cancellation, got %v", err)
 	}
@@ -266,9 +130,9 @@ func TestFakeRuntimeDataClientValidatesBeforeContext(t *testing.T) {
 
 func TestFakeRuntimeDataClientPropagatesErrorsAndContext(t *testing.T) {
 	wantErr := errors.New("runtime unavailable")
-	client := &FakeClient{ActionLogErr: wantErr}
+	client := &FakeClient{TierCDecisionLogErr: wantErr}
 
-	_, err := client.ActionLog(context.Background(), ActionLogRequest{BoundedWindow: validWindow()})
+	err := client.TierCDecisionPages(context.Background(), TierCDecisionLogRequest{BoundedWindow: validWindow()}, func([]map[string]any, bool) bool { return true })
 	if !errors.Is(err, wantErr) {
 		t.Fatalf("got %v, want %v", err, wantErr)
 	}
@@ -281,52 +145,13 @@ func TestFakeRuntimeDataClientPropagatesErrorsAndContext(t *testing.T) {
 	}
 }
 
-func TestReasoningLogRequestValidation(t *testing.T) {
-	req, err := NormalizeReasoningLogRequest(ReasoningLogRequest{
-		DeviceID: "edge-1", SinceMS: 1, Limit: MaxLimit + 50,
-		TierUsed:        "gateway",
-		ReasoningStatus: "incomplete",
-		CorrelationID:   "corr-1",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if req.Limit != MaxLimit {
-		t.Fatalf("limit = %d, want cap %d", req.Limit, MaxLimit)
-	}
-
-	cases := []struct {
-		name string
-		req  ReasoningLogRequest
-	}{
-		{name: "bad tier", req: ReasoningLogRequest{BoundedWindow: validWindow(), TierUsed: "cloud"}},
-		{name: "bad status", req: ReasoningLogRequest{BoundedWindow: validWindow(), ReasoningStatus: "unknown"}},
-		{name: "bad window", req: ReasoningLogRequest{BoundedWindow: BoundedWindow{DeviceID: "edge-1", SinceMS: 1}}},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if _, err := NormalizeReasoningLogRequest(tc.req); err == nil {
-				t.Fatal("expected validation error")
-			}
-		})
-	}
-}
-
 func TestRuntimeDataClientLimitCap(t *testing.T) {
 	client := &FakeClient{}
-	_, err := client.ActionLog(context.Background(), ActionLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: MaxLimit + 1})
+	err := client.TierCDecisionPages(context.Background(), TierCDecisionLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: MaxLimit + 1}, func([]map[string]any, bool) bool { return true })
 	if err != nil {
 		t.Fatal(err)
 	}
-	if client.LastActionLogRequest().Limit != MaxLimit {
-		t.Fatalf("limit = %d, want %d", client.LastActionLogRequest().Limit, MaxLimit)
-	}
-
-	_, err = client.ReasoningLog(context.Background(), ReasoningLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: MaxLimit + 1})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if client.LastReasoningLogRequest().Limit != MaxLimit {
-		t.Fatalf("reasoning limit = %d, want %d", client.LastReasoningLogRequest().Limit, MaxLimit)
+	if client.LastTierCDecisionLogRequest().Limit != MaxLimit {
+		t.Fatalf("limit = %d, want %d", client.LastTierCDecisionLogRequest().Limit, MaxLimit)
 	}
 }

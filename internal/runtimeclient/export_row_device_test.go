@@ -10,10 +10,12 @@ import (
 	"testing"
 )
 
-// TestExportRowsNameTheRequestedDevice holds that every export row names the
-// device the export was requested from, whatever the item's own device_id
-// says: another device, "unknown", or nothing.
-func TestExportRowsNameTheRequestedDevice(t *testing.T) {
+// TestExportRowsAreDeliveredWhateverDeviceTheyName holds that an export is
+// answered for the device it was requested from, whatever the item's own
+// device_id says (another device, "unknown", or nothing): the runtime writes
+// there the triggering event's device, a firmware node or "unknown", so the
+// client neither reads it nor refuses or rewrites the item for it.
+func TestExportRowsAreDeliveredWhateverDeviceTheyName(t *testing.T) {
 	const requested = "edge-1"
 	items := map[string]map[string]any{
 		"sensor_history": {
@@ -21,14 +23,8 @@ func TestExportRowsNameTheRequestedDevice(t *testing.T) {
 			"start_ms": float64(1000), "end_ms": float64(2000), "value": 4.2,
 			"sample_count": float64(12),
 		},
-		"action_log": {
-			"timestamp": float64(3000), "action_name": "alert_whatsapp", "tier": "A",
-		},
 		"tier_c_decision_log": {
 			"proposal_id": "abc123", "created_at": float64(4000), "skill_name": "s",
-		},
-		"reasoning_log": {
-			"timestamp": float64(5000), "trigger_name": "overcurrent", "tier_used": "gateway",
 		},
 	}
 	labels := map[string]any{
@@ -36,7 +32,6 @@ func TestExportRowsNameTheRequestedDevice(t *testing.T) {
 		"unknown":        "unknown",
 		"absent":         nil,
 	}
-	window := BoundedWindow{DeviceID: requested, SinceMS: 1, UntilMS: 2, Limit: 10}
 	for exportType, base := range items {
 		for name, label := range labels {
 			t.Run(exportType+"/"+name, func(t *testing.T) {
@@ -46,55 +41,34 @@ func TestExportRowsNameTheRequestedDevice(t *testing.T) {
 				}
 				b := newFakeBroker()
 				client := newTestMQTTClient(t, b, "row-device-"+exportType)
+				var asked exportRequest
 				b.publishHook = func(_ string, payload []byte) {
-					var req exportRequest
-					if err := json.Unmarshal(payload, &req); err != nil {
+					if err := json.Unmarshal(payload, &asked); err != nil {
 						t.Fatal(err)
 					}
-					b.respond(req.DeviceID, req.RequestID, map[string]any{
+					b.respond(asked.DeviceID, asked.RequestID, map[string]any{
 						"export_type": exportType,
 						"complete":    true,
 						"items":       []any{item},
 					})
 				}
-				var got []string
+				var got []map[string]any
+				var err error
 				ctx := context.Background()
-				switch exportType {
-				case "sensor_history":
-					rows, err := client.SensorHistory(ctx, SensorHistoryRequest{BoundedWindow: window, SensorID: "current-main", BucketMS: DefaultWeeklyReportBucketMS})
-					if err != nil {
-						t.Fatal(err)
-					}
-					for _, r := range rows {
-						got = append(got, r.DeviceID)
-					}
-				case "action_log":
-					rows, err := client.ActionLog(ctx, ActionLogRequest{BoundedWindow: window})
-					if err != nil {
-						t.Fatal(err)
-					}
-					for _, r := range rows {
-						got = append(got, r.DeviceID)
-					}
-				case "tier_c_decision_log":
-					rows, err := client.TierCDecisionLog(ctx, TierCDecisionLogRequest{BoundedWindow: window})
-					if err != nil {
-						t.Fatal(err)
-					}
-					for _, r := range rows {
-						got = append(got, r.DeviceID)
-					}
-				case "reasoning_log":
-					rows, err := client.ReasoningLog(ctx, ReasoningLogRequest{BoundedWindow: window})
-					if err != nil {
-						t.Fatal(err)
-					}
-					for _, r := range rows {
-						got = append(got, r.DeviceID)
-					}
+				if exportType == "sensor_history" {
+					got, err = readSensorHistory(ctx, client, SensorHistoryWindow{DeviceID: requested, SensorID: "current-main", SinceMS: 1, UntilMS: 2})
+				} else {
+					got, err = readTierC(ctx, client, TierCDecisionLogRequest{DeviceID: requested, SinceMS: 1, UntilMS: 2, Limit: 10})
 				}
-				if len(got) != 1 || got[0] != requested {
-					t.Fatalf("row devices %q, want [%q]", got, requested)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if asked.DeviceID != requested || len(got) != 1 {
+					t.Fatalf("asked for %q, %d items delivered; want %q and one", asked.DeviceID, len(got), requested)
+				}
+				gotLabel, present := got[0]["device_id"]
+				if (label == nil) == present || (label != nil && gotLabel != label) {
+					t.Fatalf("item device_id = %v (present %v), want it exactly as sent (%v)", gotLabel, present, label)
 				}
 			})
 		}

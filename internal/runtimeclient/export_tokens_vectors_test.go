@@ -79,7 +79,7 @@ func runTokenAnswers(t *testing.T, answers []tokenAnswer) ([]string, []string, e
 			return
 		}
 		answer := answers[index]
-		page := map[string]any{"export_type": exportTypeActionLog, "complete": !answer.Next, "items": []any{}}
+		page := map[string]any{"export_type": exportTypeTierCDecisionLog, "complete": !answer.Next, "items": []any{}}
 		if answer.Error != "" {
 			page["error"] = answer.Error
 		}
@@ -97,7 +97,7 @@ func runTokenAnswers(t *testing.T, answers []tokenAnswer) ([]string, []string, e
 		}
 		b.respond(req.DeviceID, req.RequestID, page)
 	}
-	items, err := client.exportAll(context.Background(), exportRequest{DeviceID: "edge-1", ExportType: exportTypeActionLog, SinceMS: positiveMS(1), Limit: 10})
+	items, err := client.exportAll(context.Background(), exportRequest{DeviceID: "edge-1", ExportType: exportTypeTierCDecisionLog, SinceMS: positiveMS(1), Limit: 10})
 	var ids []string
 	for _, item := range items {
 		ids = append(ids, item["id"].(string))

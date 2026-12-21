@@ -183,9 +183,9 @@ func TestTheGatewayOpensPagesUnderItsPreviousSecret(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := rc.ActionLog(context.Background(), runtimeclient.ActionLogRequest{
+	if err := rc.TierCDecisionPages(context.Background(), runtimeclient.TierCDecisionLogRequest{
 		DeviceID: "dev-01", SinceMS: 1, UntilMS: 2, Limit: 10,
-	}); err != nil {
+	}, func([]map[string]any, bool) bool { return true }); err != nil {
 		t.Fatalf("a page sealed under the previous secret was not opened: %v", err)
 	}
 }
