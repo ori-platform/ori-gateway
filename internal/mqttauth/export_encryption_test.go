@@ -136,7 +136,7 @@ func TestExportOpenerFollowsTheCorpus(t *testing.T) {
 				previous = v.Secrets["previous"]
 			}
 		}
-		opener, err := NewExportOpener(v.Secrets["current"], previous)
+		opener, err := exportOpener(tc.Reader.Request.DeviceID, v.Secrets["current"], previous)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -199,8 +199,8 @@ func TestExportSecretFloor(t *testing.T) {
 		if got := len(TrimSecret(tc.Secret)); got != tc.Length {
 			t.Errorf("%s: %d bytes once trimmed, want %d", tc.Name, got, tc.Length)
 		}
-		_, asCurrent := NewExportOpener(tc.Secret, "")
-		_, asPrevious := NewExportOpener(other, tc.Secret)
+		_, asCurrent := exportOpener("dev-01", tc.Secret, "")
+		_, asPrevious := exportOpener("dev-01", other, tc.Secret)
 		for role, err := range map[string]error{"current": asCurrent, "previous": asPrevious} {
 			if (err == nil) != (tc.Expected == "starts") {
 				t.Errorf("%s as the %s secret: %v, want %s", tc.Name, role, err, tc.Expected)
@@ -221,12 +221,12 @@ func TestExportSecretFloor(t *testing.T) {
 func TestAnEmptyPreviousSecretIsNone(t *testing.T) {
 	const current = "export-current-secret-0123456789abcdef"
 	for _, previous := range []string{"", " \t　"} {
-		opener, err := NewExportOpener(current, previous)
-		if err != nil || len(opener.keys) != 1 {
+		opener, err := exportOpener("dev-01", current, previous)
+		if err != nil || len(opener.keys["dev-01"]) != 1 {
 			t.Fatalf("previous %q: %v, want only the current key held", previous, err)
 		}
 	}
-	if _, err := NewExportOpener(current, " "+current); err == nil {
+	if _, err := exportOpener("dev-01", current, " "+current); err == nil {
 		t.Fatal("a previous secret equal to the current one once trimmed was accepted")
 	}
 }
@@ -254,7 +254,7 @@ func TestUnpaddedURLBase64IsStrict(t *testing.T) {
 // data is the request's, and the clear members never stand in for it.
 func TestTheAssociatedDataComesFromTheRequest(t *testing.T) {
 	const secret = "export-current-secret-0123456789abcdef"
-	opener, err := NewExportOpener(secret, "")
+	opener, err := exportOpener("d", secret, "")
 	if err != nil {
 		t.Fatal(err)
 	}
