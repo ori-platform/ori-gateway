@@ -93,7 +93,8 @@ func New(cfg config.WebhookBridgeConfig, opts Options) (*Server, error) {
 		return nil, errors.New("webhook_bridge.hmac_secret_env names a value that is not ASCII")
 	}
 	if _, err := url.ParseRequestURI(cfg.TargetURL); err != nil {
-		return nil, fmt.Errorf("webhook_bridge.target_url is invalid: %w", err)
+		// The parse error echoes the URL (GW-16), so it is not wrapped.
+		return nil, errors.New("webhook_bridge.target_url is invalid")
 	}
 	prefixes := make([]netip.Prefix, 0, len(cfg.ProviderSourceCIDRs))
 	for _, cidr := range cfg.ProviderSourceCIDRs {
@@ -245,7 +246,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	forwardReq, err := http.NewRequestWithContext(r.Context(), http.MethodPost, s.targetURL, bytes.NewReader(body))
 	if err != nil {
-		s.logger.Error("webhook bridge request construction failed", "error", err)
+		// The error can name the target URL (GW-16), so none is logged.
+		s.logger.Error("webhook bridge request construction failed")
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
