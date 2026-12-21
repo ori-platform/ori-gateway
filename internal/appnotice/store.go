@@ -543,8 +543,8 @@ func parseRecord(body []byte) (string, Held, bool) {
 		return "", Held{}, false
 	}
 	held := Held{
-		Seq:          r.Seq,
-		Notice:       Notice{AlertID: r.AlertID, Kind: r.Notice, Class: r.Class, Text: r.Text, CreatedAtMS: r.CreatedAtMS},
+		Seq:     r.Seq,
+		AlertID: r.AlertID, Kind: r.Notice, Class: r.Class, Text: r.Text, CreatedAtMS: r.CreatedAtMS,
 		ReceivedAtMS: r.ReceivedAtMS,
 	}
 	if r.V != 1 || r.DeviceID == "" || r.Seq < 1 || r.Seq > MaxSeq || r.ReceivedAtMS < 0 || !validNotice(held.Notice) {

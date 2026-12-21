@@ -107,7 +107,7 @@ func TestABurstOfReasoningRequestsIsAnsweredWithoutStalling(t *testing.T) {
 // provider and sends a runtime heartbeat behind it: the heartbeat reaches site
 // health while the call is still held.
 func TestAHeartbeatIsNotDelayedByAReasoningCall(t *testing.T) {
-	prov := &heldProvider{fakeProvider: fakeProvider{healthy: true}, entered: make(chan struct{}), release: make(chan struct{})}
+	prov := &heldProvider{healthy: true, entered: make(chan struct{}), release: make(chan struct{})}
 	brokerURL, siteAddr, now := startGatewayOnABroker(t, prov, nil)
 	var releaseOnce sync.Once
 	release := func() { releaseOnce.Do(func() { close(prov.release) }) }
@@ -510,7 +510,7 @@ func TestABurstOfEnrichmentRequestsIsAnsweredWithoutStalling(t *testing.T) {
 func TestADuplicateInFlightRequestNeitherCountsNorResetsTheFailureCount(t *testing.T) {
 	fb := newFakeBroker()
 	fb.publishErr = errors.New("broker refuses replies")
-	prov := &heldProvider{fakeProvider: fakeProvider{healthy: true}, entered: make(chan struct{}), release: make(chan struct{})}
+	prov := &heldProvider{healthy: true, entered: make(chan struct{}), release: make(chan struct{})}
 	var logs syncBuffer
 	deps := baseDeps(t, validConfig(), fb, &prov.fakeProvider, newFakeHeartbeat())
 	deps.newProvider = func(config.ProviderConfig) (provider.Provider, error) { return selectiveHold{prov}, nil }
@@ -827,7 +827,7 @@ func (p *deviceHeldProvider) Reason(ctx context.Context, req contracts.Reasoning
 func TestTheSameRequestIDFromTwoDevicesIsAnsweredThroughTheGateway(t *testing.T) {
 	const secret = "runtime-gateway-envelope-secret"
 	t.Setenv("GATEWAY_ENVELOPE", secret)
-	prov := &deviceHeldProvider{fakeProvider: fakeProvider{healthy: true}, device: "dev-01", entered: make(chan struct{}), release: make(chan struct{})}
+	prov := &deviceHeldProvider{healthy: true, device: "dev-01", entered: make(chan struct{}), release: make(chan struct{})}
 	brokerURL, _, now := startGatewayOnABroker(t, prov, func(cfg *config.Config) {
 		cfg.Gateway.DeviceIDs = []string{"dev-01", "dev-02"}
 		cfg.Gateway.Auth = config.GatewayAuthConfig{SharedSecretEnv: "GATEWAY_ENVELOPE"}

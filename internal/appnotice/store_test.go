@@ -116,8 +116,8 @@ func TestALostServedMarkLeavesTheNoticeUnserved(t *testing.T) {
 // alert_id.
 func TestServeMarksOnlyTheNoticeRead(t *testing.T) {
 	s := seed(t, t.TempDir(), []run{{FirstSeq: 1, LastSeq: 2, Notice: KindOptional}})
-	s.Serve(corpusDevice, []Held{{Seq: 2, Notice: Notice{AlertID: seedAlertID(1)}}, {Seq: 9, Notice: Notice{AlertID: "absent-notice-000001"}}})
-	s.Serve("site-b", []Held{{Seq: 1, Notice: Notice{AlertID: seedAlertID(1)}}})
+	s.Serve(corpusDevice, []Held{{Seq: 2, AlertID: seedAlertID(1)}, {Seq: 9, AlertID: "absent-notice-000001"}})
+	s.Serve("site-b", []Held{{Seq: 1, AlertID: seedAlertID(1)}})
 	for _, h := range holding(s) {
 		if h.served {
 			t.Fatalf("%+v served by a read that did not hold it", h)

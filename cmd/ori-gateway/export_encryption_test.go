@@ -184,7 +184,7 @@ func TestTheGatewayOpensPagesUnderItsPreviousSecret(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := rc.ActionLog(context.Background(), runtimeclient.ActionLogRequest{
-		BoundedWindow: runtimeclient.BoundedWindow{DeviceID: "dev-01", SinceMS: 1, UntilMS: 2, Limit: 10},
+		DeviceID: "dev-01", SinceMS: 1, UntilMS: 2, Limit: 10,
 	}); err != nil {
 		t.Fatalf("a page sealed under the previous secret was not opened: %v", err)
 	}

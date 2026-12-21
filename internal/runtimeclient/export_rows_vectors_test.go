@@ -119,7 +119,7 @@ func sensorRows(t *testing.T, rows ...json.RawMessage) []SensorAggregate {
 	t.Helper()
 	client := exportPages(t, exportTypeSensorHistory, [][]json.RawMessage{rows})
 	got, err := client.SensorHistory(context.Background(), SensorHistoryRequest{
-		BoundedWindow: BoundedWindow{DeviceID: "edge-1", SinceMS: 1, Limit: 100}, SensorID: "panel-feed-ch0",
+		DeviceID: "edge-1", SinceMS: 1, Limit: 100, SensorID: "panel-feed-ch0",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -133,7 +133,7 @@ func sensorRows(t *testing.T, rows ...json.RawMessage) []SensorAggregate {
 func actionRows(t *testing.T, pages ...[]json.RawMessage) []ActionLogEntry {
 	t.Helper()
 	client := exportPages(t, exportTypeActionLog, pages)
-	got, err := client.ActionLog(context.Background(), ActionLogRequest{BoundedWindow: BoundedWindow{DeviceID: "edge-1", SinceMS: 1, Limit: 100}})
+	got, err := client.ActionLog(context.Background(), ActionLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: 100})
 	if err != nil {
 		t.Fatal(err)
 	}

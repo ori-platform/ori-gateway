@@ -64,7 +64,7 @@ const providerCallCap = 4
 // in flight, and a runtime heartbeat still reaches site health while they
 // are. Released, every request is answered, the waiting ones served.
 func TestAHeartbeatIsNotDelayedWhileTheProviderCapIsFull(t *testing.T) {
-	prov := &capProvider{fakeProvider: fakeProvider{healthy: true}, release: make(chan struct{})}
+	prov := &capProvider{healthy: true, release: make(chan struct{})}
 	brokerURL, siteAddr, now := startGatewayOnABroker(t, prov, nil)
 	var once sync.Once
 	release := func() { once.Do(func() { close(prov.release) }) }
@@ -109,7 +109,7 @@ func TestAHeartbeatIsNotDelayedWhileTheProviderCapIsFull(t *testing.T) {
 // cap full and requests waiting: runGateway returns promptly, having joined
 // every one, and no waiter reached the provider.
 func TestAStopReleasesRequestsWaitingOnTheProviderCap(t *testing.T) {
-	prov := &capProvider{fakeProvider: fakeProvider{healthy: true}, release: make(chan struct{})}
+	prov := &capProvider{healthy: true, release: make(chan struct{})}
 	cfg := validConfig()
 	fb := newFakeBroker()
 	deps := baseDeps(t, cfg, fb, &prov.fakeProvider, newFakeHeartbeat())

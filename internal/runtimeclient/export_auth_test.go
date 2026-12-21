@@ -248,7 +248,7 @@ func TestAnExportRequestsABoundedNumberOfPages(t *testing.T) {
 			"next_page_token": fmt.Sprintf("page-%d", pages),
 		})
 	}
-	_, err = c.ActionLog(context.Background(), ActionLogRequest{BoundedWindow: BoundedWindow{DeviceID: "edge-1", SinceMS: 1, Limit: 10}})
+	_, err = c.ActionLog(context.Background(), ActionLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: 10})
 	if err == nil || !strings.Contains(err.Error(), "max page limit") || pages != maxExportPages {
 		t.Fatalf("export = %v after %d pages, want refused at the %d-page bound", err, pages, maxExportPages)
 	}

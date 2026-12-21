@@ -137,10 +137,8 @@ func operatorIncidentName(key operatorsocket.Key) string {
 
 func operatorEntry(r IncidentRecord) operatorsocket.Entry {
 	entry := operatorsocket.Entry{
-		Key: operatorsocket.Key{
-			DeviceID: r.DeviceID, AnchorEpochID: r.AnchorEpochID, ArtifactType: string(r.ArtifactType),
-			RefusalStatus: r.RefusalStatus, Reason: r.Reason,
-		},
+		DeviceID: r.DeviceID, AnchorEpochID: r.AnchorEpochID, ArtifactType: string(r.ArtifactType),
+		RefusalStatus: r.RefusalStatus, Reason: r.Reason,
 		Count: len(r.Members), FirstRefusedAtMS: r.FirstRefusedAtMS, LastRefusedAtMS: r.LastRefusedAtMS,
 		FirstDigest: r.Members[0], LatestDigest: r.Members[len(r.Members)-1],
 	}

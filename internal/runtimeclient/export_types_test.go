@@ -155,7 +155,7 @@ func typedPage(t *testing.T, now time.Time, fields map[string]any, want string, 
 		}
 		b.respondRaw(req.DeviceID, req.RequestID, encoded)
 	}
-	rows, err := c.ActionLog(context.Background(), ActionLogRequest{BoundedWindow: BoundedWindow{DeviceID: "edge-1", SinceMS: 1, Limit: 10}})
+	rows, err := c.ActionLog(context.Background(), ActionLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: 10})
 	switch want {
 	case outcomeRows:
 		if err != nil || len(rows) != 1 {
