@@ -250,7 +250,7 @@ func TestMergedSectionsAreJudgedAsDecoded(t *testing.T) {
 		})
 	}
 	// A key written in the section wins over the merged one, as decoded.
-	doc := "base: &b\n  gateway: {broker_url: 1883, device_ids: [d1]}\n<<: *b\ngateway: {broker_url: tcp://localhost:1883, device_ids: [d1], state_directory: /var/lib/ori-gateway/state}\n" + tail
+	doc := "base: &b\n  gateway: {broker_url: 1883, device_ids: [d1]}\n<<: *b\ngateway: {broker_url: tcp://localhost:1883, device_ids: [d1], state_directory: /var/lib/ori-gateway/state, auth: {devices: {d1: {secret_env: D1_SECRET}}}}\n" + tail
 	if _, err := Load(writeConfig(t, doc)); err != nil {
 		t.Fatalf("a written gateway section lost to a merged one: %v", err)
 	}
