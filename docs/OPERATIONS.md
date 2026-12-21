@@ -673,7 +673,7 @@ device and lane, as `gateway-evidence-carriage/v1` defines it:
 
 It also keeps `last_error` and `last_failure_at_ms`, a one-event summary of the
 most recent delivery failure on any device. `last_error` is not the fault state:
-an empty `last_error` never means the courier is healthy. The gateway heartbeat on `ori/gateway/health` does not carry
+an empty `last_error` never means the courier is healthy. The gateway heartbeat on `ori/{device_id}/gateway/health` does not carry
 evidence delivery state.
 
 ### Rolling back
@@ -1283,7 +1283,7 @@ detect it.
 
 | Topic | Published by |
 | --- | --- |
-| `ori/gateway/health` | the gateway |
+| `ori/{device_id}/gateway/health` | the gateway |
 | `ori/{device_id}/reasoning/response` | the gateway |
 | `ori/{device_id}/tier_c/enrichment/response` | the gateway |
 | `ori/{device_id}/export/request` | the gateway |
@@ -1313,7 +1313,7 @@ each side what it subscribes to.
 # The gateway publishes on every Gateway -> Runtime topic, for every device,
 # and reads every Runtime -> Gateway topic.
 user ori-gateway
-topic write ori/gateway/health
+topic write ori/+/gateway/health
 topic write ori/+/reasoning/response
 topic write ori/+/tier_c/enrichment/response
 topic write ori/+/export/request
@@ -1353,7 +1353,7 @@ pattern read ori/%u/evidence/inbound
 pattern read ori/%u/lan/reply
 pattern read ori/%u/lan/disclosure/request
 pattern read ori/%u/runtime/alert-delivery/ack
-pattern read ori/gateway/health
+pattern read ori/%u/gateway/health
 ```
 
 A `pattern` line applies to every user, the gateway included. The gateway's
@@ -1471,7 +1471,7 @@ same 30 seconds.
   the `device_id`, `export_type` and `request_id` (or `runtime export response
   subscription timed out`, when the broker did not confirm the subscription in
   time): no verified answer came in time. The runtime may be stopped or
-  unreachable, or the gateway and runtime may disagree on the shared secret or
+  unreachable, or the gateway and runtime may disagree on the device's secret or
   their clocks may be further apart than the allowed skew: the runtime then
   either leaves the request unanswered or answers in a way the gateway cannot
   verify, so a timeout is the only local sign of either. Check the runtime is
@@ -1514,8 +1514,8 @@ No line carries a key, secret, nonce, ciphertext or plaintext.
 in flight or held by the broker when the gateway is upgraded, is refused as
 `export_format_unknown` and fails its export; the next export asks again.
 Ship the gateway and the runtime in the same site update, so exports do not
-fail between the two. Before upgrading either side, check the shared secret:
-with encryption enabled, a current or previous secret that holds fewer than 32
+fail between the two. Before upgrading either side, check every device's secret:
+with encryption enabled, a device's current or previous secret that holds fewer than 32
 bytes once surrounding white space is removed, or holds any of U+001C to
 U+001F, stops the gateway at startup (`cannot key export encryption`), and the
 runtime refuses it too. Replace such a secret on both sides before the
@@ -2281,13 +2281,13 @@ exit line names the rule as `gateway broker connection refused (<rule>)`:
 | --- | --- |
 | `unknown_gateway_key` | A key under `gateway`, `gateway.auth`, `gateway.encryption`, `gateway.custody`, `gateway.tls` or `gateway.broker_posture` that this version does not define, such as a misspelt key, a client certificate, or the runtime's `deployment_check`. Remove it. |
 | `wrong_type` | A broker, secret-name or CA-path key that is not a string (a number, `null`, a list), `gateway.auth.enabled` that is not a boolean (`null` and a quoted `"true"` included), or one of those sections that is not a mapping. Quote the string; write the boolean bare. |
-| `auth_disabled` | `gateway.auth.enabled: false`. The gateway never runs without authentication, whatever the broker's address. Remove the key, or write `true`, and set the shared secret. |
+| `auth_disabled` | `gateway.auth.enabled: false`. The gateway never runs without authentication, whatever the broker's address. Remove the key, or write `true`, and set each device's secret. |
 | `credentials_in_endpoint` | `broker_url` holds an `@`. Move the credentials to `broker_username` and `broker_password_env`. |
 | `malformed_endpoint` | `broker_url` is not exactly `tcp`, `mqtt` or `mqtts`, then `://host:port`, with nothing after the port. |
 | `malformed_username` | A control character, whitespace alone, or over 65,535 bytes. |
 | `credentials_incomplete` | Set `broker_username` and `broker_password_env` together, or neither. |
 | `malformed_password_env` | Not a variable name (`^[A-Za-z_][A-Za-z0-9_]*$`). |
-| `password_env_shared` | The password variable is one another secret key names, defaults included (`GATEWAY_SHARED_SECRET`, `ORI_SMS_WEBHOOK_TOKEN`, `ORI_SMS_WEBHOOK_HMAC_SECRET`). Give the broker password its own variable. |
+| `password_env_shared` | The password variable is one another secret key names, defaults included (a device's `secret_env` or `previous_secret_env`, `ORI_SMS_WEBHOOK_TOKEN`, `ORI_SMS_WEBHOOK_HMAC_SECRET`). Give the broker password its own variable. |
 | `plaintext_to_remote` | `tcp` or `mqtt` to a host that is not loopback. Use the broker's TLS listener and `mqtts`. |
 | `anonymous_to_remote` | No credentials for a host that is not loopback. |
 | `ca_without_tls` | `gateway.tls.ca_certfile` with `tcp` or `mqtt`. |
@@ -2296,9 +2296,30 @@ exit line names the rule as `gateway broker connection refused (<rule>)`:
 
 The exit line never repeats `broker_url` or the password.
 
-At start the gateway also refuses a shared secret variable
-(`gateway.auth.shared_secret_env`, default `GATEWAY_SHARED_SECRET`) that is
-unset or empty once trimmed; the exit line names the variable, never its value.
+Each runtime device holds its own secret, under `gateway.auth.devices`:
+
+```yaml
+gateway:
+  device_ids: ["dev-01", "dev-02"]
+  auth:
+    devices:
+      dev-01: {secret_env: DEV_01_GATEWAY_SECRET}
+      dev-02: {secret_env: DEV_02_GATEWAY_SECRET, previous_secret_env: DEV_02_GATEWAY_SECRET_PREVIOUS}
+```
+
+| Rule | What to change |
+| --- | --- |
+| `device_secrets_mismatch` | `gateway.auth.devices` must name exactly the devices of `gateway.device_ids`, no more and no fewer. Add or remove entries. |
+| `device_secret_incomplete` | An entry without `secret_env`, or with a value that is not a variable name. Name the current secret's variable. |
+| `device_secret_shared` | Two entries, or an entry's two fields, name one variable. Give every device and every secret its own variable. |
+
+At start the gateway also refuses a device whose current secret variable is
+unset or empty once trimmed, and two devices whose secrets are equal; the exit
+line names the variable and the device, never a value. An unset or empty
+`previous_secret_env` means the device holds no previous secret. A mapped
+firmware device (`evidence.firmware_devices`) has no entry: it uses its
+managing runtime's secret. Each device's runtime holds that device's secret,
+and no other.
 
 At start the gateway also refuses a password variable that is unset, empty or
 over 65,535 bytes, and a password equal to any other secret this file names, compared

@@ -21,7 +21,7 @@ that verify it, is the section of the same name in
 governs. Before changing code an invariant covers, read its full text there,
 and change both files together.
 
-1. `GW-1` Topic names must match [`ori-specs/gateway-api/v2.md`](https://github.com/ori-platform/ori-specs/blob/main/gateway-api/v2.md) exactly.
+1. `GW-1` Topic names must match [`ori-specs/gateway-api/v3.md`](https://github.com/ori-platform/ori-specs/blob/main/gateway-api/v3.md) exactly.
 
 2. `GW-2` Every response must echo the request `request_id`, on provider
 timeout, error, panic, invalid response and publish failure too, whenever the
@@ -45,7 +45,9 @@ that no gateway topic reaches one.
 
 6. `GW-6` Heartbeat must be reliable. If heartbeat publication cannot
 continue, the gateway reports failure or exits rather than silently appearing
-available, and repeated reasoning-reply delivery failures
+available (one heartbeat per runtime device, on
+`ori/{device_id}/gateway/health`, any device's failure failing the interval),
+and repeated reasoning-reply delivery failures
 (`dispatcher.ErrPublishResponse` only) end it. A refused, malformed,
 unauthenticated, stale or already-in-flight request neither counts nor resets
 the count, and nothing the run's own stop interrupts or refuses is a failure.
@@ -116,7 +118,10 @@ names, CIDRs, SMS bodies, phone numbers, bearer tokens, or HMAC secrets.
 
 17. `GW-17` Runtime export clients must match runtime MQTT security posture.
 Authentication is always on: `gateway.auth.enabled: false` is refused at
-load, and an unset or empty shared secret stops the start. Export requests
+load. Each runtime device holds its own secret (`gateway.auth.devices`); an
+unset or empty current secret, or two devices holding one value, stops the
+start, and an envelope is signed and verified only under the secret of its
+topic's device (a mapped firmware device's managing runtime's). Export requests
 must be HMAC-signed and export responses must be verified with
 current-or-previous gateway secrets.
 When `gateway.encryption.enabled=true`, sensitive runtime export responses
@@ -198,9 +203,9 @@ anything is delivered; one that is not is dropped and leaves the request
 waiting. Every export wait, pacing included, is bounded inside the client, and
 no logger holds it.
 
-24. `GW-24` Envelope freshness and replay follow gateway-api/v2. Envelopes are
+24. `GW-24` Envelope freshness and replay follow gateway-api/v3. Envelopes are
 refused stale, future, below the replay floor, then replay, each under its own
-error. Every runtime-gateway envelope outside the evidence path is signed from
+error, against the device's own replay state. Every runtime-gateway envelope outside the evidence path is signed from
 the one shared `mqttauth.SigningClock`, whose mark lives in
 `gateway.state_directory`, owned by `internal/gatewaystate` alone.
 
