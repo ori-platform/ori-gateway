@@ -31,9 +31,9 @@ type Credentials struct {
 }
 
 // NewCredentials holds each runtime device's secrets with surrounding
-// whitespace removed. It refuses an empty current secret, a previous secret
-// equal to its own current one, and any secret of one device equal to any of
-// another's: no two runtimes share a secret. Each firmware device must map to
+// whitespace removed. It refuses an empty current secret and any secret of
+// one device equal to any of another's: no two runtimes share a secret. A
+// previous secret equal to its own current one is held as none. Each firmware device must map to
 // a runtime device and must not be one. No error carries a secret.
 func NewCredentials(secrets map[string]DeviceSecret, firmware map[string]string) (*Credentials, error) {
 	if len(secrets) == 0 {
@@ -57,7 +57,11 @@ func NewCredentials(secrets map[string]DeviceSecret, firmware map[string]string)
 			}
 			if other, taken := held[value]; taken {
 				if other == device {
-					return nil, fmt.Errorf("mqtt auth previous secret for device %q must differ from its current secret", device)
+					// A previous secret equal to its own current one adds
+					// nothing: gateway-config/v3 Startup refuses it under no
+					// rule, so it is held as no previous secret.
+					secret.Previous = ""
+					continue
 				}
 				return nil, fmt.Errorf("mqtt auth secrets for devices %q and %q must differ", other, device)
 			}
@@ -86,23 +90,44 @@ func (c *Credentials) Devices() []string {
 	return sortedKeys(c.secrets)
 }
 
+// firmwareMessageTypes are the HMAC message types of a mapped firmware
+// device's evidence topics, the only ones it is a configured device on
+// (gateway-api/v3 Firmware devices, GW-19). On every other family a firmware
+// device holds no secret.
+var firmwareMessageTypes = map[string]bool{
+	contracts.EvidenceInboundMessageType:     true,
+	contracts.EvidenceInboundAckMessageType:  true,
+	contracts.EvidenceOutboundAckMessageType: true,
+}
+
 // owner is the runtime device whose secret and replay state cover device's
-// topics: device itself when it is a runtime device, its managing runtime
-// when it is a mapped firmware device.
-func (c *Credentials) owner(device string) (string, bool) {
+// envelopes of messageType: device itself when it is a runtime device, its
+// managing runtime when it is a mapped firmware device and messageType is
+// one of its evidence types.
+func (c *Credentials) owner(device, messageType string) (string, bool) {
 	if c == nil || device == "" {
 		return "", false
 	}
 	if _, ok := c.secrets[device]; ok {
 		return device, true
 	}
+	if !firmwareMessageTypes[messageType] {
+		return "", false
+	}
 	manager, ok := c.managers[device]
 	return manager, ok
 }
 
-// secretFor is the secret device's topics are signed and verified under.
-func (c *Credentials) secretFor(device string) (DeviceSecret, bool) {
-	owner, ok := c.owner(device)
+// stateOwner is the runtime device whose replay state device's evidence
+// envelopes fall in, for diagnostics.
+func (c *Credentials) stateOwner(device string) (string, bool) {
+	return c.owner(device, contracts.EvidenceInboundAckMessageType)
+}
+
+// secretFor is the secret device's envelopes of messageType are signed and
+// verified under.
+func (c *Credentials) secretFor(device, messageType string) (DeviceSecret, bool) {
+	owner, ok := c.owner(device, messageType)
 	if !ok {
 		return DeviceSecret{}, false
 	}
@@ -124,7 +149,7 @@ func (c *Credentials) firmwareOf(runtime string) int {
 // of the device deviceID names, a topic's device. A device the credentials
 // hold no secret for is refused.
 func (c *Credentials) Sign(value any, messageType string, deviceID string, requestID string, signedAtMS int64) (contracts.HeartbeatAuth, error) {
-	secret, ok := c.secretFor(deviceID)
+	secret, ok := c.secretFor(deviceID, messageType)
 	if !ok {
 		return contracts.HeartbeatAuth{}, fmt.Errorf("mqtt auth holds no secret for device %q", deviceID)
 	}

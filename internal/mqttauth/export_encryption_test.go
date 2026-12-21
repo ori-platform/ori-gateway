@@ -226,8 +226,8 @@ func TestAnEmptyPreviousSecretIsNone(t *testing.T) {
 			t.Fatalf("previous %q: %v, want only the current key held", previous, err)
 		}
 	}
-	if _, err := exportOpener("dev-01", current, " "+current); err == nil {
-		t.Fatal("a previous secret equal to the current one once trimmed was accepted")
+	if opener, err := exportOpener("dev-01", current, " "+current); err != nil || len(opener.keys["dev-01"]) != 1 {
+		t.Fatalf("a previous secret equal to the current one once trimmed: %v, want held as none", err)
 	}
 }
 

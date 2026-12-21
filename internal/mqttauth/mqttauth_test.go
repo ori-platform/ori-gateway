@@ -172,10 +172,3 @@ func TestVerifierWithAPreviousSecretRefusesAnyOtherSecret(t *testing.T) {
 		t.Fatal("an envelope signed under neither the current nor the previous secret was verified")
 	}
 }
-
-func TestVerifierRejectsMatchingPreviousSecret(t *testing.T) {
-	_, err := NewCredentials(map[string]DeviceSecret{"dev-01": {Current: "same", Previous: " same"}}, nil)
-	if err == nil || !strings.Contains(err.Error(), "previous") {
-		t.Fatalf("unexpected error: %v", err)
-	}
-}

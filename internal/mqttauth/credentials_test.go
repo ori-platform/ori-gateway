@@ -39,7 +39,6 @@ func twoDevices(t *testing.T) *Credentials {
 func TestCredentialsRefuseASecretTwoDevicesHold(t *testing.T) {
 	for name, secrets := range map[string]map[string]DeviceSecret{
 		"empty current":            {"dev-a": {Current: " \t "}},
-		"previous equals current":  {"dev-a": {Current: secretA, Previous: " " + secretA}},
 		"current equals current":   {"dev-a": {Current: secretA}, "dev-b": {Current: secretA + "\u3000"}},
 		"current equals previous":  {"dev-a": {Current: secretA}, "dev-b": {Current: secretB, Previous: secretA}},
 		"previous equals previous": {"dev-a": {Current: secretA, Previous: secretAPrevious}, "dev-b": {Current: secretB, Previous: secretAPrevious}},
@@ -106,8 +105,7 @@ func TestASiblingsSecretVerifiesNothing(t *testing.T) {
 		{"b's current on a's topic", "dev-a", secretB, false},
 		{"a's current on b's topic", "dev-b", secretA, false},
 		{"a's previous on b's topic", "dev-b", secretAPrevious, false},
-		{"a's current on its firmware device's topic", "fw-a", secretA, true},
-		{"a's previous on its firmware device's topic", "fw-a", secretAPrevious, true},
+		{"a's current on its firmware device's topic of another family", "fw-a", secretA, false},
 		{"b's current on a's firmware device's topic", "fw-a", secretB, false},
 		{"a's current on an unknown device's topic", "dev-z", secretA, false},
 	} {
@@ -145,7 +143,18 @@ func TestOneDevicesReplayStateNeverTouchesAnothers(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := verify("fw-a", secretA, start+20); err != nil {
+	// fw-a's evidence acknowledgement falls in dev-a's state.
+	ack := map[string]any{"device_id": "fw-a"}
+	auth, err := Sign(ack, contracts.EvidenceInboundAckMessageType, "fw-a", "", start+20, secretA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ack["auth"] = auth
+	payload, err := json.Marshal(ack)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := v.VerifyJSON(payload, contracts.EvidenceInboundAckMessageType, "fw-a", ""); err != nil {
 		t.Fatal(err)
 	}
 	keysA, floorA, _ := v.ReplayState("dev-a")
@@ -200,17 +209,18 @@ func TestASiblingsExportKeyOpensNothing(t *testing.T) {
 func TestCredentialsSignUnderTheTopicsDevice(t *testing.T) {
 	creds := twoDevices(t)
 	value := map[string]any{"device_id": "x"}
+	const m = contracts.EvidenceInboundMessageType
 	for device, secret := range map[string]string{"dev-a": secretA, "dev-b": secretB, "fw-a": secretA} {
-		got, err := creds.Sign(value, "m", device, "", 1)
+		got, err := creds.Sign(value, m, device, "", 1)
 		if err != nil {
 			t.Fatal(err)
 		}
-		want, _ := Sign(value, "m", device, "", 1, secret)
+		want, _ := Sign(value, m, device, "", 1, secret)
 		if got != want {
 			t.Errorf("%s: signed under another secret", device)
 		}
 	}
-	if _, err := creds.Sign(value, "m", "dev-z", "", 1); err == nil {
+	if _, err := creds.Sign(value, m, "dev-z", "", 1); err == nil {
 		t.Error("signed for a device with no secret")
 	}
 }
@@ -257,11 +267,79 @@ func TestTheKeyBoundCoversEveryAdmittedKey(t *testing.T) {
 	if got := v.keyBound("dev-b"); got < want-len(hmacFamilies) || got > want {
 		t.Fatalf("dev-b's bound %d, want about %d", got, want)
 	}
+	// The bound at the defaults, pinned exactly, so a hold or rate one short
+	// is seen: 2*skew+1 ms over every family's rate, rounded up.
+	if got := v.keyBound("dev-b"); got != 36209 {
+		t.Fatalf("dev-b's bound %d, want exactly %d", got, 36209)
+	}
+	if got := v.keyBound("dev-a"); got != 48274 {
+		t.Fatalf("dev-a's bound %d, want exactly %d", got, 48274)
+	}
 	fw := broker.IngressRates[contracts.FamilyEvidenceInboundAck]
 	if got := v.keyBound("dev-a") - v.keyBound("dev-b"); got < fw.Burst+int(fw.PerSecond*float64(hold)/1000) {
 		t.Fatalf("dev-a's firmware device adds %d keys, fewer than its acknowledgements admit", got)
 	}
 	if v.replay["dev-a"].maxKeys != v.keyBound("dev-a") || v.replay["dev-b"].maxKeys != v.keyBound("dev-b") {
 		t.Fatal("a device's replay state is not held to its bound")
+	}
+}
+
+// TestAPreviousSecretEqualToItsCurrentIsHeldAsNone: gateway-config/v3 Startup
+// refuses no other secret value, so the duplicate previous is dropped, never
+// refused.
+func TestAPreviousSecretEqualToItsCurrentIsHeldAsNone(t *testing.T) {
+	creds, err := NewCredentials(map[string]DeviceSecret{"dev-a": {Current: secretA, Previous: " " + secretA}}, nil)
+	if err != nil {
+		t.Fatalf("refused: %v", err)
+	}
+	if got, _ := creds.secretFor("dev-a", contracts.ReasoningRequestMessageType); got != (DeviceSecret{Current: secretA}) {
+		t.Fatal("the duplicate previous secret is held")
+	}
+}
+
+// TestAFirmwareDeviceHoldsASecretOnItsEvidenceTopicsAlone: gateway-api/v3
+// Firmware devices and GW-19. A mapped firmware device takes its managing
+// runtime's secret and replay state on its evidence types only; an envelope
+// of any other family on its topic, signed under that runtime's secret, is
+// refused and records nothing.
+func TestAFirmwareDeviceHoldsASecretOnItsEvidenceTopicsAlone(t *testing.T) {
+	creds := twoDevices(t)
+	for messageType := range firmwareMessageTypes {
+		if got, ok := creds.secretFor("fw-a", messageType); !ok || got.Current != secretA || got.Previous != secretAPrevious {
+			t.Fatalf("fw-a does not hold dev-a's secrets for its evidence type %s", messageType)
+		}
+	}
+	signedAt := time.Now().UnixMilli()
+	for _, messageType := range []string{
+		contracts.ReasoningRequestMessageType,
+		contracts.ExportResponseMessageType,
+		contracts.HeartbeatMessageType,
+	} {
+		if _, ok := creds.secretFor("fw-a", messageType); ok {
+			t.Fatalf("fw-a holds a secret for %s", messageType)
+		}
+		if _, err := creds.Sign(map[string]any{"device_id": "fw-a", "request_id": "r1"}, messageType, "fw-a", "r1", signedAt); err == nil {
+			t.Fatalf("fw-a signed %s", messageType)
+		}
+		v, err := NewVerifier(Config{Credentials: creds})
+		if err != nil {
+			t.Fatal(err)
+		}
+		value := map[string]any{"device_id": "fw-a", "request_id": "r1"}
+		auth, err := Sign(value, messageType, "fw-a", "r1", signedAt, secretA)
+		if err != nil {
+			t.Fatal(err)
+		}
+		value["auth"] = auth
+		payload, err := json.Marshal(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := v.VerifyJSON(payload, messageType, "fw-a", "r1"); err == nil {
+			t.Fatalf("a %s envelope on fw-a's topic verified under dev-a's secret", messageType)
+		}
+		if keys, _, _ := v.ReplayState("dev-a"); keys != 0 {
+			t.Fatalf("a refused %s envelope recorded %d keys in dev-a's state", messageType, keys)
+		}
 	}
 }

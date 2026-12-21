@@ -212,7 +212,7 @@ func (v *Verifier) verifyJSON(payload []byte, messageType string, expectedDevice
 	if expectedDeviceID == "" {
 		return nil, fmt.Errorf("mqtt auth verification names no device")
 	}
-	secret, ok := v.creds.secretFor(expectedDeviceID)
+	secret, ok := v.creds.secretFor(expectedDeviceID, messageType)
 	if !ok {
 		return nil, fmt.Errorf("mqtt auth holds no secret for device %q", expectedDeviceID)
 	}
@@ -326,7 +326,7 @@ func (v *Verifier) ReplayEntries() int {
 func (v *Verifier) ReplayState(device string) (keys int, floorMS int64, ok bool) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	owner, ok := v.creds.owner(device)
+	owner, ok := v.creds.stateOwner(device)
 	if !ok {
 		return 0, 0, false
 	}
@@ -359,7 +359,7 @@ func (v *Verifier) checkFreshAndRecord(messageType string, deviceID string, requ
 			warnFloor()
 		}
 	}()
-	owner, ok := v.creds.owner(deviceID)
+	owner, ok := v.creds.owner(deviceID, messageType)
 	if !ok {
 		return fmt.Errorf("mqtt auth holds no secret for device %q", deviceID)
 	}
