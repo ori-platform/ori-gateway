@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"strings"
 	"sync"
 	"time"
 
@@ -33,11 +32,11 @@ type Receiver struct {
 	store      *Store
 	configured map[string]bool
 	publish    PublishFunc
-	// clock and secret sign every acknowledgement (gateway-config/v3
-	// gateway.auth).
-	clock  *mqttauth.SigningClock
-	secret string
-	now    func() time.Time
+	// clock and creds sign every acknowledgement, under the secret of the
+	// device its topic names (gateway-api/v3 Device credentials).
+	clock *mqttauth.SigningClock
+	creds *mqttauth.Credentials
+	now   func() time.Time
 	// lines writes one paced line per acknowledgement outcome.
 	lines *logpace.Pacer
 
@@ -47,9 +46,9 @@ type Receiver struct {
 
 // NewReceiver returns a receiver for devices. It logs through logger; nil is
 // slog.Default.
-func NewReceiver(store *Store, devices []string, publish PublishFunc, clock *mqttauth.SigningClock, secret string, now func() time.Time, logger *slog.Logger) (*Receiver, error) {
-	if store == nil || publish == nil || clock == nil || strings.TrimSpace(secret) == "" {
-		return nil, fmt.Errorf("alertdelivery: receiver requires a store, a publisher, the signing clock and the shared secret")
+func NewReceiver(store *Store, devices []string, publish PublishFunc, clock *mqttauth.SigningClock, creds *mqttauth.Credentials, now func() time.Time, logger *slog.Logger) (*Receiver, error) {
+	if store == nil || publish == nil || clock == nil || creds == nil {
+		return nil, fmt.Errorf("alertdelivery: receiver requires a store, a publisher, the signing clock and the device credentials")
 	}
 	if now == nil {
 		now = time.Now
@@ -64,7 +63,7 @@ func NewReceiver(store *Store, devices []string, publish PublishFunc, clock *mqt
 		}
 	}
 	return &Receiver{
-		store: store, configured: configured, publish: publish, clock: clock, secret: secret, now: now, refused: refused,
+		store: store, configured: configured, publish: publish, clock: clock, creds: creds, now: now, refused: refused,
 		lines: logpace.New(logger, "alert-delivery log lines dropped behind a logger that blocked"),
 	}, nil
 }
@@ -125,14 +124,14 @@ func (r *Receiver) encode(ack acknowledgement) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("alertdelivery: sign acknowledgement: %w", err)
 	}
-	return encodeAck(ack, signedAt, r.secret)
+	return encodeAck(ack, signedAt, r.creds)
 }
 
 // encodeAck signs ack at signedAt as an ordinary runtime-bound envelope with
 // an empty request_id (gateway-api/v2 Runtime Alert Delivery
 // Acknowledgement), and encodes it.
-func encodeAck(ack acknowledgement, signedAt int64, secret string) ([]byte, error) {
-	auth, err := mqttauth.Sign(ack, contracts.AlertDeliveryAckMessageType, ack.DeviceID, "", signedAt, secret)
+func encodeAck(ack acknowledgement, signedAt int64, creds *mqttauth.Credentials) ([]byte, error) {
+	auth, err := creds.Sign(ack, contracts.AlertDeliveryAckMessageType, ack.DeviceID, "", signedAt)
 	if err != nil {
 		return nil, fmt.Errorf("alertdelivery: sign acknowledgement: %w", err)
 	}

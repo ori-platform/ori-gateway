@@ -87,7 +87,7 @@ func TestPostureConfigVectors(t *testing.T) {
 					fmt.Fprintf(&doc, "    %s: %s\n", strconv.Quote(key), strconv.Quote(tc.RuntimeKeys.values[i]))
 				}
 			}
-			cfg, err := Load(writeConfig(t, doc.String()))
+			cfg, err := Load(writeConfig(t, string(withDeviceSecrets(t, []byte(doc.String())))))
 			if tc.Valid {
 				if err != nil {
 					t.Fatalf("refused: %v", err)

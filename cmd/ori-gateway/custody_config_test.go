@@ -17,7 +17,7 @@ import (
 // TestCustodySecretMustNotBeAnEnvelopeSecret is the separation check that
 // matters, because it is the one a name comparison cannot make.
 func TestCustodySecretMustNotBeAnEnvelopeSecret(t *testing.T) {
-	envelope := gatewayAuthSecrets{CurrentSecret: "shared", PreviousSecret: "previous-shared"}
+	envelope := verifyCreds(t, "shared", "previous-shared")
 
 	for _, tc := range []struct {
 		name    string
@@ -27,6 +27,7 @@ func TestCustodySecretMustNotBeAnEnvelopeSecret(t *testing.T) {
 		{"distinct", "custody-secret", false},
 		{"same as current envelope secret", "shared", true},
 		{"same as previous envelope secret", "previous-shared", true},
+		{"same as another device's envelope secret", "shared-of-dev-02", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("ORI_TEST_CUSTODY", tc.value)
@@ -51,14 +52,14 @@ func TestCustodySecretMustNotBeAnEnvelopeSecret(t *testing.T) {
 // TestUnconfiguredCustodyIsNotAnError separates a choice from a broken
 // credential: absence is optional, but a named variable that is empty is not.
 func TestUnconfiguredCustodyIsNotAnError(t *testing.T) {
-	secret, err := resolveCustodySecret(config.GatewayCustodyConfig{}, gatewayAuthSecrets{})
+	secret, err := resolveCustodySecret(config.GatewayCustodyConfig{}, verifyCreds(t, "shared", ""))
 	if err != nil || secret != "" {
 		t.Fatalf("absent custody config should be optional, got %q err %v", secret, err)
 	}
 
 	t.Setenv("ORI_TEST_CUSTODY_EMPTY", "")
 	if _, err := resolveCustodySecret(
-		config.GatewayCustodyConfig{SecretEnv: "ORI_TEST_CUSTODY_EMPTY"}, gatewayAuthSecrets{},
+		config.GatewayCustodyConfig{SecretEnv: "ORI_TEST_CUSTODY_EMPTY"}, verifyCreds(t, "shared", ""),
 	); err == nil {
 		t.Fatal("a configured but empty custody variable must stop startup")
 	}
@@ -90,7 +91,7 @@ func TestCustodyConfigurationIsValidatedDuringStartup(t *testing.T) {
 			t.Setenv(custodyEnv, tc.custody)
 
 			cfg := validConfig()
-			cfg.Gateway.Auth = config.GatewayAuthConfig{SharedSecretEnv: envelopeEnv}
+			cfg.Gateway.Auth = config.GatewayAuthConfig{Devices: map[string]config.DeviceSecretEnvs{"dev-01": {SecretEnv: envelopeEnv}}}
 			cfg.Gateway.StateDirectory = filepath.Join(t.TempDir(), "gateway-state")
 			cfg.Gateway.Custody = config.GatewayCustodyConfig{SecretEnv: custodyEnv}
 
@@ -128,9 +129,7 @@ func TestWellFormedCustodyConfigurationStartsTheGateway(t *testing.T) {
 	t.Setenv("ORI_TEST_STARTUP_CUSTODY_SECRET", "custody-secret")
 
 	cfg := validConfig()
-	cfg.Gateway.Auth = config.GatewayAuthConfig{
-		SharedSecretEnv: "ORI_TEST_STARTUP_ENVELOPE_SECRET",
-	}
+	cfg.Gateway.Auth = config.GatewayAuthConfig{Devices: map[string]config.DeviceSecretEnvs{"dev-01": {SecretEnv: "ORI_TEST_STARTUP_ENVELOPE_SECRET"}}}
 	cfg.Gateway.StateDirectory = filepath.Join(t.TempDir(), "gateway-state")
 	cfg.Gateway.Custody = config.GatewayCustodyConfig{SecretEnv: "ORI_TEST_STARTUP_CUSTODY_SECRET"}
 

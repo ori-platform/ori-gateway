@@ -24,15 +24,15 @@ import (
 type EvidencePublishFunc func(context.Context, string, byte, bool, []byte) error
 
 type RuntimeIngress struct {
-	courier        *Courier
-	returns        *DurableAuthoritySink
-	publish        EvidencePublishFunc
-	envelopeSecret string
-	now            func() time.Time
-	signingClock   *signingclock.Clock
-	notify         func()
-	handoff        func(deviceID string, kind HandoffKind)
-	faults         *faults.Recorder
+	courier      *Courier
+	returns      *DurableAuthoritySink
+	publish      EvidencePublishFunc
+	creds        *mqttauth.Credentials
+	now          func() time.Time
+	signingClock *signingclock.Clock
+	notify       func()
+	handoff      func(deviceID string, kind HandoffKind)
+	faults       *faults.Recorder
 }
 
 // The two forms of admission a fault is tracked for (gateway-evidence-carriage/v1):
@@ -55,17 +55,17 @@ func (h *RuntimeIngress) SetFaultRecorder(faults *faults.Recorder) {
 // acknowledgements it issues are queued in returns, the same durable queue the
 // authority's artifacts travel back through, so the runtime's acknowledgement
 // retires them and a lost one is redelivered rather than reissued.
-func NewRuntimeIngress(courier *Courier, returns *DurableAuthoritySink, signingClock *signingclock.Clock, publish EvidencePublishFunc, envelopeSecret string, now func() time.Time) (*RuntimeIngress, error) {
+func NewRuntimeIngress(courier *Courier, returns *DurableAuthoritySink, signingClock *signingclock.Clock, publish EvidencePublishFunc, creds *mqttauth.Credentials, now func() time.Time) (*RuntimeIngress, error) {
 	if courier == nil || returns == nil || signingClock == nil || publish == nil {
 		return nil, fmt.Errorf("evidence: runtime ingress requires courier, return queue, signing clock and publisher")
 	}
-	if envelopeSecret == "" {
-		return nil, fmt.Errorf("evidence: runtime ingress requires the MQTT envelope secret")
+	if creds == nil {
+		return nil, fmt.Errorf("evidence: runtime ingress requires the MQTT envelope credentials")
 	}
 	if now == nil {
 		now = time.Now
 	}
-	return &RuntimeIngress{courier: courier, returns: returns, signingClock: signingClock, publish: publish, envelopeSecret: envelopeSecret, now: now}, nil
+	return &RuntimeIngress{courier: courier, returns: returns, signingClock: signingClock, publish: publish, creds: creds, now: now}, nil
 }
 
 // SetReturnNotifier names what to wake once a custody acknowledgement is queued.
@@ -261,7 +261,7 @@ func (h *RuntimeIngress) publishOutboundAck(ctx context.Context, deviceID, artif
 	if err != nil {
 		return err
 	}
-	encodedAck, err := encodeOutboundAck(ack, signedAt, h.envelopeSecret)
+	encodedAck, err := encodeOutboundAck(ack, signedAt, h.creds)
 	if err != nil {
 		return err
 	}
@@ -283,8 +283,8 @@ type outboundCarriage struct {
 }
 
 // encodeOutboundAck signs and encodes an outbound acknowledgement.
-func encodeOutboundAck(ack outboundAck, signedAt int64, secret string) ([]byte, error) {
-	auth, err := mqttauth.Sign(ack, contracts.EvidenceOutboundAckMessageType, ack.DeviceID, "", signedAt, secret)
+func encodeOutboundAck(ack outboundAck, signedAt int64, creds *mqttauth.Credentials) ([]byte, error) {
+	auth, err := creds.Sign(ack, contracts.EvidenceOutboundAckMessageType, ack.DeviceID, "", signedAt)
 	if err != nil {
 		return nil, fmt.Errorf("evidence: sign outbound acknowledgement: %w", err)
 	}

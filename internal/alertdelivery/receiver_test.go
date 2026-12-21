@@ -14,6 +14,7 @@ import (
 
 	"github.com/ori-platform/ori-gateway/internal/contracts"
 	"github.com/ori-platform/ori-gateway/internal/mqttauth"
+	"github.com/ori-platform/ori-gateway/internal/mqttauth/mqttauthtest"
 )
 
 const testSecret = "alert-delivery-test-secret-of-32-bytes!"
@@ -41,7 +42,7 @@ func newTestReceiver(t *testing.T, secret string, max int) (*Receiver, *recorder
 	rec := &recorder{}
 	clock := mqttauth.NewSigningClock(time.Now, nil)
 	decided := time.UnixMilli(1_787_000_000_123)
-	r, err := NewReceiver(store, []string{"site-a-edge-01"}, rec.publish, clock, secret, func() time.Time { return decided }, nil)
+	r, err := NewReceiver(store, []string{"site-a-edge-01"}, rec.publish, clock, mqttauthtest.One(t, "site-a-edge-01", secret, ""), func() time.Time { return decided }, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +70,7 @@ func TestTheAcknowledgementIsTheContractsEnvelope(t *testing.T) {
 	c := loadCorpus(t)
 	// The verifier's replay floor starts at its own clock, so it is built
 	// before the acknowledgement is signed.
-	verifier, err := mqttauth.NewVerifier(mqttauth.Config{SharedSecret: testSecret})
+	verifier, err := mqttauth.NewVerifier(mqttauth.Config{Credentials: mqttauthtest.One(t, "site-a-edge-01", testSecret, "")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,13 +210,17 @@ func TestAFailedPublishStillHoldsAndCounts(t *testing.T) {
 
 func TestNewReceiverNeedsAClockAndASecretToSign(t *testing.T) {
 	store := openStore(t, filepath.Join(t.TempDir(), "q"), 1)
-	if _, err := NewReceiver(store, nil, (&recorder{}).publish, nil, testSecret, nil, nil); err == nil {
+	if _, err := NewReceiver(store, nil, (&recorder{}).publish, nil, mqttauthtest.One(t, "site-a-edge-01", testSecret, ""), nil, nil); err == nil {
 		t.Fatal("a receiver without a clock was built")
 	}
 	clock := mqttauth.NewSigningClock(time.Now, nil)
+	if _, err := NewReceiver(store, nil, (&recorder{}).publish, clock, nil, nil, nil); err == nil {
+		t.Fatal("a receiver without credentials was built")
+	}
+	// A blank secret cannot become credentials at all.
 	for _, secret := range []string{"", "  "} {
-		if _, err := NewReceiver(store, nil, (&recorder{}).publish, clock, secret, nil, nil); err == nil {
-			t.Fatalf("a receiver with secret %q was built", secret)
+		if _, err := mqttauth.NewCredentials(map[string]mqttauth.DeviceSecret{"site-a-edge-01": {Current: secret}}, nil); err == nil {
+			t.Fatalf("credentials with secret %q were built", secret)
 		}
 	}
 }

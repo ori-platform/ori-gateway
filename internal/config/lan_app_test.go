@@ -41,6 +41,10 @@ func lanAppDocument(lanApp string, extra string) string {
 	return `gateway:
   broker_url: "tcp://localhost:1883"
   device_ids: ["edge-01", "edge-02"]
+  auth:
+    devices:
+      edge-01: {secret_env: ORI_GATEWAY_SECRET_EDGE_01}
+      edge-02: {secret_env: ORI_GATEWAY_SECRET_EDGE_02}
   state_directory: "/var/lib/ori-gateway/state"
 provider:
   name: echo

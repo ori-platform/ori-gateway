@@ -24,6 +24,7 @@ import (
 	"github.com/ori-platform/ori-gateway/internal/contracts"
 	"github.com/ori-platform/ori-gateway/internal/evidence/durable"
 	"github.com/ori-platform/ori-gateway/internal/mqttauth"
+	"github.com/ori-platform/ori-gateway/internal/mqttauth/mqttauthtest"
 	"github.com/ori-platform/ori-gateway/internal/specvectors"
 )
 
@@ -515,7 +516,7 @@ func verifiedRelay(t *testing.T, p published) map[string]any {
 	if len(p.payload) > contracts.PayloadMaxima[contracts.FamilyLanReply] || contracts.AdmitPayload(contracts.FamilyLanReply, p.payload) != nil {
 		t.Fatalf("relay refused by the reply topic's rules: %s", p.payload)
 	}
-	verifier, err := mqttauth.NewVerifier(mqttauth.Config{SharedSecret: testSecret, Now: func() time.Time { return time.UnixMilli(1_787_000_000_000) }})
+	verifier, err := mqttauth.NewVerifier(mqttauth.Config{Credentials: mqttauthtest.One(t, "edge-01", testSecret, ""), Now: func() time.Time { return time.UnixMilli(1_787_000_000_000) }})
 	if err != nil {
 		t.Fatal(err)
 	}

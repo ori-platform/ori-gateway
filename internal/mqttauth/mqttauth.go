@@ -28,23 +28,24 @@ const (
 	// gateway configuration offers no setting for it.
 	defaultMaxSkew = 5 * time.Minute
 	// defaultReplayTTL is a lower bound on retention from receipt; a key is
-	// kept until its envelope is stale whatever it is (gateway-api/v2
+	// kept until its envelope is stale whatever it is (gateway-api/v3
 	// Envelope Freshness and Replay).
 	defaultReplayTTL = 5 * time.Minute
-	// defaultMaxKeys bounds the held keys. A full verifier drops the key with
-	// the smallest signing time, raising the floor past it, rather than
-	// refusing a new envelope.
-	defaultMaxKeys = 131072
 )
 
 // Config controls HMAC verification for site-local runtime/gateway MQTT messages.
 type Config struct {
-	SharedSecret         string
-	PreviousSharedSecret string
-	MaxSkew              time.Duration
-	ReplayTTL            time.Duration
-	Now                  func() time.Time
-	// MaxKeys bounds the held keys; zero is defaultMaxKeys.
+	// Credentials hold every device's secret; each envelope is verified
+	// under the secret of the device its topic names.
+	Credentials *Credentials
+	MaxSkew     time.Duration
+	ReplayTTL   time.Duration
+	Now         func() time.Time
+	// MaxKeys bounds the keys held for each runtime device; zero is the
+	// bound the gateway's own ingress rates derive (keyBound). Only tests
+	// set it. A device at its bound drops its own key with the smallest
+	// signing time, raising its own floor past it, rather than refusing a
+	// new envelope.
 	MaxKeys int
 	// Logger receives the before_replay_floor warning; nil is slog.Default.
 	Logger *slog.Logger
@@ -52,25 +53,27 @@ type Config struct {
 
 // Verifier validates signed MQTT envelopes and rejects short-window replays.
 type Verifier struct {
-	sharedSecret         string
-	previousSharedSecret string
-	maxSkew              time.Duration
-	replayTTL            time.Duration
-	now                  func() time.Time
+	creds     *Credentials
+	maxSkew   time.Duration
+	replayTTL time.Duration
+	maxKeys   int
+	now       func() time.Time
 
 	log *slog.Logger
 
 	mu sync.Mutex
-	// replay is the freshness and replay state. The gateway stores neither
-	// its floor nor its keys, so each run starts its floor at its clock.
-	replay *replayState
+	// replay is the freshness and replay state of each runtime device, which
+	// its mapped firmware devices' envelopes fall in too: one device's floor
+	// and evictions never touch another's (gateway-api/v3 Envelope Freshness
+	// and Replay). The gateway stores neither floors nor keys, so each run
+	// starts every floor at its clock.
+	replay map[string]*replayState
 }
 
 // NewVerifier builds a verifier with bounded in-memory replay protection.
 func NewVerifier(cfg Config) (*Verifier, error) {
-	secret := strings.TrimSpace(cfg.SharedSecret)
-	if secret == "" {
-		return nil, fmt.Errorf("mqtt auth shared secret must not be empty")
+	if cfg.Credentials == nil {
+		return nil, fmt.Errorf("mqtt auth verifier requires device credentials")
 	}
 	maxSkew := cfg.MaxSkew
 	if maxSkew <= 0 {
@@ -84,14 +87,6 @@ func NewVerifier(cfg Config) (*Verifier, error) {
 	if now == nil {
 		now = time.Now
 	}
-	previousSecret := strings.TrimSpace(cfg.PreviousSharedSecret)
-	if previousSecret != "" && hmac.Equal([]byte(previousSecret), []byte(secret)) {
-		return nil, fmt.Errorf("mqtt auth previous shared secret must differ from shared secret")
-	}
-	maxKeys := cfg.MaxKeys
-	if maxKeys <= 0 {
-		maxKeys = defaultMaxKeys
-	}
 	logger := cfg.Logger
 	if logger == nil {
 		// A verifier runs on broker callbacks and request workers, so even
@@ -99,16 +94,20 @@ func NewVerifier(cfg Config) (*Verifier, error) {
 		// that blocks never holds a message or a stop (GW-6).
 		logger, _ = asynclog.New(slog.Default().Handler(), "mqtt auth log lines dropped behind a logger that blocked")
 	}
-	return &Verifier{
-		sharedSecret:         secret,
-		previousSharedSecret: previousSecret,
-		maxSkew:              maxSkew,
-		replayTTL:            replayTTL,
-		now:                  now,
-		log:                  logger,
-		replay: newReplayState(maxSkew.Milliseconds(), replayTTL.Milliseconds(), false, maxKeys,
-			now().UnixMilli()),
-	}, nil
+	v := &Verifier{
+		creds:     cfg.Credentials,
+		maxSkew:   maxSkew,
+		replayTTL: replayTTL,
+		maxKeys:   max(cfg.MaxKeys, 0),
+		now:       now,
+		log:       logger,
+		replay:    map[string]*replayState{},
+	}
+	start := now().UnixMilli()
+	for _, device := range cfg.Credentials.Devices() {
+		v.replay[device] = newReplayState(maxSkew.Milliseconds(), replayTTL.Milliseconds(), false, v.keyBound(device), start)
+	}
+	return v, nil
 }
 
 // Sign returns an HMAC envelope over value after removing any existing auth field.
@@ -207,6 +206,16 @@ func (v *Verifier) verifyJSON(payload []byte, messageType string, expectedDevice
 	if !strings.HasPrefix(auth.Signature, signaturePrefix) {
 		return nil, fmt.Errorf("signature must use %s prefix", signaturePrefix)
 	}
+	// The topic's device names the secret and the replay state; an envelope
+	// on no device's topic, or on one the gateway holds no secret for, is
+	// verified under nothing (gateway-api/v3 Device credentials).
+	if expectedDeviceID == "" {
+		return nil, fmt.Errorf("mqtt auth verification names no device")
+	}
+	secret, ok := v.creds.secretFor(expectedDeviceID, messageType)
+	if !ok {
+		return nil, fmt.Errorf("mqtt auth holds no secret for device %q", expectedDeviceID)
+	}
 	if err := validateExpectedFields(envelope, expectedDeviceID, correlationMember, expectedRequestID); err != nil {
 		return nil, err
 	}
@@ -216,7 +225,7 @@ func (v *Verifier) verifyJSON(payload []byte, messageType string, expectedDevice
 	if err != nil {
 		return nil, fmt.Errorf("canonicalize mqtt auth payload: %w", err)
 	}
-	if !v.signatureMatches(auth.Signature, messageType, expectedDeviceID, expectedRequestID, auth.SignedAtMS, canonical) {
+	if !signatureMatches(secret, auth.Signature, messageType, expectedDeviceID, expectedRequestID, auth.SignedAtMS, canonical) {
 		return nil, fmt.Errorf("mqtt auth signature mismatch")
 	}
 	if err := v.checkFreshAndRecord(messageType, expectedDeviceID, expectedRequestID, auth, unsigned, decide); err != nil {
@@ -252,15 +261,18 @@ func SigningInput(messageType string, deviceID string, requestID string, signedA
 	}, "\n")
 }
 
-func (v *Verifier) signatureMatches(signature string, messageType string, deviceID string, requestID string, signedAtMS int64, canonical []byte) bool {
-	want := signaturePrefix + computeSignature(v.sharedSecret, SigningInput(messageType, deviceID, requestID, signedAtMS, canonical))
+// signatureMatches reports whether signature is the device's, under its
+// current or, while it holds one, its previous secret. No other device's
+// secret is tried.
+func signatureMatches(secret DeviceSecret, signature string, messageType string, deviceID string, requestID string, signedAtMS int64, canonical []byte) bool {
+	want := signaturePrefix + computeSignature(secret.Current, SigningInput(messageType, deviceID, requestID, signedAtMS, canonical))
 	if hmac.Equal([]byte(signature), []byte(want)) {
 		return true
 	}
-	if v.previousSharedSecret == "" {
+	if secret.Previous == "" {
 		return false
 	}
-	wantPrevious := signaturePrefix + computeSignature(v.previousSharedSecret, SigningInput(messageType, deviceID, requestID, signedAtMS, canonical))
+	wantPrevious := signaturePrefix + computeSignature(secret.Previous, SigningInput(messageType, deviceID, requestID, signedAtMS, canonical))
 	return hmac.Equal([]byte(signature), []byte(wantPrevious))
 }
 
@@ -297,12 +309,29 @@ func cloneWithoutAuth(payload map[string]any) map[string]any {
 	return unsigned
 }
 
-// ReplayEntries reports how many replay keys the verifier holds, expired
-// ones included until the next verification purges them.
+// ReplayEntries reports how many replay keys the verifier holds for every
+// device, expired ones included until the next verification purges them.
 func (v *Verifier) ReplayEntries() int {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	return len(v.replay.keys)
+	n := 0
+	for _, state := range v.replay {
+		n += len(state.keys)
+	}
+	return n
+}
+
+// ReplayState reports the keys held and the floor of the replay state device's
+// envelopes fall in, and whether there is one.
+func (v *Verifier) ReplayState(device string) (keys int, floorMS int64, ok bool) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	owner, ok := v.creds.stateOwner(device)
+	if !ok {
+		return 0, 0, false
+	}
+	state := v.replay[owner]
+	return len(state.keys), state.floor, true
 }
 
 func replayKey(messageType string, deviceID string, requestID string, signedAtMS int64, signature string) string {
@@ -330,26 +359,31 @@ func (v *Verifier) checkFreshAndRecord(messageType string, deviceID string, requ
 			warnFloor()
 		}
 	}()
+	owner, ok := v.creds.owner(deviceID, messageType)
+	if !ok {
+		return fmt.Errorf("mqtt auth holds no secret for device %q", deviceID)
+	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	state := v.replay[owner]
 	t := v.now().UnixMilli()
-	v.replay.prune(t)
-	if err := v.replay.check(key, auth.SignedAtMS, t); err != nil {
-		warnFloor = v.floorAheadWarning(err, t)
+	state.prune(t)
+	if err := state.check(key, auth.SignedAtMS, t); err != nil {
+		warnFloor = v.floorAheadWarning(state, err, t)
 		return err
 	}
 	if decide == nil {
-		v.replay.record(key, auth.SignedAtMS, t)
+		state.record(key, auth.SignedAtMS, t)
 		return nil
 	}
 	// The decision runs under the same lock, so checks 3 and 4 still hold
 	// when the key is recorded: no drop or floor raise can come between.
 	applied, err := decide(unsigned)
 	if applied {
-		if recheck := v.replay.recheck(key, auth.SignedAtMS); recheck != nil {
+		if recheck := state.recheck(key, auth.SignedAtMS); recheck != nil {
 			return recheck
 		}
-		v.replay.record(key, auth.SignedAtMS, t)
+		state.record(key, auth.SignedAtMS, t)
 	}
 	return err
 }
@@ -359,11 +393,11 @@ func (v *Verifier) checkFreshAndRecord(messageType string, deviceID string, requ
 // restart, a clock step or an eviction that is refusing fresh envelopes. It
 // returns nil when there is none, and otherwise the log call to make once the
 // lock is released.
-func (v *Verifier) floorAheadWarning(err error, t int64) func() {
-	if !errors.Is(err, ErrBeforeReplayFloor) || v.replay.floor <= t-v.replay.skew {
+func (v *Verifier) floorAheadWarning(state *replayState, err error, t int64) func() {
+	if !errors.Is(err, ErrBeforeReplayFloor) || state.floor <= t-state.skew {
 		return nil
 	}
-	floor := v.replay.floor
+	floor := state.floor
 	return func() {
 		v.log.Warn("mqtt auth refused an envelope below the replay floor, which is ahead of the clock's stale bound",
 			"floor_ms", floor, "t_ms", t)

@@ -103,11 +103,13 @@ func TestEvidenceConfigVectors(t *testing.T) {
 				}
 				evidence[k] = v
 			}
-			document, err := yaml.Marshal(map[string]any{
+			full := map[string]any{
 				"gateway":  map[string]any{"broker_url": "tcp://localhost:1883", "device_ids": tc.DeviceIDs, "state_directory": "/var/lib/ori-gateway/state"},
 				"provider": map[string]any{"name": "echo"},
 				"evidence": evidence,
-			})
+			}
+			addDeviceSecrets(full)
+			document, err := yaml.Marshal(full)
 			if err != nil {
 				t.Fatal(err)
 			}

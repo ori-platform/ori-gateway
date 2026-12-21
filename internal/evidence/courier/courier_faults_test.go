@@ -80,7 +80,7 @@ func newFaultIngressFor(t *testing.T, dir string, devices []string) *faultIngres
 		_ = json.Unmarshal(payload, &ack)
 		f.acks = append(f.acks, ack)
 		return nil
-	}, "gateway-envelope-secret-with-at-least-32-bytes", nil)
+	}, envCreds(t, "gateway-envelope-secret-with-at-least-32-bytes", ""), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

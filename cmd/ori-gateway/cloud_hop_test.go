@@ -264,14 +264,14 @@ func TestCloudHopSecretSharedWithAnotherCredentialStopsTheStart(t *testing.T) {
 		"endpoint": func(t *testing.T) { t.Setenv("TEST_HOP_ENDPOINT", "hop-secret-0123456789abcdef0123456789abcdef") },
 		"empty":    func(t *testing.T) { t.Setenv("TEST_HOP_SECRET", "") },
 		"gw shared": func(t *testing.T) {
-			t.Setenv(config.DefaultGatewayAuthSecretEnv, "hop-secret-0123456789abcdef0123456789abcdef")
+			t.Setenv(deviceSecretEnv("dev-01"), "hop-secret-0123456789abcdef0123456789abcdef")
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			setHopEnv(t)
 			set(t)
 			cfg := cloudHopConfig()
-			cfg.CloudHop.OtherSecretEnvs = []string{"TEST_EVIDENCE_SECRET", config.DefaultGatewayAuthSecretEnv}
+			cfg.CloudHop.OtherSecretEnvs = []string{"TEST_EVIDENCE_SECRET", deviceSecretEnv("dev-01")}
 			deps := baseDeps(t, cfg, newFakeBroker(), &fakeProvider{healthy: true}, newFakeHeartbeat())
 			deps.newCloudHop = func(cloudhop.Options) (cloudHopSender, error) {
 				t.Error("the hop was built with a refused secret")
@@ -294,12 +294,13 @@ func TestCloudHopComparesOnlyStringNames(t *testing.T) {
 	const document = `gateway:
   broker_url: tcp://localhost:1883
   device_ids: [dev-01]
+  auth: {devices: {dev-01: {secret_env: ORI_TEST_GATEWAY_SECRET_DEV_01}}}
   state_directory: STATE
 provider:
   name: echo
 evidence:
   enabled: false
-  secret_env: SECRET
+  secret_env: HOPSECRETENV
 cloud_hop:
   enabled: true
   endpoint_env: TEST_HOP_ENDPOINT
@@ -313,7 +314,7 @@ cloud_hop:
 		setHopEnv(t)
 		t.Setenv("613", "hop-secret-0123456789abcdef0123456789abcdef")
 		path := filepath.Join(t.TempDir(), "gateway.yaml")
-		doc := withStateDirectory(t, strings.Replace(document, "SECRET", secretEnv, 1))
+		doc := withStateDirectory(t, strings.Replace(document, "HOPSECRETENV", secretEnv, 1))
 		if err := os.WriteFile(path, []byte(doc), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -467,6 +468,7 @@ func TestAnInertCloudHopKeepsTheGatewayRunning(t *testing.T) {
 	const document = `gateway:
   broker_url: tcp://localhost:1883
   device_ids: [dev-01]
+  auth: {devices: {dev-01: {secret_env: ORI_TEST_GATEWAY_SECRET_DEV_01}}}
   state_directory: STATE
 provider:
   name: echo

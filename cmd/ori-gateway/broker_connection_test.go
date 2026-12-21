@@ -98,6 +98,9 @@ func runCLIOnConfig(t *testing.T, document string, prepare func(*appDependencies
 	}
 	var logs syncBuffer
 	var stdout, stderr syncBuffer
+	if os.Getenv("ORI_TEST_GATEWAY_SECRET_SITE_A_EDGE_01") == "" {
+		t.Setenv("ORI_TEST_GATEWAY_SECRET_SITE_A_EDGE_01", deviceSecretValue(defaultTestGatewaySecret, "site-a-edge-01"))
+	}
 	deps := baseDeps(t, config.Config{}, newFakeBroker(), &fakeProvider{healthy: true}, newFakeHeartbeat())
 	deps.loadConfig = config.Load
 	deps.logger = slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
@@ -122,7 +125,7 @@ func assertNoCanary(t *testing.T, output string, also ...string) {
 // appears in the gateway's output, the exit line included.
 func TestSuppliedBrokerURLNeverReachesOutput(t *testing.T) {
 	url := "mqtts://" + canaryUserinfo + "@broker.site.example:8883"
-	tail := "  device_ids: [site-a-edge-01]\n  state_directory: STATE\nprovider:\n  name: echo\n"
+	tail := "  device_ids: [site-a-edge-01]\n  auth: {devices: {site-a-edge-01: {secret_env: ORI_TEST_GATEWAY_SECRET_SITE_A_EDGE_01}}}\n  state_directory: STATE\nprovider:\n  name: echo\n"
 	for _, tc := range []struct{ name, document string }{
 		{"userinfo alone", "gateway:\n  broker_url: " + url + "\n" + tail},
 		{"userinfo with a duplicate key", "gateway:\n  broker_url: " + url + "\n  broker_url: " + url + "\n" + tail},
@@ -158,7 +161,7 @@ func TestSuppliedBrokerURLNeverReachesOutput(t *testing.T) {
 	}
 }
 
-const brokerTail = "  device_ids: [site-a-edge-01]\n  state_directory: STATE\nprovider:\n  name: echo\n"
+const brokerTail = "  device_ids: [site-a-edge-01]\n  auth: {devices: {site-a-edge-01: {secret_env: ORI_TEST_GATEWAY_SECRET_SITE_A_EDGE_01}}}\n  state_directory: STATE\nprovider:\n  name: echo\n"
 
 func brokerDocument(url, caFile string) string {
 	doc := "gateway:\n  broker_url: " + url + "\n  broker_username: ori-gateway\n  broker_password_env: ORI_BROKER_PW\n"
@@ -184,7 +187,7 @@ func TestBrokerStartupRulesRefuseBeforeAnyConnection(t *testing.T) {
 		{name: "the password variable unset", want: "not set or is empty"},
 		{name: "the password variable empty", password: new(""), want: "not set or is empty"},
 		{name: "the password over 65535 bytes", password: new(canaryPassword + strings.Repeat("x", 65536-len(canaryPassword))), want: "exceeds 65535 bytes"},
-		{name: "the password shared with the envelope secret's default", password: new(canaryPassword), other: map[string]string{"GATEWAY_SHARED_SECRET": canaryPassword}, want: "gateway.auth.shared_secret_env"},
+		{name: "the password shared with the device secret's", password: new(canaryPassword), other: map[string]string{"ORI_TEST_GATEWAY_SECRET_SITE_A_EDGE_01": canaryPassword}, want: "gateway.auth.devices.site-a-edge-01.secret_env"},
 		{name: "the password shared once padding is removed", password: new(" " + canaryPassword + "\t"), other: map[string]string{"ORI_SMS_WEBHOOK_TOKEN": canaryPassword}, want: "webhook_bridge.runtime_token_env"},
 		{name: "the password shared with a trimmed secret", password: new(canaryPassword), other: map[string]string{"ORI_SMS_WEBHOOK_HMAC_SECRET": "  " + canaryPassword + " "}, want: "webhook_bridge.hmac_secret_env"},
 		{name: "a bundle that is not a CA bundle", password: new(canaryPassword), bundle: []byte("not a certificate"), want: "not a PEM certificate"},

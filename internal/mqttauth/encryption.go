@@ -120,37 +120,38 @@ func deriveExportKey(secret string) (exportKey, error) {
 }
 
 // ExportOpener opens sensitive export responses sealed in ExportFormat under
-// the gateway's current secret or, while it holds one, its previous secret.
-// It never seals: the previous secret decrypts and never encrypts, and the
+// the secret of the device the request named: its current secret or, while
+// it holds one, its previous secret (gateway-api/v3 Export Encryption). It
+// never seals: the previous secret decrypts and never encrypts, and the
 // gateway sends nothing in this format.
 type ExportOpener struct {
-	keys []exportKey
+	// keys are each runtime device's export keys, current first.
+	keys map[string][]exportKey
 }
 
-// NewExportOpener derives the export key and key_id of the current secret
-// and, unless previous is empty once trimmed, of the previous one. Each
-// secret held must pass CheckExportSecret.
-func NewExportOpener(current, previous string) (*ExportOpener, error) {
-	if err := CheckExportSecret(current); err != nil {
-		return nil, fmt.Errorf("export encryption current secret: %w", err)
+// NewExportOpener derives the export key and key_id of each runtime device's
+// current secret and, while it holds one, its previous one. Each secret held
+// must pass CheckExportSecret.
+func NewExportOpener(creds *Credentials) (*ExportOpener, error) {
+	if creds == nil {
+		return nil, fmt.Errorf("export encryption requires device credentials")
 	}
-	secrets := []string{current}
-	if TrimSecret(previous) != "" {
-		if err := CheckExportSecret(previous); err != nil {
-			return nil, fmt.Errorf("export encryption previous secret: %w", err)
-		}
-		if TrimSecret(previous) == TrimSecret(current) {
-			return nil, fmt.Errorf("export encryption previous secret must differ from the current secret")
-		}
-		secrets = append(secrets, previous)
+	if err := creds.CheckEach(CheckExportSecret); err != nil {
+		return nil, fmt.Errorf("export encryption secret: %w", err)
 	}
-	opener := &ExportOpener{}
-	for _, secret := range secrets {
-		key, err := deriveExportKey(secret)
-		if err != nil {
-			return nil, fmt.Errorf("derive export key: %w", err)
+	opener := &ExportOpener{keys: map[string][]exportKey{}}
+	for _, device := range creds.Devices() {
+		secret := creds.secrets[device]
+		for _, value := range []string{secret.Current, secret.Previous} {
+			if value == "" {
+				continue
+			}
+			key, err := deriveExportKey(value)
+			if err != nil {
+				return nil, fmt.Errorf("derive export key: %w", err)
+			}
+			opener.keys[device] = append(opener.keys[device], key)
 		}
-		opener.keys = append(opener.keys, key)
 	}
 	return opener, nil
 }
@@ -187,13 +188,14 @@ func (o *ExportOpener) Open(payload map[string]any, dest ExportDestination) (map
 	if format, isString := envelope["format"].(string); !isString || format != ExportFormat {
 		return nil, refuse(ReasonExportFormatUnknown)
 	}
-	// Order 2: the one secret whose key_id the envelope names. No other is
-	// tried.
+	// Order 2: the one secret of the request's device whose key_id the
+	// envelope names. No other secret, and no other device's, is tried.
 	keyID, isString := envelope["key_id"].(string)
 	var key *exportKey
-	for i := range o.keys {
-		if isString && keyID == o.keys[i].keyID {
-			key = &o.keys[i]
+	keys := o.keys[dest.DeviceID]
+	for i := range keys {
+		if isString && keyID == keys[i].keyID {
+			key = &keys[i]
 			break
 		}
 	}

@@ -39,7 +39,7 @@ func TestASignedAtNeverRepeatsAcrossARestart(t *testing.T) {
 	t.Setenv("EVIDENCE_SECRET", "evidence-ingest-secret-with-at-least-32-bytes")
 	dir := t.TempDir()
 	cfg := validConfig()
-	cfg.Gateway.Auth = config.GatewayAuthConfig{SharedSecretEnv: "GATEWAY_ENVELOPE"}
+	setDeviceSecrets(t, &cfg, "runtime-gateway-envelope-secret")
 	cfg.Gateway.StateDirectory = filepath.Join(t.TempDir(), "gateway-state")
 	cfg.Gateway.Custody = config.GatewayCustodyConfig{SecretEnv: "GATEWAY_CUSTODY"}
 	cfg.Evidence = config.EvidenceConfig{
@@ -107,7 +107,7 @@ func TestAMarkInTheEvidenceQueueDirectoryIsNeverRead(t *testing.T) {
 			dir := t.TempDir()
 			outbound := filepath.Join(dir, "outbound")
 			cfg := validConfig()
-			cfg.Gateway.Auth = config.GatewayAuthConfig{SharedSecretEnv: "GATEWAY_ENVELOPE"}
+			setDeviceSecrets(t, &cfg, "runtime-gateway-envelope-secret")
 			cfg.Gateway.StateDirectory = filepath.Join(dir, "gateway-state")
 			cfg.Gateway.Custody = config.GatewayCustodyConfig{SecretEnv: "GATEWAY_CUSTODY"}
 			cfg.Evidence = config.EvidenceConfig{
@@ -171,7 +171,7 @@ func TestAMarkInTheEvidenceQueueDirectoryIsNeverRead(t *testing.T) {
 func TestMalformedReasoningRequestsNeverStopTheGateway(t *testing.T) {
 	t.Setenv("GATEWAY_ENVELOPE", "runtime-gateway-envelope-secret")
 	cfg := validConfig()
-	cfg.Gateway.Auth = config.GatewayAuthConfig{SharedSecretEnv: "GATEWAY_ENVELOPE"}
+	setDeviceSecrets(t, &cfg, "runtime-gateway-envelope-secret")
 	cfg.Gateway.StateDirectory = filepath.Join(t.TempDir(), "gateway-state")
 	fb := newFakeBroker()
 	deps := baseDeps(t, cfg, fb, &fakeProvider{healthy: true}, newFakeHeartbeat())
@@ -213,7 +213,7 @@ func TestEverySignerSharesTheGatewaysSigningClock(t *testing.T) {
 	t.Setenv("GATEWAY_ENVELOPE", secret)
 	frozen := time.UnixMilli(1_787_000_000_000)
 	cfg := validConfig()
-	cfg.Gateway.Auth = config.GatewayAuthConfig{SharedSecretEnv: "GATEWAY_ENVELOPE"}
+	setDeviceSecrets(t, &cfg, secret)
 	cfg.Gateway.StateDirectory = filepath.Join(t.TempDir(), "gateway-state")
 	cfg.SiteHealth = config.SiteHealthConfig{Enabled: true, ListenAddr: loopbackAddr(t)}
 	cfg.Reporting = config.ReportingConfig{
@@ -343,7 +343,7 @@ func TestShutdownWaitsForAPostureFetchesSigningWrite(t *testing.T) {
 	dir := t.TempDir()
 	outbound := filepath.Join(dir, "outbound")
 	cfg := validConfig()
-	cfg.Gateway.Auth = config.GatewayAuthConfig{SharedSecretEnv: "GATEWAY_ENVELOPE"}
+	setDeviceSecrets(t, &cfg, secret)
 	cfg.Gateway.StateDirectory = filepath.Join(t.TempDir(), "gateway-state")
 	cfg.Gateway.Custody = config.GatewayCustodyConfig{SecretEnv: "GATEWAY_CUSTODY"}
 	cfg.SiteHealth = config.SiteHealthConfig{Enabled: true, ListenAddr: loopbackAddr(t)}
@@ -455,7 +455,7 @@ func TestShutdownJoinsEveryBrokerCallback(t *testing.T) {
 			var wallMS atomic.Int64
 			wallMS.Store(1_787_000_000_000)
 			cfg := validConfig()
-			cfg.Gateway.Auth = config.GatewayAuthConfig{SharedSecretEnv: "GATEWAY_ENVELOPE"}
+			setDeviceSecrets(t, &cfg, secret)
 			cfg.Gateway.StateDirectory = filepath.Join(t.TempDir(), "gateway-state")
 			cfg.Reporting = config.ReportingConfig{
 				Provider:        config.ReportingProviderGemini,
@@ -613,7 +613,7 @@ func TestAStateDirectoryThatRefusesStopsTheStartBeforeTheBroker(t *testing.T) {
 	for name, setup := range cases {
 		t.Run(name, func(t *testing.T) {
 			cfg := validConfig()
-			cfg.Gateway.Auth = config.GatewayAuthConfig{SharedSecretEnv: "GATEWAY_ENVELOPE"}
+			setDeviceSecrets(t, &cfg, "runtime-gateway-envelope-secret")
 			cfg.Gateway.StateDirectory = setup(t)
 			deps := baseDeps(t, cfg, newFakeBroker(), &fakeProvider{healthy: true}, newFakeHeartbeat())
 			deps.logger = slog.New(slog.DiscardHandler)
@@ -646,7 +646,7 @@ func TestShutdownWaitsForTheGatewaysOwnExtension(t *testing.T) {
 	var wallMS atomic.Int64
 	wallMS.Store(1_787_000_000_000)
 	cfg := validConfig()
-	cfg.Gateway.Auth = config.GatewayAuthConfig{SharedSecretEnv: "GATEWAY_ENVELOPE"}
+	setDeviceSecrets(t, &cfg, "runtime-gateway-envelope-secret")
 	cfg.Gateway.StateDirectory = filepath.Join(t.TempDir(), "gateway-state")
 	deps := baseDeps(t, cfg, newFakeBroker(), &fakeProvider{healthy: true}, newFakeHeartbeat())
 	deps.logger = slog.New(slog.DiscardHandler)

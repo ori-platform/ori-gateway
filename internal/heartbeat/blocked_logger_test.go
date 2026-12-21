@@ -38,10 +38,10 @@ func (h *blockingHandler) WithGroup(string) slog.Handler             { return h 
 func TestALoggerThatBlocksNeverKeepsTheHeartbeatFromItsExit(t *testing.T) {
 	var fatalCalls atomic.Int32
 	fatal := make(chan struct{})
-	publisher, err := NewPublisher(func(context.Context, []byte) error {
+	publisher, err := NewPublisher(func(context.Context, string, []byte) error {
 		return errors.New("publish failed")
 	}, stubProvider{name: "echo", healthy: true}, Options{
-		Auth:         AuthConfig{SharedSecret: "site-local-secret"},
+		Credentials:  oneDevice(t),
 		Interval:     time.Millisecond,
 		FailureLimit: 3,
 		Fatal: func(int) {
@@ -73,7 +73,7 @@ func TestPublishingFollowsTheLatestAttempt(t *testing.T) {
 	const interval = 200 * time.Millisecond
 	var fail, stall atomic.Bool
 	attempts := make(chan struct{}, 64)
-	publisher, err := NewPublisher(func(ctx context.Context, _ []byte) error {
+	publisher, err := NewPublisher(func(ctx context.Context, _ string, _ []byte) error {
 		defer func() { attempts <- struct{}{} }()
 		if stall.Load() {
 			<-ctx.Done()
@@ -84,8 +84,8 @@ func TestPublishingFollowsTheLatestAttempt(t *testing.T) {
 		}
 		return nil
 	}, stubProvider{name: "echo", healthy: true}, Options{
-		Auth:     AuthConfig{SharedSecret: "site-local-secret"},
-		Interval: interval, FailureLimit: 1000, Fatal: func(int) {},
+		Credentials: oneDevice(t),
+		Interval:    interval, FailureLimit: 1000, Fatal: func(int) {},
 		Logger: slog.New(slog.DiscardHandler),
 	})
 	if err != nil {
@@ -154,11 +154,11 @@ func exitLineWrittenBeforeExit(t *testing.T, queued bool) {
 		logger, _ = asynclog.New(handler, "gateway log lines dropped")
 	}
 	written := make(chan bool, 1)
-	publisher, err := NewPublisher(func(context.Context, []byte) error {
+	publisher, err := NewPublisher(func(context.Context, string, []byte) error {
 		return errors.New("publish failed")
 	}, stubProvider{name: "echo", healthy: true}, Options{
-		Auth:     AuthConfig{SharedSecret: "site-local-secret"},
-		Interval: time.Millisecond, FailureLimit: 2,
+		Credentials: oneDevice(t),
+		Interval:    time.Millisecond, FailureLimit: 2,
 		Fatal: func(int) {
 			mu.Lock()
 			defer mu.Unlock()

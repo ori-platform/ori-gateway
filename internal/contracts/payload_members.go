@@ -18,7 +18,7 @@ import (
 // Payload Member Rule: the JSON example keys and Field table names of the
 // sections that give the family's members, with the Envelope Members keys.
 // They hold for every object of a payload, at any depth. The vendored
-// payload-members-v2 corpus lists the same sets.
+// payload-members-v3 corpus lists the same sets.
 var definedMembers = map[string][]string{
 	FamilyGatewayHealth: {
 		"auth", "body_limit_bytes", "ciphertext", "enabled", "encrypted",

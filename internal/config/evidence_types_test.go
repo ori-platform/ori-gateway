@@ -14,7 +14,7 @@ import (
 func loadDocument(t *testing.T, body string) (Config, error) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "gateway.yaml")
-	doc := "gateway:\n  broker_url: tcp://localhost:1883\n  device_ids: [dev-01]\n  state_directory: /var/lib/ori-gateway\nprovider:\n  name: echo\n" + body
+	doc := "gateway:\n  broker_url: tcp://localhost:1883\n  device_ids: [dev-01]\n  auth: {devices: {dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}}}\n  state_directory: /var/lib/ori-gateway\nprovider:\n  name: echo\n" + body
 	if err := os.WriteFile(path, []byte(doc), 0o600); err != nil {
 		t.Fatal(err)
 	}

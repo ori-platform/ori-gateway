@@ -1,7 +1,8 @@
 // Copyright 2026 Ori Nexus Systems LTD
 // SPDX-License-Identifier: Apache-2.0
 
-// Package heartbeat publishes the gateway LAN health signal on ori/gateway/health.
+// Package heartbeat publishes the gateway LAN health signal, one heartbeat per
+// runtime device on ori/{device_id}/gateway/health (gateway-api/v3).
 package heartbeat
 
 import (
@@ -12,7 +13,6 @@ import (
 	"log/slog"
 	"math"
 	"os"
-	"strings"
 	"sync"
 	"time"
 
@@ -22,8 +22,9 @@ import (
 	"github.com/ori-platform/ori-gateway/internal/mqttauth"
 )
 
-// PublishFunc publishes a heartbeat payload to the LAN.
-type PublishFunc func(ctx context.Context, payload []byte) error
+// PublishFunc publishes deviceID's heartbeat payload to the LAN, on that
+// device's heartbeat topic.
+type PublishFunc func(ctx context.Context, deviceID string, payload []byte) error
 
 // ProviderStatus is the narrow provider health surface needed by heartbeat.
 // It intentionally stays separate from provider.Provider, which is reasoning-only.
@@ -45,7 +46,8 @@ type Publisher struct {
 	log          *slog.Logger
 	logs         *asynclog.Queue
 	fatal        func(code int)
-	auth         AuthConfig
+	creds        *mqttauth.Credentials
+	devices      []string
 	webhook      func() *contracts.WebhookBridgePosture
 	signingClock *mqttauth.SigningClock
 	posture      func() bool
@@ -63,13 +65,15 @@ type Publisher struct {
 
 // Options configures Publisher.
 type Options struct {
-	Interval      time.Duration
-	FailureLimit  int
-	StartedAt     time.Time
-	Now           func() time.Time
-	Logger        *slog.Logger
-	Fatal         func(code int)
-	Auth          AuthConfig
+	Interval     time.Duration
+	FailureLimit int
+	StartedAt    time.Time
+	Now          func() time.Time
+	Logger       *slog.Logger
+	Fatal        func(code int)
+	// Credentials sign each device's heartbeat under its own secret; one
+	// heartbeat goes out for each runtime device they hold, every interval.
+	Credentials   *mqttauth.Credentials
 	WebhookBridge func() *contracts.WebhookBridgePosture
 	// SigningClock issues each heartbeat's timestamp_ms, which signs it; nil
 	// gives the publisher its own in-process clock, which never repeats a
@@ -106,9 +110,10 @@ func NewPublisher(publish PublishFunc, prov ProviderStatus, opts Options) (*Publ
 	if opts.Interval <= 0 {
 		return nil, fmt.Errorf("heartbeat: interval must be positive")
 	}
-	// Every heartbeat is signed (gateway-config/v3 gateway.auth).
-	if strings.TrimSpace(opts.Auth.SharedSecret) == "" {
-		return nil, fmt.Errorf("heartbeat: auth shared secret must not be empty")
+	// Every heartbeat is signed (gateway-config/v3 gateway.auth), one for
+	// each runtime device.
+	if len(opts.Credentials.Devices()) == 0 {
+		return nil, fmt.Errorf("heartbeat: credentials for at least one device are required")
 	}
 
 	failureLimit := opts.FailureLimit
@@ -151,7 +156,8 @@ func NewPublisher(publish PublishFunc, prov ProviderStatus, opts Options) (*Publ
 		log:          queuedLog,
 		logs:         logs,
 		fatal:        fatal,
-		auth:         opts.Auth,
+		creds:        opts.Credentials,
+		devices:      opts.Credentials.Devices(),
 		webhook:      opts.WebhookBridge,
 		signingClock: signingClock,
 		posture:      opts.PostureStoreUnavailable,
@@ -163,11 +169,15 @@ func NewPublisher(publish PublishFunc, prov ProviderStatus, opts Options) (*Publ
 
 // PublishFromBroker adapts broker.Client to PublishFunc.
 func PublishFromBroker(client *broker.Client) PublishFunc {
-	return func(ctx context.Context, payload []byte) error {
+	return func(ctx context.Context, deviceID string, payload []byte) error {
 		if client == nil {
 			return fmt.Errorf("heartbeat: broker client must not be nil")
 		}
-		return client.Publish(ctx, contracts.GatewayHealthTopic, broker.QoSHeartbeat, false, payload)
+		topic, err := contracts.GatewayHealthTopic(deviceID)
+		if err != nil {
+			return fmt.Errorf("heartbeat: %w", err)
+		}
+		return client.Publish(ctx, topic, broker.QoSHeartbeat, false, payload)
 	}
 }
 
@@ -216,27 +226,28 @@ func (p *Publisher) loop(ctx context.Context) bool {
 	}
 }
 
+// publishOnce publishes one interval's heartbeats, one for each device. The
+// interval fails, once, if any device's heartbeat fails to build or publish;
+// every other device's still goes out (gateway-api/v3 Heartbeat Payload).
 func (p *Publisher) publishOnce(ctx context.Context, failures *int) bool {
-	if err := ctx.Err(); err != nil {
-		return false
-	}
-
-	payload, err := p.buildPayload(ctx)
-	if err != nil {
+	var failed error
+	for _, device := range p.devices {
+		if err := ctx.Err(); err != nil {
+			return false
+		}
+		err := p.publishDevice(ctx, device)
 		// The stop closes the signing clock before it cancels the run, so a
-		// heartbeat between the two is refused by its own stop, not failing.
-		if stopping(ctx, err) {
+		// heartbeat between the two is refused by its own stop, and a publish
+		// the stop interrupted ends with its context: neither is a failure.
+		if err != nil && stopping(ctx, err) {
 			return false
 		}
-		return p.recordFailure(failures, err)
+		if err != nil && failed == nil {
+			failed = fmt.Errorf("device %q: %w", device, err)
+		}
 	}
-	if err := p.publish(ctx, payload); err != nil {
-		// A publish the run's own stop interrupted is not a failure: the
-		// broker wait ends with its context.
-		if stopping(ctx, err) {
-			return false
-		}
-		return p.recordFailure(failures, err)
+	if failed != nil {
+		return p.recordFailure(failures, failed)
 	}
 
 	p.mu.Lock()
@@ -281,7 +292,16 @@ func (p *Publisher) recordFailure(failures *int, err error) bool {
 	return false
 }
 
-func (p *Publisher) buildPayload(ctx context.Context) ([]byte, error) {
+// publishDevice builds, signs and publishes device's heartbeat.
+func (p *Publisher) publishDevice(ctx context.Context, device string) error {
+	payload, err := p.buildPayload(ctx, device)
+	if err != nil {
+		return err
+	}
+	return p.publish(ctx, device, payload)
+}
+
+func (p *Publisher) buildPayload(ctx context.Context, device string) ([]byte, error) {
 	now := p.now()
 	// Rounded to milliseconds so the emitted value is either exactly 0 or at least
 	// 0.001. Go and CPython choose different notation for a non-zero magnitude below
@@ -310,7 +330,7 @@ func (p *Publisher) buildPayload(ctx context.Context) ([]byte, error) {
 		TimestampMS:   timestampMS,
 		WebhookBridge: p.webhookPosture(),
 	}
-	signed, err := SignHeartbeat(beat, p.auth.SharedSecret)
+	signed, err := SignHeartbeat(beat, device, p.creds)
 	if err != nil {
 		return nil, err
 	}

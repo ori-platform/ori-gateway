@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"strings"
 	"time"
 
 	"github.com/ori-platform/ori-gateway/internal/broker"
@@ -53,11 +52,12 @@ type Provider interface {
 type Options struct {
 	PublishTimeout time.Duration
 	Logger         *slog.Logger
-	// AuthVerifier and SigningSecret are set together; the previous secret
-	// verifies through AuthVerifier and never signs.
-	AuthVerifier  *mqttauth.Verifier
-	SigningSecret string
-	Now           func() time.Time
+	// AuthVerifier verifies each request and Credentials sign each response,
+	// both under the secret of the device the topic names; a previous
+	// secret verifies and never signs.
+	AuthVerifier *mqttauth.Verifier
+	Credentials  *mqttauth.Credentials
+	Now          func() time.Time
 	// SigningClock issues every signed_at_ms; nil gives the component its own
 	// in-process clock, which never repeats a value within the process.
 	SigningClock *mqttauth.SigningClock
@@ -70,7 +70,7 @@ type Handler struct {
 	publishTimeout time.Duration
 	logger         *slog.Logger
 	verifier       *mqttauth.Verifier
-	signingSecret  string
+	creds          *mqttauth.Credentials
 	now            func() time.Time
 	signingClock   *mqttauth.SigningClock
 	limiter        *providercap.Limiter
@@ -95,11 +95,10 @@ func NewHandler(publisher Publisher, provider Provider, opts Options) (*Handler,
 	if logger == nil {
 		logger = slog.Default()
 	}
-	signingSecret := strings.TrimSpace(opts.SigningSecret)
 	// Every request is verified and every response signed (gateway-config/v3
 	// gateway.auth).
-	if opts.AuthVerifier == nil || signingSecret == "" {
-		return nil, fmt.Errorf("enrichment: auth verifier and signing secret are required")
+	if opts.AuthVerifier == nil || opts.Credentials == nil {
+		return nil, fmt.Errorf("enrichment: auth verifier and credentials are required")
 	}
 	now := opts.Now
 	if now == nil {
@@ -111,7 +110,7 @@ func NewHandler(publisher Publisher, provider Provider, opts Options) (*Handler,
 		publishTimeout: publishTimeout,
 		logger:         logger,
 		verifier:       opts.AuthVerifier,
-		signingSecret:  signingSecret,
+		creds:          opts.Credentials,
 		now:            now,
 		signingClock:   signingClockOrOwn(opts.SigningClock, now),
 		limiter:        providercap.New(contracts.FamilyEnrichmentRequest, maxProviderCalls, maxWaitingRequests, logger),
@@ -230,13 +229,12 @@ func (h *Handler) encodeResponse(req contracts.TierCEnrichmentRequest, resp cont
 	if err != nil {
 		return nil, fmt.Errorf("enrichment: sign response: %w", err)
 	}
-	auth, err := mqttauth.Sign(
+	auth, err := h.creds.Sign(
 		resp,
 		contracts.TierCEnrichmentResponseMessageType,
 		req.DeviceID,
 		req.RequestID,
 		signedAt,
-		h.signingSecret,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("enrichment: sign response: %w", err)

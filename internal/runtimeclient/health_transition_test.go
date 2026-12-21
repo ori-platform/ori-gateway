@@ -110,7 +110,7 @@ type healthRuntime struct {
 func newHealthRuntime(t *testing.T, now time.Time) *healthRuntime {
 	r := &healthRuntime{t: t, broker: newFakeBroker(), now: now}
 	r.broker.publishHook = func(_ string, payload []byte) {
-		verifier, err := mqttauth.NewVerifier(mqttauth.Config{SharedSecret: healthTransitionSecret, Now: func() time.Time { return now }})
+		verifier, err := mqttauth.NewVerifier(mqttauth.Config{Credentials: testCreds(t, healthTransitionSecret, ""), Now: func() time.Time { return now }})
 		if err != nil {
 			t.Error(err)
 			return
@@ -162,11 +162,11 @@ func TestHealthTransitionCorpus(t *testing.T) {
 		newClient := func(t *testing.T, runtime *healthRuntime) (*MQTTClient, *lockedBuffer) {
 			logs := &lockedBuffer{}
 			opts := []MQTTClientOption{
-				WithMessageAuth(healthTransitionSecret, "", func() time.Time { return now }),
+				WithMessageAuth(testCreds(t, healthTransitionSecret, ""), func() time.Time { return now }),
 				WithLogger(slog.New(slog.NewJSONHandler(logs, nil))), WithExportWait(5 * time.Second),
 			}
 			if encrypted {
-				opts = append(opts, WithMessageEncryption(healthTransitionSecret, ""))
+				opts = append(opts, WithMessageEncryption(testCreds(t, healthTransitionSecret, "")))
 			}
 			c, err := NewMQTTClient(runtime.broker, opts...)
 			if err != nil {
@@ -293,7 +293,7 @@ func TestALatchBelongsToTheRequestedDevice(t *testing.T) {
 	_, baselines := loadHealthTransition(t)
 	now := time.UnixMilli(1_787_000_003_000)
 	runtime := newHealthRuntime(t, now)
-	c, err := NewMQTTClient(runtime.broker, WithMessageAuth(healthTransitionSecret, "", func() time.Time { return now }),
+	c, err := NewMQTTClient(runtime.broker, WithMessageAuth(testCreds(t, healthTransitionSecret, ""), func() time.Time { return now }),
 		WithExportWait(5*time.Second))
 	if err != nil {
 		t.Fatal(err)
@@ -322,7 +322,7 @@ func TestAFaultIsLoggedOncePerEpisode(t *testing.T) {
 	now := time.UnixMilli(1_787_000_003_000)
 	runtime := newHealthRuntime(t, now)
 	logs := &lockedBuffer{}
-	c, err := NewMQTTClient(runtime.broker, WithMessageAuth(healthTransitionSecret, "", func() time.Time { return now }),
+	c, err := NewMQTTClient(runtime.broker, WithMessageAuth(testCreds(t, healthTransitionSecret, ""), func() time.Time { return now }),
 		WithLogger(slog.New(slog.NewJSONHandler(logs, nil))), WithExportWait(5*time.Second))
 	if err != nil {
 		t.Fatal(err)
@@ -383,7 +383,7 @@ func TestConcurrentReadingsShareOneReader(t *testing.T) {
 	_, baselines := loadHealthTransition(t)
 	now := time.UnixMilli(1_787_000_003_000)
 	b := newFakeBroker()
-	c, err := NewMQTTClient(b, WithMessageAuth(healthTransitionSecret, "", func() time.Time { return now }),
+	c, err := NewMQTTClient(b, WithMessageAuth(testCreds(t, healthTransitionSecret, ""), func() time.Time { return now }),
 		WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))), WithExportWait(5*time.Second))
 	if err != nil {
 		t.Fatal(err)

@@ -192,7 +192,7 @@ type sizeCorpus struct {
 // gateway offers no setting for a maximum, so a case with a configured
 // maximum has nothing here to configure.
 func TestPayloadSizeVectorCases(t *testing.T) {
-	raw, err := specvectors.Read("gateway-api/vectors/payload-size-v2.json")
+	raw, err := specvectors.Read("gateway-api/vectors/payload-size-v3.json")
 	if err != nil {
 		t.Fatal(err)
 	}

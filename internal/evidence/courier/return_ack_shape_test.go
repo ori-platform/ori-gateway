@@ -25,7 +25,7 @@ func (r *returnRig) signedAckWith(mutate func(map[string]any)) []byte {
 	}
 	delete(members, "auth")
 	mutate(members)
-	auth, err := mqttauth.Sign(members, contracts.EvidenceInboundAckMessageType, rigDevice, "", r.now().UnixMilli(), rigSecret)
+	auth, err := mqttauth.Sign(members, contracts.EvidenceInboundAckMessageType, rigDevice, "", r.now().UnixMilli(), deviceSecret(rigSecret, rigDevice))
 	if err != nil {
 		r.t.Fatal(err)
 	}

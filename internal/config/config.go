@@ -25,14 +25,13 @@ import (
 )
 
 const (
-	DefaultHeartbeatIntervalS   = 30
-	MinHeartbeatIntervalS       = 1
-	MaxHeartbeatIntervalS       = 30
-	DefaultProviderTimeoutMS    = 10000
-	DefaultGatewayAuthSecretEnv = "GATEWAY_SHARED_SECRET"
-	DefaultEvidenceMaxItems     = 10000
-	DefaultEvidenceMaxBytes     = int64(256 << 20)
-	DefaultEvidenceBackoffMaxS  = 300
+	DefaultHeartbeatIntervalS  = 30
+	MinHeartbeatIntervalS      = 1
+	MaxHeartbeatIntervalS      = 30
+	DefaultProviderTimeoutMS   = 10000
+	DefaultEvidenceMaxItems    = 10000
+	DefaultEvidenceMaxBytes    = int64(256 << 20)
+	DefaultEvidenceBackoffMaxS = 300
 
 	DefaultEvidenceStoreProbeIntervalS = 900
 	MinEvidenceStoreProbeIntervalS     = 300
@@ -146,8 +145,27 @@ type GatewayConfig struct {
 // always on: enabled is judged as written at load (checkAuthEnabled), and a
 // configuration that disables it never loads, so no field records it.
 type GatewayAuthConfig struct {
-	SharedSecretEnv         string `yaml:"shared_secret_env"`
-	PreviousSharedSecretEnv string `yaml:"previous_shared_secret_env"`
+	// Devices names each runtime device's secret, by device ID: exactly the
+	// entries of gateway.device_ids (gateway-config/v3 gateway.auth, Device
+	// secret rules). Each name is held with surrounding whitespace removed.
+	Devices map[string]DeviceSecretEnvs `yaml:"devices"`
+}
+
+// DeviceSecretEnvs names one runtime device's current secret and, during its
+// rotation, its verify-only previous one: environment variable names, never
+// the secrets.
+type DeviceSecretEnvs struct {
+	SecretEnv         string `yaml:"secret_env"`
+	PreviousSecretEnv string `yaml:"previous_secret_env"`
+}
+
+// Names are the variable names the entry holds: its secret_env and, when it
+// names one, its previous_secret_env.
+func (d DeviceSecretEnvs) Names() []string {
+	if d.PreviousSecretEnv == "" {
+		return []string{d.SecretEnv}
+	}
+	return []string{d.SecretEnv, d.PreviousSecretEnv}
 }
 
 // GatewayCustodyConfig names the secret this gateway authenticates custody
@@ -568,10 +586,7 @@ func (f *fileConfig) normalize() (Config, error) {
 	cfg := Config{
 		Gateway: GatewayConfig{
 			DeviceIDs: normalizeGatewayDeviceIDs(f.Gateway.DeviceIDs),
-			Auth: GatewayAuthConfig{
-				SharedSecretEnv:         strings.TrimSpace(f.Gateway.Auth.SharedSecretEnv),
-				PreviousSharedSecretEnv: strings.TrimSpace(f.Gateway.Auth.PreviousSharedSecretEnv),
-			},
+			Auth:      normalizeGatewayAuth(f.Gateway.Auth),
 			Custody: GatewayCustodyConfig{
 				SecretEnv: strings.TrimSpace(f.Gateway.Custody.SecretEnv),
 			},
@@ -615,14 +630,8 @@ func (f *fileConfig) normalize() (Config, error) {
 			return Config{}, fmt.Errorf("gateway.device_ids: %w", err)
 		}
 	}
-	if cfg.Gateway.Auth.SharedSecretEnv == "" {
-		cfg.Gateway.Auth.SharedSecretEnv = DefaultGatewayAuthSecretEnv
-	}
-	if strings.ContainsAny(cfg.Gateway.Auth.SharedSecretEnv, " \t\r\n=") {
-		return Config{}, fmt.Errorf("gateway.auth.shared_secret_env must be an environment variable name")
-	}
-	if cfg.Gateway.Auth.PreviousSharedSecretEnv != "" && strings.ContainsAny(cfg.Gateway.Auth.PreviousSharedSecretEnv, " \t\r\n=") {
-		return Config{}, fmt.Errorf("gateway.auth.previous_shared_secret_env must be an environment variable name")
+	if err := checkDeviceSecrets(cfg.Gateway.DeviceIDs, cfg.Gateway.Auth.Devices); err != nil {
+		return Config{}, err
 	}
 	// Separation is checked on the names here and on the resolved bytes where
 	// the secrets are read. A name check alone would pass two variables holding
@@ -631,11 +640,10 @@ func (f *fileConfig) normalize() (Config, error) {
 		return Config{}, fmt.Errorf("gateway.custody.secret_env must be an environment variable name")
 	}
 	if cfg.Gateway.Custody.SecretEnv != "" {
-		if cfg.Gateway.Custody.SecretEnv == cfg.Gateway.Auth.SharedSecretEnv {
-			return Config{}, fmt.Errorf("gateway.custody.secret_env must differ from gateway.auth.shared_secret_env")
-		}
-		if cfg.Gateway.Custody.SecretEnv == cfg.Gateway.Auth.PreviousSharedSecretEnv {
-			return Config{}, fmt.Errorf("gateway.custody.secret_env must differ from gateway.auth.previous_shared_secret_env")
+		for _, entry := range cfg.Gateway.Auth.Devices {
+			if slices.Contains(entry.Names(), cfg.Gateway.Custody.SecretEnv) {
+				return Config{}, fmt.Errorf("gateway.custody.secret_env must differ from every secret_env and previous_secret_env of gateway.auth.devices")
+			}
 		}
 	}
 	// Every gateway signs, keeping its signing clock durable, and holds its

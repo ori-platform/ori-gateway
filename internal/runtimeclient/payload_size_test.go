@@ -65,7 +65,7 @@ func TestACancelledExportResponseAddsNoReplayState(t *testing.T) {
 		id := ids[0]
 		ids = ids[1:]
 		return id, nil
-	}), WithMessageAuth("current-secret", "", clock))
+	}), WithMessageAuth(testCreds(t, "current-secret", ""), clock))
 	if err != nil {
 		t.Fatal(err)
 	}

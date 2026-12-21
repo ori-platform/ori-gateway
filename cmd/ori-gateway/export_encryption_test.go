@@ -19,6 +19,7 @@ import (
 	"github.com/ori-platform/ori-gateway/internal/contracts"
 	"github.com/ori-platform/ori-gateway/internal/exportseal"
 	"github.com/ori-platform/ori-gateway/internal/mqttauth"
+	"github.com/ori-platform/ori-gateway/internal/mqttauth/mqttauthtest"
 	"github.com/ori-platform/ori-gateway/internal/runtimeclient"
 	"github.com/ori-platform/ori-gateway/internal/specvectors"
 )
@@ -56,7 +57,7 @@ func loadExportSecretFloor(t *testing.T) []exportSecretFloorCase {
 // admit passes the same check, and with encryption disabled the floor does
 // not apply.
 func TestAnExportSecretBelowTheFloorStopsTheStartInTheConfigStage(t *testing.T) {
-	auth := config.GatewayAuthConfig{SharedSecretEnv: "GW_EXPORT_CURRENT", PreviousSharedSecretEnv: "GW_EXPORT_PREVIOUS"}
+	auth := config.GatewayAuthConfig{Devices: map[string]config.DeviceSecretEnvs{"dev-01": {SecretEnv: "GW_EXPORT_CURRENT", PreviousSecretEnv: "GW_EXPORT_PREVIOUS"}}}
 	for _, tc := range loadExportSecretFloor(t) {
 		for _, role := range []string{"current", "previous"} {
 			t.Run(tc.Name+"/"+role, func(t *testing.T) {
@@ -66,14 +67,16 @@ func TestAnExportSecretBelowTheFloorStopsTheStartInTheConfigStage(t *testing.T) 
 				}
 				t.Setenv("GW_EXPORT_CURRENT", current)
 				t.Setenv("GW_EXPORT_PREVIOUS", previous)
-				secrets, err := gatewayAuthSecretsFromConfig(auth)
+				cfg := validConfig()
+				cfg.Gateway.Auth = auth
+				creds, err := gatewayCredentialsFromConfig(cfg)
 				if err != nil {
 					t.Fatal(err)
 				}
-				if err := checkExportEncryptionSecrets(config.GatewayEncryptionConfig{}, auth, secrets); err != nil {
+				if err := checkExportEncryptionSecrets(config.GatewayEncryptionConfig{}, creds); err != nil {
 					t.Fatalf("with encryption disabled the floor applied: %v", err)
 				}
-				checked := checkExportEncryptionSecrets(config.GatewayEncryptionConfig{Enabled: true}, auth, secrets)
+				checked := checkExportEncryptionSecrets(config.GatewayEncryptionConfig{Enabled: true}, creds)
 				if tc.Expected == "starts" {
 					if checked != nil {
 						t.Fatalf("an admitted secret was refused: %v", checked)
@@ -84,8 +87,6 @@ func TestAnExportSecretBelowTheFloorStopsTheStartInTheConfigStage(t *testing.T) 
 					t.Fatal("a refused secret passed the check")
 				}
 
-				cfg := validConfig()
-				cfg.Gateway.Auth = auth
 				cfg.Gateway.Encryption.Enabled = true
 				stateDir := filepath.Join(t.TempDir(), "state")
 				cfg.Gateway.StateDirectory = stateDir
@@ -174,7 +175,7 @@ func TestTheGatewayOpensPagesUnderItsPreviousSecret(t *testing.T) {
 	const current, previous = exportFloorValidSecret, "export-floor-previous-secret-fedcba9876543210"
 	now := time.UnixMilli(1_787_000_003_000)
 	opts, err := runtimeClientOptionsFromSecrets(config.GatewayEncryptionConfig{Enabled: true},
-		gatewayAuthSecrets{CurrentSecret: current, PreviousSecret: previous}, func() time.Time { return now })
+		mqttauthtest.One(t, "dev-01", current, previous), func() time.Time { return now })
 	if err != nil {
 		t.Fatal(err)
 	}

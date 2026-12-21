@@ -30,12 +30,12 @@ func loadWithAuth(t *testing.T, auth string) error {
 // holds (gateway-config/v3 gateway.auth).
 func TestDisabledAuthIsRefused(t *testing.T) {
 	for name, auth := range map[string]string{
-		"false":               "  auth:\n    enabled: false",
-		"False":               "  auth:\n    enabled: False",
-		"with a secret named": "  auth:\n    enabled: false\n    shared_secret_env: \"GATEWAY_SHARED_SECRET\"",
-		"flow mapping":        "  auth: {enabled: false}",
-		"through an alias":    "  auth:\n    enabled: &off false",
-		"explicit tag":        "  auth:\n    enabled: !!bool false",
+		"false":               "  auth:\n    enabled: false\n    devices:\n      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}",
+		"False":               "  auth:\n    enabled: False\n    devices:\n      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}",
+		"with a secret named": "  auth:\n    enabled: false\n    devices:\n      dev-01: {secret_env: GATEWAY_SHARED_SECRET}",
+		"flow mapping":        "  auth: {enabled: false, devices: {dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}}}",
+		"through an alias":    "  auth:\n    enabled: &off false\n    devices:\n      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}",
+		"explicit tag":        "  auth:\n    enabled: !!bool false\n    devices:\n      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}",
 	} {
 		t.Run(name, func(t *testing.T) {
 			var refusal *BrokerRuleError
@@ -50,16 +50,16 @@ func TestDisabledAuthIsRefused(t *testing.T) {
 // boolean, null included, is refused wrong_type, never read as false or true.
 func TestAuthEnabledThatIsNotABooleanIsRefused(t *testing.T) {
 	for name, auth := range map[string]string{
-		"null":         "  auth:\n    enabled:",
-		"tilde":        "  auth:\n    enabled: ~",
+		"null":         "  auth:\n    enabled:\n    devices:\n      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}",
+		"tilde":        "  auth:\n    enabled: ~\n    devices:\n      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}",
 		"string false": "  auth:\n    enabled: \"false\"",
 		"string true":  "  auth:\n    enabled: \"true\"",
-		"zero":         "  auth:\n    enabled: 0",
-		"one":          "  auth:\n    enabled: 1",
-		"list":         "  auth:\n    enabled: [true]",
-		"mapping":      "  auth:\n    enabled: {}",
-		"yaml 1.1 no":  "  auth:\n    enabled: no",
-		"yaml 1.1 off": "  auth:\n    enabled: off",
+		"zero":         "  auth:\n    enabled: 0\n    devices:\n      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}",
+		"one":          "  auth:\n    enabled: 1\n    devices:\n      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}",
+		"list":         "  auth:\n    enabled: [true]\n    devices:\n      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}",
+		"mapping":      "  auth:\n    enabled: {}\n    devices:\n      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}",
+		"yaml 1.1 no":  "  auth:\n    enabled: no\n    devices:\n      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}",
+		"yaml 1.1 off": "  auth:\n    enabled: off\n    devices:\n      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}",
 	} {
 		t.Run(name, func(t *testing.T) {
 			var refusal *BrokerRuleError
@@ -74,11 +74,11 @@ func TestAuthEnabledThatIsNotABooleanIsRefused(t *testing.T) {
 // section, an absent enabled and enabled: true all load.
 func TestAuthIsOnWhereverItIsNotWrittenOff(t *testing.T) {
 	for name, auth := range map[string]string{
-		"section absent": "",
-		"section empty":  "  auth: {}",
-		"enabled absent": "  auth:\n    shared_secret_env: \"CUSTOM_SECRET\"",
-		"enabled true":   "  auth:\n    enabled: true",
-		"enabled True":   "  auth:\n    enabled: True",
+		"section absent": "  auth:\n    devices:\n      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}",
+		"section empty":  "  auth: {devices: {dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}}}",
+		"enabled absent": "  auth:\n    devices:\n      dev-01: {secret_env: CUSTOM_SECRET}",
+		"enabled true":   "  auth:\n    enabled: true\n    devices:\n      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}",
+		"enabled True":   "  auth:\n    enabled: True\n    devices:\n      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}",
 	} {
 		t.Run(name, func(t *testing.T) {
 			if err := loadWithAuth(t, auth); err != nil {

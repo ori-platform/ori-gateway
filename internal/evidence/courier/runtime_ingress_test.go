@@ -49,7 +49,7 @@ func TestRuntimeIngressQueuesBeforeAuthenticatedAckAndCustody(t *testing.T) {
 			published = append(published, publishedEvidenceMessage{topic, qos, retained, append([]byte(nil), payload...)})
 			return nil
 		},
-		"runtime-gateway-envelope-secret",
+		envCreds(t, "runtime-gateway-envelope-secret", ""),
 		func() time.Time { return now },
 	)
 	if err != nil {
@@ -77,7 +77,7 @@ func TestRuntimeIngressQueuesBeforeAuthenticatedAckAndCustody(t *testing.T) {
 		t.Fatal("the return publisher was not woken for the queued custody")
 	}
 	verifier, err := mqttauth.NewVerifier(mqttauth.Config{
-		SharedSecret: "runtime-gateway-envelope-secret", Now: func() time.Time { return now },
+		Credentials: envCreds(t, "runtime-gateway-envelope-secret", ""), Now: func() time.Time { return now },
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -96,7 +96,7 @@ func TestRuntimeIngressQueuesBeforeAuthenticatedAckAndCustody(t *testing.T) {
 	publisher, err := NewReturnPublisher(returns, testAckClock(t, func() time.Time { return now }), func(_ context.Context, topic string, qos byte, retained bool, payload []byte) error {
 		inbound = append(inbound, publishedEvidenceMessage{topic, qos, retained, append([]byte(nil), payload...)})
 		return nil
-	}, "runtime-gateway-envelope-secret", "", func() time.Time { return now }, time.Second)
+	}, envCreds(t, "runtime-gateway-envelope-secret", ""), func() time.Time { return now }, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +136,7 @@ func TestRuntimeIngressReacknowledgesReadmittedBytesWithAFreshSignature(t *testi
 	handler, err := NewRuntimeIngress(courier, testReturnSink(t, clock), testAckClock(t, func() time.Time { return clock }), func(_ context.Context, topic string, qos byte, retained bool, payload []byte) error {
 		published = append(published, publishedEvidenceMessage{topic, qos, retained, append([]byte(nil), payload...)})
 		return nil
-	}, "runtime-gateway-envelope-secret", func() time.Time { return clock })
+	}, envCreds(t, "runtime-gateway-envelope-secret", ""), func() time.Time { return clock })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,7 +178,7 @@ func TestRuntimeIngressReacknowledgesReadmittedBytesWithAFreshSignature(t *testi
 		t.Fatal("the two acknowledgements carry the same signature")
 	}
 	for i, message := range published {
-		verifier, err := mqttauth.NewVerifier(mqttauth.Config{SharedSecret: "runtime-gateway-envelope-secret", Now: func() time.Time { return clock }})
+		verifier, err := mqttauth.NewVerifier(mqttauth.Config{Credentials: envCreds(t, "runtime-gateway-envelope-secret", ""), Now: func() time.Time { return clock }})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -194,7 +194,7 @@ func TestRuntimeIngressRejectsTopicWrapperAndArtifactBindingMismatch(t *testing.
 	handler, err := NewRuntimeIngress(courier, testReturnSink(t, time.Now()), testAckClock(t, time.Now), func(_ context.Context, topic string, qos byte, retained bool, payload []byte) error {
 		published = append(published, publishedEvidenceMessage{topic, qos, retained, append([]byte(nil), payload...)})
 		return nil
-	}, "runtime-gateway-envelope-secret", time.Now)
+	}, envCreds(t, "runtime-gateway-envelope-secret", ""), time.Now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -253,7 +253,7 @@ func TestRuntimeIngressRefusesAnAmbiguousRoutingMember(t *testing.T) {
 			handler, err := NewRuntimeIngress(courier, testReturnSink(t, time.Now()), testAckClock(t, time.Now), func(_ context.Context, topic string, qos byte, retained bool, payload []byte) error {
 				published = append(published, publishedEvidenceMessage{topic, qos, retained, append([]byte(nil), payload...)})
 				return nil
-			}, "runtime-gateway-envelope-secret", time.Now)
+			}, envCreds(t, "runtime-gateway-envelope-secret", ""), time.Now)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -323,7 +323,7 @@ func TestRuntimeIngressRefusesAMalformedAnchorEpochID(t *testing.T) {
 				handler, err := NewRuntimeIngress(courier, testReturnSink(t, time.Now()), testAckClock(t, time.Now), func(_ context.Context, topic string, qos byte, retained bool, payload []byte) error {
 					published = append(published, publishedEvidenceMessage{topic, qos, retained, append([]byte(nil), payload...)})
 					return nil
-				}, "runtime-gateway-envelope-secret", time.Now)
+				}, envCreds(t, "runtime-gateway-envelope-secret", ""), time.Now)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -376,7 +376,7 @@ func TestRuntimeIngressRefusesAnAmbiguousCarriageMember(t *testing.T) {
 			handler, err := NewRuntimeIngress(courier, testReturnSink(t, time.Now()), testAckClock(t, time.Now), func(context.Context, string, byte, bool, []byte) error {
 				published++
 				return nil
-			}, "runtime-gateway-envelope-secret", time.Now)
+			}, envCreds(t, "runtime-gateway-envelope-secret", ""), time.Now)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -400,7 +400,7 @@ func TestRuntimeIngressSignsExplicitQueueFullRefusalWithoutCustody(t *testing.T)
 	handler, err := NewRuntimeIngress(courier, testReturnSink(t, time.Now()), testAckClock(t, func() time.Time { return now }), func(_ context.Context, topic string, qos byte, retained bool, payload []byte) error {
 		published = append(published, publishedEvidenceMessage{topic, qos, retained, append([]byte(nil), payload...)})
 		return nil
-	}, "runtime-gateway-envelope-secret", func() time.Time { return now })
+	}, envCreds(t, "runtime-gateway-envelope-secret", ""), func() time.Time { return now })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -425,7 +425,7 @@ func TestRuntimeIngressSignsExplicitQueueFullRefusalWithoutCustody(t *testing.T)
 	if ack.Outcome != "refused" || ack.Reason != "queue_full" {
 		t.Fatalf("queue-full acknowledgement = %#v", ack)
 	}
-	verifier, err := mqttauth.NewVerifier(mqttauth.Config{SharedSecret: "runtime-gateway-envelope-secret", Now: func() time.Time { return now }})
+	verifier, err := mqttauth.NewVerifier(mqttauth.Config{Credentials: envCreds(t, "runtime-gateway-envelope-secret", ""), Now: func() time.Time { return now }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -458,7 +458,7 @@ func validCheckpointBytes() []byte {
 func signedInboundAck(t *testing.T, deviceID, artifactType, digest, outcome, reason string, now time.Time) []byte {
 	t.Helper()
 	ack := inboundAck{DeviceID: deviceID, ArtifactType: artifactType, ArtifactDigest: digest, Outcome: outcome, Reason: reason, AcknowledgedAtMS: now.UnixMilli()}
-	auth, err := mqttauth.Sign(ack, contracts.EvidenceInboundAckMessageType, deviceID, "", now.UnixMilli(), "runtime-gateway-envelope-secret")
+	auth, err := mqttauth.Sign(ack, contracts.EvidenceInboundAckMessageType, deviceID, "", now.UnixMilli(), deviceSecret("runtime-gateway-envelope-secret", deviceID))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -476,7 +476,7 @@ func TestRuntimeIngressRefusesACommissioningAuthorisationFromTheDeviceSide(t *te
 	handler, err := NewRuntimeIngress(courier, testReturnSink(t, time.Now()), testAckClock(t, time.Now), func(_ context.Context, topic string, qos byte, retained bool, payload []byte) error {
 		published = append(published, publishedEvidenceMessage{topic, qos, retained, append([]byte(nil), payload...)})
 		return nil
-	}, "runtime-gateway-envelope-secret", time.Now)
+	}, envCreds(t, "runtime-gateway-envelope-secret", ""), time.Now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -539,7 +539,7 @@ func TestReacknowledgementAfterAGatewayRestartIsNeverByteIdentical(t *testing.T)
 		if err != nil {
 			t.Fatal(err)
 		}
-		handler, err := NewRuntimeIngress(courier, testReturnSink(t, frozen), clock, record, "runtime-gateway-envelope-secret", now)
+		handler, err := NewRuntimeIngress(courier, testReturnSink(t, frozen), clock, record, envCreds(t, "runtime-gateway-envelope-secret", ""), now)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -581,7 +581,7 @@ func TestReacknowledgementAfterAGatewayRestartIsNeverByteIdentical(t *testing.T)
 		t.Fatalf("signed_at_ms did not advance across the restart: %d then %d", first.Auth.SignedAtMS, second.Auth.SignedAtMS)
 	}
 	// One replay-aware verifier, as the runtime holds one: both must apply.
-	verifier, err := mqttauth.NewVerifier(mqttauth.Config{SharedSecret: "runtime-gateway-envelope-secret", Now: func() time.Time { return frozen }})
+	verifier, err := mqttauth.NewVerifier(mqttauth.Config{Credentials: envCreds(t, "runtime-gateway-envelope-secret", ""), Now: func() time.Time { return frozen }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -665,7 +665,7 @@ func TestAQueueFullHandoffIsSignalledOnlyOnceItsRefusalIsPublished(t *testing.T)
 			}
 			events = append(events, "published")
 			return nil
-		}, "runtime-gateway-envelope-secret", func() time.Time { return now })
+		}, envCreds(t, "runtime-gateway-envelope-secret", ""), func() time.Time { return now })
 		if err != nil {
 			t.Fatal(err)
 		}

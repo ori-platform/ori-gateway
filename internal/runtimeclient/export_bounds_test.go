@@ -52,7 +52,7 @@ func TestAResponseAfterTheDeadlineNeverCompletesTheExport(t *testing.T) {
 	b := &latePublishBroker{fakeBroker: newFakeBroker(), t: t, now: now}
 	n := 0
 	c, err := NewMQTTClient(b, WithRequestIDFunc(func() (string, error) { n++; return fmt.Sprintf("late-%d", n), nil }),
-		WithMessageAuth("current-secret", "", func() time.Time { return now }),
+		WithMessageAuth(testCreds(t, "current-secret", ""), func() time.Time { return now }),
 		WithLogger(slog.New(slog.DiscardHandler)), WithExportWait(20*time.Millisecond), instantPacing())
 	if err != nil {
 		t.Fatal(err)
@@ -186,7 +186,7 @@ func TestAnExportPageMissingAnEnvelopeMemberFailsTheExport(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				b := newFakeBroker()
 				c, err := newClient(b, WithLogger(slog.New(slog.DiscardHandler)), WithExportWait(200*time.Millisecond), instantPacing(),
-					WithMessageAuth("current-secret", "", func() time.Time { return now }))
+					WithMessageAuth(testCreds(t, "current-secret", ""), func() time.Time { return now }))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -202,7 +202,7 @@ func TestAnExportPageMissingAnEnvelopeMemberFailsTheExport(t *testing.T) {
 					}
 					delete(page, missing)
 					// Signed under the request's own identifiers.
-					auth, err := mqttauth.Sign(page, contracts.ExportResponseMessageType, req.DeviceID, req.RequestID, now.UnixMilli(), "current-secret")
+					auth, err := mqttauth.Sign(page, contracts.ExportResponseMessageType, req.DeviceID, req.RequestID, now.UnixMilli(), deviceSecretFor("current-secret", req.DeviceID))
 					if err != nil {
 						t.Error(err)
 						return
@@ -579,7 +579,7 @@ func TestAResponseHandedOverInTimeCompletesTheExport(t *testing.T) {
 	// over at the start of the publish and the publish returns only at the
 	// wait's expiry, so the select still sees both ready.
 	c, err := NewMQTTClient(b, WithRequestIDFunc(func() (string, error) { n++; return fmt.Sprintf("in-time-%d", n), nil }),
-		WithMessageAuth("current-secret", "", func() time.Time { return now }),
+		WithMessageAuth(testCreds(t, "current-secret", ""), func() time.Time { return now }),
 		WithLogger(slog.New(slog.DiscardHandler)), WithExportWait(100*time.Millisecond))
 	if err != nil {
 		t.Fatal(err)
@@ -679,7 +679,7 @@ func TestAResponseHandedOverInTimeSurvivesAFailedPublish(t *testing.T) {
 		t.Run(fmt.Sprintf("after the wait %v", afterTheWait), func(t *testing.T) {
 			now := time.UnixMilli(1787000003000)
 			b := &failingPublishBroker{inTimePublishBroker: &inTimePublishBroker{fakeBroker: newFakeBroker(), t: t, now: now}, afterTheWait: afterTheWait}
-			c, err := NewMQTTClient(b, WithMessageAuth("current-secret", "", func() time.Time { return now }),
+			c, err := NewMQTTClient(b, WithMessageAuth(testCreds(t, "current-secret", ""), func() time.Time { return now }),
 				WithLogger(slog.New(slog.DiscardHandler)), WithExportWait(30*time.Millisecond))
 			if err != nil {
 				t.Fatal(err)
@@ -763,7 +763,7 @@ func TestATimeoutNeverWaitsOnTheLogger(t *testing.T) {
 		defer close(h.release)
 		now := time.UnixMilli(1787000003000)
 		b := newFakeBroker()
-		c, err := NewMQTTClient(b, WithMessageAuth("current-secret", "", func() time.Time { return now }),
+		c, err := NewMQTTClient(b, WithMessageAuth(testCreds(t, "current-secret", ""), func() time.Time { return now }),
 			WithLogger(slog.New(h)), WithExportWait(time.Second), WithRequestIDFunc(func() (string, error) { return "held-1", nil }))
 		if err != nil {
 			t.Fatal(err)
@@ -870,7 +870,7 @@ func TestAResponseHandedOverAsItsRequestIsReleasedIsNeverDiscarded(t *testing.T)
 	now := time.UnixMilli(1787000003000)
 	b := newFakeBroker()
 	failing := &stallingBroker{fakeBroker: b}
-	c, err := NewMQTTClient(&publishFailsBroker{failing}, WithMessageAuth("current-secret", "", func() time.Time { return now }),
+	c, err := NewMQTTClient(&publishFailsBroker{failing}, WithMessageAuth(testCreds(t, "current-secret", ""), func() time.Time { return now }),
 		WithLogger(slog.New(slog.DiscardHandler)), WithExportWait(time.Second),
 		WithRequestIDFunc(func() (string, error) { return "released-1", nil }))
 	if err != nil {
@@ -908,7 +908,7 @@ func TestAResponseRefusedBelowTheFloorNeverHoldsTheCallback(t *testing.T) {
 	defer close(h.release)
 	now := time.UnixMilli(1787000003000)
 	b := newFakeBroker()
-	c, err := NewMQTTClient(b, WithMessageAuth("current-secret", "", func() time.Time { return now }),
+	c, err := NewMQTTClient(b, WithMessageAuth(testCreds(t, "current-secret", ""), func() time.Time { return now }),
 		WithLogger(slog.New(h)), WithExportWait(time.Second), WithRequestIDFunc(func() (string, error) { return "floor-1", nil }))
 	if err != nil {
 		t.Fatal(err)
@@ -1063,7 +1063,7 @@ func TestALoggerThatEnablesOnlyErrorsIsWrittenNothing(t *testing.T) {
 func TestASecondResponseAfterTheFirstIsTakenAddsNothing(t *testing.T) {
 	now := time.UnixMilli(1787000003000)
 	b := newFakeBroker()
-	c, err := NewMQTTClient(b, WithMessageAuth("current-secret", "", func() time.Time { return now }),
+	c, err := NewMQTTClient(b, WithMessageAuth(testCreds(t, "current-secret", ""), func() time.Time { return now }),
 		WithLogger(slog.New(slog.DiscardHandler)), WithExportWait(time.Second),
 		WithRequestIDFunc(func() (string, error) { return "twice-1", nil }))
 	if err != nil {

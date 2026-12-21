@@ -310,7 +310,7 @@ func TestAForwardingSecretMustBeItsOwn(t *testing.T) {
 			t.Setenv("AD_CLIENT", "site-a-gateway")
 			t.Setenv("GATEWAY_ENVELOPE", tc.envelope)
 			cfg := alertConfig(t, true)
-			setSecretKey(&cfg, "gateway.auth.shared_secret_env", "GATEWAY_ENVELOPE")
+			setSecretKey(&cfg, "gateway.auth.devices."+alertDevice+".secret_env", "GATEWAY_ENVELOPE")
 			cfg.AlertDelivery.EndpointEnv, cfg.AlertDelivery.ClientIDEnv, cfg.AlertDelivery.SecretEnv = "AD_ENDPOINT", "AD_CLIENT", "AD_SECRET"
 			err := checkForwardingSecret(cfg)
 			if (err != nil) != tc.refused {
@@ -340,8 +340,10 @@ func TestAForwardingSecretMustBeItsOwn(t *testing.T) {
 func TestEveryRuleEightVariableIsCompared(t *testing.T) {
 	for _, set := range []func(*config.Config){
 		func(c *config.Config) { c.AlertDelivery.ClientIDEnv = "SAME" },
-		func(c *config.Config) { setSecretKey(c, "gateway.auth.shared_secret_env", "SAME") },
-		func(c *config.Config) { setSecretKey(c, "gateway.auth.previous_shared_secret_env", "SAME") },
+		func(c *config.Config) { setSecretKey(c, "gateway.auth.devices."+alertDevice+".secret_env", "SAME") },
+		func(c *config.Config) {
+			setSecretKey(c, "gateway.auth.devices."+alertDevice+".previous_secret_env", "SAME")
+		},
 		func(c *config.Config) { setSecretKey(c, "gateway.custody.secret_env", "SAME") },
 		func(c *config.Config) { setSecretKey(c, "evidence.secret_env", "SAME") },
 	} {
@@ -364,12 +366,12 @@ func TestEveryRuleEightVariableIsCompared(t *testing.T) {
 func TestTheAcknowledgementIsSignedWithAuthOn(t *testing.T) {
 	t.Setenv("GATEWAY_ENVELOPE", "runtime-gateway-envelope-secret")
 	cfg := alertConfig(t, true)
-	cfg.Gateway.Auth = config.GatewayAuthConfig{SharedSecretEnv: "GATEWAY_ENVELOPE"}
+	setDeviceSecrets(t, &cfg, "runtime-gateway-envelope-secret")
 	fb := runAlertGateway(t, cfg)
 	const topic = "ori/" + alertDevice + "/runtime/alert-delivery"
 	waitUntil(t, "the alert-delivery subscription", func() bool { return fb.handlerFor(topic) != nil })
 	verifier, err := mqttauth.NewVerifier(mqttauth.Config{
-		SharedSecret: "runtime-gateway-envelope-secret", Now: func() time.Time { return time.Unix(1_700_000_000, 0) },
+		Credentials: testCredentials(t, cfg, "runtime-gateway-envelope-secret", ""), Now: func() time.Time { return time.Unix(1_700_000_000, 0) },
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
-	"strings"
 	"sync"
 	"time"
 
@@ -72,7 +71,7 @@ type Dispatcher struct {
 	providerTimeout time.Duration
 	publishTimeout  time.Duration
 	verifier        *mqttauth.Verifier
-	signingSecret   string
+	creds           *mqttauth.Credentials
 	now             func() time.Time
 	signingClock    *mqttauth.SigningClock
 	limiter         *providercap.Limiter
@@ -85,11 +84,12 @@ type Dispatcher struct {
 type Options struct {
 	ProviderTimeoutMS int
 	PublishTimeout    time.Duration
-	// AuthVerifier and SigningSecret are set together; the previous secret
-	// verifies through AuthVerifier and never signs.
-	AuthVerifier  *mqttauth.Verifier
-	SigningSecret string
-	Now           func() time.Time
+	// AuthVerifier verifies each request and Credentials sign each response,
+	// both under the secret of the device the topic names; a previous
+	// secret verifies and never signs.
+	AuthVerifier *mqttauth.Verifier
+	Credentials  *mqttauth.Credentials
+	Now          func() time.Time
 	// SigningClock issues every signed_at_ms; nil gives the component its own
 	// in-process clock, which never repeats a value within the process.
 	SigningClock *mqttauth.SigningClock
@@ -119,11 +119,10 @@ func New(publisher Publisher, reasoningProvider provider.Provider, opts Options)
 	if publishTimeout < 0 {
 		return nil, fmt.Errorf("dispatcher: publish timeout must not be negative")
 	}
-	signingSecret := strings.TrimSpace(opts.SigningSecret)
 	// Every request is verified and every response signed (gateway-config/v3
 	// gateway.auth).
-	if opts.AuthVerifier == nil || signingSecret == "" {
-		return nil, fmt.Errorf("dispatcher: auth verifier and signing secret are required")
+	if opts.AuthVerifier == nil || opts.Credentials == nil {
+		return nil, fmt.Errorf("dispatcher: auth verifier and credentials are required")
 	}
 	now := opts.Now
 	if now == nil {
@@ -135,7 +134,7 @@ func New(publisher Publisher, reasoningProvider provider.Provider, opts Options)
 		providerTimeout: providerTimeout,
 		publishTimeout:  publishTimeout,
 		verifier:        opts.AuthVerifier,
-		signingSecret:   signingSecret,
+		creds:           opts.Credentials,
 		now:             now,
 		signingClock:    signingClockOrOwn(opts.SigningClock, now),
 		limiter:         providercap.New(contracts.FamilyReasoningRequest, maxProviderCalls, maxWaitingRequests, opts.Logger),
@@ -297,7 +296,7 @@ func (d *Dispatcher) encodeResponse(req contracts.ReasoningRequest, resp contrac
 	if err != nil {
 		return nil, fmt.Errorf("dispatcher: sign response: %w", err)
 	}
-	auth, err := mqttauth.Sign(resp, contracts.ReasoningResponseMessageType, req.DeviceID, req.RequestID, signedAt, d.signingSecret)
+	auth, err := d.creds.Sign(resp, contracts.ReasoningResponseMessageType, req.DeviceID, req.RequestID, signedAt)
 	if err != nil {
 		return nil, fmt.Errorf("dispatcher: sign response: %w", err)
 	}

@@ -12,6 +12,7 @@ import (
 
 	"github.com/ori-platform/ori-gateway/internal/contracts"
 	"github.com/ori-platform/ori-gateway/internal/mqttauth"
+	"github.com/ori-platform/ori-gateway/internal/mqttauth/mqttauthtest"
 )
 
 func TestRuntimeHeartbeatHandlerUpdatesRegistry(t *testing.T) {
@@ -102,7 +103,7 @@ func TestRuntimeHeartbeatHandlerRejectsInvalidStatus(t *testing.T) {
 func TestRuntimeHeartbeatHandlerVerifiesSignedHeartbeat(t *testing.T) {
 	reg := NewRegistry()
 	now := time.UnixMilli(1234567890000)
-	verifier, err := mqttauth.NewVerifier(mqttauth.Config{SharedSecret: "site-local-secret", Now: func() time.Time { return now }})
+	verifier, err := mqttauth.NewVerifier(mqttauth.Config{Credentials: mqttauthtest.One(t, "dev-01", "site-local-secret", ""), Now: func() time.Time { return now }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +135,7 @@ func TestRuntimeHeartbeatHandlerVerifiesSignedHeartbeat(t *testing.T) {
 
 func TestRuntimeHeartbeatHandlerRejectsUnsignedWhenAuthEnabled(t *testing.T) {
 	reg := NewRegistry()
-	verifier, err := mqttauth.NewVerifier(mqttauth.Config{SharedSecret: "site-local-secret"})
+	verifier, err := mqttauth.NewVerifier(mqttauth.Config{Credentials: mqttauthtest.One(t, "dev-01", "site-local-secret", "")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +159,7 @@ func TestRuntimeHeartbeatHandlerRejectsUnsignedWhenAuthEnabled(t *testing.T) {
 func TestRuntimeHeartbeatHandlerRejectsReplayedHeartbeat(t *testing.T) {
 	reg := NewRegistry()
 	now := time.UnixMilli(1234567890000)
-	verifier, err := mqttauth.NewVerifier(mqttauth.Config{SharedSecret: "site-local-secret", Now: func() time.Time { return now }})
+	verifier, err := mqttauth.NewVerifier(mqttauth.Config{Credentials: mqttauthtest.One(t, "dev-01", "site-local-secret", ""), Now: func() time.Time { return now }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,6 +190,30 @@ func TestRuntimeHeartbeatHandlerRejectsReplayedHeartbeat(t *testing.T) {
 
 const signingHandlerSecret = "site-local-secret"
 
+// signingHandlerDevices are the runtime devices a signingHandler verifies for.
+var signingHandlerDevices = []string{
+	"dev-01", "dev-02", "dev-a", "dev-b", "node-a", "node-b", "node-c", "node-1", "node-stale", "node-fresh",
+	"node-missing", "node-present", "node-past-ttl", "node-boundary", "node-at-ttl", "edge-01", "edge-02", "edge-03",
+}
+
+// deviceSecretOf is the secret a device signs under: the shared name for dev-01,
+// a distinct one for every other device.
+func deviceSecretOf(device string) string {
+	if device == "dev-01" {
+		return signingHandlerSecret
+	}
+	return signingHandlerSecret + "-of-" + device
+}
+
+func signingCreds(t *testing.T) *mqttauth.Credentials {
+	t.Helper()
+	secrets := map[string]mqttauth.DeviceSecret{}
+	for _, d := range signingHandlerDevices {
+		secrets[d] = mqttauth.DeviceSecret{Current: deviceSecretOf(d)}
+	}
+	return mqttauthtest.Devices(t, secrets, nil)
+}
+
 // signingHandlerNow is the verifier's clock for a signingHandler.
 var signingHandlerNow = time.UnixMilli(1234567890000)
 
@@ -208,7 +233,7 @@ type signingHandler struct {
 
 func newSigningHandler(t *testing.T, reg *Registry) (*signingHandler, error) {
 	t.Helper()
-	verifier, err := mqttauth.NewVerifier(mqttauth.Config{SharedSecret: signingHandlerSecret, Now: func() time.Time { return signingHandlerNow }})
+	verifier, err := mqttauth.NewVerifier(mqttauth.Config{Credentials: signingCreds(t), Now: func() time.Time { return signingHandlerNow }})
 	if err != nil {
 		return nil, err
 	}
@@ -228,7 +253,7 @@ func (h *signingHandler) Handle(topic string, payload []byte) error {
 	if err := json.Unmarshal(payload, &members); err != nil || !strings.HasSuffix(string(payload), "}") {
 		return h.RuntimeHeartbeatHandler.Handle(topic, payload)
 	}
-	auth, err := mqttauth.Sign(members, contracts.RuntimeHeartbeatMessageType, deviceID, "", signingHandlerNow.UnixMilli()+signingSeq.Add(1), signingHandlerSecret)
+	auth, err := mqttauth.Sign(members, contracts.RuntimeHeartbeatMessageType, deviceID, "", signingHandlerNow.UnixMilli()+signingSeq.Add(1), deviceSecretOf(deviceID))
 	if err != nil {
 		h.t.Fatal(err)
 	}

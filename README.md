@@ -86,7 +86,7 @@ When a device's local model isn't enough and the internet is down or unwanted, t
 
 ### 2. 💓 A heartbeat that means it
 
-The gateway publishes a signed heartbeat on `ori/gateway/health` every 30 seconds by default (configurable from 1 to 30). Devices use it to decide whether Tier 3 is reachable. If the heartbeat can't keep going out, the gateway reports failure or exits. It never pretends to be available.
+The gateway publishes a signed heartbeat for each device, on `ori/{device_id}/gateway/health`, every 30 seconds by default (configurable from 1 to 30). Devices use it to decide whether Tier 3 is reachable. If the heartbeat can't keep going out, the gateway reports failure or exits. It never pretends to be available.
 
 ### 3. 🗺️ Site coordination
 
@@ -137,7 +137,9 @@ gateway:
   device_ids: ["dev-01"]
   state_directory: "/tmp/ori-gateway-state"   # mode 0700, owned by the user running the gateway
   auth:
-    shared_secret_env: "GATEWAY_SHARED_SECRET"  # the variable's name, never the secret
+    devices:
+      dev-01:
+        secret_env: "DEV_01_GATEWAY_SECRET"  # the variable's name, never the secret; one secret per device
 provider:
   name: echo
 ```
@@ -147,9 +149,9 @@ Then start a broker, the gateway, and a subscriber that watches its heartbeat:
 ```bash
 mkdir -m 700 /tmp/ori-gateway-state
 mosquitto -p 1883 &
-export GATEWAY_SHARED_SECRET="$(openssl rand -hex 32)"   # the runtime must hold the same value
+export DEV_01_GATEWAY_SECRET="$(openssl rand -hex 32)"   # dev-01's runtime must hold the same value
 ./ori-gateway -config gateway.yaml &
-mosquitto_sub -p 1883 -t ori/gateway/health -C 1
+mosquitto_sub -p 1883 -t ori/dev-01/gateway/health -C 1
 ```
 
 ```json
@@ -165,7 +167,7 @@ Every option, with its limits, is documented in [`gateway.yaml.example`](gateway
 | | Rule |
 | --- | --- |
 | 🔑 | **Authentication is always on.** Every runtime-gateway envelope is HMAC-signed and checked for freshness and replay. `gateway.auth.enabled: false` is refused at load. |
-| 🔒 | **Sensitive exports are sealed.** With encryption on, sensor history, action logs, reasoning logs and Tier C decisions arrive encrypted under a key derived from the shared secret. |
+| 🔒 | **Sensitive exports are sealed.** With encryption on, sensor history, action logs, reasoning logs and Tier C decisions arrive encrypted under a key derived from the device's own secret. |
 | 📏 | **Every input is bounded before it is read.** Each MQTT topic has a size, a rate and a byte budget per device. A refused payload is never parsed or answered. |
 | 🧾 | **Secrets stay out of config.** Config names environment variables. It never holds a value. |
 | 🧱 | **Ordered start, one-step stop.** Each stage starts only after the one before it succeeds, and stopping refuses new work before joining what is in flight. |

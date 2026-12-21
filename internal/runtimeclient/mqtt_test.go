@@ -51,7 +51,11 @@ func exportTestClock() time.Time { return exportTestNow }
 // exportCurrentSecret at exportTestNow, the way fakeBroker.respond signs them,
 // unless an option of its own names another secret or clock.
 func newClient(b mqttBroker, opts ...MQTTClientOption) (*MQTTClient, error) {
-	return NewMQTTClient(b, append([]MQTTClientOption{WithMessageAuth(exportCurrentSecret, "", exportTestClock)}, opts...)...)
+	creds, err := buildCreds(exportCurrentSecret, "")
+	if err != nil {
+		return nil, err
+	}
+	return NewMQTTClient(b, append([]MQTTClientOption{WithMessageAuth(creds, exportTestClock)}, opts...)...)
 }
 
 func newFakeBroker() *fakeBroker {
@@ -104,7 +108,7 @@ func (f *fakeBroker) respond(deviceID string, requestID string, payload map[stri
 	if _, ok := payload["device_id"]; !ok {
 		payload["device_id"] = deviceID
 	}
-	auth, err := mqttauth.Sign(payload, contracts.ExportResponseMessageType, fmt.Sprint(payload["device_id"]), requestID, exportTestNow.UnixMilli()+f.signSeq.Add(1), exportCurrentSecret)
+	auth, err := mqttauth.Sign(payload, contracts.ExportResponseMessageType, fmt.Sprint(payload["device_id"]), requestID, exportTestNow.UnixMilli()+f.signSeq.Add(1), deviceSecretFor(exportCurrentSecret, fmt.Sprint(payload["device_id"])))
 	if err != nil {
 		panic(err)
 	}
@@ -152,7 +156,7 @@ func (f *fakeBroker) publishedRequests() []exportRequest {
 
 func signedExportPayload(t *testing.T, payload map[string]any, secret string, now time.Time) []byte {
 	t.Helper()
-	auth, err := mqttauth.Sign(payload, contracts.ExportResponseMessageType, fmt.Sprint(payload["device_id"]), fmt.Sprint(payload["request_id"]), now.UnixMilli(), secret)
+	auth, err := mqttauth.Sign(payload, contracts.ExportResponseMessageType, fmt.Sprint(payload["device_id"]), fmt.Sprint(payload["request_id"]), now.UnixMilli(), deviceSecretFor(secret, fmt.Sprint(payload["device_id"])))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -780,13 +784,13 @@ func TestMQTTRuntimeClientSignsExportRequestAndVerifiesResponse(t *testing.T) {
 	client, err := NewMQTTClient(
 		b,
 		WithRequestIDFunc(func() (string, error) { return "health-signed", nil }),
-		WithMessageAuth("current-secret", "", func() time.Time { return now }),
+		WithMessageAuth(testCreds(t, "current-secret", ""), func() time.Time { return now }),
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
 	b.publishHook = func(_ string, payload []byte) {
-		verifier, err := mqttauth.NewVerifier(mqttauth.Config{SharedSecret: "current-secret", Now: func() time.Time { return now }})
+		verifier, err := mqttauth.NewVerifier(mqttauth.Config{Credentials: testCreds(t, "current-secret", ""), Now: func() time.Time { return now }})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -812,7 +816,7 @@ func TestMQTTRuntimeClientAcceptsPreviousSecretForResponse(t *testing.T) {
 	client, err := NewMQTTClient(
 		b,
 		WithRequestIDFunc(func() (string, error) { return "health-prev", nil }),
-		WithMessageAuth("current-secret", "previous-secret", func() time.Time { return now }),
+		WithMessageAuth(testCreds(t, "current-secret", "previous-secret"), func() time.Time { return now }),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -833,8 +837,8 @@ func TestMQTTRuntimeClientDecryptsSensitiveExportResponse(t *testing.T) {
 	client, err := NewMQTTClient(
 		b,
 		WithRequestIDFunc(func() (string, error) { return "history-secure", nil }),
-		WithMessageAuth(exportCurrentSecret, "", func() time.Time { return now }),
-		WithMessageEncryption(exportCurrentSecret, ""),
+		WithMessageAuth(testCreds(t, exportCurrentSecret, ""), func() time.Time { return now }),
+		WithMessageEncryption(testCreds(t, exportCurrentSecret, "")),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -863,8 +867,8 @@ func TestMQTTRuntimeClientRejectsTamperedEncryptedExportResponse(t *testing.T) {
 	client, err := NewMQTTClient(
 		b,
 		WithRequestIDFunc(func() (string, error) { return "history-tampered", nil }),
-		WithMessageAuth(exportCurrentSecret, "", func() time.Time { return now }),
-		WithMessageEncryption(exportCurrentSecret, ""),
+		WithMessageAuth(testCreds(t, exportCurrentSecret, ""), func() time.Time { return now }),
+		WithMessageEncryption(testCreds(t, exportCurrentSecret, "")),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -892,8 +896,8 @@ func TestMQTTRuntimeClientRejectsPlainSensitiveExportWhenEncryptionEnabled(t *te
 	client, err := NewMQTTClient(
 		b,
 		WithRequestIDFunc(func() (string, error) { return "history-plain", nil }),
-		WithMessageAuth(exportCurrentSecret, "", func() time.Time { return now }),
-		WithMessageEncryption(exportCurrentSecret, ""),
+		WithMessageAuth(testCreds(t, exportCurrentSecret, ""), func() time.Time { return now }),
+		WithMessageEncryption(testCreds(t, exportCurrentSecret, "")),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -912,7 +916,7 @@ func TestMQTTRuntimeClientRejectsPlainSensitiveExportWhenEncryptionEnabled(t *te
 func TestMQTTRuntimeClientRequiresMessageAuth(t *testing.T) {
 	for name, opts := range map[string][]MQTTClientOption{
 		"no options":      nil,
-		"encryption only": {WithMessageEncryption(exportCurrentSecret, "")},
+		"encryption only": {WithMessageEncryption(testCreds(t, exportCurrentSecret, ""))},
 	} {
 		if _, err := NewMQTTClient(newFakeBroker(), opts...); err == nil || !strings.Contains(err.Error(), "message auth is required") {
 			t.Fatalf("%s: unexpected error: %v", name, err)
@@ -922,15 +926,15 @@ func TestMQTTRuntimeClientRequiresMessageAuth(t *testing.T) {
 
 func TestMQTTRuntimeClientPreservesAuthOptionError(t *testing.T) {
 	b := newFakeBroker()
-	_, err := NewMQTTClient(b, WithMessageAuth("same-secret", "same-secret", time.Now))
-	if err == nil || !strings.Contains(err.Error(), "previous shared secret") {
+	_, err := NewMQTTClient(b, WithMessageAuth(nil, time.Now))
+	if err == nil || !strings.Contains(err.Error(), "device credentials") {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
 
 func TestMQTTRuntimeClientPreservesEncryptionOptionError(t *testing.T) {
 	b := newFakeBroker()
-	_, err := NewMQTTClient(b, WithMessageEncryption("", ""))
+	_, err := NewMQTTClient(b, WithMessageEncryption(testCreds(t, "short", "")))
 	if err == nil || !strings.Contains(err.Error(), "fewer than 32 bytes") {
 		t.Fatalf("unexpected error: %v", err)
 	}

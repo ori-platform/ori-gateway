@@ -214,8 +214,10 @@ func TestAnUnreadableRetainedCriticalStoreDegradesTheGatewayButStartsIt(t *testi
 // TestAGatewayWithoutAStateDirectoryRefusesToStart: every gateway keeps one
 // (gateway-config/v2 gateway.state_directory, required).
 func TestAGatewayWithoutAStateDirectoryRefusesToStart(t *testing.T) {
-	deps := baseDeps(t, validConfig(), newFakeBroker(), &fakeProvider{healthy: true}, newFakeHeartbeat())
-	deps.loadConfig = func(string) (config.Config, error) { return validConfig(), nil }
+	cfg := validConfig()
+	setDeviceSecrets(t, &cfg, defaultTestGatewaySecret)
+	deps := baseDeps(t, cfg, newFakeBroker(), &fakeProvider{healthy: true}, newFakeHeartbeat())
+	deps.loadConfig = func(string) (config.Config, error) { return cfg, nil }
 	err := runGateway(context.Background(), "gateway.yaml", deps)
 	if err == nil || !strings.Contains(err.Error(), "gateway.state_directory is required") {
 		t.Fatalf("runGateway = %v, want a refusal for the missing state directory", err)

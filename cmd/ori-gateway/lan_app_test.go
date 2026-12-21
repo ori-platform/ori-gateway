@@ -305,7 +305,7 @@ func TestLanSiteHealthIsAnsweredWhileTheStoreIsOnlyUnwritten(t *testing.T) {
 func TestLanReplyOutboxIsPublishedAtStart(t *testing.T) {
 	t.Setenv("GATEWAY_ENVELOPE", "runtime-gateway-envelope-secret")
 	cfg := validConfig()
-	cfg.Gateway.Auth = config.GatewayAuthConfig{SharedSecretEnv: "GATEWAY_ENVELOPE"}
+	setDeviceSecrets(t, &cfg, "runtime-gateway-envelope-secret")
 	cfg.Gateway.StateDirectory = filepath.Join(t.TempDir(), "gateway-state")
 	certFile, keyFile := lanAppFiles(t)
 	cfg.LanApp = lanAppConfig(certFile, keyFile)
@@ -363,7 +363,7 @@ func TestLanReplyOutboxIsPublishedAtStart(t *testing.T) {
 		}
 		return false
 	})
-	verifier, err := mqttauth.NewVerifier(mqttauth.Config{SharedSecret: "runtime-gateway-envelope-secret", Now: deps.now})
+	verifier, err := mqttauth.NewVerifier(mqttauth.Config{Credentials: verifyCreds(t, "runtime-gateway-envelope-secret", ""), Now: deps.now})
 	if err != nil {
 		t.Fatal(err)
 	}

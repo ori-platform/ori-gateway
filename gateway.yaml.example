@@ -50,14 +50,19 @@ gateway:
   # evidence queue directory.
   state_directory: "/var/lib/ori-gateway/state"
   auth:
-    # Always on: enabled defaults to true and false is refused at load. The
-    # gateway refuses to start when the variable named below is unset or
-    # empty.
+    # Always on: enabled defaults to true and false is refused at load.
     enabled: true
-    shared_secret_env: "GATEWAY_SHARED_SECRET"
-    previous_shared_secret_env: "" # optional verify-only previous secret during rotation
+    # One entry for each gateway.device_ids entry, each naming that runtime's
+    # own secret. The gateway refuses to start when a device's secret_env is
+    # unset or empty, or when two devices hold one value.
+    devices:
+      "ori-edge-site-a-01":
+        secret_env: "ORI_EDGE_SITE_A_01_GATEWAY_SECRET"
+        # Optional verify-only previous secret during rotation; unset or
+        # empty means none.
+        # previous_secret_env: "ORI_EDGE_SITE_A_01_GATEWAY_SECRET_PREVIOUS"
   custody:
-    # A SEPARATE secret from auth.shared_secret_env above, for a different
+    # A SEPARATE secret from every auth.devices secret above, for a different
     # purpose: this one authenticates the gateway's claim that it is carrying
     # evidence. Reusing the envelope secret would let anything holding it for
     # one purpose mint artifacts for the other, and that is refused on the

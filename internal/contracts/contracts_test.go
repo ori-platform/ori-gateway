@@ -27,8 +27,21 @@ func TestTopicsMatchGatewaySpec(t *testing.T) {
 		t.Fatalf("unexpected response topic: %s", respTopic)
 	}
 
-	if GatewayHealthTopic != "ori/gateway/health" {
-		t.Fatalf("unexpected heartbeat topic: %s", GatewayHealthTopic)
+	// gateway-api/v3: a heartbeat for each device, in its own namespace.
+	healthTopic, err := GatewayHealthTopic("site-a")
+	if err != nil || healthTopic != "ori/site-a/gateway/health" {
+		t.Fatalf("unexpected heartbeat topic: %s (%v)", healthTopic, err)
+	}
+	for _, bad := range []string{"", "a/b", "+", "#", "a|b"} {
+		if _, err := GatewayHealthTopic(bad); err == nil {
+			t.Fatalf("heartbeat topic built for device %q", bad)
+		}
+	}
+	if family, ok := PayloadFamily(healthTopic); !ok || family != FamilyGatewayHealth {
+		t.Fatalf("the heartbeat topic is in family %q (%v)", family, ok)
+	}
+	if _, ok := PayloadFamily("ori/gateway/health"); ok {
+		t.Fatal("v2's site-wide heartbeat topic is still a payload family")
 	}
 
 	if GatewayReasoningRequestTopicFilter != "ori/+/reasoning/request" {

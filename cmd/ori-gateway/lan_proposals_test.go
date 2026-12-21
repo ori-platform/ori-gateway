@@ -25,7 +25,6 @@ import (
 	canonicaljson "github.com/ori-platform/ori-canonicaljson"
 
 	"github.com/ori-platform/ori-gateway/internal/broker"
-	"github.com/ori-platform/ori-gateway/internal/config"
 	"github.com/ori-platform/ori-gateway/internal/mqttauth"
 )
 
@@ -121,7 +120,7 @@ func TestLanProposalsEndToEnd(t *testing.T) {
 	t.Setenv("GATEWAY_ENVELOPE", lanTestSecret)
 	cfg := validConfig()
 	cfg.Gateway.DeviceIDs = []string{"dev-01"}
-	cfg.Gateway.Auth = config.GatewayAuthConfig{SharedSecretEnv: "GATEWAY_ENVELOPE"}
+	setDeviceSecrets(t, &cfg, lanTestSecret)
 	certFile, keyFile := lanAppFiles(t)
 	cfg.LanApp = lanAppConfig(certFile, keyFile)
 	cfg.LanApp.DeviceID = "dev-01"
@@ -175,7 +174,7 @@ func TestLanProposalsEndToEnd(t *testing.T) {
 
 	// The runtime: answer each disclosure request the gateway publishes,
 	// verifying it first. Its verifier's replay floor is its creation.
-	verifier, err := mqttauth.NewVerifier(mqttauth.Config{SharedSecret: lanTestSecret})
+	verifier, err := mqttauth.NewVerifier(mqttauth.Config{Credentials: verifyCreds(t, lanTestSecret, "")})
 	if err != nil {
 		t.Fatal(err)
 	}

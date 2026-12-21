@@ -13,6 +13,7 @@ import (
 
 	"github.com/ori-platform/ori-gateway/internal/contracts"
 	"github.com/ori-platform/ori-gateway/internal/mqttauth"
+	"github.com/ori-platform/ori-gateway/internal/mqttauth/mqttauthtest"
 	"github.com/ori-platform/ori-gateway/internal/specvectors"
 )
 
@@ -22,12 +23,14 @@ const topInt = 9007199254740991
 // the handler's own encoder at the vendored corpus's bounds.
 func TestRequiredRepliesFitTheFloor(t *testing.T) {
 	want := sizeReply(t, "enrichment_error")
-	verifier, err := mqttauth.NewVerifier(mqttauth.Config{SharedSecret: "site-local-secret"})
+	routingDevice := strings.Repeat("a", 128)
+	creds := mqttauthtest.One(t, routingDevice, "site-local-secret", "")
+	verifier, err := mqttauth.NewVerifier(mqttauth.Config{Credentials: creds})
 	if err != nil {
 		t.Fatal(err)
 	}
 	h, err := NewHandler(&fakePublisher{}, &fakeEnrichmentProvider{}, Options{
-		AuthVerifier: verifier, SigningSecret: "site-local-secret", Now: func() time.Time { return time.UnixMilli(topInt) },
+		AuthVerifier: verifier, Credentials: creds, Now: func() time.Time { return time.UnixMilli(topInt) },
 	})
 	if err != nil {
 		t.Fatal(err)

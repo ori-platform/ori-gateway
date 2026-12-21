@@ -64,7 +64,7 @@ func (r *returnRig) ingress(c *Courier) *rigIngress {
 			ri.acks = append(ri.acks, ack)
 			ri.mu.Unlock()
 			return nil
-		}, rigSecret, r.now)
+		}, envCreds(r.t, rigSecret, ""), r.now)
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -568,7 +568,7 @@ func queueFullHandoff(t *testing.T, worker *DeliveryWorker, device string) {
 			}
 			acks = append(acks, ack)
 			return nil
-		}, rigSecret, time.Now)
+		}, envCreds(t, rigSecret, ""), time.Now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -605,7 +605,7 @@ func TestARestartCarriesAHeldHeadAgain(t *testing.T) {
 		func(_ context.Context, _ string, _ byte, _ bool, payload []byte) error {
 			carried = append(carried, payload)
 			return nil
-		}, rigSecret, "", r.now, rigRetry)
+		}, envCreds(t, rigSecret, ""), r.now, rigRetry)
 	if err != nil {
 		t.Fatal(err)
 	}

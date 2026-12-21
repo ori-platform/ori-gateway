@@ -13,6 +13,7 @@ import (
 
 	"github.com/ori-platform/ori-gateway/internal/contracts"
 	"github.com/ori-platform/ori-gateway/internal/mqttauth"
+	"github.com/ori-platform/ori-gateway/internal/mqttauth/mqttauthtest"
 )
 
 const (
@@ -24,7 +25,7 @@ func fixedNow() time.Time { return time.UnixMilli(1_700_000_000_000) }
 
 func newVerifier(t *testing.T, secret, previous string) *mqttauth.Verifier {
 	t.Helper()
-	verifier, err := mqttauth.NewVerifier(mqttauth.Config{SharedSecret: secret, PreviousSharedSecret: previous, Now: fixedNow})
+	verifier, err := mqttauth.NewVerifier(mqttauth.Config{Credentials: mqttauthtest.One(t, "dev-01", secret, previous), Now: fixedNow})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,9 +35,9 @@ func newVerifier(t *testing.T, secret, previous string) *mqttauth.Verifier {
 func newAuthenticatedHandler(t *testing.T, pub *fakePublisher, provider *fakeEnrichmentProvider) *Handler {
 	t.Helper()
 	handler, err := NewHandler(pub, provider, Options{
-		AuthVerifier:  newVerifier(t, currentSecret, previousSecret),
-		SigningSecret: currentSecret,
-		Now:           fixedNow,
+		AuthVerifier: newVerifier(t, currentSecret, previousSecret),
+		Credentials:  mqttauthtest.One(t, "dev-01", currentSecret, previousSecret),
+		Now:          fixedNow,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -91,12 +92,15 @@ func assertDropped(t *testing.T, err error, pub *fakePublisher, provider *fakeEn
 }
 
 func TestNewHandlerRequiresVerifierAndSigningSecret(t *testing.T) {
+	// A blank secret cannot become credentials at all.
+	if _, err := mqttauth.NewCredentials(map[string]mqttauth.DeviceSecret{"dev-01": {Current: "   "}}, nil); err == nil {
+		t.Fatal("credentials accepted a blank secret")
+	}
 	verifier := newVerifier(t, currentSecret, "")
 	for name, opts := range map[string]Options{
 		"neither":       {},
 		"verifier only": {AuthVerifier: verifier},
-		"secret only":   {SigningSecret: currentSecret},
-		"blank secret":  {AuthVerifier: verifier, SigningSecret: "   "},
+		"secret only":   {Credentials: mqttauthtest.One(t, "dev-01", currentSecret, "")},
 	} {
 		if _, err := NewHandler(&fakePublisher{}, &fakeEnrichmentProvider{}, opts); err == nil {
 			t.Fatalf("%s: NewHandler accepted an envelope without both a verifier and a secret", name)
@@ -263,9 +267,9 @@ func TestHandlerAcceptsRuntimeSignedUnicodeRequest(t *testing.T) {
 	pub := &fakePublisher{}
 	provider := &fakeEnrichmentProvider{}
 	handler, err := NewHandler(pub, provider, Options{
-		AuthVerifier:  newVerifier(t, "published-test-enrichment-envelope-secret", ""),
-		SigningSecret: "published-test-enrichment-envelope-secret",
-		Now:           fixedNow,
+		AuthVerifier: newVerifier(t, "published-test-enrichment-envelope-secret", ""),
+		Credentials:  mqttauthtest.One(t, "dev-01", "published-test-enrichment-envelope-secret", ""),
+		Now:          fixedNow,
 	})
 	if err != nil {
 		t.Fatal(err)

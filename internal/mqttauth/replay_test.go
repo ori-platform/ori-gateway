@@ -37,7 +37,7 @@ func signedHeartbeat(t *testing.T, signedAtMS int64, status string) []byte {
 func replayVerifier(t *testing.T, clock *replayClock, logs *bytes.Buffer, maxKeys int) *Verifier {
 	t.Helper()
 	v, err := NewVerifier(Config{
-		SharedSecret: "site-local-secret", MaxSkew: time.Minute, ReplayTTL: time.Second,
+		Credentials: testCredentials(t, "site-local-secret", ""), MaxSkew: time.Minute, ReplayTTL: time.Second,
 		Now: clock.now, MaxKeys: maxKeys, Logger: slog.New(slog.NewTextHandler(logs, nil)),
 	})
 	if err != nil {
@@ -142,7 +142,7 @@ func TestAFloorWarningNeverHoldsAnotherVerification(t *testing.T) {
 	h := &blockingHandler{entered: make(chan struct{}), release: make(chan struct{})}
 	defer close(h.release)
 	v, err := NewVerifier(Config{
-		SharedSecret: "site-local-secret", MaxSkew: time.Minute, ReplayTTL: time.Second,
+		Credentials: testCredentials(t, "site-local-secret", ""), MaxSkew: time.Minute, ReplayTTL: time.Second,
 		Now: (&replayClock{t: start}).now, Logger: slog.New(h),
 	})
 	if err != nil {

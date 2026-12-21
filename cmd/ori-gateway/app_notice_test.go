@@ -87,7 +87,7 @@ func signedNotice(t *testing.T, device, alertID string, signedAt int64) []byte {
 		"v": 1, "message_type": contracts.AppNoticeMessageType, "device_id": device, "alert_id": alertID,
 		"notice": "optional", "class": "grid_power_restored", "text": "Grid power is back.", "created_at_ms": 1787000000000,
 	}
-	auth, err := mqttauth.Sign(notice, contracts.AppNoticeMessageType, device, alertID, signedAt, defaultTestGatewaySecret)
+	auth, err := mqttauth.Sign(notice, contracts.AppNoticeMessageType, device, alertID, signedAt, deviceSecretValue(defaultTestGatewaySecret, device))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +131,7 @@ func TestAnAppNoticeIsHeldAndAcknowledged(t *testing.T) {
 	if ack.qos != 1 || ack.retain {
 		t.Fatalf("acknowledgement qos %d retained %v", ack.qos, ack.retain)
 	}
-	verifier, err := mqttauth.NewVerifier(mqttauth.Config{SharedSecret: defaultTestGatewaySecret, Now: func() time.Time { return defaultTestNow }})
+	verifier, err := mqttauth.NewVerifier(mqttauth.Config{Credentials: verifyCreds(t, defaultTestGatewaySecret, ""), Now: func() time.Time { return defaultTestNow }})
 	if err != nil {
 		t.Fatal(err)
 	}

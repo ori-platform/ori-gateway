@@ -5,40 +5,30 @@ package heartbeat
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/ori-platform/ori-gateway/internal/contracts"
 	"github.com/ori-platform/ori-gateway/internal/mqttauth"
 )
 
-const (
-	heartbeatBroadcastDeviceID  = ""
-	heartbeatBroadcastRequestID = ""
-)
+// heartbeatRequestID is the heartbeat's empty request_id: it answers no
+// request.
+const heartbeatRequestID = ""
 
-// AuthConfig holds the shared secret every gateway heartbeat is signed with.
-type AuthConfig struct {
-	SharedSecret string
-}
-
-// SignHeartbeat attaches the runtime-compatible broadcast HMAC envelope.
-func SignHeartbeat(beat contracts.Heartbeat, sharedSecret string) (contracts.Heartbeat, error) {
-	secret := strings.TrimSpace(sharedSecret)
-	if secret == "" {
-		return contracts.Heartbeat{}, fmt.Errorf("heartbeat auth shared secret must not be empty")
+// SignHeartbeat attaches the HMAC envelope of deviceID's heartbeat, signed
+// under that device's secret with deviceID in its signing input
+// (gateway-api/v3 Heartbeat Auth Envelope).
+func SignHeartbeat(beat contracts.Heartbeat, deviceID string, creds *mqttauth.Credentials) (contracts.Heartbeat, error) {
+	if creds == nil {
+		return contracts.Heartbeat{}, fmt.Errorf("heartbeat auth credentials must not be nil")
+	}
+	if deviceID == "" {
+		return contracts.Heartbeat{}, fmt.Errorf("heartbeat must name its device")
 	}
 	if beat.TimestampMS <= 0 {
 		return contracts.Heartbeat{}, fmt.Errorf("heartbeat timestamp_ms must be positive")
 	}
-
-	auth, err := mqttauth.Sign(
-		beat,
-		contracts.HeartbeatMessageType,
-		heartbeatBroadcastDeviceID,
-		heartbeatBroadcastRequestID,
-		beat.TimestampMS,
-		secret,
-	)
+	beat.Auth = nil
+	auth, err := creds.Sign(beat, contracts.HeartbeatMessageType, deviceID, heartbeatRequestID, beat.TimestampMS)
 	if err != nil {
 		return contracts.Heartbeat{}, err
 	}

@@ -29,7 +29,7 @@ type memberCorpus struct {
 
 func loadMemberCorpus(t *testing.T) memberCorpus {
 	t.Helper()
-	raw, err := specvectors.Read("gateway-api/vectors/payload-members-v2.json")
+	raw, err := specvectors.Read("gateway-api/vectors/payload-members-v3.json")
 	if err != nil {
 		t.Fatal(err)
 	}

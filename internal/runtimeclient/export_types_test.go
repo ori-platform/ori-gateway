@@ -114,9 +114,9 @@ func typedPage(t *testing.T, now time.Time, fields map[string]any, want string, 
 	t.Helper()
 	b := newFakeBroker()
 	opts := []MQTTClientOption{WithLogger(slog.New(slog.DiscardHandler)), WithExportWait(200 * time.Millisecond), instantPacing(),
-		WithMessageAuth(exportCurrentSecret, "", func() time.Time { return now })}
+		WithMessageAuth(testCreds(t, exportCurrentSecret, ""), func() time.Time { return now })}
 	if encrypted {
-		opts = append(opts, WithRequestIDFunc(func() (string, error) { return "r", nil }), WithMessageEncryption(exportCurrentSecret, ""))
+		opts = append(opts, WithRequestIDFunc(func() (string, error) { return "r", nil }), WithMessageEncryption(testCreds(t, exportCurrentSecret, "")))
 	}
 	c, err := newClient(b, opts...)
 	if err != nil {
@@ -142,7 +142,7 @@ func typedPage(t *testing.T, now time.Time, fields map[string]any, want string, 
 			b.respondRaw(req.DeviceID, req.RequestID, sealedExport(t, plaintext, now, 0))
 			return
 		}
-		auth, err := mqttauth.Sign(page, contracts.ExportResponseMessageType, req.DeviceID, req.RequestID, now.UnixMilli(), exportCurrentSecret)
+		auth, err := mqttauth.Sign(page, contracts.ExportResponseMessageType, req.DeviceID, req.RequestID, now.UnixMilli(), deviceSecretFor(exportCurrentSecret, req.DeviceID))
 		if err != nil {
 			t.Error(err)
 			return

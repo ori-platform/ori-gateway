@@ -78,7 +78,7 @@ func newStallingGateway(t *testing.T, dir string, holdStart bool) *stallingGatew
 	g := &stallingGateway{mark: newHungMark(holdStart), wallMS: &atomic.Int64{}, signers: make(chan *mqttauth.SigningClock, 1), exited: &atomic.Int32{}}
 	g.wallMS.Store(1_787_000_000_000)
 	g.cfg = validConfig()
-	g.cfg.Gateway.Auth = config.GatewayAuthConfig{SharedSecretEnv: "GATEWAY_ENVELOPE"}
+	setDeviceSecrets(t, &g.cfg, "runtime-gateway-envelope-secret")
 	g.cfg.Gateway.StateDirectory = dir
 	g.deps = baseDeps(t, g.cfg, newFakeBroker(), &fakeProvider{healthy: true}, newFakeHeartbeat())
 	g.deps.logger = slog.New(slog.DiscardHandler)
@@ -315,7 +315,7 @@ func TestAStateDirectoryRefusalCreatesNoEvidenceQueue(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := validConfig()
-	cfg.Gateway.Auth = config.GatewayAuthConfig{SharedSecretEnv: "GATEWAY_ENVELOPE"}
+	setDeviceSecrets(t, &cfg, "runtime-gateway-envelope-secret")
 	cfg.Gateway.StateDirectory = state
 	cfg.Gateway.Custody = config.GatewayCustodyConfig{SecretEnv: "GATEWAY_CUSTODY"}
 	cfg.Evidence = config.EvidenceConfig{

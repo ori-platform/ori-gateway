@@ -27,6 +27,9 @@ gateway:
   broker_url: "tcp://localhost:1883"
   state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
+  auth:
+    devices:
+      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}
   heartbeat_interval_s: 30
 provider:
   name: echo
@@ -69,6 +72,9 @@ gateway:
   broker_url: "tcp://localhost:1883"
   state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
+  auth:
+    devices:
+      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}
 provider:
   name: bogus
 `)
@@ -92,6 +98,10 @@ gateway:
   broker_url: "tcp://localhost:1883"
   state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01", "dev-02"]
+  auth:
+    devices:
+      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}
+      dev-02: {secret_env: ORI_GATEWAY_SECRET_DEV_02}
 provider:
   name: echo
 evidence:
@@ -150,6 +160,9 @@ gateway:
   broker_url: "tcp://localhost:1883"
   state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
+  auth:
+    devices:
+      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}
 provider:
   name: echo
 evidence:
@@ -203,6 +216,9 @@ gateway:
   broker_url: "tcp://localhost:1883"
   state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
+  auth:
+    devices:
+      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}
 provider:
   name: echo
 evidence:
@@ -247,6 +263,9 @@ gateway:
   broker_url: "tcp://localhost:1883"
   state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
+  auth:
+    devices:
+      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}
 provider:
   name: echo
 evidence:
@@ -295,6 +314,9 @@ gateway:
   broker_url: "tcp://localhost:1883"
   state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
+  auth:
+    devices:
+      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}
 provider:
   name: llama_cpp
   llama_cpp:
@@ -316,6 +338,9 @@ gateway:
   broker_url: "tcp://localhost:1883"
   state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
+  auth:
+    devices:
+      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}
 provider:
   name: llama_cpp
   timeout_ms: 5000
@@ -345,6 +370,9 @@ gateway:
   broker_url: "tcp://localhost:1883"
   state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
+  auth:
+    devices:
+      dev-01: {secret_env: "ORI_GATEWAY_SECRET_DEV_01"}
 provider:
   name: echo
 `)
@@ -359,8 +387,8 @@ provider:
 	if cfg.Provider.TimeoutMS != DefaultProviderTimeoutMS {
 		t.Fatalf("timeout default: got %d want %d", cfg.Provider.TimeoutMS, DefaultProviderTimeoutMS)
 	}
-	if cfg.Gateway.Auth.SharedSecretEnv != DefaultGatewayAuthSecretEnv {
-		t.Fatalf("auth env default: got %q want %q", cfg.Gateway.Auth.SharedSecretEnv, DefaultGatewayAuthSecretEnv)
+	if got := cfg.Gateway.Auth.Devices["dev-01"]; got != (DeviceSecretEnvs{SecretEnv: "ORI_GATEWAY_SECRET_DEV_01"}) {
+		t.Fatalf("previous_secret_env default: got %#v", got)
 	}
 }
 
@@ -394,7 +422,8 @@ gateway:
   state_directory: "/var/lib/ori-gateway/state"
   auth:
     enabled: true
-    shared_secret_env: "CUSTOM_GATEWAY_SECRET"
+    devices:
+      dev-01: {secret_env: " CUSTOM_GATEWAY_SECRET\u00a0"}
 provider:
   name: echo
 `)
@@ -403,30 +432,8 @@ provider:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Gateway.Auth.SharedSecretEnv != "CUSTOM_GATEWAY_SECRET" {
-		t.Fatalf("unexpected shared_secret_env: %q", cfg.Gateway.Auth.SharedSecretEnv)
-	}
-}
-
-func TestGatewayAuthSecretEnvRejectsWhitespace(t *testing.T) {
-	path := writeConfig(t, `
-gateway:
-  broker_url: "tcp://localhost:1883"
-  state_directory: "/var/lib/ori-gateway/state"
-  device_ids: ["dev-01"]
-  auth:
-    enabled: true
-    shared_secret_env: "BAD SECRET"
-provider:
-  name: echo
-`)
-
-	_, err := Load(path)
-	if err == nil {
-		t.Fatal("expected shared_secret_env validation error")
-	}
-	if !strings.Contains(err.Error(), "gateway.auth.shared_secret_env") {
-		t.Fatalf("unexpected error: %v", err)
+	if got := cfg.Gateway.Auth.Devices["dev-01"].SecretEnv; got != "CUSTOM_GATEWAY_SECRET" {
+		t.Fatalf("secret_env is held trimmed of every White_Space character: got %q", got)
 	}
 }
 
@@ -442,6 +449,9 @@ gateway:
   broker_url: "tcp://localhost:1883"
   state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
+  auth:
+    devices:
+      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}
   heartbeat_interval_s: 0
 provider:
   name: echo
@@ -455,6 +465,9 @@ gateway:
   broker_url: "tcp://localhost:1883"
   state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
+  auth:
+    devices:
+      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}
   heartbeat_interval_s: -1
 provider:
   name: echo
@@ -474,6 +487,9 @@ gateway:
   broker_url: "tcp://localhost:1883"
   state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
+  auth:
+    devices:
+      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}
   heartbeat_interval_s: ` + value + `
 provider:
   name: echo
@@ -507,7 +523,7 @@ func TestLoadHeartbeatIntervalBounds(t *testing.T) {
 		{"  heartbeat_interval_s: 30\n", 30},
 		{"", DefaultHeartbeatIntervalS},
 	} {
-		cfg, err := Load(writeConfig(t, "gateway:\n  broker_url: \"tcp://localhost:1883\"\n  state_directory: \"/var/lib/ori-gateway/state\"\n  device_ids: [\"dev-01\"]\n"+tc.line+"provider:\n  name: echo\n  timeout_ms: 10000\n"))
+		cfg, err := Load(writeConfig(t, "gateway:\n  broker_url: \"tcp://localhost:1883\"\n  state_directory: \"/var/lib/ori-gateway/state\"\n  device_ids: [\"dev-01\"]\n  auth: {devices: {dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}}}\n"+tc.line+"provider:\n  name: echo\n  timeout_ms: 10000\n"))
 		if err != nil {
 			t.Fatalf("%q: %v", tc.line, err)
 		}
@@ -523,6 +539,9 @@ gateway:
   broker_url: "tcp://localhost:1883"
   state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
+  auth:
+    devices:
+      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}
 provider:
   name: echo
   timeout_ms: -1
@@ -543,6 +562,9 @@ gateway:
   broker_url: "tcp://localhost:1883"
   state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
+  auth:
+    devices:
+      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}
 provider:
   name: echo
 future_feature:
@@ -574,6 +596,9 @@ gateway:
   broker_url: "tcp://localhost:1883"
   state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
+  auth:
+    devices:
+      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}
 provider:
   name: echo
 reporting:
@@ -599,6 +624,9 @@ gateway:
   broker_url: "tcp://localhost:1883"
   state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
+  auth:
+    devices:
+      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}
 provider:
   name: echo
 reporting:
@@ -628,6 +656,9 @@ gateway:
   broker_url: "tcp://localhost:1883"
   state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
+  auth:
+    devices:
+      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}
 provider:
   name: echo
 reporting:
@@ -653,6 +684,9 @@ gateway:
   broker_url: "tcp://localhost:1883"
   state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
+  auth:
+    devices:
+      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}
 provider:
   name: echo
 reporting:
@@ -676,6 +710,9 @@ gateway:
   broker_url: "tcp://localhost:1883"
   state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
+  auth:
+    devices:
+      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}
 provider:
   name: echo
 reporting:
@@ -701,6 +738,9 @@ gateway:
   broker_url: "tcp://localhost:1883"
   state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
+  auth:
+    devices:
+      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}
 provider:
   name: echo
 reporting:
@@ -732,6 +772,9 @@ gateway:
   broker_url: "tcp://localhost:1883"
   state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
+  auth:
+    devices:
+      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}
 provider:
   name: echo
 reporting:
@@ -754,6 +797,9 @@ gateway:
   broker_url: "tcp://localhost:1883"
   state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
+  auth:
+    devices:
+      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}
 provider:
   name: echo
 reporting:
@@ -777,6 +823,9 @@ gateway:
   broker_url: "tcp://localhost:1883"
   state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
+  auth:
+    devices:
+      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}
 provider:
   name: cloud_llm
   cloud_llm:
@@ -797,6 +846,9 @@ gateway:
   broker_url: "tcp://localhost:1883"
   state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
+  auth:
+    devices:
+      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}
 provider:
   name: cloud_llm
   cloud_llm:
@@ -831,6 +883,9 @@ gateway:
   broker_url: "tcp://localhost:1883"
   state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
+  auth:
+    devices:
+      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}
 provider:
   name: cloud_llm
   cloud_llm:
@@ -855,6 +910,9 @@ gateway:
   broker_url: "tcp://localhost:1883"
   state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
+  auth:
+    devices:
+      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}
 provider:
   name: cloud_llm
   cloud_llm:
@@ -878,6 +936,9 @@ gateway:
   broker_url: "tcp://localhost:1883"
   state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
+  auth:
+    devices:
+      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}
 provider:
   name: cloud_llm
   cloud_llm:
@@ -901,6 +962,9 @@ gateway:
   broker_url: "tcp://localhost:1883"
   state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
+  auth:
+    devices:
+      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}
 provider:
   name: cloud_llm
   cloud_llm:
@@ -924,6 +988,9 @@ gateway:
   broker_url: "tcp://localhost:1883"
   state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
+  auth:
+    devices:
+      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}
 provider:
   name: echo
 reporting:
@@ -992,6 +1059,9 @@ gateway:
   broker_url: "tcp://localhost:1883"
   state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
+  auth:
+    devices:
+      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}
 provider:
   name: cloud_llm
   timeout_ms: 5000
@@ -1027,6 +1097,9 @@ gateway:
   broker_url: "tcp://localhost:1883"
   state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
+  auth:
+    devices:
+      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}
 provider:
   name: echo
 `)
@@ -1051,6 +1124,9 @@ gateway:
   broker_url: "tcp://localhost:1883"
   state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
+  auth:
+    devices:
+      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}
 provider:
   name: echo
 webhook_bridge:
@@ -1090,6 +1166,9 @@ gateway:
   broker_url: "tcp://localhost:1883"
   state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
+  auth:
+    devices:
+      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}
 provider:
   name: echo
 webhook_bridge:
@@ -1130,6 +1209,9 @@ gateway:
   broker_url: "tcp://localhost:1883"
   state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
+  auth:
+    devices:
+      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}
 provider:
   name: echo
 webhook_bridge:
@@ -1254,6 +1336,9 @@ gateway:
   broker_url: "tcp://localhost:1883"
   state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
+  auth:
+    devices:
+      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}
 provider:
   name: echo
 webhook_bridge:
@@ -1279,8 +1364,10 @@ gateway:
   state_directory: "/var/lib/ori-gateway/state"
   auth:
     enabled: true
-    shared_secret_env: "GATEWAY_SECRET_CURRENT"
-    previous_shared_secret_env: "GATEWAY_SECRET_PREVIOUS"
+    devices:
+      dev-01:
+        secret_env: "GATEWAY_SECRET_CURRENT"
+        previous_secret_env: "GATEWAY_SECRET_PREVIOUS"
   encryption:
     enabled: true
 provider:
@@ -1291,11 +1378,8 @@ provider:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Gateway.Auth.SharedSecretEnv != "GATEWAY_SECRET_CURRENT" {
+	if got := cfg.Gateway.Auth.Devices["dev-01"]; got != (DeviceSecretEnvs{SecretEnv: "GATEWAY_SECRET_CURRENT", PreviousSecretEnv: "GATEWAY_SECRET_PREVIOUS"}) {
 		t.Fatalf("unexpected auth config: %#v", cfg.Gateway.Auth)
-	}
-	if cfg.Gateway.Auth.PreviousSharedSecretEnv != "GATEWAY_SECRET_PREVIOUS" {
-		t.Fatalf("unexpected previous secret env: %#v", cfg.Gateway.Auth)
 	}
 	if !cfg.Gateway.Encryption.Enabled {
 		t.Fatal("expected gateway encryption enabled")
@@ -1311,6 +1395,9 @@ gateway:
   broker_url: "tcp://localhost:1883"
   state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
+  auth:
+    devices:
+      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}
   encryption:
     enabled: true
 provider:
@@ -1323,25 +1410,6 @@ provider:
 	}
 	if !cfg.Gateway.Encryption.Enabled {
 		t.Fatal("expected gateway encryption enabled")
-	}
-}
-
-func TestGatewayPreviousSecretEnvRejectsWhitespace(t *testing.T) {
-	path := writeConfig(t, `
-gateway:
-  broker_url: "tcp://localhost:1883"
-  state_directory: "/var/lib/ori-gateway/state"
-  device_ids: ["dev-01"]
-  auth:
-    enabled: true
-    previous_shared_secret_env: "BAD SECRET"
-provider:
-  name: echo
-`)
-
-	_, err := Load(path)
-	if err == nil || !strings.Contains(err.Error(), "gateway.auth.previous_shared_secret_env") {
-		t.Fatalf("unexpected error: %v", err)
 	}
 }
 
@@ -1395,17 +1463,18 @@ func TestDeviceIDsMustBeInTheEvidenceRoutingDomain(t *testing.T) {
 gateway:
   broker_url: "tcp://localhost:1883"
   state_directory: "/var/lib/ori-gateway/state"
-  device_ids: ["dev-00", "%s"]
+  device_ids: ["dev-00", "%[1]s"]
+  auth: {devices: {"dev-00": {secret_env: ORI_GATEWAY_SECRET_ZERO}, "%[4]s": {secret_env: ORI_GATEWAY_SECRET_OTHER}}}
 provider:
   name: echo
 evidence:
-  enabled: %v
+  enabled: %[2]v
   queue_directory: /var/lib/ori/evidence-out
   return_queue_directory: /var/lib/ori/evidence-return
   endpoint_env: ORI_EVIDENCE_ENDPOINT
   client_id_env: ORI_EVIDENCE_CLIENT_ID
   secret_env: ORI_EVIDENCE_INGEST_SECRET
-%s`, tc.id, enabled, carriage))
+%[3]s`, tc.id, enabled, carriage, strings.NewReplacer("\u2028", `\L`, "\u2029", `\P`).Replace(tc.id)))
 				cfg, err := Load(path)
 				mqtt := strings.ContainsAny(tc.id, "/+#")
 				refused := mqtt || (enabled && !tc.valid)
@@ -1437,6 +1506,8 @@ gateway:
   STATE
   auth:
     enabled: true
+    devices:
+      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}
 provider:
   name: echo
 `
@@ -1492,6 +1563,9 @@ gateway:
   broker_url: "tcp://localhost:1883"
   state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
+  auth:
+    devices:
+      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}
 provider:
   name: echo
 webhook_bridge:

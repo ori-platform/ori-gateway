@@ -63,7 +63,7 @@ func TestGatewaySignedResponsesMatchTheRuntimeInteropFixture(t *testing.T) {
 		d := newTestDispatcher(t, pub, prov, Options{
 			ProviderTimeoutMS: 1000,
 			AuthVerifier:      newVerifier(t, secret, ""),
-			SigningSecret:     secret,
+			Credentials:       credsFor(t, secret, ""),
 			Now:               fixedNow,
 		})
 		payload := signedPayloadWithSecret(t, secret, tc.requestID)

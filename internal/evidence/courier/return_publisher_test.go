@@ -41,7 +41,7 @@ func TestReturnPublisherRetiresOnlyAfterAuthenticatedRuntimeDecision(t *testing.
 			published = publishedEvidenceMessage{topic, qos, retained, append([]byte(nil), payload...)}
 			return nil
 		},
-		"runtime-gateway-envelope-secret", "", func() time.Time { return now }, time.Second,
+		envCreds(t, "runtime-gateway-envelope-secret", ""), func() time.Time { return now }, time.Second,
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -53,7 +53,7 @@ func TestReturnPublisherRetiresOnlyAfterAuthenticatedRuntimeDecision(t *testing.
 		t.Fatal("PUBACK-equivalent publish retired the authority artifact")
 	}
 	verifier, err := mqttauth.NewVerifier(mqttauth.Config{
-		SharedSecret: "runtime-gateway-envelope-secret", Now: func() time.Time { return now },
+		Credentials: envCreds(t, "runtime-gateway-envelope-secret", ""), Now: func() time.Time { return now },
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -69,7 +69,7 @@ func TestReturnPublisherRetiresOnlyAfterAuthenticatedRuntimeDecision(t *testing.
 		ArtifactDigest: "sha256:" + hex.EncodeToString(digest[:]),
 		Outcome:        "applied", Reason: "", AcknowledgedAtMS: now.UnixMilli(),
 	}
-	auth, err := mqttauth.Sign(ack, contracts.EvidenceInboundAckMessageType, ack.DeviceID, "", now.UnixMilli(), "runtime-gateway-envelope-secret")
+	auth, err := mqttauth.Sign(ack, contracts.EvidenceInboundAckMessageType, ack.DeviceID, "", now.UnixMilli(), deviceSecret("runtime-gateway-envelope-secret", ack.DeviceID))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestReceiverStateRefusalDoesNotRetireOrShortLoop(t *testing.T) {
 	}
 	publisher, err := NewReturnPublisher(
 		sink, testAckClock(t, time.Now), func(context.Context, string, byte, bool, []byte) error { return nil },
-		"runtime-gateway-envelope-secret", "", func() time.Time { return now }, time.Second,
+		envCreds(t, "runtime-gateway-envelope-secret", ""), func() time.Time { return now }, time.Second,
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -113,7 +113,7 @@ func TestReceiverStateRefusalDoesNotRetireOrShortLoop(t *testing.T) {
 		ArtifactDigest: "sha256:" + hex.EncodeToString(digest[:]),
 		Outcome:        "refused", Reason: "unknown_key", AcknowledgedAtMS: now.UnixMilli(),
 	}
-	auth, err := mqttauth.Sign(ack, contracts.EvidenceInboundAckMessageType, ack.DeviceID, "", now.UnixMilli(), "runtime-gateway-envelope-secret")
+	auth, err := mqttauth.Sign(ack, contracts.EvidenceInboundAckMessageType, ack.DeviceID, "", now.UnixMilli(), deviceSecret("runtime-gateway-envelope-secret", ack.DeviceID))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,13 +152,13 @@ func TestAnOutcomeOutsideTheGrammarIsHeldNeverRetired(t *testing.T) {
 	if err := sink.Store(context.Background(), AuthorityArtifact{Type: AuthorityDeliveryReceipt, DeviceID: "site-a-edge-01", Payload: artifact}); err != nil {
 		t.Fatal(err)
 	}
-	publisher, err := NewReturnPublisher(sink, testAckClock(t, func() time.Time { return now }), func(context.Context, string, byte, bool, []byte) error { return nil }, "runtime-gateway-envelope-secret", "", func() time.Time { return now }, time.Second)
+	publisher, err := NewReturnPublisher(sink, testAckClock(t, func() time.Time { return now }), func(context.Context, string, byte, bool, []byte) error { return nil }, envCreds(t, "runtime-gateway-envelope-secret", ""), func() time.Time { return now }, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
 	digest := sha256.Sum256(canonicalBytes(t, artifact))
 	ack := inboundAck{DeviceID: "site-a-edge-01", ArtifactType: "delivery_receipt", ArtifactDigest: "sha256:" + hex.EncodeToString(digest[:]), Outcome: "ignored", Reason: "", AcknowledgedAtMS: now.UnixMilli()}
-	auth, err := mqttauth.Sign(ack, contracts.EvidenceInboundAckMessageType, ack.DeviceID, "", now.UnixMilli(), "runtime-gateway-envelope-secret")
+	auth, err := mqttauth.Sign(ack, contracts.EvidenceInboundAckMessageType, ack.DeviceID, "", now.UnixMilli(), deviceSecret("runtime-gateway-envelope-secret", ack.DeviceID))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +192,7 @@ func TestReturnPublisherDoesNotCarryTheSameHeadTwiceWithinARetryInterval(t *test
 	publisher, err := NewReturnPublisher(sink, testAckClock(t, time.Now), func(context.Context, string, byte, bool, []byte) error {
 		published++
 		return nil
-	}, "runtime-gateway-envelope-secret", "", func() time.Time { return clock }, 5*time.Second)
+	}, envCreds(t, "runtime-gateway-envelope-secret", ""), func() time.Time { return clock }, 5*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,7 +239,7 @@ func TestReturnPublisherReemitsAfterARestartWithAFreshEnvelope(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		publisher, err := NewReturnPublisher(sink, clock, record, "runtime-gateway-envelope-secret", "", now, 5*time.Second)
+		publisher, err := NewReturnPublisher(sink, clock, record, envCreds(t, "runtime-gateway-envelope-secret", ""), now, 5*time.Second)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -259,7 +259,7 @@ func TestReturnPublisherReemitsAfterARestartWithAFreshEnvelope(t *testing.T) {
 	if bytes.Equal(published[0], published[1]) {
 		t.Fatal("the restarted gateway re-emitted the retained entry byte for byte")
 	}
-	verifier, err := mqttauth.NewVerifier(mqttauth.Config{SharedSecret: "runtime-gateway-envelope-secret", Now: func() time.Time { return frozen }})
+	verifier, err := mqttauth.NewVerifier(mqttauth.Config{Credentials: envCreds(t, "runtime-gateway-envelope-secret", ""), Now: func() time.Time { return frozen }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -301,7 +301,7 @@ func TestAnAmbiguousRuntimeDecisionRetiresNothing(t *testing.T) {
 	}
 	publisher, err := NewReturnPublisher(sink, testAckClock(t, func() time.Time { return now }),
 		func(context.Context, string, byte, bool, []byte) error { return nil },
-		"runtime-gateway-envelope-secret", "", func() time.Time { return now }, time.Second)
+		envCreds(t, "runtime-gateway-envelope-secret", ""), func() time.Time { return now }, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -314,7 +314,7 @@ func TestAnAmbiguousRuntimeDecisionRetiresNothing(t *testing.T) {
 		"artifact_digest": "sha256:" + hex.EncodeToString(digest[:]),
 		"outcome":         "applied", "Outcome": "rejected", "reason": "", "acknowledged_at_ms": now.UnixMilli(),
 	}
-	auth, err := mqttauth.Sign(decision, contracts.EvidenceInboundAckMessageType, "site-a-edge-01", "", now.UnixMilli(), "runtime-gateway-envelope-secret")
+	auth, err := mqttauth.Sign(decision, contracts.EvidenceInboundAckMessageType, "site-a-edge-01", "", now.UnixMilli(), deviceSecret("runtime-gateway-envelope-secret", "site-a-edge-01"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -353,7 +353,7 @@ func TestADecisionWithAnAmbiguousAuthenticatorRetiresNothing(t *testing.T) {
 	}
 	publisher, err := NewReturnPublisher(sink, testAckClock(t, func() time.Time { return now }),
 		func(context.Context, string, byte, bool, []byte) error { return nil },
-		"runtime-gateway-envelope-secret", "", func() time.Time { return now }, time.Second)
+		envCreds(t, "runtime-gateway-envelope-secret", ""), func() time.Time { return now }, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -366,7 +366,7 @@ func TestADecisionWithAnAmbiguousAuthenticatorRetiresNothing(t *testing.T) {
 		ArtifactDigest: "sha256:" + hex.EncodeToString(digest[:]),
 		Outcome:        "applied", AcknowledgedAtMS: now.UnixMilli(),
 	}
-	auth, err := mqttauth.Sign(ack, contracts.EvidenceInboundAckMessageType, ack.DeviceID, "", now.UnixMilli(), "runtime-gateway-envelope-secret")
+	auth, err := mqttauth.Sign(ack, contracts.EvidenceInboundAckMessageType, ack.DeviceID, "", now.UnixMilli(), deviceSecret("runtime-gateway-envelope-secret", ack.DeviceID))
 	if err != nil {
 		t.Fatal(err)
 	}

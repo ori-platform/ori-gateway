@@ -22,10 +22,10 @@ const topInt = 9007199254740991
 func TestRequiredRepliesFitTheFloor(t *testing.T) {
 	want := sizeReply(t, "gateway_heartbeat")
 	now := time.UnixMilli(topInt - 1)
-	publisher, err := NewPublisher(func(context.Context, []byte) error { return nil },
+	publisher, err := NewPublisher(func(context.Context, string, []byte) error { return nil },
 		stubProvider{name: "llama_cpp", healthy: true}, Options{
 			Interval: time.Second, StartedAt: now.Add(-1_000_000 * time.Hour), Now: func() time.Time { return now },
-			Auth: AuthConfig{SharedSecret: "site-local-secret"},
+			Credentials: oneDevice(t),
 			WebhookBridge: func() *contracts.WebhookBridgePosture {
 				return &contracts.WebhookBridgePosture{
 					ProviderCIDRCount: topInt, BodyLimitBytes: topInt, RequestTimeoutMS: topInt,
@@ -35,7 +35,7 @@ func TestRequiredRepliesFitTheFloor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	payload, err := publisher.buildPayload(context.Background())
+	payload, err := publisher.buildPayload(context.Background(), "dev-01")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,7 @@ type sizeReplyCase struct {
 
 func sizeReply(t *testing.T, name string) sizeReplyCase {
 	t.Helper()
-	raw, err := specvectors.Read("gateway-api/vectors/payload-size-v2.json")
+	raw, err := specvectors.Read("gateway-api/vectors/payload-size-v3.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,17 +77,17 @@ func sizeReply(t *testing.T, name string) sizeReplyCase {
 // byte-identical (gateway-api/v2 Envelope Freshness and Replay, Senders).
 func TestHeartbeatsNeverShareASigningTime(t *testing.T) {
 	frozen := time.UnixMilli(1_787_000_000_000)
-	publisher, err := NewPublisher(func(context.Context, []byte) error { return nil },
+	publisher, err := NewPublisher(func(context.Context, string, []byte) error { return nil },
 		stubProvider{name: "echo", healthy: true}, Options{
 			Interval: time.Second, StartedAt: frozen, Now: func() time.Time { return frozen },
-			Auth: AuthConfig{SharedSecret: "site-local-secret"},
+			Credentials: oneDevice(t),
 		})
 	if err != nil {
 		t.Fatal(err)
 	}
 	seen := map[int64]bool{}
 	for range 5 {
-		payload, err := publisher.buildPayload(context.Background())
+		payload, err := publisher.buildPayload(context.Background(), "dev-01")
 		if err != nil {
 			t.Fatal(err)
 		}

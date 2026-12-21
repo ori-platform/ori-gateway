@@ -26,14 +26,17 @@ import (
 )
 
 type ReturnPublisher struct {
-	sink           *DurableAuthoritySink
-	signingClock   *signingclock.Clock
-	publish        EvidencePublishFunc
-	envelopeSecret string
-	verifier       *mqttauth.Verifier
-	now            func() time.Time
-	retry          time.Duration
-	wake           chan struct{}
+	sink         *DurableAuthoritySink
+	signingClock *signingclock.Clock
+	publish      EvidencePublishFunc
+	// creds sign each inbound carriage and verify each acknowledgement under
+	// the secret of the device its topic names, a mapped firmware device's
+	// managing runtime's included.
+	creds    *mqttauth.Credentials
+	verifier *mqttauth.Verifier
+	now      func() time.Time
+	retry    time.Duration
+	wake     chan struct{}
 	// after arms the retry timer; tests replace it. afterIteration is a test
 	// seam called at the end of every loop iteration, nil in production.
 	after          func(time.Duration) <-chan time.Time
@@ -80,13 +83,12 @@ func NewReturnPublisher(
 	sink *DurableAuthoritySink,
 	signingClock *signingclock.Clock,
 	publish EvidencePublishFunc,
-	envelopeSecret string,
-	previousEnvelopeSecret string,
+	creds *mqttauth.Credentials,
 	now func() time.Time,
 	retry time.Duration,
 ) (*ReturnPublisher, error) {
-	if sink == nil || signingClock == nil || publish == nil || envelopeSecret == "" {
-		return nil, fmt.Errorf("evidence: return publisher requires sink, signing clock, publisher, and envelope secret")
+	if sink == nil || signingClock == nil || publish == nil || creds == nil {
+		return nil, fmt.Errorf("evidence: return publisher requires sink, signing clock, publisher, and envelope credentials")
 	}
 	if now == nil {
 		now = time.Now
@@ -95,13 +97,13 @@ func NewReturnPublisher(
 		retry = 5 * time.Second
 	}
 	verifier, err := mqttauth.NewVerifier(mqttauth.Config{
-		SharedSecret: envelopeSecret, PreviousSharedSecret: previousEnvelopeSecret, Now: now,
+		Credentials: creds, Now: now,
 	})
 	if err != nil {
 		return nil, err
 	}
 	return &ReturnPublisher{
-		sink: sink, signingClock: signingClock, publish: publish, envelopeSecret: envelopeSecret,
+		sink: sink, signingClock: signingClock, publish: publish, creds: creds,
 		verifier: verifier, now: now, retry: retry, wake: make(chan struct{}, 1), after: time.After,
 		held: map[string]string{}, stuck: map[string]string{}, carried: map[string]carriedHead{}, inflight: map[string]bool{},
 	}, nil
@@ -284,7 +286,7 @@ func (p *ReturnPublisher) publishDeviceHead(ctx context.Context, device string) 
 	if err != nil {
 		return err
 	}
-	payload, err := encodeInbound(deviceID, kind, queued.Payload, signedAt, p.envelopeSecret)
+	payload, err := encodeInbound(deviceID, kind, queued.Payload, signedAt, p.creds)
 	if err != nil {
 		p.reportStuck(queued, kind, err)
 		return err
@@ -328,7 +330,7 @@ func (p *ReturnPublisher) reportStuck(queued QueuedArtifact, kind AuthorityArtif
 // payload, auth included, as canonical JSON, so the artifact occupies exactly
 // its canonical bytes and staging's bound keeps the payload within its topic
 // maximum (gateway-api/v2 Payload Size).
-func encodeInbound(deviceID string, kind AuthorityArtifactType, artifact []byte, signedAt int64, secret string) ([]byte, error) {
+func encodeInbound(deviceID string, kind AuthorityArtifactType, artifact []byte, signedAt int64, creds *mqttauth.Credentials) ([]byte, error) {
 	// An artifact with no canonical form staged before staging tested for one
 	// is held back here: it is not carried on this hop
 	// (gateway-evidence-carriage/v1, Artifact Bytes).
@@ -336,7 +338,7 @@ func encodeInbound(deviceID string, kind AuthorityArtifactType, artifact []byte,
 		return nil, errQueuedArtifactNotCanonical
 	}
 	envelope := inboundEnvelope{DeviceID: deviceID, ArtifactType: string(kind), Artifact: json.RawMessage(artifact)}
-	auth, err := mqttauth.Sign(envelope, contracts.EvidenceInboundMessageType, deviceID, "", signedAt, secret)
+	auth, err := creds.Sign(envelope, contracts.EvidenceInboundMessageType, deviceID, "", signedAt)
 	if err != nil {
 		return nil, errQueuedArtifactNotCanonical
 	}

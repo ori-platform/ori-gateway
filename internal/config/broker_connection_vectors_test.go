@@ -92,7 +92,7 @@ func brokerConnectionDocument(t *testing.T, tc brokerConnectionCase) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return string(document)
+	return string(withDeviceSecrets(t, document))
 }
 
 // TestBrokerConnectionVectors loads every gateway-config/v2 broker-connection
@@ -142,6 +142,8 @@ func TestBrokerConnectionVectors(t *testing.T) {
 			case brokerCaseDisablesAuth(tc) && authDisabled:
 				// A refused case that disables authentication may be refused
 				// under its own rule or under auth_disabled.
+			case reliesOnV2DefaultSecret(map[string]any{"gateway": tc.Gateway}):
+				observed = v2DefaultSecretVerdict(err)
 			case !tc.Valid:
 				switch {
 				case err == nil:
@@ -248,7 +250,7 @@ func TestMergedSectionsAreJudgedAsDecoded(t *testing.T) {
 		})
 	}
 	// A key written in the section wins over the merged one, as decoded.
-	doc := "base: &b\n  gateway: {broker_url: 1883, device_ids: [d1]}\n<<: *b\ngateway: {broker_url: tcp://localhost:1883, device_ids: [d1], state_directory: /var/lib/ori-gateway/state}\n" + tail
+	doc := "base: &b\n  gateway: {broker_url: 1883, device_ids: [d1]}\n<<: *b\ngateway: {broker_url: tcp://localhost:1883, device_ids: [d1], state_directory: /var/lib/ori-gateway/state, auth: {devices: {d1: {secret_env: D1_SECRET}}}}\n" + tail
 	if _, err := Load(writeConfig(t, doc)); err != nil {
 		t.Fatalf("a written gateway section lost to a merged one: %v", err)
 	}

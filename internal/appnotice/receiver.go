@@ -26,10 +26,9 @@ type Options struct {
 	Store *Store
 	// Devices is gateway.device_ids: check 3 admits only these.
 	Devices []string
-	// Secret signs every acknowledgement and verifies a notice;
-	// PreviousSecret only verifies.
-	Secret         string
-	PreviousSecret string
+	// Credentials sign every acknowledgement and verify a notice, each
+	// under the secret of the device its topic names.
+	Credentials *mqttauth.Credentials
 	// Clock is the shared signing clock every acknowledgement is signed from.
 	Clock   *mqttauth.SigningClock
 	Publish PublishFunc
@@ -48,15 +47,15 @@ type Receiver struct {
 	verifier   *mqttauth.Verifier
 	publish    PublishFunc
 	clock      *mqttauth.SigningClock
-	secret     string
+	creds      *mqttauth.Credentials
 	now        func() time.Time
 	lines      *logpace.Pacer
 }
 
 // NewReceiver returns a receiver under opts.
 func NewReceiver(opts Options) (*Receiver, error) {
-	if opts.Store == nil || opts.Publish == nil || opts.Clock == nil || opts.Secret == "" {
-		return nil, errors.New("appnotice: the receiver needs its store, publisher, signing clock and secret")
+	if opts.Store == nil || opts.Publish == nil || opts.Clock == nil || opts.Credentials == nil {
+		return nil, errors.New("appnotice: the receiver needs its store, publisher, signing clock and credentials")
 	}
 	now := opts.Now
 	if now == nil {
@@ -69,7 +68,7 @@ func NewReceiver(opts Options) (*Receiver, error) {
 	// The verifier logs from the handler, so its lines are written off it.
 	queued, _ := asynclog.New(logger.Handler(), "app notice verifier log lines dropped behind a logger that blocked")
 	verifier, err := mqttauth.NewVerifier(mqttauth.Config{
-		SharedSecret: opts.Secret, PreviousSharedSecret: opts.PreviousSecret, Now: now, Logger: queued,
+		Credentials: opts.Credentials, Now: now, Logger: queued,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("appnotice: %w", err)
@@ -80,7 +79,7 @@ func NewReceiver(opts Options) (*Receiver, error) {
 	}
 	return &Receiver{
 		store: opts.Store, configured: configured, verifier: verifier, publish: opts.Publish,
-		clock: opts.Clock, secret: opts.Secret, now: now,
+		clock: opts.Clock, creds: opts.Credentials, now: now,
 		lines: logpace.New(logger, "app notice log lines dropped behind a logger that blocked"),
 	}, nil
 }
@@ -158,7 +157,7 @@ func (r *Receiver) encode(ack acknowledgement) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("appnotice: sign acknowledgement: %w", err)
 	}
-	auth, err := mqttauth.Sign(ack, contracts.AppNoticeAckMessageType, ack.DeviceID, ack.AlertID, signedAt, r.secret)
+	auth, err := r.creds.Sign(ack, contracts.AppNoticeAckMessageType, ack.DeviceID, ack.AlertID, signedAt)
 	if err != nil {
 		return nil, fmt.Errorf("appnotice: sign acknowledgement: %w", err)
 	}

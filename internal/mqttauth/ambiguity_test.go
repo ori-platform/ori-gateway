@@ -63,7 +63,7 @@ func TestVerifierRefusesAmbiguousMembers(t *testing.T) {
 				t.Fatal(err)
 			}
 			raw := tc.raw(fmt.Sprintf(`"scheme":%q`, auth.Scheme), fmt.Sprintf(`"signed_at_ms":%d`, auth.SignedAtMS), fmt.Sprintf(`"signature":%q`, auth.Signature))
-			verifier, err := NewVerifier(Config{SharedSecret: "site-local-secret", Now: func() time.Time { return now }})
+			verifier, err := NewVerifier(Config{Credentials: testCredentials(t, "site-local-secret", ""), Now: func() time.Time { return now }})
 			if err != nil {
 				t.Fatal(err)
 			}

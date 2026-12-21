@@ -18,7 +18,7 @@ import (
 // any member of it is read.
 func TestDecryptedPlaintextIsHeldToTheMemberRule(t *testing.T) {
 	const secret = "site-local-export-secret-0123456789abcdef"
-	opener, err := NewExportOpener(secret, "")
+	opener, err := exportOpener("dev-01", secret, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +69,7 @@ func TestDecryptedPlaintextIsHeldToTheMemberRule(t *testing.T) {
 // it.
 func TestVerifierFoldsNamesOnlyByTheClosedFold(t *testing.T) {
 	now := time.UnixMilli(1_787_000_000_000)
-	verifier, err := NewVerifier(Config{SharedSecret: "site-local-secret", Now: func() time.Time { return now }})
+	verifier, err := NewVerifier(Config{Credentials: testCredentials(t, "site-local-secret", ""), Now: func() time.Time { return now }})
 	if err != nil {
 		t.Fatal(err)
 	}

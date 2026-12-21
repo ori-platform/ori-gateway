@@ -452,7 +452,7 @@ func newStopIngress(t *testing.T, totalItems, deviceItems int, totalBytes int64)
 		}{ack, sink.Len()})
 		si.mu.Unlock()
 		return nil
-	}, rigSecret, now)
+	}, envCreds(t, rigSecret, ""), now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -547,7 +547,7 @@ func TestADispositionIsForwardedByteForByteAndRetiredOnce(t *testing.T) {
 		}
 		published = append(published, payload)
 		return nil
-	}, rigSecret, "", now, time.Hour)
+	}, envCreds(t, rigSecret, ""), now, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -570,7 +570,7 @@ func TestADispositionIsForwardedByteForByteAndRetiredOnce(t *testing.T) {
 		DeviceID: stopDeviceA, ArtifactType: "evidence_disposition", ArtifactDigest: "sha256:" + hex.EncodeToString(digest[:]),
 		Outcome: "applied", AcknowledgedAtMS: now().UnixMilli(),
 	}
-	auth, err := mqttauth.Sign(ack, contracts.EvidenceInboundAckMessageType, stopDeviceA, "", now().UnixMilli(), rigSecret)
+	auth, err := mqttauth.Sign(ack, contracts.EvidenceInboundAckMessageType, stopDeviceA, "", now().UnixMilli(), deviceSecret(rigSecret, stopDeviceA))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -45,7 +45,7 @@ func TestAForgedExportResponseLeavesTheExchangePending(t *testing.T) {
 	b := newFakeBroker()
 	logs := &lockedBuffer{}
 	c, err := NewMQTTClient(b, WithRequestIDFunc(func() (string, error) { return "genuine", nil }),
-		WithMessageAuth("current-secret", "", func() time.Time { return now }),
+		WithMessageAuth(testCreds(t, "current-secret", ""), func() time.Time { return now }),
 		WithLogger(slog.New(slog.NewTextHandler(logs, nil))), WithExportWait(5*time.Second))
 	if err != nil {
 		t.Fatal(err)
@@ -95,7 +95,7 @@ func TestASilentRuntimeEndsTheExportAtItsBound(t *testing.T) {
 		t.Run("signed", func(t *testing.T) {
 			logs := &lockedBuffer{}
 			c, err := newClient(newFakeBroker(), WithExportWait(testExportWait), WithLogger(slog.New(slog.NewTextHandler(logs, nil))),
-				WithMessageAuth("current-secret", "", time.Now))
+				WithMessageAuth(testCreds(t, "current-secret", ""), time.Now))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -187,7 +187,7 @@ func TestAStalledSubscribeOrPublishEndsAtTheBound(t *testing.T) {
 func TestRepeatedForgeriesNeverExtendTheBound(t *testing.T) {
 	b := newFakeBroker()
 	c, err := NewMQTTClient(b, WithRequestIDFunc(func() (string, error) { return "flooded", nil }),
-		WithMessageAuth("current-secret", "", time.Now), WithExportWait(testExportWait),
+		WithMessageAuth(testCreds(t, "current-secret", ""), time.Now), WithExportWait(testExportWait),
 		WithLogger(slog.New(slog.DiscardHandler)))
 	if err != nil {
 		t.Fatal(err)
@@ -264,7 +264,7 @@ func TestAResponseOnAnotherDevicesTopicNeverAnswers(t *testing.T) {
 			b := newFakeBroker()
 			c, err := newClient(b, WithRequestIDFunc(func() (string, error) { return "rq", nil }),
 				WithExportWait(testExportWait), WithLogger(slog.New(slog.DiscardHandler)),
-				WithMessageAuth("current-secret", "", func() time.Time { return now }))
+				WithMessageAuth(testCreds(t, "current-secret", ""), func() time.Time { return now }))
 			if err != nil {
 				t.Fatal(err)
 			}

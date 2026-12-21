@@ -98,8 +98,12 @@ func TestEveryAcceptedEvidenceConfigRuns(t *testing.T) {
 				evidence["authority_ca_file"] = privateBundle(t, caPEM)
 			}
 			stateDirectory := filepath.Join(t.TempDir(), "gateway-state")
+			authDevices := map[string]any{}
+			for _, device := range tc.DeviceIDs {
+				authDevices[device] = map[string]any{"secret_env": deviceSecretEnv(device)}
+			}
 			document, err := yaml.Marshal(map[string]any{
-				"gateway":  map[string]any{"broker_url": "tcp://localhost:1883", "device_ids": tc.DeviceIDs, "state_directory": stateDirectory},
+				"gateway":  map[string]any{"broker_url": "tcp://localhost:1883", "device_ids": tc.DeviceIDs, "state_directory": stateDirectory, "auth": map[string]any{"devices": authDevices}},
 				"provider": map[string]any{"name": "echo"},
 				"evidence": evidence,
 			})
@@ -114,7 +118,7 @@ func TestEveryAcceptedEvidenceConfigRuns(t *testing.T) {
 			if err != nil {
 				t.Fatalf("the corpus accepts this configuration and the loader refused it: %v", err)
 			}
-			cfg.Gateway.Auth = config.GatewayAuthConfig{SharedSecretEnv: "GATEWAY_ENVELOPE"}
+			setDeviceSecrets(t, &cfg, "runtime-gateway-envelope-secret")
 			cfg.Gateway.Custody = config.GatewayCustodyConfig{SecretEnv: "GATEWAY_CUSTODY"}
 
 			mainBroker := newFakeBroker()

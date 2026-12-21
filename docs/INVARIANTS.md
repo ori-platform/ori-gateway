@@ -2,7 +2,7 @@
 
 This file holds the full, binding text of every gateway invariant, with the tests that verify each one. [`AGENTS.md`](../AGENTS.md) carries a short summary of each and points here; where the two differ, this text governs. Change an invariant here and its summary in `AGENTS.md` together.
 
-## GW-1: Topic names must match [`ori-specs/gateway-api/v2.md`](https://github.com/ori-platform/ori-specs/blob/main/gateway-api/v2.md) exactly
+## GW-1: Topic names must match [`ori-specs/gateway-api/v3.md`](https://github.com/ori-platform/ori-specs/blob/main/gateway-api/v3.md) exactly
 
 ## GW-2: Every response must echo the request `request_id`
 
@@ -79,6 +79,13 @@ independent of gateway availability; the runtime owns that proof.
 
 If heartbeat publication cannot continue, the gateway must report failure or
 exit rather than silently appearing available.
+Under gateway-api/v3 a heartbeat goes out for each configured runtime device,
+on `ori/{device_id}/gateway/health` and signed under that device's secret; an
+interval in which any device's heartbeat fails to build or publish is one
+failed interval, and the other devices' heartbeats still go out in it
+(`TestAHeartbeatGoesOutForEachDevice`,
+`TestOneDevicesFailedHeartbeatFailsTheInterval`,
+`TestABuildFailureForOneDeviceFailsTheInterval`).
 The gateway process must also surface repeated reasoning-response delivery
 failures instead of logging forever while dropping all replies. Only a reply
 it could not publish counts toward that limit (`dispatcher.ErrPublishResponse`):
@@ -418,12 +425,30 @@ Verified by
 
 Authentication is always on (gateway-config/v3 `gateway.auth`): a
 configuration with `gateway.auth.enabled: false` is refused at load under
-`auth_disabled`, and a value that is not a boolean under `wrong_type`. The
-gateway refuses to start when the variable `shared_secret_env` names, or its
-default, is unset or empty once trimmed, and never signs or verifies with an
-empty secret. Verified by `TestDisabledAuthIsRefused`,
-`TestAuthEnabledThatIsNotABooleanIsRefused` and
-`TestTheGatewayRefusesToStartWithoutItsSharedSecret`.
+`auth_disabled`, and a value that is not a boolean under `wrong_type`. Each
+runtime device holds its own secret (gateway-api/v3 *Per-device credentials*):
+`gateway.auth.devices` maps every configured runtime device to the variables
+naming its current and, optionally, previous secret, and is judged at load
+under `device_secrets_mismatch`, `device_secret_incomplete` and
+`device_secret_shared`, in that order. The gateway refuses to start when a
+device's current variable is unset or empty once trimmed, or when two devices'
+secrets are equal, and never signs or verifies with an empty secret; an unset
+or empty previous variable means the device holds no previous secret. An
+envelope is signed and verified only under the secret of the device its topic
+names, a mapped firmware device's under its managing runtime's, and nothing
+outside `internal/mqttauth` chooses the secret. Verified by
+`TestDisabledAuthIsRefused`,
+`TestAuthEnabledThatIsNotABooleanIsRefused`,
+`TestDeviceCredentialsVectors`,
+`TestCredentialsRefuseASecretTwoDevicesHold`,
+`TestTheGatewayRefusesToStartWithoutItsDeviceSecrets`,
+`TestADevicesMissingSecretRefusesTheStart`,
+`TestTwoDevicesHoldingOneSecretRefuseTheStart`,
+`TestAnEmptyPreviousSecretMeansNone`,
+`TestTheEncryptionFloorHoldsForEveryDevice`,
+`TestAFirmwareDeviceHoldsASecretOnItsEvidenceTopicsAlone` and
+`TestASiblingsSecretVerifiesNothing`, `TestASiblingsExportKeyOpensNothing`
+and `TestCredentialsSignUnderTheTopicsDevice`.
 
 Export requests must be HMAC-signed and export responses must be verified
 with current-or-previous gateway secrets.
@@ -433,7 +458,7 @@ requests besides health) are opened after HMAC verification, in gateway-api/v2 E
 `ori.gateway_export.v1` and no other: the earlier `scheme` envelope is refused
 as `export_format_unknown`, with no fallback to the clear payload, another
 secret or another format. The export key and its `key_id` are derived by
-HKDF-SHA256 from the shared secret, trimmed of the contract's white space
+HKDF-SHA256 from the destination device's secret, trimmed of the contract's white space
 (exactly what `strings.TrimSpace` removes), for the current secret and, while
 one is held, the previous one; a response is opened under the one secret whose
 `key_id` it names, never a second. The associated data is built from the
@@ -1428,7 +1453,7 @@ more page of the same bounded loop and adds no wait. Verified by
 `TestWaitTokenTakesATokenThatCompletedAsItsContextEnded`,
 and `TestWaitTokenWithoutADeadlineIsBounded`.
 
-## GW-24: Envelope freshness and replay follow gateway-api/v2
+## GW-24: Envelope freshness and replay follow gateway-api/v3
 
 Every runtime-gateway HMAC envelope the gateway verifies is checked in the
 contract's order, stale, future, below the replay floor, replay, each refused
@@ -1444,7 +1469,13 @@ something rechecks the floor and replay in one step with recording, and a
 recorded key is never un-recorded. A refusal below a floor ahead of the stale
 bound is logged with the floor and the clock, once the replay lock is
 released, so a logger that blocks holds no other verification. Skew is fixed
-at 5 minutes.
+at 5 minutes. Under gateway-api/v3 replay state is each device's own: a
+device's floor and keys are its own, a mapped firmware device's are its
+managing runtime's, and one device's envelopes never evict, raise or refuse
+another's. Each device's key bound is derived from the Payload Volume rates of
+the HMAC families it may send, times the time a key is held, never from a
+setting (`TestOneDevicesReplayStateNeverTouchesAnothers`,
+`TestTheKeyBoundCoversEveryAdmittedKey`, `TestEveryIngressFamilyIsClassified`).
 Every envelope the gateway signs takes `signed_at_ms` from a signing clock: the
 evidence families from their own durable clocks, and every envelope signed
 under the runtime–gateway HMAC outside the evidence path (today the heartbeat,

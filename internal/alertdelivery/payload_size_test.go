@@ -13,6 +13,7 @@ import (
 
 	canonicaljson "github.com/ori-platform/ori-canonicaljson"
 	"github.com/ori-platform/ori-gateway/internal/contracts"
+	"github.com/ori-platform/ori-gateway/internal/mqttauth/mqttauthtest"
 	"github.com/ori-platform/ori-gateway/internal/specvectors"
 )
 
@@ -50,7 +51,7 @@ func TestTheAcknowledgementFitsTheFloor(t *testing.T) {
 	encoded, err := encodeAck(acknowledgement{
 		AcknowledgedAtMS: sizeTopInt, DeviceID: strings.Repeat("a", 128), Outcome: OutcomeRefused,
 		Reason: longest, RecordDigest: "sha256:" + strings.Repeat("0", 64),
-	}, sizeTopInt, "runtime-gateway-envelope-secret")
+	}, sizeTopInt, mqttauthtest.One(t, strings.Repeat("a", 128), "runtime-gateway-envelope-secret", ""))
 	if err != nil {
 		t.Fatal(err)
 	}

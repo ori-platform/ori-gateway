@@ -30,7 +30,7 @@ func TestVerifierAcceptsSignedRuntimeHeartbeat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	verifier, err := NewVerifier(Config{SharedSecret: "site-local-secret", Now: func() time.Time { return now }})
+	verifier, err := NewVerifier(Config{Credentials: testCredentials(t, "site-local-secret", ""), Now: func() time.Time { return now }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +56,7 @@ func TestVerifierRejectsWrongSecret(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	verifier, err := NewVerifier(Config{SharedSecret: "other-secret", Now: func() time.Time { return now }})
+	verifier, err := NewVerifier(Config{Credentials: testCredentials(t, "other-secret", ""), Now: func() time.Time { return now }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,8 +80,8 @@ func TestVerifierRejectsStalePayload(t *testing.T) {
 		t.Fatal(err)
 	}
 	verifier, err := NewVerifier(Config{
-		SharedSecret: "site-local-secret",
-		MaxSkew:      time.Minute,
+		Credentials: testCredentials(t, "site-local-secret", ""),
+		MaxSkew:     time.Minute,
 		Now: func() time.Time {
 			return signedAt.Add(2 * time.Minute)
 		},
@@ -108,7 +108,7 @@ func TestVerifierRejectsReplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	verifier, err := NewVerifier(Config{SharedSecret: "site-local-secret", Now: func() time.Time { return now }})
+	verifier, err := NewVerifier(Config{Credentials: testCredentials(t, "site-local-secret", ""), Now: func() time.Time { return now }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func TestVerifierAcceptsPreviousSecret(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	verifier, err := NewVerifier(Config{SharedSecret: "current-secret", PreviousSharedSecret: "previous-secret", Now: func() time.Time { return now }})
+	verifier, err := NewVerifier(Config{Credentials: testCredentials(t, "current-secret", "previous-secret"), Now: func() time.Time { return now }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,18 +164,11 @@ func TestVerifierWithAPreviousSecretRefusesAnyOtherSecret(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	verifier, err := NewVerifier(Config{SharedSecret: "current-secret", PreviousSharedSecret: "previous-secret", Now: func() time.Time { return now }})
+	verifier, err := NewVerifier(Config{Credentials: testCredentials(t, "current-secret", "previous-secret"), Now: func() time.Time { return now }})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := verifier.VerifyJSON(payload, contracts.RuntimeHeartbeatMessageType, "dev-01", ""); err == nil {
 		t.Fatal("an envelope signed under neither the current nor the previous secret was verified")
-	}
-}
-
-func TestVerifierRejectsMatchingPreviousSecret(t *testing.T) {
-	_, err := NewVerifier(Config{SharedSecret: "same", PreviousSharedSecret: "same"})
-	if err == nil || !strings.Contains(err.Error(), "previous") {
-		t.Fatalf("unexpected error: %v", err)
 	}
 }
