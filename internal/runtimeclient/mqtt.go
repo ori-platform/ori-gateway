@@ -12,7 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"maps"
+
 	"math"
 	"strings"
 	"sync"
@@ -302,86 +302,7 @@ func remoteProjection(item map[string]any, deviceID string) json.RawMessage {
 	return raw
 }
 
-func (c *MQTTClient) SensorHistory(ctx context.Context, req SensorHistoryRequest) ([]SensorAggregate, error) {
-	normalized, err := NormalizeSensorHistoryRequest(req)
-	if err != nil {
-		return nil, err
-	}
-	items, err := c.exportAll(ctx, exportRequest{
-		DeviceID:   normalized.DeviceID,
-		ExportType: exportTypeSensorHistory,
-		SinceMS:    positiveMS(normalized.SinceMS),
-		UntilMS:    positiveMS(normalized.UntilMS),
-		Limit:      normalized.Limit,
-		Params: map[string]any{
-			"sensor_id": normalized.SensorID,
-			"bucket_ms": normalized.BucketMS,
-		},
-	})
-	if err != nil {
-		return nil, err
-	}
-	out := make([]SensorAggregate, 0, len(items))
-	for _, item := range items {
-		row, err := mapSensorAggregate(item, normalized.DeviceID, normalized.SensorID)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, row)
-	}
-	return out, nil
-}
-
-func (c *MQTTClient) ActionLog(ctx context.Context, req ActionLogRequest) ([]ActionLogEntry, error) {
-	normalized, err := NormalizeActionLogRequest(req)
-	if err != nil {
-		return nil, err
-	}
-	items, err := c.exportAll(ctx, exportRequest{
-		DeviceID:   normalized.DeviceID,
-		ExportType: exportTypeActionLog,
-		SinceMS:    positiveMS(normalized.SinceMS),
-		UntilMS:    positiveMS(normalized.UntilMS),
-		Limit:      normalized.Limit,
-	})
-	if err != nil {
-		return nil, err
-	}
-	out := make([]ActionLogEntry, 0, len(items))
-	for _, item := range items {
-		row := mapActionLogEntry(item, normalized.DeviceID)
-		out = append(out, row)
-	}
-	return out, nil
-}
-
-func (c *MQTTClient) TierCDecisionLog(ctx context.Context, req TierCDecisionLogRequest) ([]TierCDecisionEntry, error) {
-	normalized, err := NormalizeTierCDecisionLogRequest(req)
-	if err != nil {
-		return nil, err
-	}
-	items, err := c.exportAll(ctx, exportRequest{
-		DeviceID:   normalized.DeviceID,
-		ExportType: exportTypeTierCDecisionLog,
-		SinceMS:    positiveMS(normalized.SinceMS),
-		UntilMS:    positiveMS(normalized.UntilMS),
-		Limit:      normalized.Limit,
-	})
-	if err != nil {
-		return nil, err
-	}
-	out := make([]TierCDecisionEntry, 0, len(items))
-	for _, item := range items {
-		row, err := mapTierCDecisionEntry(item, normalized.DeviceID)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, row)
-	}
-	return out, nil
-}
-
-// TierCDecisionPages runs the same export as TierCDecisionLog and hands each
+// TierCDecisionPages runs the tier_c_decision_log export and hands each
 // page's items to visit as admitted, numbers as json.Number, without holding
 // earlier pages, so a reader can take every row of a window however many
 // pages it spans (gateway-cloud-hop/v1 Tier C decision rows). req.Limit is
@@ -419,46 +340,6 @@ func (c *MQTTClient) SensorHistoryPages(ctx context.Context, req SensorHistoryWi
 			"bucket_ms": normalized.BucketMS,
 		},
 	}, visit)
-}
-
-func (c *MQTTClient) ReasoningLog(ctx context.Context, req ReasoningLogRequest) ([]ReasoningLogEntry, error) {
-	normalized, err := NormalizeReasoningLogRequest(req)
-	if err != nil {
-		return nil, err
-	}
-	items, err := c.exportAll(ctx, exportRequest{
-		DeviceID:   normalized.DeviceID,
-		ExportType: exportTypeReasoningLog,
-		SinceMS:    positiveMS(normalized.SinceMS),
-		UntilMS:    positiveMS(normalized.UntilMS),
-		Limit:      normalized.Limit,
-		Params:     reasoningLogParams(normalized),
-	})
-	if err != nil {
-		return nil, err
-	}
-	out := make([]ReasoningLogEntry, 0, len(items))
-	for _, item := range items {
-		out = append(out, mapReasoningLogEntry(item, normalized.DeviceID))
-	}
-	return out, nil
-}
-
-func reasoningLogParams(req ReasoningLogRequest) map[string]any {
-	params := map[string]any{}
-	if req.TierUsed != "" {
-		params["tier_used"] = req.TierUsed
-	}
-	if req.ReasoningStatus != "" {
-		params["reasoning_status"] = req.ReasoningStatus
-	}
-	if req.CorrelationID != "" {
-		params["correlation_id"] = req.CorrelationID
-	}
-	if len(params) == 0 {
-		return nil
-	}
-	return params
 }
 
 func (c *MQTTClient) exportAll(ctx context.Context, base exportRequest) ([]map[string]any, error) {
@@ -881,6 +762,9 @@ func mapFromValue(value any) (map[string]any, error) {
 	return out, nil
 }
 
+// isSensitiveExport is gateway-api/v2's sensitive set, all four export types,
+// so a response is opened by the type the contract names, whichever the
+// gateway requests (it requests sensor_history and tier_c_decision_log).
 func isSensitiveExport(exportType string) bool {
 	switch exportType {
 	case exportTypeSensorHistory, exportTypeActionLog, exportTypeTierCDecisionLog, exportTypeReasoningLog:
@@ -1072,147 +956,6 @@ func subMap(item map[string]any, key string) (map[string]any, bool) {
 // whose topic its response was verified (gateway-api/v2 Runtime Export). No
 // decoder reads an item's own device_id: the runtime writes there the
 // triggering event's device, a firmware node or "unknown".
-func mapSensorAggregate(item map[string]any, requestedDeviceID string, fallbackSensorID string) (SensorAggregate, error) {
-	timestamp := int64Value(item, "timestamp")
-	startMS := int64Value(item, "start_ms")
-	if startMS == 0 {
-		startMS = timestamp
-	}
-	endMS := int64Value(item, "end_ms")
-	if endMS == 0 {
-		endMS = timestamp
-	}
-	avgValue := floatValue(item, "avg_value")
-	if v, ok := item["avg_value"]; !ok || v == nil {
-		avgValue = floatValue(item, "value")
-	}
-	// The row's time is read once, here, under its producer_time; a row that
-	// fails an export row check reads unknown, and nothing is refused.
-	producerTime, _ := readSensorTime(item)
-	return SensorAggregate{
-		DeviceID:     requestedDeviceID,
-		SensorID:     stringValue(item, "sensor_id", fallbackSensorID),
-		Type:         stringValue(item, "sensor_type", ""),
-		Unit:         stringValue(item, "unit", ""),
-		StartMS:      startMS,
-		EndMS:        endMS,
-		AvgValue:     avgValue,
-		MinValue:     floatValue(item, "min_value"),
-		MaxValue:     floatValue(item, "max_value"),
-		Samples:      intValue(item, "sample_count"),
-		Quality:      floatValue(item, "quality"),
-		ReceivedAtMS: receiptValue(item, "received_at_ms"),
-		ProducerTime: producerTime,
-	}, nil
-}
-
-// receiptValue reads a receipt: a positive whole number of milliseconds
-// below 2^53, parsed exactly from the decoder's json.Number so a digit is
-// never rounded away. Absent, null, non-numeric, fractional, non-positive,
-// non-finite and out-of-range values all read as 0, which means the row
-// carries no receipt; none of them is ever a copy of the producer's time.
-func receiptValue(m map[string]any, key string) int64 {
-	const bound = exactIntegerBound
-	value, ok := m[key]
-	if !ok || value == nil {
-		return 0
-	}
-	switch v := value.(type) {
-	case json.Number:
-		n, err := v.Int64()
-		if err != nil || n <= 0 || n >= bound {
-			return 0
-		}
-		return n
-	case int:
-		if v <= 0 || int64(v) >= bound {
-			return 0
-		}
-		return int64(v)
-	case int64:
-		if v <= 0 || v >= bound {
-			return 0
-		}
-		return v
-	case float64:
-		if math.IsNaN(v) || math.IsInf(v, 0) || v <= 0 || v >= float64(bound) || v != math.Trunc(v) {
-			return 0
-		}
-		return int64(v)
-	default:
-		return 0
-	}
-}
-
-func mapActionLogEntry(item map[string]any, requestedDeviceID string) ActionLogEntry {
-	// The row is read once under the export row checks and the tier domain;
-	// its Tier is the tier a consumer reads it as.
-	read := classifyActionRow(item)
-	tier := read.Tier
-	if tier == "" {
-		tier, _ = item["tier"].(string)
-	}
-	return ActionLogEntry{
-		RecordKind:            read.RecordKind,
-		RecordKey:             read.RecordKey,
-		ContributedTo:         read.ContributedTo,
-		Verdict:               read.Verdict,
-		Disregarded:           read.Disregarded,
-		DeviceID:              requestedDeviceID,
-		CreatedAtMS:           int64Value(item, "timestamp"),
-		ActionName:            stringValue(item, "action_name", ""),
-		Tier:                  tier,
-		TriggerName:           stringValue(item, "trigger_name", ""),
-		SensorType:            stringValue(item, "sensor_type", ""),
-		SafeDefaultUsed:       boolValue(item, "safe_default_used"),
-		Success:               boolValue(item, "executed"),
-		ActionTaken:           stringValue(item, "action_taken", ""),
-		AttestationStatus:     stringValue(item, "attestation_status", ""),
-		AttestationSeq:        optionalInt64Value(item, "attestation_seq"),
-		InputAttestationGrade: stringValue(item, "input_attestation_grade", ""),
-		InputPosture:          stringValue(item, "input_posture", ""),
-	}
-}
-
-func mapTierCDecisionEntry(item map[string]any, requestedDeviceID string) (TierCDecisionEntry, error) {
-	history, err := mapHistoryWindow(item["history_window"])
-	if err != nil {
-		return TierCDecisionEntry{}, err
-	}
-	return TierCDecisionEntry{
-		DeviceID:          requestedDeviceID,
-		ProposalID:        stringValue(item, "proposal_id", ""),
-		CreatedAtMS:       int64Value(item, "created_at"),
-		SkillName:         stringValue(item, "skill_name", ""),
-		TriggerName:       stringValue(item, "trigger_name", ""),
-		SensorID:          stringValue(item, "sensor_id", ""),
-		SensorType:        stringValue(item, "sensor_type", ""),
-		ReadingValue:      floatValue(item, "reading_value"),
-		HistoryWindow:     history,
-		ProposedAction:    stringValue(item, "proposed_action", ""),
-		OperatorDecision:  stringValue(item, "operator_decision", ""),
-		SafeDefaultUsed:   boolValue(item, "safe_default_used"),
-		FinalActionResult: mapValue(item, "final_action_result"),
-		SiteType:          stringValue(item, "site_type", ""),
-		Location:          stringValue(item, "location", ""),
-		Timezone:          stringValue(item, "timezone", ""),
-		LaterOutcome:      mapValue(item, "later_outcome"),
-	}, nil
-}
-
-func mapReasoningLogEntry(item map[string]any, requestedDeviceID string) ReasoningLogEntry {
-	return ReasoningLogEntry{
-		DeviceID:        requestedDeviceID,
-		TriggerName:     stringValue(item, "trigger_name", ""),
-		TierUsed:        stringValue(item, "tier_used", ""),
-		Model:           stringValue(item, "model", ""),
-		LatencyMS:       int64Value(item, "latency_ms"),
-		ReasoningStatus: stringValue(item, "reasoning_status", ""),
-		CorrelationID:   stringValue(item, "correlation_id", ""),
-		CreatedAtMS:     int64Value(item, "timestamp"),
-	}
-}
-
 // latestSensorSeenMS is the latest positive last_seen_ms among sensors, and
 // nil when no sensor carries one.
 func latestSensorSeenMS(value any) *int64 {
@@ -1235,32 +978,6 @@ func latestSensorSeenMS(value any) *int64 {
 		return nil
 	}
 	return &latest
-}
-
-func mapHistoryWindow(value any) ([]HistorySample, error) {
-	items, ok := value.([]any)
-	if !ok {
-		if value == nil {
-			return nil, nil
-		}
-		return nil, fmt.Errorf("runtimeclient: history_window must be an array")
-	}
-	out := make([]HistorySample, 0, len(items))
-	for _, item := range items {
-		m, ok := item.(map[string]any)
-		if !ok {
-			return nil, fmt.Errorf("runtimeclient: history_window item must be an object")
-		}
-		out = append(out, HistorySample{
-			SensorID:    stringValue(m, "sensor_id", ""),
-			SensorType:  stringValue(m, "sensor_type", ""),
-			Unit:        stringValue(m, "unit", ""),
-			TimestampMS: int64Value(m, "timestamp", int64Value(m, "timestamp_ms")),
-			Value:       floatValue(m, "value"),
-			Quality:     floatValue(m, "quality"),
-		})
-	}
-	return out, nil
 }
 
 func stringValue(m map[string]any, key string, fallback string) string {
@@ -1332,21 +1049,6 @@ func int64Value(m map[string]any, key string, fallback ...int64) int64 {
 	return n
 }
 
-// optionalInt64Value is an optional integer member: absent, null or not an
-// exact integer below 2^53 reads as absent, never as 0.
-func optionalInt64Value(m map[string]any, key string) *int64 {
-	value, ok := m[key]
-	if !ok || value == nil {
-		return nil
-	}
-	const invalid = math.MinInt64
-	parsed := int64Value(m, key, invalid)
-	if parsed == invalid {
-		return nil
-	}
-	return &parsed
-}
-
 func floatValue(m map[string]any, key string) float64 {
 	value, ok := m[key]
 	if !ok || value == nil {
@@ -1382,20 +1084,6 @@ func boolValue(m map[string]any, key string) bool {
 		return v != 0
 	}
 	return false
-}
-
-func mapValue(m map[string]any, key string) map[string]any {
-	value, ok := m[key]
-	if !ok || value == nil {
-		return nil
-	}
-	raw, ok := value.(map[string]any)
-	if !ok {
-		return nil
-	}
-	out := make(map[string]any, len(raw))
-	maps.Copy(out, raw)
-	return out
 }
 
 // exportPacer paces export requests to each device within the rate its

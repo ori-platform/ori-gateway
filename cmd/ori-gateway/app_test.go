@@ -2470,20 +2470,8 @@ func (c *blockingHealthClient) Health(_ context.Context, req runtimeclient.Healt
 	return c.snapshot, nil
 }
 
-func (c *blockingHealthClient) SensorHistory(_ context.Context, _ runtimeclient.SensorHistoryRequest) ([]runtimeclient.SensorAggregate, error) {
-	return nil, nil
-}
-func (c *blockingHealthClient) ActionLog(_ context.Context, _ runtimeclient.ActionLogRequest) ([]runtimeclient.ActionLogEntry, error) {
-	return nil, nil
-}
-func (c *blockingHealthClient) TierCDecisionLog(_ context.Context, _ runtimeclient.TierCDecisionLogRequest) ([]runtimeclient.TierCDecisionEntry, error) {
-	return nil, nil
-}
 func (c *blockingHealthClient) TierCDecisionPages(_ context.Context, _ runtimeclient.TierCDecisionLogRequest, _ runtimeclient.PageVisitor) error {
 	return nil
-}
-func (c *blockingHealthClient) ReasoningLog(_ context.Context, _ runtimeclient.ReasoningLogRequest) ([]runtimeclient.ReasoningLogEntry, error) {
-	return nil, nil
 }
 func (c *blockingHealthClient) SensorHistoryPages(_ context.Context, _ runtimeclient.SensorHistoryWindow, _ runtimeclient.PageVisitor) error {
 	return nil

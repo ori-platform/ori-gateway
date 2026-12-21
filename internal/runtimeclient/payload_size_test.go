@@ -31,13 +31,13 @@ func TestAnExportRequestOverItsMaximumIsNotPublished(t *testing.T) {
 			t.Fatal(err)
 		}
 		b.respond(req.DeviceID, req.RequestID, map[string]any{
-			"export_type": "action_log", "complete": false, "items": []any{},
+			"export_type": "tier_c_decision_log", "complete": false, "items": []any{},
 			"next_page_token": strings.Repeat("t", contracts.PayloadMaxima[contracts.FamilyExportRequest]),
 		})
 	}
-	_, err := client.ActionLog(context.Background(), ActionLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: 10})
+	_, err := readTierC(context.Background(), client, TierCDecisionLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: 10})
 	if err == nil || !strings.Contains(err.Error(), "exceeds its topic maximum") {
-		t.Fatalf("ActionLog = %v, want the oversized request refused", err)
+		t.Fatalf("readTierC = %v, want the oversized request refused", err)
 	}
 	if got := len(b.publishedRequests()); got != 1 {
 		t.Fatalf("%d export requests published, want only the first page's", got)
@@ -77,7 +77,7 @@ func TestACancelledExportResponseAddsNoReplayState(t *testing.T) {
 			return
 		}
 		response := signedExportPayload(t, withEnvelope(map[string]any{
-			"device_id": req.DeviceID, "request_id": req.RequestID, "export_type": "action_log", "complete": true, "items": []any{},
+			"device_id": req.DeviceID, "request_id": req.RequestID, "export_type": "tier_c_decision_log", "complete": true, "items": []any{},
 		}), "current-secret", now)
 		if !pause {
 			b.respondRaw(req.DeviceID, req.RequestID, response)
@@ -93,7 +93,7 @@ func TestACancelledExportResponseAddsNoReplayState(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() {
-		_, err := c.ActionLog(ctx, ActionLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: 10})
+		_, err := readTierC(ctx, c, TierCDecisionLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: 10})
 		done <- err
 	}()
 	select {
@@ -115,7 +115,7 @@ func TestACancelledExportResponseAddsNoReplayState(t *testing.T) {
 	}
 
 	pause = false
-	if _, err := c.ActionLog(context.Background(), ActionLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: 10}); err != nil {
+	if _, err := readTierC(context.Background(), c, TierCDecisionLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: 10}); err != nil {
 		t.Fatal(err)
 	}
 	if c.verifier.ReplayEntries() != 1 {

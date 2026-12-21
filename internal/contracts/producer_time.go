@@ -24,12 +24,6 @@ const (
 	ProducerTimeUnknown ProducerTime = "unknown"
 )
 
-// Verdicts of the readings steps of gateway-api/v2's export row checks.
-const (
-	VerdictProducerTimeInvalid = "producer_time_invalid"
-	VerdictReceiptMissing      = "receipt_missing"
-)
-
 // maxReceiptMS is the largest integer a receipt may be, 2^53-1.
 const maxReceiptMS = int64(1)<<53 - 1
 
@@ -76,25 +70,4 @@ func ReadReceipt(raw []byte) int64 {
 		return 0
 	}
 	return n
-}
-
-// CheckReading applies steps 1 and 2 of the export row checks to a reading:
-// producerTime is the member as decoded (nil with present false when absent)
-// and receiptRequired says step 2 applies, as it does to a history point or
-// an unbucketed raw row. It returns how the consumer reads the reading's
-// timestamp and the verdict of the first check that fails, empty when none
-// does. A reading that fails a check reads Unknown.
-func CheckReading(producerTime any, present bool, receiptRequired bool, receiptMS int64) (ProducerTime, string) {
-	basis := ProducerTimeUnknown
-	if present {
-		s, ok := producerTime.(string)
-		if !ok || ProducerTime(s).Basis() != ProducerTime(s) {
-			return ProducerTimeUnknown, VerdictProducerTimeInvalid
-		}
-		basis = ProducerTime(s)
-	}
-	if basis == ProducerTimeNotReported && receiptRequired && receiptMS <= 0 {
-		return ProducerTimeUnknown, VerdictReceiptMissing
-	}
-	return basis, ""
 }

@@ -53,12 +53,10 @@ func TestEveryExportRequestTheClientPublishesIsAdmitted(t *testing.T) {
 		return ctx
 	}
 	_, _ = client.Health(short(), HealthRequest{DeviceID: "edge-1"})
-	_, _ = client.SensorHistory(short(), SensorHistoryRequest{BoundedWindow: window, SensorID: "current-main", BucketMS: 3_600_000})
-	_, _ = client.ActionLog(short(), ActionLogRequest{BoundedWindow: window})
-	_, _ = client.TierCDecisionLog(short(), TierCDecisionLogRequest{BoundedWindow: window})
-	_, _ = client.ReasoningLog(short(), ReasoningLogRequest{BoundedWindow: window, TierUsed: "gateway", ReasoningStatus: "complete", CorrelationID: "corr-1"})
-	if len(published) != 5 {
-		t.Fatalf("%d export requests published, want 5", len(published))
+	_, _ = readSensorHistory(short(), client, SensorHistoryWindow{DeviceID: "edge-1", SensorID: "current-main", SinceMS: 1, UntilMS: 2, BucketMS: 3_600_000})
+	_, _ = readTierC(short(), client, TierCDecisionLogRequest{BoundedWindow: window})
+	if len(published) != 3 {
+		t.Fatalf("%d export requests published, want 3", len(published))
 	}
 	for _, payload := range published {
 		if err := contracts.AdmitPayload(contracts.FamilyExportRequest, payload); err != nil {
@@ -74,11 +72,11 @@ func TestEveryExportRequestTheClientPublishesIsAdmitted(t *testing.T) {
 func TestARefusedExportPlaintextChangesNothing(t *testing.T) {
 	plaintexts := map[string][]byte{
 		contracts.ReasonInvalidUnicode:    []byte("{\"request_id\":\"r\",\"device_id\":\"edge-1\",\"export_type\":\"action_log\",\"x\":\"\xff\"}"),
-		contracts.ReasonMalformedJSON:     []byte(`{"request_id":"r","device_id":"edge-1","export_type":"action_log",`),
-		contracts.ReasonNestingTooDeep:    []byte(`{"request_id":"r","device_id":"edge-1","export_type":"action_log","x":` + strings.Repeat("[", 32) + strings.Repeat("]", 32) + `}`),
-		contracts.ReasonTrailingData:      []byte(`{"request_id":"r","device_id":"edge-1","export_type":"action_log"} x`),
-		contracts.ReasonDuplicateMember:   []byte(`{"request_id":"r","device_id":"edge-1","export_type":"action_log","items":[],"items":[]}`),
-		contracts.ReasonCaseVariantMember: []byte(`{"request_id":"r","device_id":"edge-1","export_type":"action_log","COMPLETE":true}`),
+		contracts.ReasonMalformedJSON:     []byte(`{"request_id":"r","device_id":"edge-1","export_type":"tier_c_decision_log",`),
+		contracts.ReasonNestingTooDeep:    []byte(`{"request_id":"r","device_id":"edge-1","export_type":"tier_c_decision_log","x":` + strings.Repeat("[", 32) + strings.Repeat("]", 32) + `}`),
+		contracts.ReasonTrailingData:      []byte(`{"request_id":"r","device_id":"edge-1","export_type":"tier_c_decision_log"} x`),
+		contracts.ReasonDuplicateMember:   []byte(`{"request_id":"r","device_id":"edge-1","export_type":"tier_c_decision_log","items":[],"items":[]}`),
+		contracts.ReasonCaseVariantMember: []byte(`{"request_id":"r","device_id":"edge-1","export_type":"tier_c_decision_log","COMPLETE":true}`),
 		contracts.ReasonNotAnObject:       []byte(`[1]`),
 	}
 	for reason, bad := range plaintexts {
@@ -104,12 +102,12 @@ func TestARefusedExportPlaintextChangesNothing(t *testing.T) {
 				c.mu.Lock()
 				pendingAfterBad = len(c.pending) - len(c.pending["r"].ch)
 				c.mu.Unlock()
-				clean := []byte(`{"request_id":"r","device_id":"edge-1","export_type":"action_log","items":[],"next_page_token":"","complete":true,"error":null}`)
+				clean := []byte(`{"request_id":"r","device_id":"edge-1","export_type":"tier_c_decision_log","items":[],"next_page_token":"","complete":true,"error":null}`)
 				b.respondRaw(req.DeviceID, req.RequestID, sealedExport(t, clean, now, 1))
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
-			if _, err := c.ActionLog(ctx, ActionLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: 10}); err != nil {
+			if _, err := readTierC(ctx, c, TierCDecisionLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: 10}); err != nil {
 				t.Fatalf("export = %v, want completed by the clean response", err)
 			}
 			if replayAfterBad != 0 || pendingAfterBad != 1 {
@@ -128,7 +126,7 @@ func TestARefusedExportPlaintextChangesNothing(t *testing.T) {
 func sealedExport(t *testing.T, plaintext []byte, now time.Time, n byte) []byte {
 	t.Helper()
 	sealed, err := exportseal.Bytes(exportCurrentSecret, plaintext,
-		exportseal.Destination{RequestID: "r", DeviceID: "edge-1", ExportType: "action_log"})
+		exportseal.Destination{RequestID: "r", DeviceID: "edge-1", ExportType: "tier_c_decision_log"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,10 +167,10 @@ func (b *lockedBuffer) once(done func(string) bool) string {
 func TestNoSealedPageValueReachesAnErrorOrALog(t *testing.T) {
 	const marker = "SEALED-PAGE-MARKER"
 	pages := map[string][]string{
-		"error": {`{"request_id":"r","device_id":"edge-1","export_type":"action_log","items":[],"next_page_token":"","complete":true,"error":"` + marker + `"}`},
+		"error": {`{"request_id":"r","device_id":"edge-1","export_type":"tier_c_decision_log","items":[],"next_page_token":"","complete":true,"error":"` + marker + `"}`},
 		"repeated next_page_token": {
-			`{"request_id":"r","device_id":"edge-1","export_type":"action_log","items":[],"next_page_token":"` + marker + `","complete":false,"error":null}`,
-			`{"request_id":"r","device_id":"edge-1","export_type":"action_log","items":[],"next_page_token":"` + marker + `","complete":false,"error":null}`,
+			`{"request_id":"r","device_id":"edge-1","export_type":"tier_c_decision_log","items":[],"next_page_token":"` + marker + `","complete":false,"error":null}`,
+			`{"request_id":"r","device_id":"edge-1","export_type":"tier_c_decision_log","items":[],"next_page_token":"` + marker + `","complete":false,"error":null}`,
 		},
 	}
 	for name, plaintexts := range pages {
@@ -200,7 +198,7 @@ func TestNoSealedPageValueReachesAnErrorOrALog(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
-			_, err = c.ActionLog(ctx, ActionLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: 10})
+			_, err = readTierC(ctx, c, TierCDecisionLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: 10})
 			if err == nil || errors.Is(err, context.DeadlineExceeded) {
 				t.Fatalf("export = %v, want it failed by the page", err)
 			}

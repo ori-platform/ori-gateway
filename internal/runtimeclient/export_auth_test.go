@@ -244,11 +244,11 @@ func TestAnExportRequestsABoundedNumberOfPages(t *testing.T) {
 		}
 		pages++
 		b.respond(req.DeviceID, req.RequestID, map[string]any{
-			"export_type": "action_log", "complete": false, "items": []any{},
+			"export_type": "tier_c_decision_log", "complete": false, "items": []any{},
 			"next_page_token": fmt.Sprintf("page-%d", pages),
 		})
 	}
-	_, err = c.ActionLog(context.Background(), ActionLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: 10})
+	_, err = readTierC(context.Background(), c, TierCDecisionLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: 10})
 	if err == nil || !strings.Contains(err.Error(), "max page limit") || pages != maxExportPages {
 		t.Fatalf("export = %v after %d pages, want refused at the %d-page bound", err, pages, maxExportPages)
 	}

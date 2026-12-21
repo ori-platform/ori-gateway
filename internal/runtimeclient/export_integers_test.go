@@ -5,6 +5,7 @@ package runtimeclient
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"testing"
 )
@@ -26,7 +27,7 @@ func decodeExport(t *testing.T, raw string) map[string]any {
 // a verified export reads as written only when it is an exact integer whose
 // magnitude is below 2^53; an exponent, a fraction or a larger value reads as
 // the member's default, never truncated or wrapped (a negative backlog would
-// hide the weekly report's backlog warning).
+// hide the backlog warning).
 func TestExportCountsAreReadOnlyAsExactBoundedIntegers(t *testing.T) {
 	members := []struct {
 		name string
@@ -46,19 +47,6 @@ func TestExportCountsAreReadOnlyAsExactBoundedIntegers(t *testing.T) {
 		}},
 		{"oldest_queued_age_ms", func(t *testing.T, v string) int64 {
 			return mapAlertOutboxPosture(decodeExport(t, `{"alert_outbox":{"oldest_queued_age_ms":`+v+`}}`)).OldestQueuedAgeMS
-		}},
-		{"sample_count", func(t *testing.T, v string) int64 {
-			row, err := mapSensorAggregate(decodeExport(t, `{"sample_count":`+v+`}`), "d", "s")
-			if err != nil {
-				t.Fatal(err)
-			}
-			return int64(row.Samples)
-		}},
-		{"timestamp", func(t *testing.T, v string) int64 {
-			return mapReasoningLogEntry(decodeExport(t, `{"timestamp":`+v+`}`), "d").CreatedAtMS
-		}},
-		{"latency_ms", func(t *testing.T, v string) int64 {
-			return mapReasoningLogEntry(decodeExport(t, `{"latency_ms":`+v+`}`), "d").LatencyMS
 		}},
 	}
 	cases := []struct {
@@ -105,23 +93,31 @@ func TestAFloatExportIntegerIsReadOnlyWhenExact(t *testing.T) {
 	}
 }
 
-// TestAnInvalidOptionalIntegerReadsAsAbsent: an optional member that is not an
-// exact integer below 2^53 reads as absent, never as a sequence of 0.
-func TestAnInvalidOptionalIntegerReadsAsAbsent(t *testing.T) {
-	for raw, want := range map[string]*int64{
-		`{}`:                      nil,
-		`{"n":null}`:              nil,
-		`{"n":2.9}`:               nil,
-		`{"n":1e30}`:              nil,
-		`{"n":9007199254740992}`:  nil,
-		`{"n":"4"}`:               nil,
-		`{"n":4}`:                 new(int64(4)),
-		`{"n":0}`:                 new(int64(0)),
-		`{"n":-9007199254740991}`: new(int64(-9007199254740991)),
-	} {
-		got := optionalInt64Value(decodeExport(t, raw), "n")
-		if (got == nil) != (want == nil) || (got != nil && *got != *want) {
-			t.Errorf("%s read as %v, want %v", raw, got, want)
+// readTierC reads a tier_c_decision_log window through the paged read and
+// returns every item as visited, the way a reader that takes the whole
+// window would.
+func readTierC(ctx context.Context, c *MQTTClient, req TierCDecisionLogRequest) ([]map[string]any, error) {
+	var items []map[string]any
+	err := c.TierCDecisionPages(ctx, req, func(page []map[string]any, restarted bool) bool {
+		if restarted {
+			items = nil
 		}
-	}
+		items = append(items, page...)
+		return true
+	})
+	return items, err
+}
+
+// readSensorHistory reads one sensor's window through the paged read and
+// returns every item as visited.
+func readSensorHistory(ctx context.Context, c *MQTTClient, req SensorHistoryWindow) ([]map[string]any, error) {
+	var items []map[string]any
+	err := c.SensorHistoryPages(ctx, req, func(page []map[string]any, restarted bool) bool {
+		if restarted {
+			items = nil
+		}
+		items = append(items, page...)
+		return true
+	})
+	return items, err
 }

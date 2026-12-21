@@ -255,11 +255,12 @@ health projection), and by
 `TestConcurrentReadingsShareOneReader` (under `-race`) and
 `TestSiteExportSeverityNeverReadsAnUnknownValueAsOK`.
 
-Every `sensor_history`, `action_log`, `tier_c_decision_log` and
-`reasoning_log` row names the device the export was requested from, under
-whose topic its response was verified, never the item's `device_id`, which the
-runtime writes as the triggering event's device. Verified by
-`TestExportRowsNameTheRequestedDevice`.
+Every `sensor_history` and `tier_c_decision_log` item the gateway reads is
+the device's whose export was requested, under whose topic its response was
+verified, never the item's `device_id`, which the runtime writes as the
+triggering event's device: the client delivers the item as admitted and reads
+that member for nothing. Verified by
+`TestExportRowsAreDeliveredWhateverDeviceTheyName`.
 
 ## GW-15: Gateway process startup and shutdown must be ordered and explicit
 
@@ -427,8 +428,8 @@ empty secret. Verified by `TestDisabledAuthIsRefused`,
 Export requests must be HMAC-signed and export responses must be verified
 with current-or-previous gateway secrets.
 When `gateway.encryption.enabled=true`, sensitive runtime export responses
-(`sensor_history`, `action_log`, `reasoning_log`, `tier_c_decision_log`) are
-opened after HMAC verification, in gateway-api/v2 Export Encryption's format
+(`sensor_history` and `tier_c_decision_log`, the two exports the gateway
+requests besides health) are opened after HMAC verification, in gateway-api/v2 Export Encryption's format
 `ori.gateway_export.v1` and no other: the earlier `scheme` envelope is refused
 as `export_format_unknown`, with no fallback to the clear payload, another
 secret or another format. The export key and its `key_id` are derived by

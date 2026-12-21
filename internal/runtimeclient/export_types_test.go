@@ -54,7 +54,7 @@ func TestAnExportPageWithAMistypedEnvelopeMemberFailsTheExport(t *testing.T) {
 	now := time.UnixMilli(1787000003000)
 	values := map[string]any{
 		"null": nil, "string": "tok", "number": json.Number("7"), "boolean": true,
-		"array": []any{map[string]any{"action_name": "relay_off"}}, "object": map[string]any{},
+		"array": []any{map[string]any{"proposal_id": "relay_off"}}, "object": map[string]any{},
 	}
 	for member, allowed := range contractMemberTypes {
 		for kind, value := range values {
@@ -129,8 +129,8 @@ func typedPage(t *testing.T, now time.Time, fields map[string]any, want string, 
 			return
 		}
 		page := map[string]any{
-			"request_id": req.RequestID, "export_type": "action_log", "device_id": req.DeviceID,
-			"items": []any{map[string]any{"action_name": "relay_off"}}, "next_page_token": "", "complete": true, "error": nil,
+			"request_id": req.RequestID, "export_type": "tier_c_decision_log", "device_id": req.DeviceID,
+			"items": []any{map[string]any{"proposal_id": "relay_off"}}, "next_page_token": "", "complete": true, "error": nil,
 		}
 		maps.Copy(page, fields)
 		if encrypted {
@@ -155,7 +155,7 @@ func typedPage(t *testing.T, now time.Time, fields map[string]any, want string, 
 		}
 		b.respondRaw(req.DeviceID, req.RequestID, encoded)
 	}
-	rows, err := c.ActionLog(context.Background(), ActionLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: 10})
+	rows, err := readTierC(context.Background(), c, TierCDecisionLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: 10})
 	switch want {
 	case outcomeRows:
 		if err != nil || len(rows) != 1 {
