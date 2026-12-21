@@ -16,6 +16,7 @@ import (
 
 	"github.com/ori-platform/ori-gateway/internal/contracts"
 	"github.com/ori-platform/ori-gateway/internal/mqttauth"
+	"github.com/ori-platform/ori-gateway/internal/mqttauth/mqttauthtest"
 )
 
 const (
@@ -48,7 +49,7 @@ func newReceiverRig(t *testing.T) *receiverRig {
 	clock := mqttauth.NewSigningClock(func() time.Time { return rig.now }, nil)
 	t.Cleanup(clock.Close)
 	r, err := NewReceiver(Options{
-		Store: rig.store, Devices: []string{corpusDevice}, Secret: currentSecret, PreviousSecret: previousSecret,
+		Store: rig.store, Devices: []string{corpusDevice}, Credentials: mqttauthtest.One(t, corpusDevice, currentSecret, previousSecret),
 		Clock: clock, Now: func() time.Time { return rig.now },
 		Publish: func(_ context.Context, topic string, qos byte, retained bool, payload []byte) error {
 			rig.mu.Lock()
@@ -108,7 +109,7 @@ func readAck(t *testing.T, p published, alertID string) map[string]any {
 	if err := contracts.AdmitPayload(contracts.FamilyRuntimeAppNoticeAck, p.payload); err != nil {
 		t.Fatal(err)
 	}
-	v, err := mqttauth.NewVerifier(mqttauth.Config{SharedSecret: currentSecret, Now: func() time.Time { return time.UnixMilli(1787000000500) }})
+	v, err := mqttauth.NewVerifier(mqttauth.Config{Credentials: mqttauthtest.One(t, corpusDevice, currentSecret, ""), Now: func() time.Time { return time.UnixMilli(1787000000500) }})
 	if err != nil {
 		t.Fatal(err)
 	}

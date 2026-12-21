@@ -38,7 +38,7 @@ func TestExportPayloadStructsNameOnlyDefinedMembers(t *testing.T) {
 // member rule: a producer never emits a payload the rule refuses.
 func TestEveryExportRequestTheClientPublishesIsAdmitted(t *testing.T) {
 	b := newFakeBroker()
-	client, err := NewMQTTClient(b, WithMessageAuth(exportCurrentSecret, "", time.Now))
+	client, err := NewMQTTClient(b, WithMessageAuth(testCreds(t, exportCurrentSecret, ""), time.Now))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,8 +85,8 @@ func TestARefusedExportPlaintextChangesNothing(t *testing.T) {
 			b := newFakeBroker()
 			logs := &lockedBuffer{}
 			c, err := NewMQTTClient(b, WithRequestIDFunc(func() (string, error) { return "r", nil }),
-				WithMessageAuth(exportCurrentSecret, "", func() time.Time { return now }),
-				WithMessageEncryption(exportCurrentSecret, ""), WithLogger(slog.New(slog.NewTextHandler(logs, nil))))
+				WithMessageAuth(testCreds(t, exportCurrentSecret, ""), func() time.Time { return now }),
+				WithMessageEncryption(testCreds(t, exportCurrentSecret, "")), WithLogger(slog.New(slog.NewTextHandler(logs, nil))))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -179,8 +179,8 @@ func TestNoSealedPageValueReachesAnErrorOrALog(t *testing.T) {
 			b := newFakeBroker()
 			logs := &lockedBuffer{}
 			c, err := NewMQTTClient(b, WithRequestIDFunc(func() (string, error) { return "r", nil }),
-				WithMessageAuth(exportCurrentSecret, "", func() time.Time { return now }),
-				WithMessageEncryption(exportCurrentSecret, ""), WithLogger(slog.New(slog.NewTextHandler(logs, nil))))
+				WithMessageAuth(testCreds(t, exportCurrentSecret, ""), func() time.Time { return now }),
+				WithMessageEncryption(testCreds(t, exportCurrentSecret, "")), WithLogger(slog.New(slog.NewTextHandler(logs, nil))))
 			if err != nil {
 				t.Fatal(err)
 			}

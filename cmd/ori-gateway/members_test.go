@@ -51,7 +51,7 @@ func memberRuleThroughTheGateway(t *testing.T) {
 		TierCEnrichment: config.TierCEnrichmentConfig{Enabled: true},
 	}
 	t.Setenv("GATEWAY_ENVELOPE", secret)
-	cfg.Gateway.Auth = config.GatewayAuthConfig{SharedSecretEnv: "GATEWAY_ENVELOPE"}
+	setDeviceSecrets(t, &cfg, secret)
 	cfg.Gateway.StateDirectory = filepath.Join(t.TempDir(), "gateway-state")
 	var logs syncBuffer
 	prov := &fakeProvider{healthy: true}

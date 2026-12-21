@@ -65,7 +65,19 @@ func collectIntegerKeys(t reflect.Type, prefix []string, keys *[]intKey, bad *[]
 		case ft.Kind() == reflect.Struct:
 			collectIntegerKeys(ft, path, keys, bad)
 		case ft.Kind() == reflect.Slice || ft.Kind() == reflect.Array || ft.Kind() == reflect.Map:
-			if k := ft.Elem().Kind(); isIntegerKind(k) || k == reflect.Struct || k == reflect.Pointer {
+			k := ft.Elem().Kind()
+			if k == reflect.Struct {
+				// A collection of structs holds no integer key when its element
+				// holds none, however deep: a map of string-only entries, such
+				// as gateway.auth.devices, needs no strict type.
+				var inner []intKey
+				var innerBad []string
+				collectIntegerKeys(ft.Elem(), path, &inner, &innerBad)
+				if len(inner) == 0 && len(innerBad) == 0 {
+					continue
+				}
+			}
+			if isIntegerKind(k) || k == reflect.Struct || k == reflect.Pointer {
 				*bad = append(*bad, name+" is "+f.Type.String()+", a collection the guard does not cover")
 			}
 		}

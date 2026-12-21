@@ -76,7 +76,7 @@ func TestIngressDeviceIDMismatchCreatesNothing(t *testing.T) {
 					func(_ context.Context, topic string, qos byte, retained bool, payload []byte) error {
 						published = append(published, publishedEvidenceMessage{topic, qos, retained, append([]byte(nil), payload...)})
 						return nil
-					}, "runtime-gateway-envelope-secret", func() time.Time { return now })
+					}, envCreds(t, "runtime-gateway-envelope-secret", ""), func() time.Time { return now })
 				if err != nil {
 					t.Fatal(err)
 				}

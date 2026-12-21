@@ -17,6 +17,7 @@ import (
 
 	"github.com/ori-platform/ori-gateway/internal/contracts"
 	"github.com/ori-platform/ori-gateway/internal/mqttauth"
+	"github.com/ori-platform/ori-gateway/internal/mqttauth/mqttauthtest"
 	"github.com/ori-platform/ori-gateway/internal/specvectors"
 )
 
@@ -739,7 +740,7 @@ func TestHeartbeatMemberNamesAreExact(t *testing.T) {
 				now := time.UnixMilli(1234567890000)
 				clock := newFakeReceiptClock(now.UnixMilli())
 				reg := clock.registry()
-				verifier, err := mqttauth.NewVerifier(mqttauth.Config{SharedSecret: secret, Now: func() time.Time { return now }})
+				verifier, err := mqttauth.NewVerifier(mqttauth.Config{Credentials: mqttauthtest.One(t, "dev-01", secret, ""), Now: func() time.Time { return now }})
 				if err != nil {
 					t.Fatal(err)
 				}

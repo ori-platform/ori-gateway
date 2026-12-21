@@ -62,7 +62,7 @@ func (r *publishRecorder) await(t *testing.T) string {
 func newConcurrentPublisher(t *testing.T, publish EvidencePublishFunc) (*ReturnPublisher, *laneRig) {
 	t.Helper()
 	r := newLaneRig(t, laneDeviceA, laneDeviceB)
-	publisher, err := NewReturnPublisher(r.sink, r.clock, publish, laneSecret, "", time.Now, time.Hour)
+	publisher, err := NewReturnPublisher(r.sink, r.clock, publish, envCreds(t, laneSecret, ""), time.Now, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}

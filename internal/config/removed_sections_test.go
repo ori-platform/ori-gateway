@@ -19,6 +19,9 @@ gateway:
   broker_url: "tcp://localhost:1883"
   state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
+  auth:
+    devices:
+      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}
 provider:
   name: echo
 `
@@ -119,6 +122,9 @@ gateway:
   broker_url: "tcp://localhost:1883"
   state_directory: "/var/lib/ori-gateway/state"
   device_ids: ["dev-01"]
+  auth:
+    devices:
+      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}
 provider:
   name: echo
 site_notes:

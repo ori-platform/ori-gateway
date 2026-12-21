@@ -302,7 +302,7 @@ func TestABurstOfOutboundCarriagesIsAcknowledgedWithoutStalling(t *testing.T) {
 	cfg.Gateway.BrokerURL = brokerURL
 	cfg.Gateway.DeviceIDs = []string{"dev-01", "dev-02"}
 	cfg.SiteHealth = config.SiteHealthConfig{Enabled: true, ListenAddr: siteAddr}
-	cfg.Gateway.Auth = config.GatewayAuthConfig{SharedSecretEnv: "GATEWAY_ENVELOPE"}
+	setDeviceSecrets(t, &cfg, "runtime-gateway-envelope-secret")
 	cfg.Gateway.StateDirectory = filepath.Join(t.TempDir(), "gateway-state")
 	cfg.Gateway.Custody = config.GatewayCustodyConfig{SecretEnv: "GATEWAY_CUSTODY"}
 	cfg.Evidence = config.EvidenceConfig{
@@ -529,23 +529,23 @@ func TestADuplicateInFlightRequestNeitherCountsNorResetsTheFailureCount(t *testi
 	request := func(id string) []byte {
 		signedAt++
 		return mustJSON(t, signReasoningRequestAt(t, contracts.ReasoningRequest{
-			RequestID: id, DeviceID: "site-a", SensorType: "current_clamp", TriggerName: "overcurrent",
+			RequestID: id, DeviceID: "dev-01", SensorType: "current_clamp", TriggerName: "overcurrent",
 			Prompt: "Explain anomaly.", ActionTierHint: contracts.ActionTierC, TimeoutMS: 1000,
 		}, signedAt))
 	}
 	lines := func(text string) int { return strings.Count(logs.String(), text) }
 
-	handler("ori/site-a/reasoning/request", request("held"))
+	handler("ori/dev-01/reasoning/request", request("held"))
 	<-prov.entered
 	for i := range defaultRequestFailureLimit - 1 {
-		handler("ori/site-a/reasoning/request", request(fmt.Sprintf("fail-%d", i)))
+		handler("ori/dev-01/reasoning/request", request(fmt.Sprintf("fail-%d", i)))
 	}
 	waitUntil(t, "four delivery failures", func() bool { return lines("publish response") == defaultRequestFailureLimit-1 })
-	handler("ori/site-a/reasoning/request", request("held"))
+	handler("ori/dev-01/reasoning/request", request("held"))
 	waitUntil(t, "the repeat to be refused", func() bool { return lines("already in flight") == 1 })
 	// Had the repeat counted, it would have been the fifth failure and the
 	// stop would refuse this request; it still reaches the provider.
-	handler("ori/site-a/reasoning/request", request("fail-last"))
+	handler("ori/dev-01/reasoning/request", request("fail-last"))
 	waitUntil(t, "the request after the repeat to reach the provider", func() bool {
 		prov.fakeProvider.mu.Lock()
 		defer prov.fakeProvider.mu.Unlock()
@@ -733,7 +733,7 @@ func TestTheRunningGatewayKeepsEachDevicesEvidenceOrder(t *testing.T) {
 	t.Setenv("EVIDENCE_SECRET", "evidence-ingest-secret-with-at-least-32-bytes")
 	cfg := validConfig()
 	cfg.Gateway.DeviceIDs = []string{"dev-01", "dev-02"}
-	cfg.Gateway.Auth = config.GatewayAuthConfig{SharedSecretEnv: "GATEWAY_ENVELOPE"}
+	setDeviceSecrets(t, &cfg, "runtime-gateway-envelope-secret")
 	cfg.Gateway.StateDirectory = filepath.Join(t.TempDir(), "gateway-state")
 	cfg.Gateway.Custody = config.GatewayCustodyConfig{SecretEnv: "GATEWAY_CUSTODY"}
 	cfg.Evidence = config.EvidenceConfig{
@@ -830,7 +830,7 @@ func TestTheSameRequestIDFromTwoDevicesIsAnsweredThroughTheGateway(t *testing.T)
 	prov := &deviceHeldProvider{healthy: true, device: "dev-01", entered: make(chan struct{}), release: make(chan struct{})}
 	brokerURL, _, now := startGatewayOnABroker(t, prov, func(cfg *config.Config) {
 		cfg.Gateway.DeviceIDs = []string{"dev-01", "dev-02"}
-		cfg.Gateway.Auth = config.GatewayAuthConfig{SharedSecretEnv: "GATEWAY_ENVELOPE"}
+		setDeviceSecrets(t, cfg, secret)
 		cfg.Gateway.StateDirectory = filepath.Join(t.TempDir(), "gateway-state")
 	})
 	var releaseOnce sync.Once
@@ -841,7 +841,7 @@ func TestTheSameRequestIDFromTwoDevicesIsAnsweredThroughTheGateway(t *testing.T)
 		if err := json.Unmarshal(reasoningRequestFrom(t, device, "same-id", 512), &payload); err != nil {
 			t.Fatal(err)
 		}
-		auth, err := mqttauth.Sign(payload, contracts.ReasoningRequestMessageType, device, "same-id", now().UnixMilli(), secret)
+		auth, err := mqttauth.Sign(payload, contracts.ReasoningRequestMessageType, device, "same-id", now().UnixMilli(), deviceSecretValue(secret, device))
 		if err != nil {
 			t.Fatal(err)
 		}

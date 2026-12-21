@@ -134,7 +134,7 @@ func newReturnRig(t *testing.T, extra ...[]byte) *returnRig {
 		func(_ context.Context, _ string, _ byte, _ bool, payload []byte) error {
 			r.published <- append([]byte(nil), payload...)
 			return nil
-		}, rigSecret, "", r.now, rigRetry)
+		}, envCreds(t, rigSecret, ""), r.now, rigRetry)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -323,7 +323,7 @@ func (r *returnRig) decision(device, outcome, reason string, mutate func(*inboun
 	if mutate != nil {
 		mutate(&ack)
 	}
-	auth, err := mqttauth.Sign(ack, contracts.EvidenceInboundAckMessageType, device, "", r.now().UnixMilli(), rigSecret)
+	auth, err := mqttauth.Sign(ack, contracts.EvidenceInboundAckMessageType, device, "", r.now().UnixMilli(), deviceSecret(rigSecret, device))
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -673,7 +673,7 @@ func TestTheDefaultRetryTimerRedeliversAnUnacknowledgedHead(t *testing.T) {
 		func(_ context.Context, _ string, _ byte, _ bool, payload []byte) error {
 			published <- append([]byte(nil), payload...)
 			return nil
-		}, rigSecret, "", time.Now, 20*time.Millisecond)
+		}, envCreds(t, rigSecret, ""), time.Now, 20*time.Millisecond)
 	if err != nil {
 		t.Fatal(err)
 	}

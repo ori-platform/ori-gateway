@@ -20,6 +20,7 @@ import (
 
 	"github.com/ori-platform/ori-gateway/internal/asynclog"
 	"github.com/ori-platform/ori-gateway/internal/mqttauth"
+	"github.com/ori-platform/ori-gateway/internal/mqttauth/mqttauthtest"
 )
 
 type logSink struct {
@@ -309,7 +310,7 @@ func TestAnAcknowledgementWritesOneLine(t *testing.T) {
 	logger, sink := newLogSink()
 	store := openStore(t, t.TempDir()+"/q", 4)
 	rec := &recorder{}
-	r, err := NewReceiver(store, []string{"site-a-edge-01"}, rec.publish, mqttauth.NewSigningClock(time.Now, nil), testSecret, time.Now, logger)
+	r, err := NewReceiver(store, []string{"site-a-edge-01"}, rec.publish, mqttauth.NewSigningClock(time.Now, nil), mqttauthtest.One(t, "site-a-edge-01", testSecret, ""), time.Now, logger)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -340,7 +341,7 @@ func TestAnUnpublishedAcknowledgementIsStillLogged(t *testing.T) {
 	logger, sink := newLogSink()
 	store := openStore(t, t.TempDir()+"/q", 4)
 	rec := &recorder{err: errors.New("broker gone")}
-	r, err := NewReceiver(store, []string{"site-a-edge-01"}, rec.publish, mqttauth.NewSigningClock(time.Now, nil), testSecret, time.Now, logger)
+	r, err := NewReceiver(store, []string{"site-a-edge-01"}, rec.publish, mqttauth.NewSigningClock(time.Now, nil), mqttauthtest.One(t, "site-a-edge-01", testSecret, ""), time.Now, logger)
 	if err != nil {
 		t.Fatal(err)
 	}

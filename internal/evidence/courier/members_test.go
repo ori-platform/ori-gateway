@@ -165,11 +165,11 @@ func TestRoutingIsJudgedBeforeTheMemberRule(t *testing.T) {
 // the inbound message carrying it.
 func TestAnInboundMessageTheMemberRuleRefusesIsNeverPublished(t *testing.T) {
 	legacy := []byte(`{"v":1,"device_id":"dev-a","anchor_epoch_id":"epoch","signature":"ed25519:authority","Key_ID":"k"}`)
-	if _, err := encodeInbound("dev-a", AuthorityEpochConfirmation, legacy, 1, "runtime-gateway-envelope-secret"); !errors.Is(err, errInboundRefusedByMemberRule) {
+	if _, err := encodeInbound("dev-a", AuthorityEpochConfirmation, legacy, 1, envCreds(t, "runtime-gateway-envelope-secret", "")); !errors.Is(err, errInboundRefusedByMemberRule) {
 		t.Fatalf("encodeInbound = %v, want refused under the member rule", err)
 	}
 	clean := validEpochConfirmationBytes("dev-a")
-	if _, err := encodeInbound("dev-a", AuthorityEpochConfirmation, clean, 1, "runtime-gateway-envelope-secret"); err != nil {
+	if _, err := encodeInbound("dev-a", AuthorityEpochConfirmation, clean, 1, envCreds(t, "runtime-gateway-envelope-secret", "")); err != nil {
 		t.Fatalf("a conforming artifact was refused: %v", err)
 	}
 }
@@ -194,7 +194,7 @@ func TestAHeadThatCanNeverBeCarriedIsLoggedOnce(t *testing.T) {
 	var published int
 	p, err := NewReturnPublisher(sink, testAckClock(t, func() time.Time { return now }),
 		func(context.Context, string, byte, bool, []byte) error { published++; return nil },
-		"runtime-gateway-envelope-secret", "", func() time.Time { return now }, time.Second)
+		envCreds(t, "runtime-gateway-envelope-secret", ""), func() time.Time { return now }, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

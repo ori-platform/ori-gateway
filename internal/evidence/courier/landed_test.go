@@ -370,7 +370,7 @@ func TestALandedNewEntryIsHandedOffThroughIngress(t *testing.T) {
 			}
 			published = append(published, ack)
 			return nil
-		}, "runtime-gateway-envelope-secret", func() time.Time { return now })
+		}, envCreds(t, "runtime-gateway-envelope-secret", ""), func() time.Time { return now })
 	if err != nil {
 		t.Fatal(err)
 	}

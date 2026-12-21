@@ -15,6 +15,8 @@ import (
 
 	"github.com/ori-platform/ori-gateway/internal/broker"
 	"github.com/ori-platform/ori-gateway/internal/contracts"
+	"github.com/ori-platform/ori-gateway/internal/mqttauth"
+	"github.com/ori-platform/ori-gateway/internal/mqttauth/mqttauthtest"
 )
 
 type fakePublisher struct {
@@ -144,13 +146,38 @@ func signedAtNext() int64 { return fixedNow().UnixMilli() + signSeq.Add(1) }
 // authOptions verifies it.
 func requestPayload(t *testing.T, req contracts.TierCEnrichmentRequest) []byte {
 	t.Helper()
-	return signedRequestPayload(t, req, currentSecret)
+	return signedRequestPayload(t, req, deviceSecret(req.DeviceID))
+}
+
+// deviceSecret is the secret the runtime device holds: currentSecret for
+// dev-01, a distinct one for every other device.
+func deviceSecret(device string) string {
+	if device == "dev-01" {
+		return currentSecret
+	}
+	return "enrichment-test-secret-of-device-" + device
+}
+
+// authCreds holds dev-01 under currentSecret (and previousSecret) and every
+// other device the tests send for under a secret of its own.
+func authCreds(t *testing.T) *mqttauth.Credentials {
+	t.Helper()
+	secrets := map[string]mqttauth.DeviceSecret{"dev-01": {Current: currentSecret, Previous: previousSecret}}
+	for _, d := range []string{"dev-0", "dev-1", "dev-2", "dev-3", "dev-4", "dev-5", "dev-6", "dev-7", "holder", "waiter", "over", "panics", "fails", "after", "wait-0", "wait-1", "wait-2", "wait-3", "wait-4", "wait-5", "wait-6", "wait-7"} {
+		secrets[d] = mqttauth.DeviceSecret{Current: deviceSecret(d)}
+	}
+	return mqttauthtest.Devices(t, secrets, nil)
 }
 
 // authOptions verifies requests and signs responses under currentSecret.
 func authOptions(t *testing.T) Options {
 	t.Helper()
-	return Options{AuthVerifier: newVerifier(t, currentSecret, previousSecret), SigningSecret: currentSecret, Now: fixedNow}
+	creds := authCreds(t)
+	verifier, err := mqttauth.NewVerifier(mqttauth.Config{Credentials: creds, Now: fixedNow})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return Options{AuthVerifier: verifier, Credentials: creds, Now: fixedNow}
 }
 
 func TestHandlerPublishesAdvisoryResponse(t *testing.T) {

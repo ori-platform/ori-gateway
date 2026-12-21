@@ -63,7 +63,7 @@ func (r *laneRig) configure(devices ...string) {
 		defer r.pubMu.Unlock()
 		r.published = append(r.published, publishedEvidenceMessage{topic, qos, retained, append([]byte(nil), payload...)})
 		return nil
-	}, laneSecret, "", func() time.Time { return r.now }, time.Second)
+	}, envCreds(r.t, laneSecret, ""), func() time.Time { return r.now }, time.Second)
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func (r *laneRig) ack(device string, kind AuthorityArtifactType, artifact []byte
 		DeviceID: device, ArtifactType: string(kind), ArtifactDigest: "sha256:" + hex.EncodeToString(digest[:]),
 		Outcome: outcome, Reason: reason, AcknowledgedAtMS: r.now.UnixMilli(),
 	}
-	auth, err := mqttauth.Sign(ack, contracts.EvidenceInboundAckMessageType, device, "", r.now.UnixMilli(), laneSecret)
+	auth, err := mqttauth.Sign(ack, contracts.EvidenceInboundAckMessageType, device, "", r.now.UnixMilli(), deviceSecret(laneSecret, device))
 	if err != nil {
 		r.t.Fatal(err)
 	}

@@ -120,7 +120,7 @@ func TestAResponseCarryingANonCanonicalArtifactIsUnrecognised(t *testing.T) {
 func TestAStagedArtifactWithNoCanonicalFormIsNeverPublished(t *testing.T) {
 	for _, probe := range []string{`9007199254740992`, `1e400`, `0.00001`, `"\ud800"`} {
 		legacy := []byte(`{"v":1,"device_id":"dev-a","anchor_epoch_id":"epoch","signature":"ed25519:authority","probe":` + probe + `}`)
-		if _, err := encodeInbound("dev-a", AuthorityEpochConfirmation, legacy, 1, "runtime-gateway-envelope-secret"); !errors.Is(err, errQueuedArtifactNotCanonical) {
+		if _, err := encodeInbound("dev-a", AuthorityEpochConfirmation, legacy, 1, envCreds(t, "runtime-gateway-envelope-secret", "")); !errors.Is(err, errQueuedArtifactNotCanonical) {
 			t.Fatalf("probe %s: encodeInbound = %v, want held back", probe, err)
 		}
 	}

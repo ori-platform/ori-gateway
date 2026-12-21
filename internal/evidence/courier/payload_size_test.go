@@ -85,7 +85,7 @@ func TestRequiredRepliesFitTheFloor(t *testing.T) {
 		DeviceID: strings.Repeat("a", 128), ArtifactType: "anchor_registration",
 		ArtifactDigest: "sha256:" + strings.Repeat("0", 64), Outcome: "refused", Reason: "binding_mismatch",
 		AcknowledgedAtMS: sizeTopInt,
-	}, sizeTopInt, "runtime-gateway-envelope-secret")
+	}, sizeTopInt, envCreds(t, "runtime-gateway-envelope-secret", ""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +115,7 @@ func TestInboundEvidenceIsPublishedCanonical(t *testing.T) {
 	if err != nil || len(canonicalArtifact) != contracts.MaxAuthorityArtifactBytes {
 		t.Fatalf("artifact canonical length %d: %v", len(canonicalArtifact), err)
 	}
-	payload, err := encodeInbound(strings.Repeat("a", 128), InboundCustodyAcknowledgement, artifact, sizeTopInt, "runtime-gateway-envelope-secret")
+	payload, err := encodeInbound(strings.Repeat("a", 128), InboundCustodyAcknowledgement, artifact, sizeTopInt, envCreds(t, "runtime-gateway-envelope-secret", ""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -299,7 +299,7 @@ func TestAnAcknowledgementThatDecidesNothingAddsNoReplayState(t *testing.T) {
 		t.Fatal(err)
 	}
 	p, err := NewReturnPublisher(sink, testAckClock(t, func() time.Time { return now }),
-		func(context.Context, string, byte, bool, []byte) error { return nil }, secret, "", func() time.Time { return now }, time.Second)
+		func(context.Context, string, byte, bool, []byte) error { return nil }, envCreds(t, secret, ""), func() time.Time { return now }, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -308,7 +308,7 @@ func TestAnAcknowledgementThatDecidesNothingAddsNoReplayState(t *testing.T) {
 	ack := func(kind, digest string) []byte {
 		signedAt++
 		a := inboundAck{DeviceID: "site-a-edge-01", ArtifactType: kind, ArtifactDigest: digest, Outcome: "applied", AcknowledgedAtMS: now.UnixMilli()}
-		auth, err := mqttauth.Sign(a, contracts.EvidenceInboundAckMessageType, a.DeviceID, "", signedAt, secret)
+		auth, err := mqttauth.Sign(a, contracts.EvidenceInboundAckMessageType, a.DeviceID, "", signedAt, deviceSecret(secret, a.DeviceID))
 		if err != nil {
 			t.Fatal(err)
 		}

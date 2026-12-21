@@ -15,6 +15,7 @@ import (
 
 	"github.com/ori-platform/ori-gateway/internal/contracts"
 	"github.com/ori-platform/ori-gateway/internal/mqttauth"
+	"github.com/ori-platform/ori-gateway/internal/mqttauth/mqttauthtest"
 	"github.com/ori-platform/ori-gateway/internal/specvectors"
 )
 
@@ -121,7 +122,7 @@ func TestTheGoldenInboundFixtureIsReproducedByteForByte(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := encodeInbound(envelope.DeviceID, AuthorityArtifactType(envelope.ArtifactType), artifact, inbound.SignedAtMS, secret)
+	got, err := encodeInbound(envelope.DeviceID, AuthorityArtifactType(envelope.ArtifactType), artifact, inbound.SignedAtMS, mqttauthtest.One(t, envelope.DeviceID, secret, ""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +151,7 @@ func TestTheGoldenInboundFixtureIsReproducedByteForByte(t *testing.T) {
 	ackDevice := ackFields["device_id"].(string)
 	checkGoldenSignature(t, ack, ackDevice, secret, withoutAuth)
 	// The gateway's own verifier, as HandleAck runs it, accepts it.
-	verifier, err := mqttauth.NewVerifier(mqttauth.Config{SharedSecret: secret, Now: func() time.Time { return time.UnixMilli(ack.SignedAtMS) }})
+	verifier, err := mqttauth.NewVerifier(mqttauth.Config{Credentials: mqttauthtest.One(t, ackDevice, secret, ""), Now: func() time.Time { return time.UnixMilli(ack.SignedAtMS) }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +174,7 @@ func TestTheGoldenQueuedAcknowledgementIsReproduced(t *testing.T) {
 		t.Fatal(err)
 	}
 	ack.Auth = nil
-	encoded, err := encodeOutboundAck(ack, c.SignedAtMS, secret)
+	encoded, err := encodeOutboundAck(ack, c.SignedAtMS, mqttauthtest.One(t, ack.DeviceID, secret, ""))
 	if err != nil {
 		t.Fatal(err)
 	}

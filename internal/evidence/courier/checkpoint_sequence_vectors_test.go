@@ -174,7 +174,7 @@ func newSeqReplay(t *testing.T) *seqReplay {
 	if r.clock = testAckClock(t, func() time.Time { return r.now }); r.clock == nil {
 		t.Fatal("no signing clock")
 	}
-	r.verifier, err = mqttauth.NewVerifier(mqttauth.Config{SharedSecret: seqSecret, Now: func() time.Time { return r.now }})
+	r.verifier, err = mqttauth.NewVerifier(mqttauth.Config{Credentials: envCreds(t, seqSecret, ""), Now: func() time.Time { return r.now }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +197,7 @@ func (r *seqReplay) openGateway() {
 	ingress, err := NewRuntimeIngress(courier, r.sink, r.clock, func(_ context.Context, _ string, _ byte, _ bool, payload []byte) error {
 		r.published = append(r.published, bytes.Clone(payload))
 		return nil
-	}, seqSecret, func() time.Time { return r.now })
+	}, envCreds(r.t, seqSecret, ""), func() time.Time { return r.now })
 	if err != nil {
 		r.t.Fatal(err)
 	}

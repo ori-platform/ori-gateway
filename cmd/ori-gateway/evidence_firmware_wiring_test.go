@@ -63,7 +63,7 @@ func TestAFirmwareDeviceKeepsItsOwnIngressRateThroughTheRealGate(t *testing.T) {
 	cfg := validConfig()
 	cfg.Gateway.BrokerURL = brokerURL
 	cfg.Gateway.DeviceIDs = []string{"dev-01"}
-	cfg.Gateway.Auth = config.GatewayAuthConfig{SharedSecretEnv: "GATEWAY_ENVELOPE"}
+	setDeviceSecrets(t, &cfg, "runtime-gateway-envelope-secret")
 	cfg.Gateway.StateDirectory = filepath.Join(t.TempDir(), "gateway-state")
 	cfg.Gateway.Custody = config.GatewayCustodyConfig{SecretEnv: "GATEWAY_CUSTODY"}
 	cfg.SiteHealth = config.SiteHealthConfig{Enabled: true, ListenAddr: siteAddr}

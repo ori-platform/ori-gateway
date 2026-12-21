@@ -13,6 +13,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/ori-platform/ori-gateway/internal/contracts"
+	"github.com/ori-platform/ori-gateway/internal/mqttauth"
+	"github.com/ori-platform/ori-gateway/internal/mqttauth/mqttauthtest"
 	"github.com/ori-platform/ori-gateway/internal/specvectors"
 )
 
@@ -23,11 +25,16 @@ const topInt = 9007199254740991
 // at 128 characters, an error far over 128 emoji, signed at the widest time.
 func TestRequiredRepliesFitTheFloor(t *testing.T) {
 	want := sizeReply(t, "reasoning_error")
-	d := newTestDispatcher(t, &fakePublisher{}, &fakeProvider{}, Options{
-		ProviderTimeoutMS: 1000, AuthVerifier: newVerifier(t, "site-local-secret", ""),
-		SigningSecret: "site-local-secret", Now: func() time.Time { return time.UnixMilli(topInt) },
-	})
 	routing := strings.Repeat("a", 128)
+	creds := mqttauthtest.One(t, routing, "site-local-secret", "")
+	verifier, err := mqttauth.NewVerifier(mqttauth.Config{Credentials: creds})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := newTestDispatcher(t, &fakePublisher{}, &fakeProvider{}, Options{
+		ProviderTimeoutMS: 1000, AuthVerifier: verifier,
+		Credentials: creds, Now: func() time.Time { return time.UnixMilli(topInt) },
+	})
 	req := contracts.ReasoningRequest{RequestID: routing, DeviceID: routing, ActionTierHint: contracts.ActionTierA}
 	payload, err := d.encodeResponse(req, contracts.NewErrorResponse(routing, routing, contracts.ActionTierA, strings.Repeat("\U0001F600", 1000)))
 	if err != nil {

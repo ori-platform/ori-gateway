@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"sync/atomic"
 	"testing"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/ori-platform/ori-gateway/internal/contracts"
 	"github.com/ori-platform/ori-gateway/internal/mqttauth"
+	"github.com/ori-platform/ori-gateway/internal/mqttauth/mqttauthtest"
 )
 
 const (
@@ -23,9 +25,33 @@ const (
 
 func fixedNow() time.Time { return time.UnixMilli(1_700_000_000_000) }
 
+// deviceSecretOf is the secret a device holds when a test names base: base
+// itself for site-a, a distinct one for every other device.
+func deviceSecretOf(base, device string) string {
+	if device == "site-a" || base == "" {
+		return base
+	}
+	return base + "-of-" + device
+}
+
+// credsFor holds site-a, and every other device the capacity tests send for,
+// under secrets derived from the ones given.
+func credsFor(t *testing.T, current, previous string) *mqttauth.Credentials {
+	t.Helper()
+	devices := []string{"site-a", "site-b", "other-site", "holder", "waiter", "over", "panics", "fails", "after"}
+	for i := range 16 {
+		devices = append(devices, fmt.Sprintf("dev-%d", i), fmt.Sprintf("wait-%d", i))
+	}
+	secrets := map[string]mqttauth.DeviceSecret{}
+	for _, d := range devices {
+		secrets[d] = mqttauth.DeviceSecret{Current: deviceSecretOf(current, d), Previous: deviceSecretOf(previous, d)}
+	}
+	return mqttauthtest.Devices(t, secrets, nil)
+}
+
 func newVerifier(t *testing.T, secret, previous string) *mqttauth.Verifier {
 	t.Helper()
-	verifier, err := mqttauth.NewVerifier(mqttauth.Config{SharedSecret: secret, PreviousSharedSecret: previous, Now: fixedNow})
+	verifier, err := mqttauth.NewVerifier(mqttauth.Config{Credentials: credsFor(t, secret, previous), Now: fixedNow})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +63,7 @@ func newAuthenticatedDispatcher(t *testing.T, pub *fakePublisher, prov *fakeProv
 	return newTestDispatcher(t, pub, prov, Options{
 		ProviderTimeoutMS: 1000,
 		AuthVerifier:      newVerifier(t, currentSecret, previousSecret),
-		SigningSecret:     currentSecret,
+		Credentials:       credsFor(t, currentSecret, previousSecret),
 		Now:               fixedNow,
 	})
 }
@@ -48,7 +74,7 @@ var signSeq atomic.Int64
 // takes a later signing time than the one before, inside the verifier's skew
 // window around fixedNow, so a payload built twice is never a replay.
 func signJSONErr(secret string, value any, deviceID, requestID string) ([]byte, error) {
-	auth, err := mqttauth.Sign(value, contracts.ReasoningRequestMessageType, deviceID, requestID, fixedNow().UnixMilli()+signSeq.Add(1), secret)
+	auth, err := mqttauth.Sign(value, contracts.ReasoningRequestMessageType, deviceID, requestID, fixedNow().UnixMilli()+signSeq.Add(1), deviceSecretOf(secret, deviceID))
 	if err != nil {
 		return nil, err
 	}
@@ -115,12 +141,15 @@ func assertDropped(t *testing.T, err error, pub *fakePublisher, prov *fakeProvid
 }
 
 func TestNewRequiresVerifierAndSigningSecret(t *testing.T) {
+	// A blank secret cannot become credentials at all.
+	if _, err := mqttauth.NewCredentials(map[string]mqttauth.DeviceSecret{"site-a": {Current: "  "}}, nil); err == nil {
+		t.Fatal("credentials accepted a blank secret")
+	}
 	verifier := newVerifier(t, currentSecret, "")
 	for name, opts := range map[string]Options{
 		"neither":       {},
 		"verifier only": {AuthVerifier: verifier},
-		"secret only":   {SigningSecret: currentSecret},
-		"blank secret":  {AuthVerifier: verifier, SigningSecret: "  "},
+		"secret only":   {Credentials: credsFor(t, currentSecret, "")},
 	} {
 		if _, err := New(&fakePublisher{}, &fakeProvider{}, opts); err == nil {
 			t.Fatalf("%s: New accepted an envelope without both a verifier and a secret", name)
@@ -299,7 +328,7 @@ func TestDispatcherAcceptsRuntimeSignedUnicodeRequest(t *testing.T) {
 	d := newTestDispatcher(t, pub, prov, Options{
 		ProviderTimeoutMS: 1000,
 		AuthVerifier:      newVerifier(t, "published-test-reasoning-envelope-secret", ""),
-		SigningSecret:     "published-test-reasoning-envelope-secret",
+		Credentials:       credsFor(t, "published-test-reasoning-envelope-secret", ""),
 		Now:               fixedNow,
 	})
 	if err := d.HandleRequest(context.Background(), "ori/site-a/reasoning/request", payload); err != nil {

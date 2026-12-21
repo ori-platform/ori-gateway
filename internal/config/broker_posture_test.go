@@ -13,7 +13,7 @@ import (
 // brokerPostureDocument is a loopback configuration whose gateway section
 // ends with block, written as YAML lines indented under gateway.
 func brokerPostureDocument(block string) string {
-	return "gateway:\n  broker_url: tcp://localhost:1883\n  device_ids: [site-a-edge-01]\n  state_directory: /var/lib/ori-gateway/state\n" + block + "provider:\n  name: echo\n"
+	return "gateway:\n  broker_url: tcp://localhost:1883\n  device_ids: [site-a-edge-01]\n  auth: {devices: {site-a-edge-01: {secret_env: ORI_GATEWAY_SECRET_SITE_A_EDGE_01}}}\n  state_directory: /var/lib/ori-gateway/state\n" + block + "provider:\n  name: echo\n"
 }
 
 // TestBrokerPostureLoadsAsWritten drives gateway.broker_posture through Load
@@ -43,7 +43,7 @@ func TestBrokerPostureLoadsAsWritten(t *testing.T) {
 	}
 	// A gateway section a root merge key supplies carries its broker_posture
 	// as decoded, and one written in the file wins over it.
-	merged := "base: &b\n  gateway: {broker_url: tcp://localhost:1883, device_ids: [d1], state_directory: /var/lib/ori-gateway/state, broker_posture: {anonymous_access: disabled, require_credentials: true, acl_policy: per_device_required}}\n<<: *b\nprovider:\n  name: echo\n"
+	merged := "base: &b\n  gateway: {broker_url: tcp://localhost:1883, device_ids: [d1], auth: {devices: {d1: {secret_env: ORI_GATEWAY_SECRET_D1}}}, state_directory: /var/lib/ori-gateway/state, broker_posture: {anonymous_access: disabled, require_credentials: true, acl_policy: per_device_required}}\n<<: *b\nprovider:\n  name: echo\n"
 	cfg, err := Load(writeConfig(t, merged))
 	if err != nil || cfg.Gateway.BrokerPosture != attested {
 		t.Fatalf("merged gateway: posture = %+v, err = %v; want %+v", cfg.Gateway.BrokerPosture, err, attested)
@@ -114,7 +114,7 @@ func TestBrokerPostureChangesNothingElse(t *testing.T) {
 		"remote":   "gateway:\n  broker_url: mqtts://broker.site.example:8883\n  broker_username: ori-gateway\n  broker_password_env: ORI_GATEWAY_BROKER_PASSWORD\n",
 	} {
 		t.Run(name, func(t *testing.T) {
-			rest := "  device_ids: [site-a-edge-01]\n  state_directory: /var/lib/ori-gateway/state\n"
+			rest := "  device_ids: [site-a-edge-01]\n  auth: {devices: {site-a-edge-01: {secret_env: ORI_GATEWAY_SECRET_SITE_A_EDGE_01}}}\n  state_directory: /var/lib/ori-gateway/state\n"
 			tail := "provider:\n  name: echo\n"
 			without, err := Load(writeConfig(t, head+rest+tail))
 			if err != nil {

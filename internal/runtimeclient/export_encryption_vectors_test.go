@@ -17,6 +17,7 @@ import (
 	"github.com/ori-platform/ori-gateway/internal/contracts"
 	"github.com/ori-platform/ori-gateway/internal/exportseal"
 	"github.com/ori-platform/ori-gateway/internal/mqttauth"
+	"github.com/ori-platform/ori-gateway/internal/mqttauth/mqttauthtest"
 	"github.com/ori-platform/ori-gateway/internal/specvectors"
 )
 
@@ -90,8 +91,8 @@ func TestExportEncryptionCorpusThroughTheClient(t *testing.T) {
 			b := newFakeBroker()
 			c, err := NewMQTTClient(b,
 				WithRequestIDFunc(func() (string, error) { return req.RequestID, nil }),
-				WithMessageAuth(current, previous, func() time.Time { return now }),
-				WithMessageEncryption(current, previous),
+				WithMessageAuth(mqttauthtest.One(t, req.DeviceID, current, previous), func() time.Time { return now }),
+				WithMessageEncryption(mqttauthtest.One(t, req.DeviceID, current, previous)),
 				WithExportWait(300*time.Millisecond),
 				WithLogger(slog.New(slog.NewTextHandler(logs, nil))))
 			if err != nil {
@@ -242,8 +243,8 @@ func TestThePreviousSecretOpensOnlyItsOwnKeyID(t *testing.T) {
 			held = previous
 		}
 		c, err := NewMQTTClient(b, WithRequestIDFunc(func() (string, error) { return "r", nil }),
-			WithMessageAuth(current, held, func() time.Time { return now }),
-			WithMessageEncryption(current, held), WithExportWait(300*time.Millisecond))
+			WithMessageAuth(testCreds(t, current, held), func() time.Time { return now }),
+			WithMessageEncryption(testCreds(t, current, held)), WithExportWait(300*time.Millisecond))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -276,8 +277,8 @@ func TestExportRequestsAreSignedUnderTheCurrentSecretOnly(t *testing.T) {
 	now := time.UnixMilli(1_787_000_003_000)
 	b := newFakeBroker()
 	c, err := NewMQTTClient(b, WithRequestIDFunc(func() (string, error) { return "r", nil }),
-		WithMessageAuth(current, previous, func() time.Time { return now }),
-		WithMessageEncryption(current, previous), WithExportWait(50*time.Millisecond))
+		WithMessageAuth(testCreds(t, current, previous), func() time.Time { return now }),
+		WithMessageEncryption(testCreds(t, current, previous)), WithExportWait(50*time.Millisecond))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -289,7 +290,7 @@ func TestExportRequestsAreSignedUnderTheCurrentSecretOnly(t *testing.T) {
 		t.Fatalf("%d requests published, want 1", len(published))
 	}
 	for secret, want := range map[string]bool{current: true, previous: false} {
-		verifier, err := mqttauth.NewVerifier(mqttauth.Config{SharedSecret: secret, Now: func() time.Time { return now }})
+		verifier, err := mqttauth.NewVerifier(mqttauth.Config{Credentials: testCreds(t, secret, ""), Now: func() time.Time { return now }})
 		if err != nil {
 			t.Fatal(err)
 		}

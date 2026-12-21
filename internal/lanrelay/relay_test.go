@@ -20,6 +20,7 @@ import (
 
 	"github.com/ori-platform/ori-gateway/internal/contracts"
 	"github.com/ori-platform/ori-gateway/internal/mqttauth"
+	"github.com/ori-platform/ori-gateway/internal/mqttauth/mqttauthtest"
 	"github.com/ori-platform/ori-gateway/internal/specvectors"
 )
 
@@ -56,7 +57,7 @@ func newRig(t *testing.T) *rig {
 		return r.now
 	}
 	relay, err := New(Options{
-		SiteID: "site-a", DeviceID: "edge-01", Secret: testSecret,
+		SiteID: "site-a", DeviceID: "edge-01", Credentials: mqttauthtest.One(t, "edge-01", testSecret, ""),
 		Clock: mqttauth.NewSigningClock(clock, quiet), QoS: 1, Now: clock, Logger: quiet,
 		Publish: func(_ context.Context, topic string, _ byte, retained bool, payload []byte) error {
 			if retained {
@@ -399,7 +400,7 @@ func TestDisclosureRequestIsTheContractsShape(t *testing.T) {
 	if !contracts.ValidRoutingID(id) || req["v"] != json.Number("1") || req["app_spki_sha256"] != appDigest || req["site_id"] != "site-a" {
 		t.Fatalf("request %s", payload)
 	}
-	verifier, _ := mqttauth.NewVerifier(mqttauth.Config{SharedSecret: testSecret, Now: func() time.Time { return time.UnixMilli(r.wall()) }})
+	verifier, _ := mqttauth.NewVerifier(mqttauth.Config{Credentials: mqttauthtest.One(t, "edge-01", testSecret, ""), Now: func() time.Time { return time.UnixMilli(r.wall()) }})
 	if _, err := verifier.VerifyJSON(payload, "lan_disclosure_request", "edge-01", id); err != nil {
 		t.Fatalf("the request does not verify under its request_id: %v", err)
 	}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/ori-platform/ori-gateway/internal/contracts"
 	"github.com/ori-platform/ori-gateway/internal/mqttauth"
+	"github.com/ori-platform/ori-gateway/internal/mqttauth/mqttauthtest"
 )
 
 const testTopic = "ori/dev-01/runtime/heartbeat"
@@ -315,7 +316,7 @@ func TestDegradationReasonsOrderingFailsAtTwoLayers(t *testing.T) {
 
 	signedHandler := func(t *testing.T) (*RuntimeHeartbeatHandler, *Registry) {
 		t.Helper()
-		verifier, err := mqttauth.NewVerifier(mqttauth.Config{SharedSecret: secret, Now: func() time.Time { return now }})
+		verifier, err := mqttauth.NewVerifier(mqttauth.Config{Credentials: mqttauthtest.One(t, "dev-01", secret, ""), Now: func() time.Time { return now }})
 		if err != nil {
 			t.Fatal(err)
 		}

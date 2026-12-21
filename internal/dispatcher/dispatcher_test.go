@@ -179,9 +179,9 @@ func validRequest(mutate func(*contracts.ReasoningRequest)) contracts.ReasoningR
 // responses under currentSecret unless opts names its own verifier and secret.
 func newTestDispatcher(t *testing.T, pub *fakePublisher, prov provider.Provider, opts Options) *Dispatcher {
 	t.Helper()
-	if opts.AuthVerifier == nil && opts.SigningSecret == "" {
+	if opts.AuthVerifier == nil && opts.Credentials == nil {
 		opts.AuthVerifier = newVerifier(t, currentSecret, previousSecret)
-		opts.SigningSecret = currentSecret
+		opts.Credentials = credsFor(t, currentSecret, previousSecret)
 	}
 	if opts.Now == nil {
 		opts.Now = fixedNow

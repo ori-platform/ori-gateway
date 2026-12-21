@@ -94,7 +94,7 @@ func (r *exportRuntime) Publish(_ context.Context, _ string, _ byte, _ bool, pay
 	if err := json.Unmarshal(payload, &req); err != nil {
 		return err
 	}
-	verifier, err := mqttauth.NewVerifier(mqttauth.Config{SharedSecret: healthTransitionSecret, Now: func() time.Time { return r.now }})
+	verifier, err := mqttauth.NewVerifier(mqttauth.Config{Credentials: verifyCreds(r.t, healthTransitionSecret, ""), Now: func() time.Time { return r.now }})
 	if err != nil {
 		return err
 	}
@@ -212,7 +212,7 @@ func TestHealthTransitionReachesSiteHealth(t *testing.T) {
 		for _, tc := range cases {
 			t.Run(fmt.Sprintf("encrypted=%t/%s", encrypt, tc.Name), func(t *testing.T) {
 				opts, err := runtimeClientOptionsFromSecrets(config.GatewayEncryptionConfig{Enabled: encrypt},
-					gatewayAuthSecrets{CurrentSecret: healthTransitionSecret}, func() time.Time { return now })
+					verifyCreds(t, healthTransitionSecret, ""), func() time.Time { return now })
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -286,7 +286,7 @@ func TestACriticalExportSurvivesHeartbeatsAndAFailedFetch(t *testing.T) {
 	}
 
 	now := time.UnixMilli(1_787_000_003_000)
-	secrets := gatewayAuthSecrets{CurrentSecret: healthTransitionSecret}
+	secrets := verifyCreds(t, healthTransitionSecret, "")
 	registry := site.NewRegistry()
 	heartbeats, err := runtimeHeartbeatHandlerFromSecrets(secrets, registry, func() time.Time { return now }, nil)
 	if err != nil {
@@ -433,7 +433,7 @@ func TestARunningGatewayKeepsACriticalExportThroughAFailedFetch(t *testing.T) {
 
 	t.Setenv("GATEWAY_SECRET_CURRENT", healthTransitionSecret)
 	cfg := validConfig()
-	cfg.Gateway.Auth = config.GatewayAuthConfig{SharedSecretEnv: "GATEWAY_SECRET_CURRENT"}
+	cfg.Gateway.Auth = config.GatewayAuthConfig{Devices: map[string]config.DeviceSecretEnvs{"dev-01": {SecretEnv: "GATEWAY_SECRET_CURRENT"}}}
 	cfg.Gateway.StateDirectory = filepath.Join(t.TempDir(), "gateway-state")
 	cfg.SiteHealth = config.SiteHealthConfig{Enabled: true, ListenAddr: "127.0.0.1:0"}
 	fb := newFakeBroker()
