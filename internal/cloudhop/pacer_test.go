@@ -89,9 +89,7 @@ func TestPacerTierCYieldsToAWaitingKind(t *testing.T) {
 		p.acquire(context.Background(), KindRecordRelay)
 		clock.advance(time.Millisecond)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	relay := acquireAsync(ctx, p, KindRecordRelay)
+	relay := acquireAsync(t.Context(), p, KindRecordRelay)
 	if closedWithin(relay, 50*time.Millisecond) {
 		t.Fatal("a place was taken in a full window")
 	}
