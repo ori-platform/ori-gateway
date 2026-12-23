@@ -34,6 +34,7 @@ var ingressTopics = map[string]string{
 	contracts.FamilyRuntimeAppNotice:      "ori/dev-secret-7/runtime/app-notice",
 	contracts.FamilyLanProposal:           "ori/dev-secret-7/lan/proposal",
 	contracts.FamilyLanDisclosureResponse: "ori/dev-secret-7/lan/disclosure/response/req-1",
+	contracts.FamilyRelayBatch:            "ori/dev-secret-7/relay/batch",
 }
 
 type ingressMessage struct {

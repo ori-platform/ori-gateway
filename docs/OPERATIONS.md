@@ -2393,7 +2393,7 @@ adopts transport-security/v1. The gateway is the client on each link class:
 | `gateway.broker` | The MQTT broker | `broker_url` uses `mqtts` |
 | `gateway.evidence_courier` | The evidence authority | `evidence.enabled` |
 | `gateway.alert_delivery` | The report receiver | `alert_delivery.enabled`, once the gateway forwards; this version takes custody only and opens no connection |
-| `gateway.cloud_hop` | The cloud receiver, under gateway-cloud-hop/v1 | `cloud_hop.enabled`; this version sends `site_health`, `tier_c_decisions` and `node_state`, each node-state/v1 record it accepts from a runtime |
+| `gateway.cloud_hop` | The cloud receiver, under gateway-cloud-hop/v2 | `cloud_hop.enabled`; this version sends `site_health`, `tier_c_decisions` and `node_state`, each node-state/v1 record it accepts from a runtime, and relays each runtime's record batches as `record_relay` |
 | `gateway.cloud_llm` | The model vendor's endpoint | `provider.cloud_llm` is used |
 | `gateway.gemini` | The Gemini endpoint | `reporting.gemini` is used; this release wires no client that uses it |
 | `gateway.llama_cpp` | The llama.cpp completion server | `provider.llama_cpp.url` uses `https://` |

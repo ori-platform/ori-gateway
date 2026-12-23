@@ -1,10 +1,10 @@
 // Copyright 2026 Ori Nexus Systems LTD
 // SPDX-License-Identifier: Apache-2.0
 
-// Package cloudhop is the gateway's sender for gateway-cloud-hop/v1: it sends
+// Package cloudhop is the gateway's sender for gateway-cloud-hop/v2: it sends
 // the cloud receiver the site-health projection, each device's Tier C decision
-// rows and each runtime's node-state record, under its own gateway_cloud_sync credential, with no
-// custody. It shares no client, credential, store, queue, retry state or
+// rows and each runtime's node-state record, and relays each runtime's record
+// batches, under its own gateway_cloud_sync credential, with no custody. It shares no client, credential, store, queue, retry state or
 // endpoint with the evidence courier or the alert-delivery forwarder, and
 // carries no authority: nothing it sends or receives approves, refuses,
 // delays or causes any action.
@@ -44,6 +44,9 @@ const (
 	// and are sent only while lan_app is enabled.
 	KindSiteBinding   Kind = "site_binding"
 	KindTimeAssertion Kind = "time_assertion"
+	// KindRecordRelay carries one runtime's relay batch as its exact bytes
+	// (gateway-cloud-hop/v2 Record relay).
+	KindRecordRelay Kind = "record_relay"
 )
 
 // Path is the kind's request path, appended to the configured origin.
@@ -59,13 +62,15 @@ func (k Kind) Path() string {
 		return "/v1/gateway/site-binding"
 	case KindTimeAssertion:
 		return "/v1/gateway/time-assertion"
+	case KindRecordRelay:
+		return "/v1/gateway/record-relay"
 	}
 	return ""
 }
 
 // MaxResponse is the most of a response to kind the gateway reads.
 func (k Kind) MaxResponse() int {
-	if k == KindSiteBinding {
+	if k == KindSiteBinding || k == KindRecordRelay {
 		return MaxBindingResponseBytes
 	}
 	return MaxResponseBytes
@@ -79,8 +84,12 @@ const (
 	MaxBodyBytes = 65536
 	// MaxResponseBytes bounds the response body a gateway reads.
 	MaxResponseBytes = 4096
-	// MaxBindingResponseBytes bounds the response to site_binding.
+	// MaxBindingResponseBytes bounds the response to site_binding and to
+	// record_relay.
 	MaxBindingResponseBytes = 32768
+	// MaxRelayRecords bounds a relay batch's records, so a refused entry's
+	// index is below it.
+	MaxRelayRecords = 64
 	// MaxRevocations bounds a site_binding answer's revocations.
 	MaxRevocations = 256
 	// MaxCustomerIDBytes bounds a revocation's customer_id.
@@ -241,6 +250,9 @@ type Verdict struct {
 	// TimeAssertion is an answered time_assertion's document, its exact
 	// bytes, not judged here.
 	TimeAssertion []byte
+	// Answer is a stored record_relay answer's exact bytes, the whole body,
+	// carried to the runtime unchanged.
+	Answer []byte
 }
 
 // Revocation is one entry of a site_binding answer: grants issued to
@@ -270,14 +282,25 @@ var (
 	added       = map[Kind][]string{
 		KindSiteBinding:   {"revocations", "revocations_complete"},
 		KindTimeAssertion: {"time_assertion_b64"},
+		KindRecordRelay:   {"acceptance_b64", "refused"},
 	}
 	revocationMembers = []string{"customer_id", "issued_before_ms"}
+	refusalMembers    = []string{"index", "reason"}
 	responseShapes    = map[Kind]*canonicaljson.Shape{
 		KindSiteBinding:   {Members: append(append(append([]string(nil), baseMembers...), added[KindSiteBinding]...), revocationMembers...)},
 		KindTimeAssertion: {Members: append(append([]string(nil), baseMembers...), added[KindTimeAssertion]...)},
+		KindRecordRelay:   {Members: append(append(append([]string(nil), baseMembers...), added[KindRecordRelay]...), refusalMembers...)},
 	}
-	responseShape    = &canonicaljson.Shape{Members: baseMembers}
-	revocationShape  = &canonicaljson.Shape{Members: revocationMembers}
+	responseShape   = &canonicaljson.Shape{Members: baseMembers}
+	revocationShape = &canonicaljson.Shape{Members: revocationMembers}
+	refusalShape    = &canonicaljson.Shape{Members: refusalMembers}
+	indexForm       = regexp.MustCompile(`^(0|[1-9][0-9]?)$`)
+	// recordReasons are the reasons gateway-cloud-hop/v2 Verifying gives a
+	// refused record.
+	recordReasons = map[string]bool{
+		"malformed": true, "unknown_kind": true, "not_owned": true, "key_not_enrolled": true,
+		"key_revoked": true, "signature_invalid": true, "conflict": true,
+	}
 	issuedBeforeForm = regexp.MustCompile(`^[1-9][0-9]{0,15}$`)
 )
 
@@ -348,6 +371,9 @@ func Classify(kind Kind, status int, header http.Header, body []byte, requestDig
 			verdict.Stored = true
 		} else if extra != nil {
 			verdict.Stored = addedMembers(kind, members, &verdict)
+			if verdict.Stored && kind == KindRecordRelay {
+				verdict.Answer = append([]byte(nil), body...)
+			}
 		}
 	case extra == nil && (status == http.StatusTooManyRequests || status == http.StatusServiceUnavailable) && outcome == "retry_later":
 		if delay, ok := retryAfter(header); ok {
@@ -386,8 +412,55 @@ func addedMembers(kind Kind, members map[string]json.RawMessage, verdict *Verdic
 		}
 		verdict.TimeAssertion = document
 		return true
+	case KindRecordRelay:
+		var text string
+		if !jsonString(members["acceptance_b64"], &text) {
+			return false
+		}
+		if text != "" {
+			if acceptance, ok := canonb64.Std(text); !ok || len(acceptance) == 0 {
+				return false
+			}
+		}
+		return relayRefusals(members["refused"])
 	}
 	return false
+}
+
+// relayRefusals judges a record_relay answer's refused: an array of objects
+// with exactly index, a record's position from 0 below MaxRelayRecords
+// written with no sign, fraction or exponent, and reason, a reason Verifying
+// gives a record, in strictly ascending index. Which records the batch holds
+// is the runtime's to judge: the gateway reads no record.
+func relayRefusals(raw json.RawMessage) bool {
+	if len(raw) == 0 || raw[0] != '[' {
+		return false
+	}
+	var entries []json.RawMessage
+	if err := json.Unmarshal(raw, &entries); err != nil || len(entries) > MaxRelayRecords {
+		return false
+	}
+	last := -1
+	for _, entry := range entries {
+		members, err := canonicaljson.DecodeStrict(entry, refusalShape)
+		if err != nil || len(members) != len(refusalMembers) {
+			return false
+		}
+		number := string(members["index"])
+		if !indexForm.MatchString(number) {
+			return false
+		}
+		index, err := strconv.Atoi(number)
+		if err != nil || index >= MaxRelayRecords || index <= last {
+			return false
+		}
+		last = index
+		var reason string
+		if !jsonString(members["reason"], &reason) || !recordReasons[reason] {
+			return false
+		}
+	}
+	return true
 }
 
 // readRevocations reads a site_binding answer's revocations: an array of at

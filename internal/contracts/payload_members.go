@@ -134,6 +134,16 @@ var definedMembers = map[string][]string{
 		"encryption", "format", "key_id", "nonce", "outcome", "reason",
 		"record_digest", "scheme", "signature", "signed_at_ms",
 	},
+	// gateway-api/v3 Record Relay and Relay Acceptance, with the Envelope
+	// Members keys.
+	FamilyRelayBatch: {
+		"auth", "batch_b64", "ciphertext", "device_id", "encrypted", "encryption",
+		"format", "key_id", "nonce", "scheme", "signature", "signed_at_ms",
+	},
+	FamilyRelayAcceptance: {
+		"answer_b64", "auth", "ciphertext", "device_id", "encrypted", "encryption",
+		"format", "key_id", "nonce", "scheme", "signature", "signed_at_ms",
+	},
 	// app-notice/v1 The notice and The acknowledgement, with the Envelope
 	// Members keys; the app-notice corpus lists the same sets.
 	FamilyRuntimeAppNotice: {

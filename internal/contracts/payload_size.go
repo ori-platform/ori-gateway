@@ -41,6 +41,11 @@ const (
 	FamilyLanReply              = "ori/{device_id}/lan/reply"
 	FamilyLanDisclosureRequest  = "ori/{device_id}/lan/disclosure/request"
 	FamilyLanDisclosureResponse = "ori/{device_id}/lan/disclosure/response/{request_id}"
+	// FamilyRelayBatch carries a runtime's relay batch to the gateway, and
+	// FamilyRelayAcceptance the cloud service's answer back (gateway-api/v3
+	// Record Relay).
+	FamilyRelayBatch      = "ori/{device_id}/relay/batch"
+	FamilyRelayAcceptance = "ori/{device_id}/relay/acceptance"
 )
 
 // PayloadMaxima is the Payload Size table: each family's maximum payload
@@ -67,6 +72,8 @@ var PayloadMaxima = map[string]int{
 	FamilyLanReply:                16384,
 	FamilyLanDisclosureRequest:    16384,
 	FamilyLanDisclosureResponse:   16384,
+	FamilyRelayBatch:              98304,
+	FamilyRelayAcceptance:         49152,
 }
 
 // ReceivedFamilies are the families the gateway receives, in table order: the
@@ -83,6 +90,7 @@ var ReceivedFamilies = []string{
 	FamilyRuntimeAppNotice,
 	FamilyLanProposal,
 	FamilyLanDisclosureResponse,
+	FamilyRelayBatch,
 }
 
 // RetainedFamilies are the received families gateway-api/v2 publishes

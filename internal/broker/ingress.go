@@ -93,6 +93,11 @@ var IngressRates = map[string]IngressRate{
 	// lanrelay.MaxDisclosuresInFlight at once; a dropped one ends its
 	// request at its 2-second bound, disclosing nothing.
 	contracts.FamilyLanDisclosureResponse: {PerSecond: 4, Burst: 8, BytesPerSecond: 64 << 10, BurstBytes: 8 * 16384},
+	// A runtime holds at most 4 relay batches in flight and the gateway sends
+	// at most 16 of its batches a minute (gateway-cloud-hop/v2 Relay bounds);
+	// a dropped batch's records are sent again by the runtime, which keeps
+	// them. The burst holds two windows of batches at the maximum.
+	contracts.FamilyRelayBatch: {PerSecond: 1, Burst: 8, BytesPerSecond: 98304, BurstBytes: 8 * 98304},
 }
 
 // CheckSubscription reports whether topic may be subscribed: it must belong to

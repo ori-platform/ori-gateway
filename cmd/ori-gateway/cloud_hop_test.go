@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"github.com/ori-platform/ori-gateway/internal/lanapp"
 	"net"
@@ -18,6 +19,8 @@ import (
 	"github.com/ori-platform/ori-gateway/internal/broker"
 	"github.com/ori-platform/ori-gateway/internal/cloudhop"
 	"github.com/ori-platform/ori-gateway/internal/config"
+	"github.com/ori-platform/ori-gateway/internal/contracts"
+	"github.com/ori-platform/ori-gateway/internal/mqttauth"
 	"github.com/ori-platform/ori-gateway/internal/posture"
 	"github.com/ori-platform/ori-gateway/internal/runtimeclient"
 	"github.com/ori-platform/ori-gateway/internal/specvectors"
@@ -29,6 +32,7 @@ type fakeCloudHop struct {
 	mu         sync.Mutex
 	opts       cloudhop.Options
 	nodeStates []submittedNodeState
+	relayed    []submittedNodeState
 	started    chan struct{}
 	once       sync.Once
 }
@@ -42,6 +46,13 @@ func (f *fakeCloudHop) Run(ctx context.Context) error {
 type submittedNodeState struct {
 	device string
 	record string
+}
+
+func (f *fakeCloudHop) SubmitRelayBatch(device string, batch []byte) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.relayed = append(f.relayed, submittedNodeState{device, string(batch)})
+	return true
 }
 
 func (f *fakeCloudHop) SubmitNodeState(device string, record []byte) {
@@ -493,4 +504,96 @@ cloud_hop:
 	// The hop starts after the subscriptions; give it time to return if it
 	// would.
 	startUntilSubscribed(t, deps, fb, func() { time.Sleep(300 * time.Millisecond) })
+}
+
+// TestCloudHopRelaysEachDevicesBatchesAndCarriesTheAnswer: with the hop
+// enabled, each configured device's relay batch topic is subscribed at QoS
+// 1; a signed batch reaches the hop as its decoded bytes, and a stored
+// answer the hop hands on is published on that device's acceptance topic
+// as an envelope signed under that device's secret, carrying its exact
+// bytes.
+func TestCloudHopRelaysEachDevicesBatchesAndCarriesTheAnswer(t *testing.T) {
+	setHopEnv(t)
+	cfg := cloudHopConfig()
+	cfg.CloudHop.SiteHealth, cfg.CloudHop.TierCDecisions = false, false
+	cfg.Gateway.DeviceIDs = []string{"dev-01", "dev-02"}
+	fb := newFakeBroker()
+	deps := baseDeps(t, cfg, fb, &fakeProvider{healthy: true}, newFakeHeartbeat())
+	hop := &fakeCloudHop{started: make(chan struct{})}
+	deps.newCloudHop = func(opts cloudhop.Options) (cloudHopSender, error) {
+		hop.opts = opts
+		return hop, nil
+	}
+	batch := `{"device_id":"dev-02","records":[],"v":1}`
+	topic := "ori/dev-02/relay/batch"
+	startUntilSubscribed(t, deps, fb, func() {
+		deadline := time.Now().Add(eventBound)
+		for fb.handlerFor(topic) == nil || fb.handlerFor("ori/dev-01/relay/batch") == nil {
+			if time.Now().After(deadline) {
+				t.Fatal("the relay batch topics were never subscribed")
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		fb.mu.Lock()
+		qos := fb.subscribeQoSByTopic[topic]
+		fb.mu.Unlock()
+		if qos != broker.QoSRelay || len(hop.opts.RelayDevices) != 2 || hop.opts.RelayAnswer == nil {
+			t.Fatalf("subscribed at QoS %d with relay devices %v", qos, hop.opts.RelayDevices)
+		}
+		payload := map[string]any{"batch_b64": base64.StdEncoding.EncodeToString([]byte(batch)), "device_id": "dev-02"}
+		auth, err := mqttauth.Sign(payload, contracts.RelayBatchMessageType, "dev-02", "", defaultTestNow.UnixMilli(), deviceSecretValue(defaultTestGatewaySecret, "dev-02"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		payload["auth"] = auth
+		fb.handlerFor(topic)(topic, mustJSON(t, payload))
+		hop.mu.Lock()
+		relayed := append([]submittedNodeState(nil), hop.relayed...)
+		hop.mu.Unlock()
+		if len(relayed) != 1 || relayed[0].device != "dev-02" || relayed[0].record != batch {
+			t.Fatalf("relayed %v, want the batch's exact bytes once", relayed)
+		}
+		answer := []byte(`{"acceptance_b64":"","v":1}`)
+		hop.opts.RelayAnswer(context.Background(), "dev-02", answer)
+		fb.mu.Lock()
+		var out []publishedMessage
+		for _, m := range fb.published {
+			if m.topic == "ori/dev-02/relay/acceptance" {
+				out = append(out, m)
+			}
+		}
+		fb.mu.Unlock()
+		if len(out) != 1 || out[0].qos != broker.QoSRelay || out[0].retain {
+			t.Fatalf("published %+v", out)
+		}
+		var got map[string]any
+		if err := json.Unmarshal(out[0].payload, &got); err != nil {
+			t.Fatal(err)
+		}
+		wantAuth, err := mqttauth.Sign(map[string]any{"answer_b64": got["answer_b64"], "device_id": "dev-02"},
+			contracts.RelayAcceptanceMessageType, "dev-02", "", int64(got["auth"].(map[string]any)["signed_at_ms"].(float64)),
+			deviceSecretValue(defaultTestGatewaySecret, "dev-02"))
+		if err != nil || got["auth"].(map[string]any)["signature"] != wantAuth.Signature {
+			t.Fatalf("the acceptance is not signed under dev-02's secret: %v", err)
+		}
+		decoded, _ := base64.StdEncoding.DecodeString(got["answer_b64"].(string))
+		if string(decoded) != string(answer) {
+			t.Fatalf("answer_b64 decodes to %q", decoded)
+		}
+	})
+}
+
+// TestCloudHopDisabledSubscribesNoRelayTopic: with the hop off, no relay
+// batch topic is subscribed (GW-7).
+func TestCloudHopDisabledSubscribesNoRelayTopic(t *testing.T) {
+	fb := newFakeBroker()
+	deps := baseDeps(t, validConfig(), fb, &fakeProvider{healthy: true}, newFakeHeartbeat())
+	startUntilSubscribed(t, deps, fb, nil)
+	fb.mu.Lock()
+	defer fb.mu.Unlock()
+	for _, topic := range fb.subscribeTopics {
+		if strings.Contains(topic, "/relay/") {
+			t.Fatalf("subscribed %s with the hop disabled", topic)
+		}
+	}
 }

@@ -59,7 +59,10 @@ while its heartbeat is not going out.
 7. `GW-7` Cloud forwarding is opt-in. With `cloud_hop` disabled, the gateway
 performs zero HTTP, DNS, auth, credential, or background cloud work for it.
 `site_binding` and `time_assertion` are sent only while `lan_app` is enabled
-too, and a time assertion only when pairing needs qualified time.
+too, and a time assertion only when pairing needs qualified time. The record
+relay subscribes to `relay/batch` only while `cloud_hop` is enabled, carries
+each batch and each stored answer as exact bytes, verifies no record and holds
+nothing past a batch's exchange.
 
 8. `GW-8` Site coordination is LAN-scoped. Cross-device correlation is a site
 function; fleet analytics and billing belong in the fleet backend.

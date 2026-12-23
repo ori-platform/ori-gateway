@@ -21,6 +21,7 @@ var hmacFamilies = []string{
 	contracts.FamilyRuntimeAppNotice,
 	contracts.FamilyLanProposal,
 	contracts.FamilyLanDisclosureResponse,
+	contracts.FamilyRelayBatch,
 }
 
 // firmwareHMACFamilies are the hmacFamilies a mapped firmware device's topics
