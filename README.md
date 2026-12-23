@@ -179,18 +179,18 @@ The binding rules are the gateway invariants, `GW-1` to `GW-28`. Each is summari
 
 ## Contracts
 
-The gateway implements these [`ori-specs`](https://github.com/ori-platform/ori-specs) contracts. Where a contract has vectors, the tests read a vendored copy pinned by commit, never a live checkout.
+The gateway is built against the current versions of these [`ori-specs`](https://github.com/ori-platform/ori-specs) contracts. This list is not a conformance claim: what the gateway implements of each version is recorded in the `ori-specs` status records. Where a contract has vectors, the tests read a vendored copy pinned by commit, never a live checkout.
 
 | Contract | The gateway's role |
 | --- | --- |
-| `gateway-api/v2` | 🛰️ The runtime-gateway MQTT API: reasoning, heartbeats, exports, payload bounds, replay |
+| `gateway-api/v2` · `gateway-api/v3` | 🛰️ The runtime-gateway MQTT API: reasoning, heartbeats, exports, payload bounds, replay |
 | `gateway-config/v3` | 🛰️ This repository's configuration |
 | `gateway-mqtt-canonical-json/v1` | 🛰️ The canonical JSON the gateway and the runtime both sign |
-| `gateway-evidence-carriage/v1` · `evidence-exchange/v1` · `evidence-transport/v2` | 📦 Evidence custody and delivery to the authority |
+| `gateway-evidence-carriage/v1` · `gateway-evidence-carriage/v2` · `evidence-exchange/v1` · `evidence-transport/v2` | 📦 Evidence custody and delivery to the authority |
 | `alert-delivery/v1` · `alert-delivery-transport/v1` | 🔔 Alert-delivery custody |
-| `runtime-health/v4` · `runtime-posture/v1` · `node-state/v1` | 🗺️ Reads the runtime's health and verifies its signed records |
+| `runtime-health/v4` · `runtime-posture/v1` · `node-state/v1` · `ed25519-verification/v1` | 🗺️ Reads the runtime's health and verifies its signed records |
 | `gateway-cloud-hop/v1` | ☁️ The opt-in hop to the cloud service |
-| `lan-app-api/v2` | 📱 The LAN app surface and reply relay |
+| `lan-app-api/v2` · `app-notice/v1` · `ed25519-key-admission/v1` | 📱 The LAN app surface, reply relay and app notices |
 | `webhook-bridge/v1` | ✉️ The SMS webhook bridge |
 | `transport-security/v1` | 🔐 The TLS policy on every link |
 | `gateway-operator-socket/v1` | 🧰 Local operator commands |
