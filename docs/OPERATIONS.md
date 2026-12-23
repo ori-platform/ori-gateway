@@ -58,11 +58,12 @@ it unless:
   `gateway.auth.devices`.
 
 The gateway also compares the values when it reads them, and refuses a custody
-secret equal to any device's current or previous secret. `evidence.secret_env`'s
-value must differ from it too. With `cloud_hop` enabled, `cloud_hop.secret_env`
+secret equal to any device's current or previous secret. With
+`evidence.enabled`, `evidence.secret_env`'s value must differ from it too. With `cloud_hop` enabled, `cloud_hop.secret_env`
 must name a different variable from the custody one, and hold a different
-value. `gateway.broker_password_env` and `alert_delivery.secret_env` must also
-name a different variable from the custody one.
+value. `gateway.broker_password_env` must also name a different variable from
+the custody one. So must `alert_delivery.secret_env`, once `alert_delivery` is
+enabled with its forwarding keys set.
 
 At start, whenever `gateway.custody.secret_env` is set, whether or not evidence
 is enabled, the gateway reads the variable exactly as set, without trimming:
