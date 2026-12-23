@@ -1912,7 +1912,9 @@ configured device:
 - `unavailable`: the gateway cannot read or write the store, and the gateway
   reports `degraded`. Check the state directory's disk, ownership and free
   space. The gateway reads the store again at the next notice or app read;
-  no restart is needed once the disk is healthy.
+  no restart is needed once the disk is healthy. A store written by a
+  development build before notices carried their record stays unavailable:
+  with the gateway stopped, move `app-notice-store` aside.
 
 **What is not shown.** Nothing says that a person saw a notice. "Served"
 means only that some application's read included it, and a served notice is

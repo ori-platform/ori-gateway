@@ -559,23 +559,23 @@ func parseRecord(body []byte) (string, Held, bool) {
 	if contracts.AdmitPayloadWithMembers(heldFileMembers, body) != nil {
 		return "", Held{}, false
 	}
-	var raw map[string]json.RawMessage
-	if json.Unmarshal(body, &raw) != nil || len(raw) != len(heldFileMembers) {
-		return "", Held{}, false
-	}
+	// The member rule refuses a case variant of a member, and the decoder
+	// any other member: the file holds its members exactly.
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.DisallowUnknownFields()
 	var f heldFile
 	if dec.Decode(&f) != nil {
 		return "", Held{}, false
 	}
-	if f.V != heldFileVersion || f.DeviceID == "" || f.Seq < 1 || f.Seq > MaxSeq || f.ReceivedAtMS < 0 {
+	if f.V != heldFileVersion || f.Seq < 1 || f.Seq > MaxSeq || f.ReceivedAtMS < 0 {
 		return "", Held{}, false
 	}
 	record, ok := canonb64.Std(f.RecordB64)
 	if !ok {
 		return "", Held{}, false
 	}
+	// The record's device_id is the file's, in node-state/v1's form, so an
+	// empty or unformed device_id is refused there.
 	notice, ok := parseNoticeRecord(record, f.DeviceID)
 	if !ok {
 		return "", Held{}, false

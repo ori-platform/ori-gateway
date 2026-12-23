@@ -4,6 +4,9 @@
 package appnotice
 
 import (
+	"bytes"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"go/ast"
 	"go/parser"
@@ -152,13 +155,24 @@ func TestAStagedFileIsRemovedOnRead(t *testing.T) {
 // A notice file the store cannot account for opens it unavailable: every
 // notice is store_unavailable and every read refused, and nothing changes.
 func TestAStoreThatCannotBeReadIsUnavailable(t *testing.T) {
+	tierDWithClass := appnoticetest.OptionalBody("first-notice-0000001")
+	tierDWithClass["notice"] = KindTierD
 	for name, body := range map[string]string{
-		"not json":        "{",
-		"unknown member":  `{"v":1,"device_id":"d","seq":1,"alert_id":"first-notice-0000001","notice":"optional","class":null,"text":"x","created_at_ms":1,"received_at_ms":1,"extra":1}`,
-		"missing member":  `{"v":1,"device_id":"d","seq":1,"alert_id":"first-notice-0000001","notice":"optional","text":"x","created_at_ms":1,"received_at_ms":1}`,
-		"class on tier_d": `{"v":1,"device_id":"d","seq":1,"alert_id":"first-notice-0000001","notice":"tier_d","class":"a","text":"x","created_at_ms":1,"received_at_ms":1}`,
-		"seq zero":        `{"v":1,"device_id":"d","seq":0,"alert_id":"first-notice-0000001","notice":"optional","class":null,"text":"x","created_at_ms":1,"received_at_ms":1}`,
-		"case variant":    `{"v":1,"device_id":"d","seq":1,"Seq":2,"alert_id":"first-notice-0000001","notice":"optional","class":null,"text":"x","created_at_ms":1,"received_at_ms":1}`,
+		"not json":            "{",
+		"earlier form":        `{"v":1,"device_id":"` + corpusDevice + `","seq":1,"alert_id":"first-notice-0000001","notice":"optional","class":null,"text":"x","created_at_ms":1,"received_at_ms":1}`,
+		"unknown member":      heldFileWith(t, "extra", 1),
+		"missing record":      heldFileWith(t, "record_b64", nil),
+		"v one":               heldFileWith(t, "v", 1),
+		"empty device_id":     heldFileWith(t, "device_id", ""),
+		"seq zero":            heldFileWith(t, "seq", 0),
+		"seq over the bound":  heldFileWith(t, "seq", json.Number("9007199254740992")),
+		"received_at below 0": heldFileWith(t, "received_at_ms", -1),
+		"case variant":        heldFileWith(t, "Seq", 2),
+		"record not base64":   heldFileWith(t, "record_b64", "not base64"),
+		"record of another device": heldFileWith(t, "record_b64",
+			base64.StdEncoding.EncodeToString(appnoticetest.Record("site-b-edge-09", 1, appnoticetest.OptionalBody("first-notice-0000001")))),
+		"class on tier_d": heldFileWith(t, "record_b64",
+			base64.StdEncoding.EncodeToString(appnoticetest.Record(corpusDevice, 1, tierDWithClass))),
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -200,6 +214,35 @@ func TestRepeatsAndStrangeSlotsAreUnavailable(t *testing.T) {
 			}
 		})
 	}
+}
+
+// heldFileWith is a held file the store writes for the corpus device, seq 1,
+// with member name set to value, or removed when value is nil.
+func heldFileWith(t *testing.T, name string, value any) string {
+	t.Helper()
+	body, err := recordBody(corpusDevice, Held{Seq: 1, Notice: testNotice("first-notice-0000001"), ReceivedAtMS: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, held, ok := parseRecord(body); !ok || held.Seq != 1 {
+		t.Fatal("the unchanged file is not a held notice")
+	}
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.UseNumber()
+	var m map[string]any
+	if err := dec.Decode(&m); err != nil {
+		t.Fatal(err)
+	}
+	if value == nil {
+		delete(m, name)
+	} else {
+		m[name] = value
+	}
+	out, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(out)
 }
 
 func writeRecord(t *testing.T, dir, name string, h Held) {
