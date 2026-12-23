@@ -27,7 +27,7 @@ var hmacSignature = regexp.MustCompile(`"hmac-sha256:[0-9a-f]{64}"`)
 // every integer at 9007199254740991. It is the corpus's payload, byte for
 // byte once its signature is zeroed, within the floor.
 func TestTheAcknowledgementFitsTheFloor(t *testing.T) {
-	raw, err := specvectors.Read("gateway-api/vectors/payload-size-v2.json")
+	raw, err := specvectors.Read("gateway-api/vectors/payload-size-v3.json")
 	if err != nil {
 		t.Fatal(err)
 	}

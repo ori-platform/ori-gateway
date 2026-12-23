@@ -101,7 +101,7 @@ type sizeReplyCase struct {
 
 func sizeReply(t *testing.T, name string) sizeReplyCase {
 	t.Helper()
-	raw, err := specvectors.Read("gateway-api/vectors/payload-size-v2.json")
+	raw, err := specvectors.Read("gateway-api/vectors/payload-size-v3.json")
 	if err != nil {
 		t.Fatal(err)
 	}
