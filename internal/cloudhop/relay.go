@@ -144,8 +144,17 @@ func (r *relayState) take(now time.Time) (string, []byte, time.Duration) {
 			}
 			continue
 		}
-		batch := r.waiting[device][0]
-		r.waiting[device] = r.waiting[device][1:]
+		// The queue keeps no reference to a batch it hands on, and an
+		// empty queue none to its array, so a sent batch is held only by
+		// its exchange.
+		queue := r.waiting[device]
+		batch := queue[0]
+		queue[0] = nil
+		if len(queue) == 1 {
+			delete(r.waiting, device)
+		} else {
+			r.waiting[device] = queue[1:]
+		}
 		r.sends[device] = append(sends, now)
 		r.next = (r.next + i + 1) % len(r.devices)
 		return device, batch, 0
@@ -154,11 +163,14 @@ func (r *relayState) take(now time.Time) (string, []byte, time.Duration) {
 }
 
 // settle applies a relay answer to the kind's back-off: a stored answer
-// clears it, and any other, or none, delays the next relay send by the
-// doubling back-off or an honoured Retry-After.
+// resets the doubling, and any other, or none, delays the next relay send by
+// the doubling back-off or an honoured Retry-After. No answer shortens a
+// wait already set: two exchanges settle in either order.
 func (r *relayState) settle(now time.Time, v Verdict, sent bool) {
 	r.mu.Lock()
-	r.notBefore = now.Add(r.backoff.after(v, sent, 0))
+	if at := now.Add(r.backoff.after(v, sent, 0)); at.After(r.notBefore) {
+		r.notBefore = at
+	}
 	r.mu.Unlock()
 }
 

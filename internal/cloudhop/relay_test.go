@@ -476,3 +476,87 @@ func TestEveryRelayCorpusSectionIsAccountedFor(t *testing.T) {
 		}
 	}
 }
+
+// TestRelayStoredKeepsARetryAfterSetMeanwhile: of two relay requests in
+// flight, one answered retry_later with Retry-After and then one stored, the
+// stored answer does not shorten the wait the other set.
+func TestRelayStoredKeepsARetryAfterSetMeanwhile(t *testing.T) {
+	clock := newTestClock()
+	arrived := make(chan string, 4)
+	release := make(chan struct{})
+	rc := newReceiver(t, func(r received) (int, http.Header, string) {
+		arrived <- string(r.body)
+		if string(r.body) == `{"a":0}` {
+			<-release
+			return relayStored(r)
+		}
+		return retryLaterAfter("600")(r)
+	})
+	a := newAnswers()
+	s := relaySender(t, rc, []string{"a", "b"}, a, clock.now)
+	s.SubmitRelayBatch("a", []byte(`{"a":0}`))
+	s.SubmitRelayBatch("b", []byte(`{"b":0}`))
+	runSender(t, s)
+	for range 2 {
+		select {
+		case <-arrived:
+		case <-time.After(10 * time.Second):
+			t.Fatal("both requests were not in flight")
+		}
+	}
+	// The retry_later settles first; then the stored one does.
+	waitHeld(t, s, 1)
+	close(release)
+	a.wait(t)
+	waitHeld(t, s, 0)
+	for range 2 {
+		rc.next(t)
+	}
+	s.SubmitRelayBatch("b", []byte(`{"b":1}`))
+	noRequestWithin(t, rc, 300*time.Millisecond, "a relay send inside the Retry-After a stored answer followed")
+	clock.advance(600 * time.Second)
+	s.relay.wake()
+	if r := rc.next(t); string(r.body) != `{"b":1}` {
+		t.Fatalf("sent %q after the Retry-After", r.body)
+	}
+}
+
+// waitHeld waits until the relay holds n batches.
+func waitHeld(t *testing.T, s *Sender, n int) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		s.relay.mu.Lock()
+		total := s.relay.total
+		s.relay.mu.Unlock()
+		if total == n {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the relay holds %d batches, want %d", total, n)
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+// TestRelayQueueKeepsNoSentBatch: a batch taken to send is no longer
+// reachable from its runtime's queue, and a drained queue is gone, so a
+// sent batch is held only by its exchange.
+func TestRelayQueueKeepsNoSentBatch(t *testing.T) {
+	rc := newReceiver(t, relayStored)
+	s := relaySender(t, rc, []string{"a"}, newAnswers(), nil)
+	for i := range 2 {
+		s.SubmitRelayBatch("a", []byte(fmt.Sprintf(`{"a":%d}`, i)))
+	}
+	r := s.relay
+	queue := r.waiting["a"]
+	if _, batch, _ := r.take(time.Now()); string(batch) != `{"a":0}` || queue[0] != nil {
+		t.Fatalf("took %q; the queue still holds %q", batch, queue[0])
+	}
+	if _, batch, _ := r.take(time.Now()); string(batch) != `{"a":1}` || queue[1] != nil {
+		t.Fatalf("took %q; the queue still holds %q", batch, queue[1])
+	}
+	if _, ok := r.waiting["a"]; ok {
+		t.Fatal("a drained queue is still held")
+	}
+}
