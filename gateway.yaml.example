@@ -165,13 +165,11 @@ provider:
     base_url: "" # optional override; blank uses the vendor default endpoint
 
 reporting:
-  provider: "gemini" # gemini | echo (echo: deterministic test output, no network, no key; never production)
+  provider: "gemini" # gemini | echo; accepted and unused: gateway-config/v3 defines no reporting feature
   gemini:
     api_key_env: "GEMINI_API_KEY"
     model: "gemini-2.5-flash"
     base_url: "" # optional override; blank uses the Gemini default endpoint
-  tier_c_enrichment:
-    enabled: false # advisory only; requests are verified and responses signed
 
 cloud_hop:
   # Sends site state to the cloud receiver under gateway-cloud-hop/v1. Disabled, the

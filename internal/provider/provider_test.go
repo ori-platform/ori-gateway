@@ -24,9 +24,6 @@ func TestEchoProviderPreservesRequestIDAndTier(t *testing.T) {
 	if resp.RequestID != req.RequestID {
 		t.Fatalf("request id changed: %q", resp.RequestID)
 	}
-	if resp.ActionTier != contracts.ActionTierC {
-		t.Fatalf("tier changed: %q", resp.ActionTier)
-	}
 }
 
 func TestEchoProviderHealthy(t *testing.T) {

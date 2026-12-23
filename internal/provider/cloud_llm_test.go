@@ -81,14 +81,11 @@ func TestCloudLLMProviderClaudeRequest(t *testing.T) {
 			t.Fatalf("prompt missing %q: %q", want, gotPrompt)
 		}
 	}
-	if resp.RequestID != req.RequestID || resp.ActionTier != req.ActionTierHint {
-		t.Fatalf("correlation/tier changed: %#v", resp)
+	if resp.RequestID != req.RequestID {
+		t.Fatalf("correlation changed: %#v", resp)
 	}
 	if resp.Text != "Approve only if staff are clear." || resp.Model != "claude-sonnet-4-5" || resp.TokensUsed != 15 || resp.LatencyMS != 123 {
 		t.Fatalf("unexpected response: %#v", resp)
-	}
-	if resp.Confidence != defaultCloudConfidence {
-		t.Fatalf("confidence = %f", resp.Confidence)
 	}
 }
 
@@ -148,8 +145,8 @@ func TestCloudLLMProviderGeminiRequest(t *testing.T) {
 			t.Fatalf("prompt missing %q: %q", want, gotPrompt)
 		}
 	}
-	if resp.RequestID != req.RequestID || resp.ActionTier != req.ActionTierHint {
-		t.Fatalf("correlation/tier changed: %#v", resp)
+	if resp.RequestID != req.RequestID {
+		t.Fatalf("correlation changed: %#v", resp)
 	}
 	if resp.Text != "Use grid charging tonight before the rain." || resp.Model != "gemini-2.5-flash" || resp.TokensUsed != 15 || resp.LatencyMS != 123 {
 		t.Fatalf("unexpected response: %#v", resp)

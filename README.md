@@ -155,7 +155,7 @@ mosquitto_sub -p 1883 -t ori/dev-01/gateway/health -C 1
 ```
 
 ```json
-{"status":"starting","uptime_s":0,"provider":"echo","sim_available":false,"timestamp_ms":…,"auth":{"scheme":"hmac-sha256","signed_at_ms":…,"signature":"hmac-sha256:…"}}
+{"status":"starting","uptime_s":0,"provider":"echo","timestamp_ms":…,"auth":{"scheme":"hmac-sha256","signed_at_ms":…,"signature":"hmac-sha256:…"}}
 ```
 
 Every option, with its limits, is documented in [`gateway.yaml.example`](gateway.yaml.example). A broker on another host needs `mqtts` and credentials: plaintext and anonymous access are allowed only on loopback.

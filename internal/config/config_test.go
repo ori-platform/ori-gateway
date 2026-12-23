@@ -590,148 +590,6 @@ func TestLoadExampleShape(t *testing.T) {
 	}
 }
 
-func TestReportingConfigDefaultsDisabled(t *testing.T) {
-	path := writeConfig(t, `
-gateway:
-  broker_url: "tcp://localhost:1883"
-  state_directory: "/var/lib/ori-gateway/state"
-  device_ids: ["dev-01"]
-  auth:
-    devices:
-      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}
-provider:
-  name: echo
-reporting:
-  tier_c_enrichment:
-    enabled: false
-`)
-
-	cfg, err := Load(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cfg.Reporting.TierCEnrichment.Enabled {
-		t.Fatal("expected tier C enrichment disabled")
-	}
-	if cfg.Reporting.Provider != "" {
-		t.Fatalf("expected no reporting provider requirement when disabled, got %q", cfg.Reporting.Provider)
-	}
-}
-
-func TestReportingRequiresProviderConfigWhenEnabled(t *testing.T) {
-	base := `
-gateway:
-  broker_url: "tcp://localhost:1883"
-  state_directory: "/var/lib/ori-gateway/state"
-  device_ids: ["dev-01"]
-  auth:
-    devices:
-      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}
-provider:
-  name: echo
-reporting:
-  tier_c_enrichment:
-    enabled: true
-`
-	path := writeConfig(t, base)
-	_, err := Load(path)
-	if err == nil {
-		t.Fatal("expected enabled enrichment to require provider")
-	}
-	if !strings.Contains(err.Error(), "reporting.provider") {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	path = writeConfig(t, strings.Replace(base, "reporting:\n", "reporting:\n  provider: gemini\n  gemini:\n    api_key_env: GEMINI_API_KEY\n", 1))
-	_, err = Load(path)
-	if err == nil {
-		t.Fatal("expected enabled enrichment to require model")
-	}
-	if !strings.Contains(err.Error(), "model") {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	path = writeConfig(t, `
-gateway:
-  broker_url: "tcp://localhost:1883"
-  state_directory: "/var/lib/ori-gateway/state"
-  device_ids: ["dev-01"]
-  auth:
-    devices:
-      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}
-provider:
-  name: echo
-reporting:
-  provider: gemini
-  gemini:
-    api_key_env: GEMINI_API_KEY
-    model: gemini-2.5-flash
-  tier_c_enrichment:
-    enabled: true
-`)
-	cfg, err := Load(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cfg.Reporting.Provider != ReportingProviderGemini {
-		t.Fatalf("unexpected reporting provider: %q", cfg.Reporting.Provider)
-	}
-}
-
-func TestTierCEnrichmentRequiresProviderConfigWhenEnabled(t *testing.T) {
-	path := writeConfig(t, `
-gateway:
-  broker_url: "tcp://localhost:1883"
-  state_directory: "/var/lib/ori-gateway/state"
-  device_ids: ["dev-01"]
-  auth:
-    devices:
-      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}
-provider:
-  name: echo
-reporting:
-  provider: gemini
-  gemini:
-    model: gemini-2.5-flash
-  tier_c_enrichment:
-    enabled: true
-`)
-
-	_, err := Load(path)
-	if err == nil {
-		t.Fatal("expected enabled tier C enrichment to require api_key_env")
-	}
-	if !strings.Contains(err.Error(), "api_key_env") {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	path = writeConfig(t, `
-gateway:
-  broker_url: "tcp://localhost:1883"
-  state_directory: "/var/lib/ori-gateway/state"
-  device_ids: ["dev-01"]
-  auth:
-    devices:
-      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}
-provider:
-  name: echo
-reporting:
-  provider: gemini
-  gemini:
-    api_key_env: GEMINI_API_KEY
-    model: gemini-2.5-flash
-  tier_c_enrichment:
-    enabled: true
-`)
-	cfg, err := Load(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !cfg.Reporting.TierCEnrichment.Enabled {
-		t.Fatal("expected tier C enrichment enabled")
-	}
-}
-
 func TestReportingProviderDoesNotAffectReasoningProvider(t *testing.T) {
 	path := writeConfig(t, `
 gateway:
@@ -748,8 +606,6 @@ reporting:
   gemini:
     api_key_env: GEMINI_API_KEY
     model: gemini-2.5-flash
-  tier_c_enrichment:
-    enabled: true
 `)
 
 	cfg, err := Load(path)
@@ -759,7 +615,7 @@ reporting:
 	if cfg.Provider.Name != ProviderEcho {
 		t.Fatalf("reasoning provider changed: %q", cfg.Provider.Name)
 	}
-	if cfg.Reporting.Provider != ReportingProviderGemini {
+	if cfg.Reporting.Provider != "gemini" {
 		t.Fatalf("reporting provider not loaded: %q", cfg.Reporting.Provider)
 	}
 }
@@ -779,41 +635,13 @@ provider:
   name: echo
 reporting:
   provider: echo
-  tier_c_enrichment:
-    enabled: true
 `)
 	cfg, err := Load(path)
 	if err != nil {
 		t.Fatalf("echo refused: %v", err)
 	}
-	if cfg.Reporting.Provider != ReportingProviderEcho || cfg.Reporting.Gemini.APIKeyEnv != "" {
+	if cfg.Reporting.Provider != "echo" || cfg.Reporting.Gemini.APIKeyEnv != "" {
 		t.Fatalf("reporting loaded as %+v", cfg.Reporting)
-	}
-}
-
-func TestReportingRejectsUnknownProviderEvenWhenDisabled(t *testing.T) {
-	path := writeConfig(t, `
-gateway:
-  broker_url: "tcp://localhost:1883"
-  state_directory: "/var/lib/ori-gateway/state"
-  device_ids: ["dev-01"]
-  auth:
-    devices:
-      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}
-provider:
-  name: echo
-reporting:
-  provider: bogus
-  tier_c_enrichment:
-    enabled: false
-`)
-
-	_, err := Load(path)
-	if err == nil {
-		t.Fatal("expected unknown reporting provider to fail")
-	}
-	if !strings.Contains(err.Error(), "reporting.provider") {
-		t.Fatalf("unexpected error: %v", err)
 	}
 }
 
@@ -982,35 +810,6 @@ provider:
 	}
 }
 
-func TestReportingAPIKeyEnvMustBeEnvVarName(t *testing.T) {
-	path := writeConfig(t, `
-gateway:
-  broker_url: "tcp://localhost:1883"
-  state_directory: "/var/lib/ori-gateway/state"
-  device_ids: ["dev-01"]
-  auth:
-    devices:
-      dev-01: {secret_env: ORI_GATEWAY_SECRET_DEV_01}
-provider:
-  name: echo
-reporting:
-  provider: gemini
-  gemini:
-    api_key_env: "not a valid env var name"
-    model: gemini-2.5-flash
-  tier_c_enrichment:
-    enabled: true
-`)
-
-	_, err := Load(path)
-	if err == nil {
-		t.Fatal("expected invalid api_key_env to fail")
-	}
-	if !strings.Contains(err.Error(), "api_key_env") {
-		t.Fatalf("unexpected error: %v", err)
-	}
-}
-
 func TestGatewayDeviceIDsRequired(t *testing.T) {
 	path := writeConfig(t, `
 gateway:
@@ -1075,8 +874,6 @@ reporting:
   gemini:
     api_key_env: GEMINI_API_KEY
     model: gemini-2.5-flash
-  tier_c_enrichment:
-    enabled: true
 `)
 
 	cfg, err := Load(path)
@@ -1086,7 +883,7 @@ reporting:
 	if cfg.Provider.Name != ProviderCloudLLM || cfg.Provider.CloudLLM.Vendor != CloudVendorClaude || cfg.Provider.CloudLLM.APIKeyEnv != "ANTHROPIC_API_KEY" {
 		t.Fatalf("unexpected cloud provider config: %#v", cfg.Provider)
 	}
-	if cfg.Reporting.Provider != ReportingProviderGemini || cfg.Reporting.Gemini.APIKeyEnv != "GEMINI_API_KEY" {
+	if cfg.Reporting.Provider != "gemini" || cfg.Reporting.Gemini.APIKeyEnv != "GEMINI_API_KEY" {
 		t.Fatalf("unexpected reporting config: %#v", cfg.Reporting)
 	}
 }

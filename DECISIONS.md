@@ -16,6 +16,8 @@ where.
 
 > **Status (2026-12-20):** The weekly report is retired (gateway-config/v3 `weekly_report_removed`); of the features below, only Tier C explanation enrichment remains, and this release wires no provider for it.
 
+> **Status (2026-12-21):** Tier C enrichment is retired too (gateway-api/v3, gateway-config/v3 `tier_c_enrichment_removed`). The gateway has no reporting feature; `reporting.provider` and `reporting.gemini` are accepted and unused.
+
 Gemini belongs in the gateway and product layer for reporting and enrichment,
 not in the runtime safety core.
 
@@ -54,6 +56,8 @@ Rationale:
 ## 2026-06-03 — Tier C Enrichment Is Advisory Only
 
 **Status:** Accepted
+
+> **Status (2026-12-21):** Superseded. gateway-api/v3 removes the Tier C enrichment topics: no runtime sends an enrichment request, and Tier C approval never waited on one.
 
 Tier C enrichment improves the operator-facing explanation for an existing
 runtime proposal. It is not a decision path and it is not an action-authority

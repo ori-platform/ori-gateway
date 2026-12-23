@@ -21,8 +21,6 @@ func TestRuntimeFacingStructsNameOnlyDefinedMembers(t *testing.T) {
 	}{
 		{contracts.FamilyReasoningRequest, contracts.ReasoningRequest{}},
 		{contracts.FamilyReasoningResponse, contracts.ReasoningResponse{}},
-		{contracts.FamilyEnrichmentRequest, contracts.TierCEnrichmentRequest{}},
-		{contracts.FamilyEnrichmentResponse, contracts.TierCEnrichmentResponse{}},
 		{contracts.FamilyRuntimeHeartbeat, contracts.RuntimeNodeHeartbeat{}},
 		{contracts.FamilyGatewayHealth, contracts.Heartbeat{}},
 	} {

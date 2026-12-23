@@ -30,7 +30,7 @@ runtime timeout and fallback.
 
 3. `GW-3` Providers must satisfy one shared interface. Provider-specific
 settings belong in config. Tier 3 reasoning providers are selected through the
-reasoning provider factory only; the Tier C enrichment provider never is.
+reasoning provider factory only; nothing in `reporting` ever is.
 
 4. `GW-4` Gateway never changes action authority. [`ori-runtime`](https://github.com/ori-platform/ori-runtime) owns action-tier
 authority; the gateway may echo tier hints but must not promote or downgrade
@@ -68,14 +68,15 @@ function; fleet analytics and billing belong in the fleet backend.
 causal memory belong in runtime or cloud-defined stores, never in the gateway
 request path.
 
-10. `GW-10` The Tier C enrichment provider is separate from Tier 3 reasoning
-providers: `reporting`-specific config, never wired into the Tier 3 reasoning
-provider factory. The gateway builds no weekly report: `reporting.weekly_report`
-and `cloud_hop.weekly_report` are refused `weekly_report_removed`.
+10. `GW-10` The `reporting` keys are separate from Tier 3 reasoning providers:
+`reporting.provider` and `reporting.gemini.*` are accepted and unused, and
+never reach the Tier 3 reasoning provider factory. The gateway builds no
+weekly report and serves no Tier C enrichment: `reporting.weekly_report` and
+`cloud_hop.weekly_report` are refused `weekly_report_removed`, and
+`reporting.tier_c_enrichment` `tier_c_enrichment_removed`.
 
-11. `GW-11` Gateway enrichment never changes action authority. Tier C
-enrichment is advisory and must not promote, downgrade, approve, reject,
-bypass, or execute runtime action tiers.
+11. `GW-11` Retired. Tier C enrichment is removed (gateway-api/v3), and a
+reasoning reply carries no `action_tier`, `confidence` or `proposed_action`.
 
 12. `GW-12` Reporting provider credentials stay out of runtime config. Only
 environment variable names appear in gateway config; secret values are never

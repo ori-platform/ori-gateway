@@ -321,12 +321,9 @@ func (p *Publisher) buildPayload(ctx context.Context, device string) ([]byte, er
 	status := p.status(ctx)
 
 	beat := contracts.Heartbeat{
-		Status:   status,
-		UptimeS:  uptimeS,
-		Provider: p.provider.Name(),
-		// gateway-api/v2 freezes sim_available; gateway-config/v3 configures
-		// no probe, so it is always false until gateway-api/v3 drops it.
-		SIMAvailable:  false,
+		Status:        status,
+		UptimeS:       uptimeS,
+		Provider:      p.provider.Name(),
 		TimestampMS:   timestampMS,
 		WebhookBridge: p.webhookPosture(),
 	}

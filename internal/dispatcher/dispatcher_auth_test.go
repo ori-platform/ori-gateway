@@ -284,34 +284,38 @@ func TestDispatcherPreviousSecretVerifiesRequestButSignsResponseWithCurrent(t *t
 	}
 }
 
-func TestConfidenceIsEmittedInAnInteroperableForm(t *testing.T) {
-	// A value below 1e-4 is spelled differently by Go and CPython; rounding
-	// to four decimals makes every emitted confidence exactly 0 or >= 0.0001,
-	// so a runtime re-serialising the signed payload reproduces the bytes.
-	for _, tc := range []struct {
-		in   float64
-		want float64
-	}{
-		{0.000042, 0},
-		{0.00005, 0.0001},
-		{0.00004, 0},
-		{0.93, 0.93},
-		{0.123456, 0.1235},
-		{1, 1},
+// TestEmittedReplyCarriesNoActionReport: every reply the dispatcher
+// publishes, a provider's answer, a provider error, a panic and a response
+// the provider got wrong alike, carries no action_tier, confidence or
+// proposed_action (gateway-api/v3), still echoes the request_id and verifies.
+func TestEmittedReplyCarriesNoActionReport(t *testing.T) {
+	for name, prov := range map[string]*fakeProvider{
+		"answer":           {response: contracts.ReasoningResponse{RequestID: "req-1", Text: "t", Model: "m"}},
+		"provider error":   {err: errors.New("provider unavailable")},
+		"panic":            {panicValue: "boom", panicSet: true},
+		"wrong request_id": {response: contracts.ReasoningResponse{RequestID: "other", Text: "t", Model: "m"}},
 	} {
-		pub := &fakePublisher{}
-		prov := &fakeProvider{response: contracts.ReasoningResponse{RequestID: "req-1", Text: "t", Model: "m", Confidence: tc.in, ActionTier: contracts.ActionTierC}}
-		d := newAuthenticatedDispatcher(t, pub, prov)
-		if err := d.HandleRequest(context.Background(), "ori/site-a/reasoning/request", signedPayload(t, currentSecret, nil)); err != nil {
-			t.Fatal(err)
-		}
-		resp := pub.publishedResponse(t)
-		if resp.Confidence != tc.want {
-			t.Fatalf("confidence %v emitted as %v, want %v", tc.in, resp.Confidence, tc.want)
-		}
-		if _, err := newVerifier(t, currentSecret, "").VerifyJSON(pub.onlyPayload(t), contracts.ReasoningResponseMessageType, "site-a", "req-1"); err != nil {
-			t.Fatalf("confidence %v: response does not verify: %v", tc.in, err)
-		}
+		t.Run(name, func(t *testing.T) {
+			pub := &fakePublisher{}
+			d := newAuthenticatedDispatcher(t, pub, prov)
+			_ = d.HandleRequest(context.Background(), "ori/site-a/reasoning/request", signedPayload(t, currentSecret, nil))
+			payload := pub.onlyPayload(t)
+			var members map[string]json.RawMessage
+			if err := json.Unmarshal(payload, &members); err != nil {
+				t.Fatal(err)
+			}
+			for _, dropped := range []string{"action_tier", "confidence", "proposed_action"} {
+				if _, ok := members[dropped]; ok {
+					t.Fatalf("reply carries %s: %s", dropped, payload)
+				}
+			}
+			if string(members["request_id"]) != `"req-1"` {
+				t.Fatalf("reply request_id = %s, want req-1", members["request_id"])
+			}
+			if _, err := newVerifier(t, currentSecret, "").VerifyJSON(payload, contracts.ReasoningResponseMessageType, "site-a", "req-1"); err != nil {
+				t.Fatalf("reply does not verify: %v", err)
+			}
+		})
 	}
 }
 

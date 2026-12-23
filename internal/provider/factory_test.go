@@ -33,7 +33,7 @@ func TestNewFromConfigEcho(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resp.RequestID != "req-1" || resp.ActionTier != contracts.ActionTierA {
+	if resp.RequestID != "req-1" {
 		t.Fatalf("echo provider did not preserve correlation/tier: %#v", resp)
 	}
 }
@@ -124,7 +124,7 @@ func TestNewFromConfigLlamaReasonRoundTrip(t *testing.T) {
 	if gotPrompt != "Explain generator overrun." {
 		t.Fatalf("prompt = %q", gotPrompt)
 	}
-	if resp.RequestID != "req-factory" || resp.Text != "factory wired response" || resp.Model != "factory-model.gguf" || resp.TokensUsed != 5 || resp.ActionTier != contracts.ActionTierC {
+	if resp.RequestID != "req-factory" || resp.Text != "factory wired response" || resp.Model != "factory-model.gguf" || resp.TokensUsed != 5 {
 		t.Fatalf("unexpected response: %#v", resp)
 	}
 }
@@ -183,7 +183,7 @@ func TestNewFromConfigCloudLLMClaude(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resp.Text != "factory cloud response" || resp.TokensUsed != 5 || resp.RequestID != "req-cloud" || resp.ActionTier != contracts.ActionTierC {
+	if resp.Text != "factory cloud response" || resp.TokensUsed != 5 || resp.RequestID != "req-cloud" {
 		t.Fatalf("unexpected response: %#v", resp)
 	}
 }
@@ -215,7 +215,7 @@ func TestNewFromConfigCloudLLMGemini(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resp.Text != "factory gemini response" || resp.TokensUsed != 6 || resp.RequestID != "req-gemini" || resp.ActionTier != contracts.ActionTierA {
+	if resp.Text != "factory gemini response" || resp.TokensUsed != 6 || resp.RequestID != "req-gemini" {
 		t.Fatalf("unexpected response: %#v", resp)
 	}
 }

@@ -25,8 +25,8 @@ var definedMembers = map[string][]string{
 		"encryption", "format", "key_id", "loopback_only", "nonce", "provider",
 		"provider_cidr_count", "ready", "request_timeout_ms",
 		"runtime_target_configured", "scheme", "signature", "signed_at_ms",
-		"sim_available", "source_cidrs_configured", "status", "timestamp_ms",
-		"uptime_s", "webhook_bridge",
+		"source_cidrs_configured", "status", "timestamp_ms", "uptime_s",
+		"webhook_bridge",
 	},
 	FamilyRuntimeHeartbeat: {
 		"action_event_type", "active_triggers", "attestation_gap_count", "auth",
@@ -43,24 +43,9 @@ var definedMembers = map[string][]string{
 		"trigger_name", "unit", "value",
 	},
 	FamilyReasoningResponse: {
-		"action_tier", "auth", "ciphertext", "confidence", "device_id", "encrypted",
-		"encryption", "error", "format", "key_id", "latency_ms", "model", "nonce",
-		"proposed_action", "request_id", "scheme", "signature", "signed_at_ms",
-		"text", "tokens_used",
-	},
-	FamilyEnrichmentRequest: {
-		"auth", "ciphertext", "device_id", "encrypted", "encryption", "format",
-		"history_window", "key_id", "nonce", "operator_message", "proposal_id",
-		"proposed_action", "quality", "reading_value", "request_id",
-		"safe_default_action", "scheme", "sensor_id", "sensor_type", "signature",
-		"signed_at_ms", "skill_name", "timeout_ms", "timestamp_ms", "trigger_name",
-		"unit", "value",
-	},
-	FamilyEnrichmentResponse: {
 		"auth", "ciphertext", "device_id", "encrypted", "encryption", "error",
-		"estimated_impact", "explanation", "format", "key_id", "latency_ms", "model",
-		"nonce", "proposal_id", "provider", "recommended_operator_context",
-		"request_id", "scheme", "signature", "signed_at_ms", "tokens_used",
+		"format", "key_id", "latency_ms", "model", "nonce", "request_id",
+		"scheme", "signature", "signed_at_ms", "text", "tokens_used",
 	},
 	FamilyExportRequest: {
 		"action_executed", "action_name", "action_taken",

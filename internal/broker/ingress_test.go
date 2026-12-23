@@ -25,7 +25,6 @@ import (
 var ingressTopics = map[string]string{
 	contracts.FamilyRuntimeHeartbeat:      "ori/dev-secret-7/runtime/heartbeat",
 	contracts.FamilyReasoningRequest:      "ori/dev-secret-7/reasoning/request",
-	contracts.FamilyEnrichmentRequest:     "ori/dev-secret-7/tier_c/enrichment/request",
 	contracts.FamilyExportResponse:        "ori/dev-secret-7/export/response/req-1",
 	contracts.FamilyEvidenceOutbound:      "ori/dev-secret-7/evidence/outbound",
 	contracts.FamilyEvidenceInboundAck:    "ori/dev-secret-7/evidence/inbound/ack",

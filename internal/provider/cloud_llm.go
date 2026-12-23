@@ -23,7 +23,6 @@ const (
 	anthropicVersion         = "2023-06-01"
 	defaultClaudeEndpoint    = "https://api.anthropic.com/v1/messages"
 	defaultGeminiEndpoint    = "https://generativelanguage.googleapis.com/v1beta"
-	defaultCloudConfidence   = 0.75
 	maxCloudResponseBytes    = 1 << 20
 	defaultCloudMaxTokens    = 512
 	geminiGenerateSuffix     = ":generateContent"
@@ -206,8 +205,6 @@ func (p *CloudLLMProvider) reasoningResponse(req contracts.ReasoningRequest, tex
 		Model:      model,
 		TokensUsed: tokens,
 		LatencyMS:  p.now().Sub(started).Milliseconds(),
-		Confidence: defaultCloudConfidence,
-		ActionTier: req.ActionTierHint,
 	}
 }
 

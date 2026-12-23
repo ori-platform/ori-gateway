@@ -56,9 +56,6 @@ func TestTopicsMatchGatewaySpec(t *testing.T) {
 	if RuntimeNodeHeartbeatTopicFilter != "ori/+/runtime/heartbeat" {
 		t.Fatalf("unexpected runtime heartbeat filter: %s", RuntimeNodeHeartbeatTopicFilter)
 	}
-	if TierCEnrichmentRequestTopicFilter != "ori/+/tier_c/enrichment/request" {
-		t.Fatalf("unexpected tier c enrichment request filter: %s", TierCEnrichmentRequestTopicFilter)
-	}
 	if HeartbeatAuthScheme != "hmac-sha256" {
 		t.Fatalf("unexpected heartbeat auth scheme: %s", HeartbeatAuthScheme)
 	}
@@ -76,28 +73,6 @@ func TestTopicsMatchGatewaySpec(t *testing.T) {
 	}
 	if deviceID != "site-a" {
 		t.Fatalf("unexpected runtime heartbeat topic device_id: %s", deviceID)
-	}
-
-	enrichReqTopic, err := TierCEnrichmentRequestTopic("site-a")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if enrichReqTopic != "ori/site-a/tier_c/enrichment/request" {
-		t.Fatalf("unexpected tier c enrichment request topic: %s", enrichReqTopic)
-	}
-	enrichRespTopic, err := TierCEnrichmentResponseTopic("site-a")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if enrichRespTopic != "ori/site-a/tier_c/enrichment/response" {
-		t.Fatalf("unexpected tier c enrichment response topic: %s", enrichRespTopic)
-	}
-	deviceID, err = DeviceIDFromTierCEnrichmentRequestTopic(enrichReqTopic)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if deviceID != "site-a" {
-		t.Fatalf("unexpected tier c enrichment topic device_id: %s", deviceID)
 	}
 
 	exportReqTopic, err := ExportRequestTopic("site-a")
@@ -149,12 +124,6 @@ func TestTopicHelpersRejectInvalidDeviceIDs(t *testing.T) {
 		if topic, err := RuntimeNodeHeartbeatTopic(deviceID); err == nil {
 			t.Fatalf("RuntimeNodeHeartbeatTopic(%q) returned %q, expected error", deviceID, topic)
 		}
-		if topic, err := TierCEnrichmentRequestTopic(deviceID); err == nil {
-			t.Fatalf("TierCEnrichmentRequestTopic(%q) returned %q, expected error", deviceID, topic)
-		}
-		if topic, err := TierCEnrichmentResponseTopic(deviceID); err == nil {
-			t.Fatalf("TierCEnrichmentResponseTopic(%q) returned %q, expected error", deviceID, topic)
-		}
 		if topic, err := ExportResponseTopicFilter(deviceID); err == nil {
 			t.Fatalf("ExportResponseTopicFilter(%q) returned %q, expected error", deviceID, topic)
 		}
@@ -196,7 +165,7 @@ func TestTopicHelpersDoNotUseLegacyGatewayNamespace(t *testing.T) {
 
 func TestValidateResponseForRequestRequiresCorrelation(t *testing.T) {
 	req := ReasoningRequest{RequestID: "req-1", DeviceID: "site-a", Prompt: "p", ActionTierHint: "A"}
-	resp := ReasoningResponse{RequestID: "other", ActionTier: "A"}
+	resp := ReasoningResponse{RequestID: "other"}
 	if err := ValidateResponseForRequest(req, resp); err == nil {
 		t.Fatal("expected request_id mismatch error")
 	}
@@ -224,12 +193,50 @@ func TestValidateRequestRejectsInvalidTier(t *testing.T) {
 }
 
 func TestNewErrorResponsePreservesRequestID(t *testing.T) {
-	resp := NewErrorResponse("req-1", "site-a", ActionTierC, "provider timeout")
+	resp := NewErrorResponse("req-1", "site-a", "provider timeout")
 	if resp.RequestID != "req-1" {
 		t.Fatalf("unexpected request_id: %s", resp.RequestID)
 	}
 	if resp.Error == nil || *resp.Error != "provider timeout" {
 		t.Fatalf("expected error response, got %#v", resp.Error)
+	}
+}
+
+// TestReasoningReplyAndHeartbeatCarryNoDroppedMember: a gateway-api/v3
+// reasoning reply, an error reply included, carries no action report
+// (action_tier, confidence, proposed_action), and the gateway heartbeat no
+// sim_available, whatever the producer set.
+func TestReasoningReplyAndHeartbeatCarryNoDroppedMember(t *testing.T) {
+	bounded := "provider timeout"
+	auth := &HeartbeatAuth{Scheme: HeartbeatAuthScheme, SignedAtMS: 1, Signature: "s"}
+	payloads := map[string]any{
+		"error reply": NewErrorResponse("req-1", "site-a", "provider timeout"),
+		"full reply": ReasoningResponse{
+			RequestID: "req-1", DeviceID: "site-a", Text: "t", Model: "m",
+			TokensUsed: 1, LatencyMS: 1, Error: &bounded, Auth: auth,
+		},
+		"heartbeat": Heartbeat{
+			Status: "healthy", UptimeS: 1, Provider: "echo", TimestampMS: 1,
+			WebhookBridge: &WebhookBridgePosture{}, Auth: auth,
+		},
+	}
+	for name, payload := range payloads {
+		raw, err := json.Marshal(payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var members map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &members); err != nil {
+			t.Fatal(err)
+		}
+		for _, dropped := range []string{"action_tier", "confidence", "proposed_action", "sim_available"} {
+			if _, ok := members[dropped]; ok {
+				t.Errorf("%s carries %s: %s", name, dropped, raw)
+			}
+		}
+	}
+	if got := NewErrorResponse("req-1", "site-a", "x"); got.RequestID != "req-1" || got.DeviceID != "site-a" {
+		t.Fatalf("error reply does not echo its request: %#v", got)
 	}
 }
 
@@ -244,9 +251,6 @@ func TestGoldenFixturesRoundTrip(t *testing.T) {
 		{"testdata/heartbeat.json", &Heartbeat{}},
 		{"testdata/runtime_node_heartbeat.json", &RuntimeNodeHeartbeat{}},
 		{"testdata/runtime_node_heartbeat_evidence.json", &RuntimeNodeHeartbeat{}},
-		{"testdata/tier_c_enrichment_request.json", &TierCEnrichmentRequest{}},
-		{"testdata/tier_c_enrichment_response.json", &TierCEnrichmentResponse{}},
-		{"testdata/tier_c_enrichment_error_response.json", &TierCEnrichmentResponse{}},
 	}
 
 	for _, tc := range cases {
@@ -307,7 +311,7 @@ func TestReasoningRequestFixtureRoundTrip(t *testing.T) {
 func TestReasoningResponseFixtureRoundTrip(t *testing.T) {
 	var resp ReasoningResponse
 	assertFixtureRoundTrip(t, "testdata/reasoning_response.json", &resp)
-	if resp.RequestID == "" || resp.ActionTier != ActionTierD || resp.Error != nil {
+	if resp.RequestID == "" || resp.DeviceID != "site-a" || resp.Error != nil {
 		t.Fatalf("unexpected response fixture: %#v", resp)
 	}
 }

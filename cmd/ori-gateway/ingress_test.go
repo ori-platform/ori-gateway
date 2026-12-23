@@ -83,11 +83,6 @@ func TestEverySubscriptionHasAPayloadMaximum(t *testing.T) {
 		MaxBytes: 8 << 20, RetryIntervalS: 60, BackoffBaseS: 60, BackoffMaxS: 60, StoreProbeIntervalS: 900,
 		EndpointEnv: "EVIDENCE_ENDPOINT", ClientIDEnv: "EVIDENCE_CLIENT", SecretEnv: "EVIDENCE_SECRET",
 	}
-	cfg.Reporting = config.ReportingConfig{
-		Provider:        config.ReportingProviderGemini,
-		Gemini:          config.ReportingGeminiConfig{APIKeyEnv: "GEMINI_API_KEY", Model: "gemini-2.5-flash"},
-		TierCEnrichment: config.TierCEnrichmentConfig{Enabled: true},
-	}
 	cfg.AlertDelivery = config.AlertDeliveryConfig{
 		Enabled: true, QueueDirectory: filepath.Join(t.TempDir(), "alert-delivery"), MaxRecordsPerDevice: 4,
 	}

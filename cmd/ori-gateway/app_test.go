@@ -27,7 +27,6 @@ import (
 	"github.com/ori-platform/ori-gateway/internal/cloudhop"
 	"github.com/ori-platform/ori-gateway/internal/config"
 	"github.com/ori-platform/ori-gateway/internal/contracts"
-	"github.com/ori-platform/ori-gateway/internal/enrichment"
 	"github.com/ori-platform/ori-gateway/internal/evidence/courier"
 	"github.com/ori-platform/ori-gateway/internal/heartbeat"
 	"github.com/ori-platform/ori-gateway/internal/mqttauth"
@@ -216,34 +215,6 @@ func (p *fakeProvider) Reason(_ context.Context, req contracts.ReasoningRequest)
 		Model:      "fake-provider",
 		TokensUsed: 1,
 		LatencyMS:  2,
-		Confidence: 0.8,
-		ActionTier: req.ActionTierHint,
-	}, nil
-}
-
-type fakeTierCEnrichmentProvider struct {
-	mu       sync.Mutex
-	requests []contracts.TierCEnrichmentRequest
-	response contracts.TierCEnrichmentResponse
-	err      error
-}
-
-func (p *fakeTierCEnrichmentProvider) EnrichTierC(_ context.Context, req contracts.TierCEnrichmentRequest) (contracts.TierCEnrichmentResponse, error) {
-	p.mu.Lock()
-	p.requests = append(p.requests, req)
-	p.mu.Unlock()
-	if p.err != nil {
-		return contracts.TierCEnrichmentResponse{}, p.err
-	}
-	if p.response.Explanation != "" || p.response.Error != nil {
-		return p.response, nil
-	}
-	return contracts.TierCEnrichmentResponse{
-		Explanation:                "This action needs operator approval.",
-		EstimatedImpact:            "Could reduce peak load.",
-		RecommendedOperatorContext: "Confirm whether occupants are still present.",
-		Provider:                   "fake-reporting",
-		Model:                      "fake-model",
 	}, nil
 }
 
@@ -375,9 +346,6 @@ func baseDeps(t *testing.T, cfg config.Config, fb *fakeBroker, fp *fakeProvider,
 		},
 		newProvider: func(config.ProviderConfig) (provider.Provider, error) {
 			return fp, nil
-		},
-		newTierCEnrichmentProvider: func(config.ReportingConfig) (enrichment.Provider, error) {
-			return &fakeTierCEnrichmentProvider{}, nil
 		},
 		newBroker: func(broker.Options) (brokerClient, error) {
 			return fb, nil
@@ -749,7 +717,7 @@ func TestMainWiresDispatcher(t *testing.T) {
 	}
 	handler("ori/dev-01/reasoning/request", validRequestPayload(t))
 	resp := fb.publishedResponse(t)
-	if resp.RequestID != "req-1" || resp.ActionTier != contracts.ActionTierC {
+	if resp.RequestID != "req-1" {
 		t.Fatalf("unexpected response: %#v", resp)
 	}
 
@@ -1265,36 +1233,9 @@ func TestEvictStaleRuntimeNodesJudgesCriticalSilenceOnGatewayReceipt(t *testing.
 	}
 }
 
-func validTierCEnrichmentRequestPayload(t *testing.T) []byte {
-	t.Helper()
-	req := contracts.TierCEnrichmentRequest{
-		RequestID:         "enrich-1",
-		ProposalID:        "proposal-1",
-		DeviceID:          "dev-01",
-		SkillName:         "energy-anomaly-detector",
-		TriggerName:       "sustained_high_load",
-		SensorID:          "current-main",
-		SensorType:        "current_clamp",
-		ReadingValue:      18.4,
-		Unit:              "A",
-		ProposedAction:    "open_hvac_contactor",
-		SafeDefaultAction: "alert_operator",
-		OperatorMessage:   "Approve HVAC scale-back?",
-		TimeoutMS:         1000,
-	}
-	auth, err := mqttauth.Sign(req, contracts.TierCEnrichmentRequestMessageType, req.DeviceID, req.RequestID, defaultTestNow.UnixMilli(), defaultTestGatewaySecret)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Auth = &auth
-	payload, err := json.Marshal(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return payload
-}
-
-func TestMainDoesNotSubscribeTierCEnrichmentWhenDisabled(t *testing.T) {
+// TestMainSubscribesToNoEnrichmentTopic: gateway-api/v3 removes the Tier C
+// enrichment topics, so no subscription names one.
+func TestMainSubscribesToNoEnrichmentTopic(t *testing.T) {
 	fb := newFakeBroker()
 	fp := &fakeProvider{healthy: true}
 	hb := newFakeHeartbeat()
@@ -1319,148 +1260,10 @@ func TestMainDoesNotSubscribeTierCEnrichmentWhenDisabled(t *testing.T) {
 	case <-time.After(eventBound):
 		t.Fatal("gateway did not stop")
 	}
-	if _, ok := fb.handlers["ori/dev-01/tier_c/enrichment/request"]; ok {
-		t.Fatalf("tier c enrichment subscription should be disabled, topics %v", fb.subscribeTopics)
-	}
-}
-
-func TestMainSubscribesAndHandlesTierCEnrichmentWhenEnabled(t *testing.T) {
-	cfg := validConfig()
-	cfg.Reporting = config.ReportingConfig{
-		Provider:        config.ReportingProviderGemini,
-		Gemini:          config.ReportingGeminiConfig{APIKeyEnv: "GEMINI_API_KEY", Model: "gemini-2.5-flash"},
-		TierCEnrichment: config.TierCEnrichmentConfig{Enabled: true},
-	}
-	fb := newFakeBroker()
-	fp := &fakeProvider{healthy: true}
-	hb := newFakeHeartbeat()
-	enrichmentProvider := &fakeTierCEnrichmentProvider{}
-	deps := baseDeps(t, cfg, fb, fp, hb)
-	deps.newTierCEnrichmentProvider = func(config.ReportingConfig) (enrichment.Provider, error) {
-		return enrichmentProvider, nil
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	done := make(chan error, 1)
-
-	go func() {
-		done <- runGateway(ctx, "gateway.yaml", deps)
-	}()
-	select {
-	case <-fb.subscribed:
-	case <-time.After(eventBound):
-		t.Fatal("gateway did not subscribe")
-	}
-	var handler broker.MessageHandler
-	deadline := time.Now().Add(eventBound)
-	for time.Now().Before(deadline) {
-		handler = fb.handlerFor("ori/dev-01/tier_c/enrichment/request")
-		if handler != nil {
-			break
+	for _, topic := range fb.subscribeTopics {
+		if strings.Contains(topic, "tier_c/enrichment") {
+			t.Fatalf("subscribed to enrichment topic %q, topics %v", topic, fb.subscribeTopics)
 		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if handler == nil {
-		t.Fatalf("missing tier c enrichment handler, got topics %v", fb.subscribeTopics)
-	}
-	if fb.subscribeQoSByTopic["ori/dev-01/tier_c/enrichment/request"] != broker.QoSReasoning {
-		t.Fatalf("tier c enrichment qos = %d", fb.subscribeQoSByTopic["ori/dev-01/tier_c/enrichment/request"])
-	}
-	handler("ori/dev-01/tier_c/enrichment/request", validTierCEnrichmentRequestPayload(t))
-
-	deadline = time.Now().Add(eventBound)
-	for time.Now().Before(deadline) {
-		fb.mu.Lock()
-		var payload []byte
-		var retain bool
-		var qos byte
-		for _, msg := range fb.published {
-			if msg.topic == "ori/dev-01/tier_c/enrichment/response" {
-				payload = append([]byte(nil), msg.payload...)
-				retain = msg.retain
-				qos = msg.qos
-				break
-			}
-		}
-		fb.mu.Unlock()
-		if payload != nil {
-			if retain {
-				t.Fatal("tier c enrichment response must not be retained")
-			}
-			if qos != broker.QoSReasoning {
-				t.Fatalf("tier c enrichment response qos = %d", qos)
-			}
-			var resp contracts.TierCEnrichmentResponse
-			if err := json.Unmarshal(payload, &resp); err != nil {
-				t.Fatal(err)
-			}
-			if resp.RequestID != "enrich-1" || resp.ProposalID != "proposal-1" || resp.Explanation == "" {
-				t.Fatalf("unexpected enrichment response: %#v", resp)
-			}
-			cancel()
-			select {
-			case err := <-done:
-				if err != nil {
-					t.Fatalf("runGateway returned %v", err)
-				}
-			case <-time.After(eventBound):
-				t.Fatal("gateway did not stop")
-			}
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatal("timed out waiting for tier c enrichment response")
-}
-
-func TestMainTierCEnrichmentProviderFailureStopsStartupWhenEnabled(t *testing.T) {
-	cfg := validConfig()
-	cfg.Reporting = config.ReportingConfig{
-		Provider:        config.ReportingProviderGemini,
-		Gemini:          config.ReportingGeminiConfig{APIKeyEnv: "GEMINI_API_KEY", Model: "gemini-2.5-flash"},
-		TierCEnrichment: config.TierCEnrichmentConfig{Enabled: true},
-	}
-	fb := newFakeBroker()
-	fp := &fakeProvider{healthy: true}
-	hb := newFakeHeartbeat()
-	deps := baseDeps(t, cfg, fb, fp, hb)
-	deps.newTierCEnrichmentProvider = func(config.ReportingConfig) (enrichment.Provider, error) {
-		return nil, errors.New("reporting provider unavailable")
-	}
-
-	err := runGateway(context.Background(), "gateway.yaml", deps)
-	if err == nil || !strings.Contains(err.Error(), "construct tier c enrichment provider") {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	select {
-	case <-fb.disconnectedCh:
-	case <-time.After(eventBound):
-		t.Fatal("broker should be disconnected after enrichment provider startup failure")
-	}
-}
-
-func TestMainTierCEnrichmentSubscribeFailureCancelsHeartbeatAndDisconnects(t *testing.T) {
-	cfg := validConfig()
-	cfg.Reporting = config.ReportingConfig{
-		Provider:        config.ReportingProviderGemini,
-		Gemini:          config.ReportingGeminiConfig{APIKeyEnv: "GEMINI_API_KEY", Model: "gemini-2.5-flash"},
-		TierCEnrichment: config.TierCEnrichmentConfig{Enabled: true},
-	}
-	fb := newFakeBroker()
-	fb.subscribeErrByTopic = map[string]error{
-		"ori/dev-01/tier_c/enrichment/request": errors.New("tier c subscribe failed"),
-	}
-	fp := &fakeProvider{healthy: true}
-	hb := newFakeHeartbeat()
-
-	err := runGateway(context.Background(), "gateway.yaml", baseDeps(t, cfg, fb, fp, hb))
-	if err == nil || !strings.Contains(err.Error(), "subscribe tier c enrichment requests") {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	select {
-	case <-fb.disconnectedCh:
-	case <-time.After(eventBound):
-		t.Fatal("broker should be disconnected after tier c enrichment subscribe failure")
 	}
 }
 
@@ -2491,116 +2294,6 @@ func (c *blockingHealthClient) SensorHistoryPages(_ context.Context, _ runtimecl
 	return nil
 }
 
-func TestMainTierCEnrichmentUnderGatewayAuthDropsUnsignedAndSignsResponses(t *testing.T) {
-	t.Setenv("GATEWAY_ENVELOPE", "runtime-gateway-envelope-secret")
-	cfg := validConfig()
-	setDeviceSecrets(t, &cfg, "runtime-gateway-envelope-secret")
-	cfg.Gateway.StateDirectory = filepath.Join(t.TempDir(), "gateway-state")
-	cfg.Reporting = config.ReportingConfig{
-		Provider:        config.ReportingProviderGemini,
-		Gemini:          config.ReportingGeminiConfig{APIKeyEnv: "GEMINI_API_KEY", Model: "gemini-2.5-flash"},
-		TierCEnrichment: config.TierCEnrichmentConfig{Enabled: true},
-	}
-	fb := newFakeBroker()
-	fp := &fakeProvider{healthy: true}
-	hb := newFakeHeartbeat()
-	enrichmentProvider := &fakeTierCEnrichmentProvider{}
-	deps := baseDeps(t, cfg, fb, fp, hb)
-	deps.newTierCEnrichmentProvider = func(config.ReportingConfig) (enrichment.Provider, error) {
-		return enrichmentProvider, nil
-	}
-	clock := deps.now
-	if clock == nil {
-		clock = time.Now
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	done := make(chan error, 1)
-	go func() {
-		done <- runGateway(ctx, "gateway.yaml", deps)
-	}()
-	select {
-	case <-fb.subscribed:
-	case <-time.After(eventBound):
-		t.Fatal("gateway did not subscribe")
-	}
-	var handler broker.MessageHandler
-	deadline := time.Now().Add(eventBound)
-	for time.Now().Before(deadline) && handler == nil {
-		handler = fb.handlerFor("ori/dev-01/tier_c/enrichment/request")
-		time.Sleep(10 * time.Millisecond)
-	}
-	if handler == nil {
-		t.Fatalf("missing tier c enrichment handler, got topics %v", fb.subscribeTopics)
-	}
-	responsePayload := func() []byte {
-		fb.mu.Lock()
-		defer fb.mu.Unlock()
-		for _, msg := range fb.published {
-			if msg.topic == "ori/dev-01/tier_c/enrichment/response" {
-				return append([]byte(nil), msg.payload...)
-			}
-		}
-		return nil
-	}
-
-	handler("ori/dev-01/tier_c/enrichment/request", validTierCEnrichmentRequestPayload(t))
-	time.Sleep(100 * time.Millisecond)
-	if responsePayload() != nil {
-		t.Fatal("an unsigned enrichment request was answered while gateway auth is enabled")
-	}
-	enrichmentProvider.mu.Lock()
-	unsignedReached := len(enrichmentProvider.requests)
-	enrichmentProvider.mu.Unlock()
-	if unsignedReached != 0 {
-		t.Fatalf("an unsigned enrichment request reached the provider %d times", unsignedReached)
-	}
-
-	var req contracts.TierCEnrichmentRequest
-	if err := json.Unmarshal(validTierCEnrichmentRequestPayload(t), &req); err != nil {
-		t.Fatal(err)
-	}
-	auth, err := mqttauth.Sign(req, contracts.TierCEnrichmentRequestMessageType, req.DeviceID, req.RequestID, clock().UnixMilli(), "runtime-gateway-envelope-secret")
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Auth = &auth
-	signed, err := json.Marshal(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	handler("ori/dev-01/tier_c/enrichment/request", signed)
-
-	deadline = time.Now().Add(eventBound)
-	for time.Now().Before(deadline) {
-		if payload := responsePayload(); payload != nil {
-			verifier, err := mqttauth.NewVerifier(mqttauth.Config{Credentials: verifyCreds(t, "runtime-gateway-envelope-secret", ""), Now: clock})
-			if err != nil {
-				t.Fatal(err)
-			}
-			verified, err := verifier.VerifyJSON(payload, contracts.TierCEnrichmentResponseMessageType, "dev-01", "enrich-1")
-			if err != nil {
-				t.Fatalf("enrichment response does not verify: %v", err)
-			}
-			if verified["proposal_id"] != "proposal-1" || verified["explanation"] == "" {
-				t.Fatalf("unexpected verified enrichment response: %v", verified)
-			}
-			cancel()
-			select {
-			case err := <-done:
-				if err != nil {
-					t.Fatalf("runGateway returned %v", err)
-				}
-			case <-time.After(eventBound):
-				t.Fatal("gateway did not stop")
-			}
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatal("timed out waiting for the signed tier c enrichment response")
-}
-
 func TestMainReasoningUnderGatewayAuthDropsUnsignedAndSignsResponses(t *testing.T) {
 	t.Setenv("GATEWAY_ENVELOPE", "runtime-gateway-envelope-secret")
 	cfg := validConfig()
@@ -2677,7 +2370,7 @@ func TestMainReasoningUnderGatewayAuthDropsUnsignedAndSignsResponses(t *testing.
 			if err != nil {
 				t.Fatalf("reasoning response does not verify: %v", err)
 			}
-			if verified["action_tier"] != contracts.ActionTierC || verified["device_id"] != "dev-01" {
+			if _, ok := verified["action_tier"]; ok || verified["device_id"] != "dev-01" {
 				t.Fatalf("unexpected verified reasoning response: %v", verified)
 			}
 			cancel()

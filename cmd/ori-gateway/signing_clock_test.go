@@ -6,7 +6,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"github.com/ori-platform/ori-gateway/internal/enrichment"
 	"github.com/ori-platform/ori-gateway/internal/provider"
 	"io"
 	"log/slog"
@@ -205,7 +204,7 @@ func TestMalformedReasoningRequestsNeverStopTheGateway(t *testing.T) {
 
 // TestEverySignerSharesTheGatewaysSigningClock freezes the gateway's clock,
 // takes signing times from the heartbeat's clock, and then has the gateway
-// sign a reasoning response, an enrichment response and an export request:
+// sign a reasoning response and an export request:
 // each is signed above every time already issued, which only one shared
 // clock gives under a frozen wall clock.
 func TestEverySignerSharesTheGatewaysSigningClock(t *testing.T) {
@@ -216,11 +215,6 @@ func TestEverySignerSharesTheGatewaysSigningClock(t *testing.T) {
 	setDeviceSecrets(t, &cfg, secret)
 	cfg.Gateway.StateDirectory = filepath.Join(t.TempDir(), "gateway-state")
 	cfg.SiteHealth = config.SiteHealthConfig{Enabled: true, ListenAddr: loopbackAddr(t)}
-	cfg.Reporting = config.ReportingConfig{
-		Provider:        config.ReportingProviderGemini,
-		Gemini:          config.ReportingGeminiConfig{APIKeyEnv: "GEMINI_API_KEY", Model: "gemini-2.5-flash"},
-		TierCEnrichment: config.TierCEnrichmentConfig{Enabled: true},
-	}
 	fb := newFakeBroker()
 	deps := baseDeps(t, cfg, fb, &fakeProvider{healthy: true}, newFakeHeartbeat())
 	deps.logger = slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -248,7 +242,7 @@ func TestEverySignerSharesTheGatewaysSigningClock(t *testing.T) {
 		issued = at
 	}
 	waitUntil(t, "the subscriptions", func() bool {
-		return fb.handlerFor("ori/dev-01/tier_c/enrichment/request") != nil && fb.handlerFor("ori/dev-01/runtime/heartbeat") != nil
+		return fb.handlerFor(contracts.GatewayReasoningRequestTopicFilter) != nil && fb.handlerFor("ori/dev-01/runtime/heartbeat") != nil
 	})
 	sign := func(value any, messageType, requestID string) []byte {
 		raw := mustJSON(t, value)
@@ -267,12 +261,6 @@ func TestEverySignerSharesTheGatewaysSigningClock(t *testing.T) {
 		RequestID: "req-1", DeviceID: "dev-01", SensorType: "current_clamp", TriggerName: "overcurrent",
 		Prompt: "p", ActionTierHint: contracts.ActionTierC, TimeoutMS: 1000,
 	}, contracts.ReasoningRequestMessageType, "req-1"))
-	var enrichReq contracts.TierCEnrichmentRequest
-	if err := json.Unmarshal(validTierCEnrichmentRequestPayload(t), &enrichReq); err != nil {
-		t.Fatal(err)
-	}
-	fb.handlerFor("ori/dev-01/tier_c/enrichment/request")("ori/dev-01/tier_c/enrichment/request",
-		sign(enrichReq, contracts.TierCEnrichmentRequestMessageType, enrichReq.RequestID))
 	fb.handlerFor("ori/dev-01/runtime/heartbeat")("ori/dev-01/runtime/heartbeat", sign(contracts.RuntimeNodeHeartbeat{
 		DeviceID: "dev-01", Status: "healthy", LastSeenMS: frozen.UnixMilli(), ActiveTriggers: []string{},
 	}, contracts.RuntimeHeartbeatMessageType, ""))
@@ -297,7 +285,7 @@ func TestEverySignerSharesTheGatewaysSigningClock(t *testing.T) {
 		})
 		return at
 	}
-	for _, topic := range []string{"ori/dev-01/reasoning/response", "ori/dev-01/tier_c/enrichment/response", "ori/dev-01/export/request"} {
+	for _, topic := range []string{"ori/dev-01/reasoning/response", "ori/dev-01/export/request"} {
 		if at := signedAt(topic); at <= issued {
 			t.Errorf("%s signed at %d, not above %d already issued: its signer does not share the gateway's clock", topic, at, issued)
 		}
@@ -421,11 +409,10 @@ func TestAClosedPostureDebouncerStartsNothing(t *testing.T) {
 	d.close() // closing again is harmless
 }
 
-// heldProvider holds a reasoning or enrichment request inside the provider
-// until released, as a slow model would.
+// heldProvider holds a reasoning request inside the provider until
+// released, as a slow model would.
 type heldProvider struct {
 	fakeProvider
-	fakeTierCEnrichmentProvider
 	entered, release chan struct{}
 }
 
@@ -435,20 +422,14 @@ func (p *heldProvider) Reason(ctx context.Context, req contracts.ReasoningReques
 	return p.fakeProvider.Reason(ctx, req)
 }
 
-func (p *heldProvider) EnrichTierC(ctx context.Context, req contracts.TierCEnrichmentRequest) (contracts.TierCEnrichmentResponse, error) {
-	close(p.entered)
-	<-p.release
-	return p.fakeTierCEnrichmentProvider.EnrichTierC(ctx, req)
-}
-
-// TestShutdownJoinsEveryBrokerCallback holds a signed reasoning request, then
-// an enrichment request, inside its provider and stops the gateway:
+// TestShutdownJoinsEveryBrokerCallback holds a signed reasoning request
+// inside its provider and stops the gateway:
 // runGateway does not return until the callback has finished. The stop is
 // decided first, so the callback cannot sign its reply, even with the clock
 // moved past its reservation: no reply is published, and the mark never
 // changes after runGateway has returned (gateway-config/v2 rule 13).
 func TestShutdownJoinsEveryBrokerCallback(t *testing.T) {
-	for _, family := range []string{"reasoning", "enrichment"} {
+	for _, family := range []string{"reasoning"} {
 		t.Run(family, func(t *testing.T) {
 			const secret = "runtime-gateway-envelope-secret"
 			t.Setenv("GATEWAY_ENVELOPE", secret)
@@ -457,47 +438,25 @@ func TestShutdownJoinsEveryBrokerCallback(t *testing.T) {
 			cfg := validConfig()
 			setDeviceSecrets(t, &cfg, secret)
 			cfg.Gateway.StateDirectory = filepath.Join(t.TempDir(), "gateway-state")
-			cfg.Reporting = config.ReportingConfig{
-				Provider:        config.ReportingProviderGemini,
-				Gemini:          config.ReportingGeminiConfig{APIKeyEnv: "GEMINI_API_KEY", Model: "gemini-2.5-flash"},
-				TierCEnrichment: config.TierCEnrichmentConfig{Enabled: true},
-			}
 			held := &heldProvider{healthy: true, entered: make(chan struct{}), release: make(chan struct{})}
 			fb := newFakeBroker()
 			deps := baseDeps(t, cfg, fb, &held.fakeProvider, newFakeHeartbeat())
 			deps.logger = slog.New(slog.DiscardHandler)
 			deps.now = func() time.Time { return time.UnixMilli(wallMS.Load()) }
 			deps.newProvider = func(config.ProviderConfig) (provider.Provider, error) { return held, nil }
-			deps.newTierCEnrichmentProvider = func(config.ReportingConfig) (enrichment.Provider, error) { return held, nil }
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			done := make(chan error, 1)
 			go func() { done <- runGateway(ctx, "gateway.yaml", deps) }()
 			topic, filter := "ori/dev-01/reasoning/request", contracts.GatewayReasoningRequestTopicFilter
-			var payload []byte
-			if family == "reasoning" {
-				req := contracts.ReasoningRequest{RequestID: "held", DeviceID: "dev-01", SensorType: "s", TriggerName: "t",
-					Prompt: "p", ActionTierHint: contracts.ActionTierA, TimeoutMS: 60000}
-				auth, err := mqttauth.Sign(req, contracts.ReasoningRequestMessageType, "dev-01", req.RequestID, wallMS.Load(), secret)
-				if err != nil {
-					t.Fatal(err)
-				}
-				req.Auth = &auth
-				payload = mustJSON(t, req)
-			} else {
-				topic, filter = "ori/dev-01/tier_c/enrichment/request", "ori/dev-01/tier_c/enrichment/request"
-				var req contracts.TierCEnrichmentRequest
-				if err := json.Unmarshal(validTierCEnrichmentRequestPayload(t), &req); err != nil {
-					t.Fatal(err)
-				}
-				req.TimeoutMS = 60000
-				auth, err := mqttauth.Sign(req, contracts.TierCEnrichmentRequestMessageType, "dev-01", req.RequestID, wallMS.Load(), secret)
-				if err != nil {
-					t.Fatal(err)
-				}
-				req.Auth = &auth
-				payload = mustJSON(t, req)
+			req := contracts.ReasoningRequest{RequestID: "held", DeviceID: "dev-01", SensorType: "s", TriggerName: "t",
+				Prompt: "p", ActionTierHint: contracts.ActionTierA, TimeoutMS: 60000}
+			auth, err := mqttauth.Sign(req, contracts.ReasoningRequestMessageType, "dev-01", req.RequestID, wallMS.Load(), secret)
+			if err != nil {
+				t.Fatal(err)
 			}
+			req.Auth = &auth
+			payload := mustJSON(t, req)
 			waitUntil(t, "the subscription", func() bool { return fb.handlerFor(filter) != nil })
 			handled := make(chan struct{})
 			go func() { defer close(handled); fb.handlerFor(filter)(topic, payload) }()
