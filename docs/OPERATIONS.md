@@ -1889,7 +1889,9 @@ With `lan_app` enabled, the gateway holds the runtime's app notices
 (app-notice/v1) for the operators' application to read over the LAN
 (`GET /lan/v1/notices`, lan-app-api/v2). A notice is an extra copy of an
 alert for the app. It never replaces an SMS or WhatsApp message, and the
-runtime never counts an accepted notice as the alert delivered.
+runtime never counts an accepted notice as the alert delivered. Each notice
+carries a record the runtime signs; the gateway keeps that record's bytes
+unchanged and does not check its signature.
 
 **Where they are held.** The store is `app-notice-store` in
 `gateway.state_directory`, one file per notice, at most 500 notices per
@@ -1910,7 +1912,9 @@ configured device:
 - `unavailable`: the gateway cannot read or write the store, and the gateway
   reports `degraded`. Check the state directory's disk, ownership and free
   space. The gateway reads the store again at the next notice or app read;
-  no restart is needed once the disk is healthy.
+  no restart is needed once the disk is healthy. A store written by a
+  development build before notices carried their record stays unavailable:
+  with the gateway stopped, move `app-notice-store` aside.
 
 **What is not shown.** Nothing says that a person saw a notice. "Served"
 means only that some application's read included it, and a served notice is

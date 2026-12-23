@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/ori-platform/ori-gateway/internal/appnotice"
+	"github.com/ori-platform/ori-gateway/internal/appnotice/appnoticetest"
 )
 
 // TestNoticesQueryForms holds the notices query parser to lan-app-api/v2
@@ -101,12 +102,12 @@ func startNotices(t *testing.T, count int) (*readFixture, *recordingNotices) {
 	t.Helper()
 	store := appnotice.Open(t.TempDir(), nil)
 	for i := 1; i <= count; i++ {
-		n := appnotice.Notice{AlertID: fmt.Sprintf("notice-%016d", i), Kind: appnotice.KindOptional, Text: "A notice.", CreatedAtMS: 1787000000000}
+		body := appnoticetest.OptionalBody(fmt.Sprintf("notice-%016d", i))
+		body["text"] = "A notice."
 		if i == 2 {
-			n.Kind = appnotice.KindTierD
-		} else {
-			n.Class = new("grid_power_restored")
+			body["notice"], body["class"] = appnotice.KindTierD, nil
 		}
+		n := noticeOf(t, "edge-01", appnoticetest.Record("edge-01", int64(i), body))
 		if outcome, _, _ := store.Commit("edge-01", n); outcome != appnotice.OutcomeAccepted {
 			t.Fatalf("seed %d: %s", i, outcome)
 		}
@@ -316,4 +317,26 @@ func TestANoticesAnswerServesOnlyAWholeFlushedWrite(t *testing.T) {
 	if !writeEncoded(rec, []byte(`{"v":1}`)) || rec.Body.String() != `{"v":1}` || !rec.Flushed || rec.Header().Get("Content-Length") != "7" {
 		t.Fatal("a whole write to a recorder reported failed")
 	}
+}
+
+// noticeOf is the notice carrying record, as check 5 admits it on device's
+// topic.
+func noticeOf(t *testing.T, device string, record []byte) appnotice.Notice {
+	t.Helper()
+	members := appnoticetest.Notice(device, record, "")
+	var body struct {
+		Body struct {
+			AlertID string `json:"alert_id"`
+		} `json:"body"`
+	}
+	if err := json.Unmarshal(record, &body); err != nil {
+		t.Fatal(err)
+	}
+	members["alert_id"] = body.Body.AlertID
+	members["v"] = json.Number("1")
+	judged := appnotice.Judge(members, device)
+	if !judged.Answered || judged.Reason != "" {
+		t.Fatalf("the test notice was judged %+v", judged)
+	}
+	return judged.Notice
 }

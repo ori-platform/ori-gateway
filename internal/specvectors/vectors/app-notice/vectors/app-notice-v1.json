@@ -1,13 +1,13 @@
 {
   "contract": "app-notice/v1",
-  "note": "Notices are shown as parsed, past checks 1 to 4, with auth removed. A store is a list of runs: each run is the seqs first_seq to last_seq, all with one notice kind and served state; a run without alert_id holds the alert_id 'notice-' and its seq in 16 digits, and a run with one holds that single notice. store_after is in maximal runs. An arrival's answer carries the seq it committed; a read's answer the seqs of its page and highest_seq.",
+  "note": "Notices are shown as parsed, past checks 1 to 4, with auth removed; `record` is the bytes record_b64 decodes to, when they are UTF-8. Records are signed with a test report key, its seed the SHA-256 of `ori.app_notice.vectors.v1`, a NUL byte and `report key`; no case judges a signature. An arriving notice in a store sequence is shown by its record's body members. A store is a list of runs: each run is the seqs first_seq to last_seq, all with one notice kind and served state; a run without alert_id holds the alert_id 'notice-' and its seq in 16 digits, and a run with one holds that single notice. store_after is in maximal runs. An arrival's answer carries the seq it committed; a read's answer the seqs of its page and highest_seq.",
   "bounds": {
     "store": 500,
     "page": 50,
     "text_bytes": 512
   },
   "largest_bytes": {
-    "notice": 3589,
+    "notice": 5383,
     "acknowledgement": 504
   },
   "defined_members": {
@@ -15,8 +15,6 @@
       "alert_id",
       "auth",
       "ciphertext",
-      "class",
-      "created_at_ms",
       "device_id",
       "encrypted",
       "encryption",
@@ -24,11 +22,10 @@
       "key_id",
       "message_type",
       "nonce",
-      "notice",
+      "record_b64",
       "scheme",
       "signature",
       "signed_at_ms",
-      "text",
       "v"
     ],
     "ori/{device_id}/runtime/app-notice/ack": [
@@ -54,17 +51,15 @@
   "notice_cases": [
     {
       "name": "example",
-      "why": "The section's example.",
+      "why": "The section's example, its record in full.",
       "notice": {
         "alert_id": "q3Jx0bS6lVb8nT2aXw9e1g",
-        "class": "grid_power_restored",
-        "created_at_ms": 1787000000000,
         "device_id": "site-a-edge-01",
         "message_type": "app_notice",
-        "notice": "optional",
-        "text": "Grid power is back. The generator has stopped.",
+        "record_b64": "eyJib2R5Ijp7ImFsZXJ0X2lkIjoicTNKeDBiUzZsVmI4blQyYVh3OWUxZyIsImNsYXNzIjoiZ3JpZF9wb3dlcl9yZXN0b3JlZCIsImNyZWF0ZWRfYXRfbXMiOjE3ODcwMDAwMDAwMDAsIm5vdGljZSI6Im9wdGlvbmFsIiwidGV4dCI6IkdyaWQgcG93ZXIgaXMgYmFjay4gVGhlIGdlbmVyYXRvciBoYXMgc3RvcHBlZC4ifSwiZGV2aWNlX2lkIjoic2l0ZS1hLWVkZ2UtMDEiLCJrZXlfaWRlbnRpdHkiOiJzaGEyNTY6OTlhNjc4NWI2NThjMjUzZGMyNzZhYWIwYWQ0MTE1Y2VjMDA5ZjNhNTMxOGM3ZTdiMTkwZGM2Y2EyZjIwZmI0ZCIsImtpbmQiOiJhcHBfbm90aWNlIiwicmVjb3JkX2lkIjoxLCJzaWduYXR1cmVzIjpbImVkMjU1MTk6a21Ob0s5RENXekMzNVJsczNWa1QxK1IrbHBJbExuK1NQenl0Wm9LTlFNWHVId25jeDBKbGNEcWtsYWxROGNkK1NJcG9nMk5jbnNNRDlETTJrK2Y3QWc9PSJdLCJzdG9yZV9lcG9jaCI6ImJhNDM2ZjIxZjdlYmM0MTgwMmFlMmM4YTcyNzBjODg5IiwidiI6MX0=",
         "v": 1
       },
+      "record": "{\"body\":{\"alert_id\":\"q3Jx0bS6lVb8nT2aXw9e1g\",\"class\":\"grid_power_restored\",\"created_at_ms\":1787000000000,\"notice\":\"optional\",\"text\":\"Grid power is back. The generator has stopped.\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:99a6785b658c253dc276aab0ad4115cec009f3a5318c7e7b190dc6ca2f20fb4d\",\"kind\":\"app_notice\",\"record_id\":1,\"signatures\":[\"ed25519:kmNoK9DCWzC35Rls3VkT1+R+lpIlLn+SPzytZoKNQMXuHwncx0JlcDqklalQ8cd+SIpog2NcnsMD9DM2k+f7Ag==\"],\"store_epoch\":\"ba436f21f7ebc41802ae2c8a7270c889\",\"v\":1}",
       "answer": "passes"
     },
     {
@@ -72,14 +67,12 @@
       "why": "A tier_d notice, whose class is null.",
       "notice": {
         "alert_id": "q3Jx0bS6lVb8nT2aXw9e1g",
-        "class": null,
-        "created_at_ms": 1787000000000,
         "device_id": "site-a-edge-01",
         "message_type": "app_notice",
-        "notice": "tier_d",
-        "text": "Grid power is back. The generator has stopped.",
+        "record_b64": "eyJib2R5Ijp7ImFsZXJ0X2lkIjoicTNKeDBiUzZsVmI4blQyYVh3OWUxZyIsImNsYXNzIjpudWxsLCJjcmVhdGVkX2F0X21zIjoxNzg3MDAwMDAwMDAwLCJub3RpY2UiOiJ0aWVyX2QiLCJ0ZXh0IjoiR3JpZCBwb3dlciBpcyBiYWNrLiBUaGUgZ2VuZXJhdG9yIGhhcyBzdG9wcGVkLiJ9LCJkZXZpY2VfaWQiOiJzaXRlLWEtZWRnZS0wMSIsImtleV9pZGVudGl0eSI6InNoYTI1Njo5OWE2Nzg1YjY1OGMyNTNkYzI3NmFhYjBhZDQxMTVjZWMwMDlmM2E1MzE4YzdlN2IxOTBkYzZjYTJmMjBmYjRkIiwia2luZCI6ImFwcF9ub3RpY2UiLCJyZWNvcmRfaWQiOjEsInNpZ25hdHVyZXMiOlsiZWQyNTUxOTpyT3FXM28wVjAwaGZ3MmNidTBsOVJIejYya3Fob2dFWDBPZElmeUFka1crQmxURDAxSzJHczJwTHpLNTJmaDlXdGVoSk13WDVXRWF5UVYzVk84d1JCdz09Il0sInN0b3JlX2Vwb2NoIjoiYmE0MzZmMjFmN2ViYzQxODAyYWUyYzhhNzI3MGM4ODkiLCJ2IjoxfQ==",
         "v": 1
       },
+      "record": "{\"body\":{\"alert_id\":\"q3Jx0bS6lVb8nT2aXw9e1g\",\"class\":null,\"created_at_ms\":1787000000000,\"notice\":\"tier_d\",\"text\":\"Grid power is back. The generator has stopped.\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:99a6785b658c253dc276aab0ad4115cec009f3a5318c7e7b190dc6ca2f20fb4d\",\"kind\":\"app_notice\",\"record_id\":1,\"signatures\":[\"ed25519:rOqW3o0V00hfw2cbu0l9RHz62kqhogEX0OdIfyAdkW+BlTD01K2Gs2pLzK52fh9WtehJMwX5WEayQV3VO8wRBw==\"],\"store_epoch\":\"ba436f21f7ebc41802ae2c8a7270c889\",\"v\":1}",
       "answer": "passes"
     },
     {
@@ -87,14 +80,12 @@
       "why": "A protection_degraded notice.",
       "notice": {
         "alert_id": "q3Jx0bS6lVb8nT2aXw9e1g",
-        "class": null,
-        "created_at_ms": 1787000000000,
         "device_id": "site-a-edge-01",
         "message_type": "app_notice",
-        "notice": "protection_degraded",
-        "text": "Grid power is back. The generator has stopped.",
+        "record_b64": "eyJib2R5Ijp7ImFsZXJ0X2lkIjoicTNKeDBiUzZsVmI4blQyYVh3OWUxZyIsImNsYXNzIjpudWxsLCJjcmVhdGVkX2F0X21zIjoxNzg3MDAwMDAwMDAwLCJub3RpY2UiOiJwcm90ZWN0aW9uX2RlZ3JhZGVkIiwidGV4dCI6IkdyaWQgcG93ZXIgaXMgYmFjay4gVGhlIGdlbmVyYXRvciBoYXMgc3RvcHBlZC4ifSwiZGV2aWNlX2lkIjoic2l0ZS1hLWVkZ2UtMDEiLCJrZXlfaWRlbnRpdHkiOiJzaGEyNTY6OTlhNjc4NWI2NThjMjUzZGMyNzZhYWIwYWQ0MTE1Y2VjMDA5ZjNhNTMxOGM3ZTdiMTkwZGM2Y2EyZjIwZmI0ZCIsImtpbmQiOiJhcHBfbm90aWNlIiwicmVjb3JkX2lkIjoxLCJzaWduYXR1cmVzIjpbImVkMjU1MTk6ekRadDBaZTZlMjFHSHd4TFIvWS9hb1JiZlJQQXBnb0FMb0VDYjVFYm9lYXZtMmhxQ0lxSHg3MVMvcFhFblN4eGFzYWpYclNOTkZYbDJiMk5QYTEyQUE9PSJdLCJzdG9yZV9lcG9jaCI6ImJhNDM2ZjIxZjdlYmM0MTgwMmFlMmM4YTcyNzBjODg5IiwidiI6MX0=",
         "v": 1
       },
+      "record": "{\"body\":{\"alert_id\":\"q3Jx0bS6lVb8nT2aXw9e1g\",\"class\":null,\"created_at_ms\":1787000000000,\"notice\":\"protection_degraded\",\"text\":\"Grid power is back. The generator has stopped.\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:99a6785b658c253dc276aab0ad4115cec009f3a5318c7e7b190dc6ca2f20fb4d\",\"kind\":\"app_notice\",\"record_id\":1,\"signatures\":[\"ed25519:zDZt0Ze6e21GHwxLR/Y/aoRbfRPApgoALoECb5Eboeavm2hqCIqHx71S/pXEnSxxasajXrSNNFXl2b2NPa12AA==\"],\"store_epoch\":\"ba436f21f7ebc41802ae2c8a7270c889\",\"v\":1}",
       "answer": "passes"
     },
     {
@@ -102,14 +93,12 @@
       "why": "An optional notice no class binds.",
       "notice": {
         "alert_id": "q3Jx0bS6lVb8nT2aXw9e1g",
-        "class": null,
-        "created_at_ms": 1787000000000,
         "device_id": "site-a-edge-01",
         "message_type": "app_notice",
-        "notice": "optional",
-        "text": "Grid power is back. The generator has stopped.",
+        "record_b64": "eyJib2R5Ijp7ImFsZXJ0X2lkIjoicTNKeDBiUzZsVmI4blQyYVh3OWUxZyIsImNsYXNzIjpudWxsLCJjcmVhdGVkX2F0X21zIjoxNzg3MDAwMDAwMDAwLCJub3RpY2UiOiJvcHRpb25hbCIsInRleHQiOiJHcmlkIHBvd2VyIGlzIGJhY2suIFRoZSBnZW5lcmF0b3IgaGFzIHN0b3BwZWQuIn0sImRldmljZV9pZCI6InNpdGUtYS1lZGdlLTAxIiwia2V5X2lkZW50aXR5Ijoic2hhMjU2Ojk5YTY3ODViNjU4YzI1M2RjMjc2YWFiMGFkNDExNWNlYzAwOWYzYTUzMThjN2U3YjE5MGRjNmNhMmYyMGZiNGQiLCJraW5kIjoiYXBwX25vdGljZSIsInJlY29yZF9pZCI6MSwic2lnbmF0dXJlcyI6WyJlZDI1NTE5OmJyVC9VdUhpTE1vRmhSNForYTJTS3VBamNMVHVnNnJWTjlqeURZS1daVEVIMEs2VS9wcitWcDVhaVlxWGo1ZlllTHFnckhmeFdNUVBUbXJmeWVUaENRPT0iXSwic3RvcmVfZXBvY2giOiJiYTQzNmYyMWY3ZWJjNDE4MDJhZTJjOGE3MjcwYzg4OSIsInYiOjF9",
         "v": 1
       },
+      "record": "{\"body\":{\"alert_id\":\"q3Jx0bS6lVb8nT2aXw9e1g\",\"class\":null,\"created_at_ms\":1787000000000,\"notice\":\"optional\",\"text\":\"Grid power is back. The generator has stopped.\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:99a6785b658c253dc276aab0ad4115cec009f3a5318c7e7b190dc6ca2f20fb4d\",\"kind\":\"app_notice\",\"record_id\":1,\"signatures\":[\"ed25519:brT/UuHiLMoFhR4Z+a2SKuAjcLTug6rVN9jyDYKWZTEH0K6U/pr+Vp5aiYqXj5fYeLqgrHfxWMQPTmrfyeThCQ==\"],\"store_epoch\":\"ba436f21f7ebc41802ae2c8a7270c889\",\"v\":1}",
       "answer": "passes"
     },
     {
@@ -117,14 +106,12 @@
       "why": "A text of exactly 512 UTF-8 bytes, 128 four-byte characters.",
       "notice": {
         "alert_id": "q3Jx0bS6lVb8nT2aXw9e1g",
-        "class": "grid_power_restored",
-        "created_at_ms": 1787000000000,
         "device_id": "site-a-edge-01",
         "message_type": "app_notice",
-        "notice": "optional",
-        "text": "🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌",
+        "record_b64": "eyJib2R5Ijp7ImFsZXJ0X2lkIjoicTNKeDBiUzZsVmI4blQyYVh3OWUxZyIsImNsYXNzIjoiZ3JpZF9wb3dlcl9yZXN0b3JlZCIsImNyZWF0ZWRfYXRfbXMiOjE3ODcwMDAwMDAwMDAsIm5vdGljZSI6Im9wdGlvbmFsIiwidGV4dCI6IvCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SMIn0sImRldmljZV9pZCI6InNpdGUtYS1lZGdlLTAxIiwia2V5X2lkZW50aXR5Ijoic2hhMjU2Ojk5YTY3ODViNjU4YzI1M2RjMjc2YWFiMGFkNDExNWNlYzAwOWYzYTUzMThjN2U3YjE5MGRjNmNhMmYyMGZiNGQiLCJraW5kIjoiYXBwX25vdGljZSIsInJlY29yZF9pZCI6MSwic2lnbmF0dXJlcyI6WyJlZDI1NTE5OlN4MFlhdWo2SEExUlh3OExVeG9XYXM1ekZ1S1YxMlc2ZVpDamxXWlFwRnNhWmxONm5OL05acUVjcGREaW9kZGduYzUxZi9jMi9pR1ZmeXd4Q1E3R0R3PT0iXSwic3RvcmVfZXBvY2giOiJiYTQzNmYyMWY3ZWJjNDE4MDJhZTJjOGE3MjcwYzg4OSIsInYiOjF9",
         "v": 1
       },
+      "record": "{\"body\":{\"alert_id\":\"q3Jx0bS6lVb8nT2aXw9e1g\",\"class\":\"grid_power_restored\",\"created_at_ms\":1787000000000,\"notice\":\"optional\",\"text\":\"🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:99a6785b658c253dc276aab0ad4115cec009f3a5318c7e7b190dc6ca2f20fb4d\",\"kind\":\"app_notice\",\"record_id\":1,\"signatures\":[\"ed25519:Sx0Yauj6HA1RXw8LUxoWas5zFuKV12W6eZCjlWZQpFsaZlN6nN/NZqEcpdDioddgnc51f/c2/iGVfywxCQ7GDw==\"],\"store_epoch\":\"ba436f21f7ebc41802ae2c8a7270c889\",\"v\":1}",
       "answer": "passes"
     },
     {
@@ -132,30 +119,39 @@
       "why": "A text of exactly 512 ASCII bytes.",
       "notice": {
         "alert_id": "q3Jx0bS6lVb8nT2aXw9e1g",
-        "class": "grid_power_restored",
-        "created_at_ms": 1787000000000,
         "device_id": "site-a-edge-01",
         "message_type": "app_notice",
-        "notice": "optional",
-        "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "record_b64": "eyJib2R5Ijp7ImFsZXJ0X2lkIjoicTNKeDBiUzZsVmI4blQyYVh3OWUxZyIsImNsYXNzIjoiZ3JpZF9wb3dlcl9yZXN0b3JlZCIsImNyZWF0ZWRfYXRfbXMiOjE3ODcwMDAwMDAwMDAsIm5vdGljZSI6Im9wdGlvbmFsIiwidGV4dCI6ImFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhIn0sImRldmljZV9pZCI6InNpdGUtYS1lZGdlLTAxIiwia2V5X2lkZW50aXR5Ijoic2hhMjU2Ojk5YTY3ODViNjU4YzI1M2RjMjc2YWFiMGFkNDExNWNlYzAwOWYzYTUzMThjN2U3YjE5MGRjNmNhMmYyMGZiNGQiLCJraW5kIjoiYXBwX25vdGljZSIsInJlY29yZF9pZCI6MSwic2lnbmF0dXJlcyI6WyJlZDI1NTE5OkpEekdFRmkrMHMydkNSZXN3T2RYL1N2ZjRnVnNJOXJhVU0zSUZsK0VSU2l5blo3Yzgvb2pBQm9HTm5EaGtSQkFYRno0VUkwT2h6cEZVOGc5YkZ1R0NBPT0iXSwic3RvcmVfZXBvY2giOiJiYTQzNmYyMWY3ZWJjNDE4MDJhZTJjOGE3MjcwYzg4OSIsInYiOjF9",
         "v": 1
       },
+      "record": "{\"body\":{\"alert_id\":\"q3Jx0bS6lVb8nT2aXw9e1g\",\"class\":\"grid_power_restored\",\"created_at_ms\":1787000000000,\"notice\":\"optional\",\"text\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:99a6785b658c253dc276aab0ad4115cec009f3a5318c7e7b190dc6ca2f20fb4d\",\"kind\":\"app_notice\",\"record_id\":1,\"signatures\":[\"ed25519:JDzGEFi+0s2vCReswOdX/Svf4gVsI9raUM3IFl+ERSiynZ7c8/ojABoGNnDhkRBAXFz4UI0OhzpFU8g9bFuGCA==\"],\"store_epoch\":\"ba436f21f7ebc41802ae2c8a7270c889\",\"v\":1}",
+      "answer": "passes"
+    },
+    {
+      "name": "text_controls_at_bound",
+      "why": "A text of 512 C0 controls, each escaped \\u00XX in the record.",
+      "notice": {
+        "alert_id": "q3Jx0bS6lVb8nT2aXw9e1g",
+        "device_id": "site-a-edge-01",
+        "message_type": "app_notice",
+        "record_b64": "eyJib2R5Ijp7ImFsZXJ0X2lkIjoicTNKeDBiUzZsVmI4blQyYVh3OWUxZyIsImNsYXNzIjoiZ3JpZF9wb3dlcl9yZXN0b3JlZCIsImNyZWF0ZWRfYXRfbXMiOjE3ODcwMDAwMDAwMDAsIm5vdGljZSI6Im9wdGlvbmFsIiwidGV4dCI6Ilx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMVx1MDAwMSJ9LCJkZXZpY2VfaWQiOiJzaXRlLWEtZWRnZS0wMSIsImtleV9pZGVudGl0eSI6InNoYTI1Njo5OWE2Nzg1YjY1OGMyNTNkYzI3NmFhYjBhZDQxMTVjZWMwMDlmM2E1MzE4YzdlN2IxOTBkYzZjYTJmMjBmYjRkIiwia2luZCI6ImFwcF9ub3RpY2UiLCJyZWNvcmRfaWQiOjEsInNpZ25hdHVyZXMiOlsiZWQyNTUxOTpxc0RDdTRWUURYd2M0bVZ4dWplVWthOHhmeDdXSE05NisvUWVJcVZ6Q2gwWDBNb25xSUhXOFhjUTVTb3ljL0haWHY5cTNia09wNnl2NG9IbVQ4UVpBQT09Il0sInN0b3JlX2Vwb2NoIjoiYmE0MzZmMjFmN2ViYzQxODAyYWUyYzhhNzI3MGM4ODkiLCJ2IjoxfQ==",
+        "v": 1
+      },
+      "record": "{\"body\":{\"alert_id\":\"q3Jx0bS6lVb8nT2aXw9e1g\",\"class\":\"grid_power_restored\",\"created_at_ms\":1787000000000,\"notice\":\"optional\",\"text\":\"\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\\u0001\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:99a6785b658c253dc276aab0ad4115cec009f3a5318c7e7b190dc6ca2f20fb4d\",\"kind\":\"app_notice\",\"record_id\":1,\"signatures\":[\"ed25519:qsDCu4VQDXwc4mVxujeUka8xfx7WHM96+/QeIqVzCh0X0MonqIHW8XcQ5Soyc/HZXv9q3bkOp6yv4oHmT8QZAA==\"],\"store_epoch\":\"ba436f21f7ebc41802ae2c8a7270c889\",\"v\":1}",
       "answer": "passes"
     },
     {
       "name": "unknown_member_tolerated",
-      "why": "A member no section defines, which the member rule tolerates.",
+      "why": "A payload member no section defines, which the member rule tolerates.",
       "notice": {
         "alert_id": "q3Jx0bS6lVb8nT2aXw9e1g",
-        "class": "grid_power_restored",
-        "created_at_ms": 1787000000000,
         "device_id": "site-a-edge-01",
         "message_type": "app_notice",
-        "notice": "optional",
-        "text": "Grid power is back. The generator has stopped.",
+        "record_b64": "eyJib2R5Ijp7ImFsZXJ0X2lkIjoicTNKeDBiUzZsVmI4blQyYVh3OWUxZyIsImNsYXNzIjoiZ3JpZF9wb3dlcl9yZXN0b3JlZCIsImNyZWF0ZWRfYXRfbXMiOjE3ODcwMDAwMDAwMDAsIm5vdGljZSI6Im9wdGlvbmFsIiwidGV4dCI6IkdyaWQgcG93ZXIgaXMgYmFjay4gVGhlIGdlbmVyYXRvciBoYXMgc3RvcHBlZC4ifSwiZGV2aWNlX2lkIjoic2l0ZS1hLWVkZ2UtMDEiLCJrZXlfaWRlbnRpdHkiOiJzaGEyNTY6OTlhNjc4NWI2NThjMjUzZGMyNzZhYWIwYWQ0MTE1Y2VjMDA5ZjNhNTMxOGM3ZTdiMTkwZGM2Y2EyZjIwZmI0ZCIsImtpbmQiOiJhcHBfbm90aWNlIiwicmVjb3JkX2lkIjoxLCJzaWduYXR1cmVzIjpbImVkMjU1MTk6a21Ob0s5RENXekMzNVJsczNWa1QxK1IrbHBJbExuK1NQenl0Wm9LTlFNWHVId25jeDBKbGNEcWtsYWxROGNkK1NJcG9nMk5jbnNNRDlETTJrK2Y3QWc9PSJdLCJzdG9yZV9lcG9jaCI6ImJhNDM2ZjIxZjdlYmM0MTgwMmFlMmM4YTcyNzBjODg5IiwidiI6MX0=",
         "v": 1,
         "note": "extra"
       },
+      "record": "{\"body\":{\"alert_id\":\"q3Jx0bS6lVb8nT2aXw9e1g\",\"class\":\"grid_power_restored\",\"created_at_ms\":1787000000000,\"notice\":\"optional\",\"text\":\"Grid power is back. The generator has stopped.\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:99a6785b658c253dc276aab0ad4115cec009f3a5318c7e7b190dc6ca2f20fb4d\",\"kind\":\"app_notice\",\"record_id\":1,\"signatures\":[\"ed25519:kmNoK9DCWzC35Rls3VkT1+R+lpIlLn+SPzytZoKNQMXuHwncx0JlcDqklalQ8cd+SIpog2NcnsMD9DM2k+f7Ag==\"],\"store_epoch\":\"ba436f21f7ebc41802ae2c8a7270c889\",\"v\":1}",
       "answer": "passes"
     },
     {
@@ -163,44 +159,64 @@
       "why": "created_at_ms at 2^53 - 1.",
       "notice": {
         "alert_id": "q3Jx0bS6lVb8nT2aXw9e1g",
-        "class": "grid_power_restored",
-        "created_at_ms": 9007199254740991,
         "device_id": "site-a-edge-01",
         "message_type": "app_notice",
-        "notice": "optional",
-        "text": "Grid power is back. The generator has stopped.",
+        "record_b64": "eyJib2R5Ijp7ImFsZXJ0X2lkIjoicTNKeDBiUzZsVmI4blQyYVh3OWUxZyIsImNsYXNzIjoiZ3JpZF9wb3dlcl9yZXN0b3JlZCIsImNyZWF0ZWRfYXRfbXMiOjkwMDcxOTkyNTQ3NDA5OTEsIm5vdGljZSI6Im9wdGlvbmFsIiwidGV4dCI6IkdyaWQgcG93ZXIgaXMgYmFjay4gVGhlIGdlbmVyYXRvciBoYXMgc3RvcHBlZC4ifSwiZGV2aWNlX2lkIjoic2l0ZS1hLWVkZ2UtMDEiLCJrZXlfaWRlbnRpdHkiOiJzaGEyNTY6OTlhNjc4NWI2NThjMjUzZGMyNzZhYWIwYWQ0MTE1Y2VjMDA5ZjNhNTMxOGM3ZTdiMTkwZGM2Y2EyZjIwZmI0ZCIsImtpbmQiOiJhcHBfbm90aWNlIiwicmVjb3JkX2lkIjoxLCJzaWduYXR1cmVzIjpbImVkMjU1MTk6VFUvbDNJSFdQQlB6TGN4dnhwczR2S3FJT0x2Z1BPcGMvZUQvanNQWmFHTmhtQ1ovRDF5RWd6QmxWK1RoVnN6SVV3enVwNjRXMEIwMmp0VVVQUjZCRGc9PSJdLCJzdG9yZV9lcG9jaCI6ImJhNDM2ZjIxZjdlYmM0MTgwMmFlMmM4YTcyNzBjODg5IiwidiI6MX0=",
         "v": 1
       },
+      "record": "{\"body\":{\"alert_id\":\"q3Jx0bS6lVb8nT2aXw9e1g\",\"class\":\"grid_power_restored\",\"created_at_ms\":9007199254740991,\"notice\":\"optional\",\"text\":\"Grid power is back. The generator has stopped.\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:99a6785b658c253dc276aab0ad4115cec009f3a5318c7e7b190dc6ca2f20fb4d\",\"kind\":\"app_notice\",\"record_id\":1,\"signatures\":[\"ed25519:TU/l3IHWPBPzLcxvxps4vKqIOLvgPOpc/eD/jsPZaGNhmCZ/D1yEgzBlV+ThVszIUwzup64W0B02jtUUPR6BDg==\"],\"store_epoch\":\"ba436f21f7ebc41802ae2c8a7270c889\",\"v\":1}",
       "answer": "passes"
     },
     {
       "name": "alert_id_shortest",
-      "why": "A 16-character alert_id.",
+      "why": "A 16-character alert_id, in the payload and the record.",
       "notice": {
         "alert_id": "AAAAAAAAAAAAAAAA",
-        "class": "grid_power_restored",
-        "created_at_ms": 1787000000000,
         "device_id": "site-a-edge-01",
         "message_type": "app_notice",
-        "notice": "optional",
-        "text": "Grid power is back. The generator has stopped.",
+        "record_b64": "eyJib2R5Ijp7ImFsZXJ0X2lkIjoiQUFBQUFBQUFBQUFBQUFBQSIsImNsYXNzIjoiZ3JpZF9wb3dlcl9yZXN0b3JlZCIsImNyZWF0ZWRfYXRfbXMiOjE3ODcwMDAwMDAwMDAsIm5vdGljZSI6Im9wdGlvbmFsIiwidGV4dCI6IkdyaWQgcG93ZXIgaXMgYmFjay4gVGhlIGdlbmVyYXRvciBoYXMgc3RvcHBlZC4ifSwiZGV2aWNlX2lkIjoic2l0ZS1hLWVkZ2UtMDEiLCJrZXlfaWRlbnRpdHkiOiJzaGEyNTY6OTlhNjc4NWI2NThjMjUzZGMyNzZhYWIwYWQ0MTE1Y2VjMDA5ZjNhNTMxOGM3ZTdiMTkwZGM2Y2EyZjIwZmI0ZCIsImtpbmQiOiJhcHBfbm90aWNlIiwicmVjb3JkX2lkIjoxLCJzaWduYXR1cmVzIjpbImVkMjU1MTk6dUlMWGVadk4zUjhMOGpkc0dkVlBiZlJMc0Urc1ZkY21BOUxHSU5CajJYQVFGcmJQNStSWEJZSnRDODMveGgwSk1wQ2RrVnZGWjhQNzNSTkhaUDc5Q1E9PSJdLCJzdG9yZV9lcG9jaCI6ImJhNDM2ZjIxZjdlYmM0MTgwMmFlMmM4YTcyNzBjODg5IiwidiI6MX0=",
         "v": 1
       },
+      "record": "{\"body\":{\"alert_id\":\"AAAAAAAAAAAAAAAA\",\"class\":\"grid_power_restored\",\"created_at_ms\":1787000000000,\"notice\":\"optional\",\"text\":\"Grid power is back. The generator has stopped.\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:99a6785b658c253dc276aab0ad4115cec009f3a5318c7e7b190dc6ca2f20fb4d\",\"kind\":\"app_notice\",\"record_id\":1,\"signatures\":[\"ed25519:uILXeZvN3R8L8jdsGdVPbfRLsE+sVdcmA9LGINBj2XAQFrbP5+RXBYJtC83/xh0JMpCdkVvFZ8P73RNHZP79CQ==\"],\"store_epoch\":\"ba436f21f7ebc41802ae2c8a7270c889\",\"v\":1}",
       "answer": "passes"
+    },
+    {
+      "name": "signature_not_judged",
+      "why": "A record whose signature does not verify: the gateway judges no signature, and the cloud service refuses it signature_invalid.",
+      "notice": {
+        "alert_id": "q3Jx0bS6lVb8nT2aXw9e1g",
+        "device_id": "site-a-edge-01",
+        "message_type": "app_notice",
+        "record_b64": "eyJib2R5Ijp7ImFsZXJ0X2lkIjoicTNKeDBiUzZsVmI4blQyYVh3OWUxZyIsImNsYXNzIjoiZ3JpZF9wb3dlcl9yZXN0b3JlZCIsImNyZWF0ZWRfYXRfbXMiOjE3ODcwMDAwMDAwMDAsIm5vdGljZSI6Im9wdGlvbmFsIiwidGV4dCI6IkdyaWQgcG93ZXIgaXMgYmFjay4gVGhlIGdlbmVyYXRvciBoYXMgc3RvcHBlZC4ifSwiZGV2aWNlX2lkIjoic2l0ZS1hLWVkZ2UtMDEiLCJrZXlfaWRlbnRpdHkiOiJzaGEyNTY6OTlhNjc4NWI2NThjMjUzZGMyNzZhYWIwYWQ0MTE1Y2VjMDA5ZjNhNTMxOGM3ZTdiMTkwZGM2Y2EyZjIwZmI0ZCIsImtpbmQiOiJhcHBfbm90aWNlIiwicmVjb3JkX2lkIjoxLCJzaWduYXR1cmVzIjpbImVkMjU1MTk6QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUE9PSJdLCJzdG9yZV9lcG9jaCI6ImJhNDM2ZjIxZjdlYmM0MTgwMmFlMmM4YTcyNzBjODg5IiwidiI6MX0=",
+        "v": 1
+      },
+      "record": "{\"body\":{\"alert_id\":\"q3Jx0bS6lVb8nT2aXw9e1g\",\"class\":\"grid_power_restored\",\"created_at_ms\":1787000000000,\"notice\":\"optional\",\"text\":\"Grid power is back. The generator has stopped.\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:99a6785b658c253dc276aab0ad4115cec009f3a5318c7e7b190dc6ca2f20fb4d\",\"kind\":\"app_notice\",\"record_id\":1,\"signatures\":[\"ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==\"],\"store_epoch\":\"ba436f21f7ebc41802ae2c8a7270c889\",\"v\":1}",
+      "answer": "passes"
+    },
+    {
+      "name": "signatures_not_array",
+      "why": "A record whose signatures is a string: gateway-cloud-hop/v2 check 1.",
+      "notice": {
+        "alert_id": "q3Jx0bS6lVb8nT2aXw9e1g",
+        "device_id": "site-a-edge-01",
+        "message_type": "app_notice",
+        "record_b64": "eyJib2R5Ijp7ImFsZXJ0X2lkIjoicTNKeDBiUzZsVmI4blQyYVh3OWUxZyIsImNsYXNzIjoiZ3JpZF9wb3dlcl9yZXN0b3JlZCIsImNyZWF0ZWRfYXRfbXMiOjE3ODcwMDAwMDAwMDAsIm5vdGljZSI6Im9wdGlvbmFsIiwidGV4dCI6IkdyaWQgcG93ZXIgaXMgYmFjay4gVGhlIGdlbmVyYXRvciBoYXMgc3RvcHBlZC4ifSwiZGV2aWNlX2lkIjoic2l0ZS1hLWVkZ2UtMDEiLCJrZXlfaWRlbnRpdHkiOiJzaGEyNTY6OTlhNjc4NWI2NThjMjUzZGMyNzZhYWIwYWQ0MTE1Y2VjMDA5ZjNhNTMxOGM3ZTdiMTkwZGM2Y2EyZjIwZmI0ZCIsImtpbmQiOiJhcHBfbm90aWNlIiwicmVjb3JkX2lkIjoxLCJzaWduYXR1cmVzIjoiZWQyNTUxOTp4Iiwic3RvcmVfZXBvY2giOiJiYTQzNmYyMWY3ZWJjNDE4MDJhZTJjOGE3MjcwYzg4OSIsInYiOjF9",
+        "v": 1
+      },
+      "record": "{\"body\":{\"alert_id\":\"q3Jx0bS6lVb8nT2aXw9e1g\",\"class\":\"grid_power_restored\",\"created_at_ms\":1787000000000,\"notice\":\"optional\",\"text\":\"Grid power is back. The generator has stopped.\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:99a6785b658c253dc276aab0ad4115cec009f3a5318c7e7b190dc6ca2f20fb4d\",\"kind\":\"app_notice\",\"record_id\":1,\"signatures\":\"ed25519:x\",\"store_epoch\":\"ba436f21f7ebc41802ae2c8a7270c889\",\"v\":1}",
+      "answer": "malformed"
     },
     {
       "name": "v_two",
       "why": "v 2: a version this gateway does not take.",
       "notice": {
         "alert_id": "q3Jx0bS6lVb8nT2aXw9e1g",
-        "class": "grid_power_restored",
-        "created_at_ms": 1787000000000,
         "device_id": "site-a-edge-01",
         "message_type": "app_notice",
-        "notice": "optional",
-        "text": "Grid power is back. The generator has stopped.",
+        "record_b64": "eyJib2R5Ijp7ImFsZXJ0X2lkIjoicTNKeDBiUzZsVmI4blQyYVh3OWUxZyIsImNsYXNzIjoiZ3JpZF9wb3dlcl9yZXN0b3JlZCIsImNyZWF0ZWRfYXRfbXMiOjE3ODcwMDAwMDAwMDAsIm5vdGljZSI6Im9wdGlvbmFsIiwidGV4dCI6IkdyaWQgcG93ZXIgaXMgYmFjay4gVGhlIGdlbmVyYXRvciBoYXMgc3RvcHBlZC4ifSwiZGV2aWNlX2lkIjoic2l0ZS1hLWVkZ2UtMDEiLCJrZXlfaWRlbnRpdHkiOiJzaGEyNTY6OTlhNjc4NWI2NThjMjUzZGMyNzZhYWIwYWQ0MTE1Y2VjMDA5ZjNhNTMxOGM3ZTdiMTkwZGM2Y2EyZjIwZmI0ZCIsImtpbmQiOiJhcHBfbm90aWNlIiwicmVjb3JkX2lkIjoxLCJzaWduYXR1cmVzIjpbImVkMjU1MTk6a21Ob0s5RENXekMzNVJsczNWa1QxK1IrbHBJbExuK1NQenl0Wm9LTlFNWHVId25jeDBKbGNEcWtsYWxROGNkK1NJcG9nMk5jbnNNRDlETTJrK2Y3QWc9PSJdLCJzdG9yZV9lcG9jaCI6ImJhNDM2ZjIxZjdlYmM0MTgwMmFlMmM4YTcyNzBjODg5IiwidiI6MX0=",
         "v": 2
       },
+      "record": "{\"body\":{\"alert_id\":\"q3Jx0bS6lVb8nT2aXw9e1g\",\"class\":\"grid_power_restored\",\"created_at_ms\":1787000000000,\"notice\":\"optional\",\"text\":\"Grid power is back. The generator has stopped.\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:99a6785b658c253dc276aab0ad4115cec009f3a5318c7e7b190dc6ca2f20fb4d\",\"kind\":\"app_notice\",\"record_id\":1,\"signatures\":[\"ed25519:kmNoK9DCWzC35Rls3VkT1+R+lpIlLn+SPzytZoKNQMXuHwncx0JlcDqklalQ8cd+SIpog2NcnsMD9DM2k+f7Ag==\"],\"store_epoch\":\"ba436f21f7ebc41802ae2c8a7270c889\",\"v\":1}",
       "answer": "unsupported_version"
     },
     {
@@ -208,14 +224,12 @@
       "why": "v 0 is an integer other than 1.",
       "notice": {
         "alert_id": "q3Jx0bS6lVb8nT2aXw9e1g",
-        "class": "grid_power_restored",
-        "created_at_ms": 1787000000000,
         "device_id": "site-a-edge-01",
         "message_type": "app_notice",
-        "notice": "optional",
-        "text": "Grid power is back. The generator has stopped.",
+        "record_b64": "eyJib2R5Ijp7ImFsZXJ0X2lkIjoicTNKeDBiUzZsVmI4blQyYVh3OWUxZyIsImNsYXNzIjoiZ3JpZF9wb3dlcl9yZXN0b3JlZCIsImNyZWF0ZWRfYXRfbXMiOjE3ODcwMDAwMDAwMDAsIm5vdGljZSI6Im9wdGlvbmFsIiwidGV4dCI6IkdyaWQgcG93ZXIgaXMgYmFjay4gVGhlIGdlbmVyYXRvciBoYXMgc3RvcHBlZC4ifSwiZGV2aWNlX2lkIjoic2l0ZS1hLWVkZ2UtMDEiLCJrZXlfaWRlbnRpdHkiOiJzaGEyNTY6OTlhNjc4NWI2NThjMjUzZGMyNzZhYWIwYWQ0MTE1Y2VjMDA5ZjNhNTMxOGM3ZTdiMTkwZGM2Y2EyZjIwZmI0ZCIsImtpbmQiOiJhcHBfbm90aWNlIiwicmVjb3JkX2lkIjoxLCJzaWduYXR1cmVzIjpbImVkMjU1MTk6a21Ob0s5RENXekMzNVJsczNWa1QxK1IrbHBJbExuK1NQenl0Wm9LTlFNWHVId25jeDBKbGNEcWtsYWxROGNkK1NJcG9nMk5jbnNNRDlETTJrK2Y3QWc9PSJdLCJzdG9yZV9lcG9jaCI6ImJhNDM2ZjIxZjdlYmM0MTgwMmFlMmM4YTcyNzBjODg5IiwidiI6MX0=",
         "v": 0
       },
+      "record": "{\"body\":{\"alert_id\":\"q3Jx0bS6lVb8nT2aXw9e1g\",\"class\":\"grid_power_restored\",\"created_at_ms\":1787000000000,\"notice\":\"optional\",\"text\":\"Grid power is back. The generator has stopped.\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:99a6785b658c253dc276aab0ad4115cec009f3a5318c7e7b190dc6ca2f20fb4d\",\"kind\":\"app_notice\",\"record_id\":1,\"signatures\":[\"ed25519:kmNoK9DCWzC35Rls3VkT1+R+lpIlLn+SPzytZoKNQMXuHwncx0JlcDqklalQ8cd+SIpog2NcnsMD9DM2k+f7Ag==\"],\"store_epoch\":\"ba436f21f7ebc41802ae2c8a7270c889\",\"v\":1}",
       "answer": "unsupported_version"
     },
     {
@@ -223,14 +237,12 @@
       "why": "v as a string.",
       "notice": {
         "alert_id": "q3Jx0bS6lVb8nT2aXw9e1g",
-        "class": "grid_power_restored",
-        "created_at_ms": 1787000000000,
         "device_id": "site-a-edge-01",
         "message_type": "app_notice",
-        "notice": "optional",
-        "text": "Grid power is back. The generator has stopped.",
+        "record_b64": "eyJib2R5Ijp7ImFsZXJ0X2lkIjoicTNKeDBiUzZsVmI4blQyYVh3OWUxZyIsImNsYXNzIjoiZ3JpZF9wb3dlcl9yZXN0b3JlZCIsImNyZWF0ZWRfYXRfbXMiOjE3ODcwMDAwMDAwMDAsIm5vdGljZSI6Im9wdGlvbmFsIiwidGV4dCI6IkdyaWQgcG93ZXIgaXMgYmFjay4gVGhlIGdlbmVyYXRvciBoYXMgc3RvcHBlZC4ifSwiZGV2aWNlX2lkIjoic2l0ZS1hLWVkZ2UtMDEiLCJrZXlfaWRlbnRpdHkiOiJzaGEyNTY6OTlhNjc4NWI2NThjMjUzZGMyNzZhYWIwYWQ0MTE1Y2VjMDA5ZjNhNTMxOGM3ZTdiMTkwZGM2Y2EyZjIwZmI0ZCIsImtpbmQiOiJhcHBfbm90aWNlIiwicmVjb3JkX2lkIjoxLCJzaWduYXR1cmVzIjpbImVkMjU1MTk6a21Ob0s5RENXekMzNVJsczNWa1QxK1IrbHBJbExuK1NQenl0Wm9LTlFNWHVId25jeDBKbGNEcWtsYWxROGNkK1NJcG9nMk5jbnNNRDlETTJrK2Y3QWc9PSJdLCJzdG9yZV9lcG9jaCI6ImJhNDM2ZjIxZjdlYmM0MTgwMmFlMmM4YTcyNzBjODg5IiwidiI6MX0=",
         "v": "1"
       },
+      "record": "{\"body\":{\"alert_id\":\"q3Jx0bS6lVb8nT2aXw9e1g\",\"class\":\"grid_power_restored\",\"created_at_ms\":1787000000000,\"notice\":\"optional\",\"text\":\"Grid power is back. The generator has stopped.\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:99a6785b658c253dc276aab0ad4115cec009f3a5318c7e7b190dc6ca2f20fb4d\",\"kind\":\"app_notice\",\"record_id\":1,\"signatures\":[\"ed25519:kmNoK9DCWzC35Rls3VkT1+R+lpIlLn+SPzytZoKNQMXuHwncx0JlcDqklalQ8cd+SIpog2NcnsMD9DM2k+f7Ag==\"],\"store_epoch\":\"ba436f21f7ebc41802ae2c8a7270c889\",\"v\":1}",
       "answer": "malformed"
     },
     {
@@ -238,14 +250,12 @@
       "why": "v as 1.0, not an integer token.",
       "notice": {
         "alert_id": "q3Jx0bS6lVb8nT2aXw9e1g",
-        "class": "grid_power_restored",
-        "created_at_ms": 1787000000000,
         "device_id": "site-a-edge-01",
         "message_type": "app_notice",
-        "notice": "optional",
-        "text": "Grid power is back. The generator has stopped.",
+        "record_b64": "eyJib2R5Ijp7ImFsZXJ0X2lkIjoicTNKeDBiUzZsVmI4blQyYVh3OWUxZyIsImNsYXNzIjoiZ3JpZF9wb3dlcl9yZXN0b3JlZCIsImNyZWF0ZWRfYXRfbXMiOjE3ODcwMDAwMDAwMDAsIm5vdGljZSI6Im9wdGlvbmFsIiwidGV4dCI6IkdyaWQgcG93ZXIgaXMgYmFjay4gVGhlIGdlbmVyYXRvciBoYXMgc3RvcHBlZC4ifSwiZGV2aWNlX2lkIjoic2l0ZS1hLWVkZ2UtMDEiLCJrZXlfaWRlbnRpdHkiOiJzaGEyNTY6OTlhNjc4NWI2NThjMjUzZGMyNzZhYWIwYWQ0MTE1Y2VjMDA5ZjNhNTMxOGM3ZTdiMTkwZGM2Y2EyZjIwZmI0ZCIsImtpbmQiOiJhcHBfbm90aWNlIiwicmVjb3JkX2lkIjoxLCJzaWduYXR1cmVzIjpbImVkMjU1MTk6a21Ob0s5RENXekMzNVJsczNWa1QxK1IrbHBJbExuK1NQenl0Wm9LTlFNWHVId25jeDBKbGNEcWtsYWxROGNkK1NJcG9nMk5jbnNNRDlETTJrK2Y3QWc9PSJdLCJzdG9yZV9lcG9jaCI6ImJhNDM2ZjIxZjdlYmM0MTgwMmFlMmM4YTcyNzBjODg5IiwidiI6MX0=",
         "v": 1.0
       },
+      "record": "{\"body\":{\"alert_id\":\"q3Jx0bS6lVb8nT2aXw9e1g\",\"class\":\"grid_power_restored\",\"created_at_ms\":1787000000000,\"notice\":\"optional\",\"text\":\"Grid power is back. The generator has stopped.\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:99a6785b658c253dc276aab0ad4115cec009f3a5318c7e7b190dc6ca2f20fb4d\",\"kind\":\"app_notice\",\"record_id\":1,\"signatures\":[\"ed25519:kmNoK9DCWzC35Rls3VkT1+R+lpIlLn+SPzytZoKNQMXuHwncx0JlcDqklalQ8cd+SIpog2NcnsMD9DM2k+f7Ag==\"],\"store_epoch\":\"ba436f21f7ebc41802ae2c8a7270c889\",\"v\":1}",
       "answer": "malformed"
     },
     {
@@ -253,14 +263,12 @@
       "why": "v as true.",
       "notice": {
         "alert_id": "q3Jx0bS6lVb8nT2aXw9e1g",
-        "class": "grid_power_restored",
-        "created_at_ms": 1787000000000,
         "device_id": "site-a-edge-01",
         "message_type": "app_notice",
-        "notice": "optional",
-        "text": "Grid power is back. The generator has stopped.",
+        "record_b64": "eyJib2R5Ijp7ImFsZXJ0X2lkIjoicTNKeDBiUzZsVmI4blQyYVh3OWUxZyIsImNsYXNzIjoiZ3JpZF9wb3dlcl9yZXN0b3JlZCIsImNyZWF0ZWRfYXRfbXMiOjE3ODcwMDAwMDAwMDAsIm5vdGljZSI6Im9wdGlvbmFsIiwidGV4dCI6IkdyaWQgcG93ZXIgaXMgYmFjay4gVGhlIGdlbmVyYXRvciBoYXMgc3RvcHBlZC4ifSwiZGV2aWNlX2lkIjoic2l0ZS1hLWVkZ2UtMDEiLCJrZXlfaWRlbnRpdHkiOiJzaGEyNTY6OTlhNjc4NWI2NThjMjUzZGMyNzZhYWIwYWQ0MTE1Y2VjMDA5ZjNhNTMxOGM3ZTdiMTkwZGM2Y2EyZjIwZmI0ZCIsImtpbmQiOiJhcHBfbm90aWNlIiwicmVjb3JkX2lkIjoxLCJzaWduYXR1cmVzIjpbImVkMjU1MTk6a21Ob0s5RENXekMzNVJsczNWa1QxK1IrbHBJbExuK1NQenl0Wm9LTlFNWHVId25jeDBKbGNEcWtsYWxROGNkK1NJcG9nMk5jbnNNRDlETTJrK2Y3QWc9PSJdLCJzdG9yZV9lcG9jaCI6ImJhNDM2ZjIxZjdlYmM0MTgwMmFlMmM4YTcyNzBjODg5IiwidiI6MX0=",
         "v": true
       },
+      "record": "{\"body\":{\"alert_id\":\"q3Jx0bS6lVb8nT2aXw9e1g\",\"class\":\"grid_power_restored\",\"created_at_ms\":1787000000000,\"notice\":\"optional\",\"text\":\"Grid power is back. The generator has stopped.\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:99a6785b658c253dc276aab0ad4115cec009f3a5318c7e7b190dc6ca2f20fb4d\",\"kind\":\"app_notice\",\"record_id\":1,\"signatures\":[\"ed25519:kmNoK9DCWzC35Rls3VkT1+R+lpIlLn+SPzytZoKNQMXuHwncx0JlcDqklalQ8cd+SIpog2NcnsMD9DM2k+f7Ag==\"],\"store_epoch\":\"ba436f21f7ebc41802ae2c8a7270c889\",\"v\":1}",
       "answer": "malformed"
     },
     {
@@ -268,13 +276,11 @@
       "why": "No v.",
       "notice": {
         "alert_id": "q3Jx0bS6lVb8nT2aXw9e1g",
-        "class": "grid_power_restored",
-        "created_at_ms": 1787000000000,
         "device_id": "site-a-edge-01",
         "message_type": "app_notice",
-        "notice": "optional",
-        "text": "Grid power is back. The generator has stopped."
+        "record_b64": "eyJib2R5Ijp7ImFsZXJ0X2lkIjoicTNKeDBiUzZsVmI4blQyYVh3OWUxZyIsImNsYXNzIjoiZ3JpZF9wb3dlcl9yZXN0b3JlZCIsImNyZWF0ZWRfYXRfbXMiOjE3ODcwMDAwMDAwMDAsIm5vdGljZSI6Im9wdGlvbmFsIiwidGV4dCI6IkdyaWQgcG93ZXIgaXMgYmFjay4gVGhlIGdlbmVyYXRvciBoYXMgc3RvcHBlZC4ifSwiZGV2aWNlX2lkIjoic2l0ZS1hLWVkZ2UtMDEiLCJrZXlfaWRlbnRpdHkiOiJzaGEyNTY6OTlhNjc4NWI2NThjMjUzZGMyNzZhYWIwYWQ0MTE1Y2VjMDA5ZjNhNTMxOGM3ZTdiMTkwZGM2Y2EyZjIwZmI0ZCIsImtpbmQiOiJhcHBfbm90aWNlIiwicmVjb3JkX2lkIjoxLCJzaWduYXR1cmVzIjpbImVkMjU1MTk6a21Ob0s5RENXekMzNVJsczNWa1QxK1IrbHBJbExuK1NQenl0Wm9LTlFNWHVId25jeDBKbGNEcWtsYWxROGNkK1NJcG9nMk5jbnNNRDlETTJrK2Y3QWc9PSJdLCJzdG9yZV9lcG9jaCI6ImJhNDM2ZjIxZjdlYmM0MTgwMmFlMmM4YTcyNzBjODg5IiwidiI6MX0="
       },
+      "record": "{\"body\":{\"alert_id\":\"q3Jx0bS6lVb8nT2aXw9e1g\",\"class\":\"grid_power_restored\",\"created_at_ms\":1787000000000,\"notice\":\"optional\",\"text\":\"Grid power is back. The generator has stopped.\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:99a6785b658c253dc276aab0ad4115cec009f3a5318c7e7b190dc6ca2f20fb4d\",\"kind\":\"app_notice\",\"record_id\":1,\"signatures\":[\"ed25519:kmNoK9DCWzC35Rls3VkT1+R+lpIlLn+SPzytZoKNQMXuHwncx0JlcDqklalQ8cd+SIpog2NcnsMD9DM2k+f7Ag==\"],\"store_epoch\":\"ba436f21f7ebc41802ae2c8a7270c889\",\"v\":1}",
       "answer": "malformed"
     },
     {
@@ -282,14 +288,12 @@
       "why": "Another message type.",
       "notice": {
         "alert_id": "q3Jx0bS6lVb8nT2aXw9e1g",
-        "class": "grid_power_restored",
-        "created_at_ms": 1787000000000,
         "device_id": "site-a-edge-01",
         "message_type": "app_notice_ack",
-        "notice": "optional",
-        "text": "Grid power is back. The generator has stopped.",
+        "record_b64": "eyJib2R5Ijp7ImFsZXJ0X2lkIjoicTNKeDBiUzZsVmI4blQyYVh3OWUxZyIsImNsYXNzIjoiZ3JpZF9wb3dlcl9yZXN0b3JlZCIsImNyZWF0ZWRfYXRfbXMiOjE3ODcwMDAwMDAwMDAsIm5vdGljZSI6Im9wdGlvbmFsIiwidGV4dCI6IkdyaWQgcG93ZXIgaXMgYmFjay4gVGhlIGdlbmVyYXRvciBoYXMgc3RvcHBlZC4ifSwiZGV2aWNlX2lkIjoic2l0ZS1hLWVkZ2UtMDEiLCJrZXlfaWRlbnRpdHkiOiJzaGEyNTY6OTlhNjc4NWI2NThjMjUzZGMyNzZhYWIwYWQ0MTE1Y2VjMDA5ZjNhNTMxOGM3ZTdiMTkwZGM2Y2EyZjIwZmI0ZCIsImtpbmQiOiJhcHBfbm90aWNlIiwicmVjb3JkX2lkIjoxLCJzaWduYXR1cmVzIjpbImVkMjU1MTk6a21Ob0s5RENXekMzNVJsczNWa1QxK1IrbHBJbExuK1NQenl0Wm9LTlFNWHVId25jeDBKbGNEcWtsYWxROGNkK1NJcG9nMk5jbnNNRDlETTJrK2Y3QWc9PSJdLCJzdG9yZV9lcG9jaCI6ImJhNDM2ZjIxZjdlYmM0MTgwMmFlMmM4YTcyNzBjODg5IiwidiI6MX0=",
         "v": 1
       },
+      "record": "{\"body\":{\"alert_id\":\"q3Jx0bS6lVb8nT2aXw9e1g\",\"class\":\"grid_power_restored\",\"created_at_ms\":1787000000000,\"notice\":\"optional\",\"text\":\"Grid power is back. The generator has stopped.\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:99a6785b658c253dc276aab0ad4115cec009f3a5318c7e7b190dc6ca2f20fb4d\",\"kind\":\"app_notice\",\"record_id\":1,\"signatures\":[\"ed25519:kmNoK9DCWzC35Rls3VkT1+R+lpIlLn+SPzytZoKNQMXuHwncx0JlcDqklalQ8cd+SIpog2NcnsMD9DM2k+f7Ag==\"],\"store_epoch\":\"ba436f21f7ebc41802ae2c8a7270c889\",\"v\":1}",
       "answer": "malformed"
     },
     {
@@ -297,14 +301,12 @@
       "why": "A 15-character alert_id.",
       "notice": {
         "alert_id": "AAAAAAAAAAAAAAA",
-        "class": "grid_power_restored",
-        "created_at_ms": 1787000000000,
         "device_id": "site-a-edge-01",
         "message_type": "app_notice",
-        "notice": "optional",
-        "text": "Grid power is back. The generator has stopped.",
+        "record_b64": "eyJib2R5Ijp7ImFsZXJ0X2lkIjoicTNKeDBiUzZsVmI4blQyYVh3OWUxZyIsImNsYXNzIjoiZ3JpZF9wb3dlcl9yZXN0b3JlZCIsImNyZWF0ZWRfYXRfbXMiOjE3ODcwMDAwMDAwMDAsIm5vdGljZSI6Im9wdGlvbmFsIiwidGV4dCI6IkdyaWQgcG93ZXIgaXMgYmFjay4gVGhlIGdlbmVyYXRvciBoYXMgc3RvcHBlZC4ifSwiZGV2aWNlX2lkIjoic2l0ZS1hLWVkZ2UtMDEiLCJrZXlfaWRlbnRpdHkiOiJzaGEyNTY6OTlhNjc4NWI2NThjMjUzZGMyNzZhYWIwYWQ0MTE1Y2VjMDA5ZjNhNTMxOGM3ZTdiMTkwZGM2Y2EyZjIwZmI0ZCIsImtpbmQiOiJhcHBfbm90aWNlIiwicmVjb3JkX2lkIjoxLCJzaWduYXR1cmVzIjpbImVkMjU1MTk6a21Ob0s5RENXekMzNVJsczNWa1QxK1IrbHBJbExuK1NQenl0Wm9LTlFNWHVId25jeDBKbGNEcWtsYWxROGNkK1NJcG9nMk5jbnNNRDlETTJrK2Y3QWc9PSJdLCJzdG9yZV9lcG9jaCI6ImJhNDM2ZjIxZjdlYmM0MTgwMmFlMmM4YTcyNzBjODg5IiwidiI6MX0=",
         "v": 1
       },
+      "record": "{\"body\":{\"alert_id\":\"q3Jx0bS6lVb8nT2aXw9e1g\",\"class\":\"grid_power_restored\",\"created_at_ms\":1787000000000,\"notice\":\"optional\",\"text\":\"Grid power is back. The generator has stopped.\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:99a6785b658c253dc276aab0ad4115cec009f3a5318c7e7b190dc6ca2f20fb4d\",\"kind\":\"app_notice\",\"record_id\":1,\"signatures\":[\"ed25519:kmNoK9DCWzC35Rls3VkT1+R+lpIlLn+SPzytZoKNQMXuHwncx0JlcDqklalQ8cd+SIpog2NcnsMD9DM2k+f7Ag==\"],\"store_epoch\":\"ba436f21f7ebc41802ae2c8a7270c889\",\"v\":1}",
       "answer": "unanswered"
     },
     {
@@ -312,14 +314,12 @@
       "why": "A 65-character alert_id.",
       "notice": {
         "alert_id": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
-        "class": "grid_power_restored",
-        "created_at_ms": 1787000000000,
         "device_id": "site-a-edge-01",
         "message_type": "app_notice",
-        "notice": "optional",
-        "text": "Grid power is back. The generator has stopped.",
+        "record_b64": "eyJib2R5Ijp7ImFsZXJ0X2lkIjoicTNKeDBiUzZsVmI4blQyYVh3OWUxZyIsImNsYXNzIjoiZ3JpZF9wb3dlcl9yZXN0b3JlZCIsImNyZWF0ZWRfYXRfbXMiOjE3ODcwMDAwMDAwMDAsIm5vdGljZSI6Im9wdGlvbmFsIiwidGV4dCI6IkdyaWQgcG93ZXIgaXMgYmFjay4gVGhlIGdlbmVyYXRvciBoYXMgc3RvcHBlZC4ifSwiZGV2aWNlX2lkIjoic2l0ZS1hLWVkZ2UtMDEiLCJrZXlfaWRlbnRpdHkiOiJzaGEyNTY6OTlhNjc4NWI2NThjMjUzZGMyNzZhYWIwYWQ0MTE1Y2VjMDA5ZjNhNTMxOGM3ZTdiMTkwZGM2Y2EyZjIwZmI0ZCIsImtpbmQiOiJhcHBfbm90aWNlIiwicmVjb3JkX2lkIjoxLCJzaWduYXR1cmVzIjpbImVkMjU1MTk6a21Ob0s5RENXekMzNVJsczNWa1QxK1IrbHBJbExuK1NQenl0Wm9LTlFNWHVId25jeDBKbGNEcWtsYWxROGNkK1NJcG9nMk5jbnNNRDlETTJrK2Y3QWc9PSJdLCJzdG9yZV9lcG9jaCI6ImJhNDM2ZjIxZjdlYmM0MTgwMmFlMmM4YTcyNzBjODg5IiwidiI6MX0=",
         "v": 1
       },
+      "record": "{\"body\":{\"alert_id\":\"q3Jx0bS6lVb8nT2aXw9e1g\",\"class\":\"grid_power_restored\",\"created_at_ms\":1787000000000,\"notice\":\"optional\",\"text\":\"Grid power is back. The generator has stopped.\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:99a6785b658c253dc276aab0ad4115cec009f3a5318c7e7b190dc6ca2f20fb4d\",\"kind\":\"app_notice\",\"record_id\":1,\"signatures\":[\"ed25519:kmNoK9DCWzC35Rls3VkT1+R+lpIlLn+SPzytZoKNQMXuHwncx0JlcDqklalQ8cd+SIpog2NcnsMD9DM2k+f7Ag==\"],\"store_epoch\":\"ba436f21f7ebc41802ae2c8a7270c889\",\"v\":1}",
       "answer": "unanswered"
     },
     {
@@ -327,28 +327,24 @@
       "why": "An alert_id with a dot.",
       "notice": {
         "alert_id": "q3Jx0bS6lVb8nT2a.w9e1g",
-        "class": "grid_power_restored",
-        "created_at_ms": 1787000000000,
         "device_id": "site-a-edge-01",
         "message_type": "app_notice",
-        "notice": "optional",
-        "text": "Grid power is back. The generator has stopped.",
+        "record_b64": "eyJib2R5Ijp7ImFsZXJ0X2lkIjoicTNKeDBiUzZsVmI4blQyYVh3OWUxZyIsImNsYXNzIjoiZ3JpZF9wb3dlcl9yZXN0b3JlZCIsImNyZWF0ZWRfYXRfbXMiOjE3ODcwMDAwMDAwMDAsIm5vdGljZSI6Im9wdGlvbmFsIiwidGV4dCI6IkdyaWQgcG93ZXIgaXMgYmFjay4gVGhlIGdlbmVyYXRvciBoYXMgc3RvcHBlZC4ifSwiZGV2aWNlX2lkIjoic2l0ZS1hLWVkZ2UtMDEiLCJrZXlfaWRlbnRpdHkiOiJzaGEyNTY6OTlhNjc4NWI2NThjMjUzZGMyNzZhYWIwYWQ0MTE1Y2VjMDA5ZjNhNTMxOGM3ZTdiMTkwZGM2Y2EyZjIwZmI0ZCIsImtpbmQiOiJhcHBfbm90aWNlIiwicmVjb3JkX2lkIjoxLCJzaWduYXR1cmVzIjpbImVkMjU1MTk6a21Ob0s5RENXekMzNVJsczNWa1QxK1IrbHBJbExuK1NQenl0Wm9LTlFNWHVId25jeDBKbGNEcWtsYWxROGNkK1NJcG9nMk5jbnNNRDlETTJrK2Y3QWc9PSJdLCJzdG9yZV9lcG9jaCI6ImJhNDM2ZjIxZjdlYmM0MTgwMmFlMmM4YTcyNzBjODg5IiwidiI6MX0=",
         "v": 1
       },
+      "record": "{\"body\":{\"alert_id\":\"q3Jx0bS6lVb8nT2aXw9e1g\",\"class\":\"grid_power_restored\",\"created_at_ms\":1787000000000,\"notice\":\"optional\",\"text\":\"Grid power is back. The generator has stopped.\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:99a6785b658c253dc276aab0ad4115cec009f3a5318c7e7b190dc6ca2f20fb4d\",\"kind\":\"app_notice\",\"record_id\":1,\"signatures\":[\"ed25519:kmNoK9DCWzC35Rls3VkT1+R+lpIlLn+SPzytZoKNQMXuHwncx0JlcDqklalQ8cd+SIpog2NcnsMD9DM2k+f7Ag==\"],\"store_epoch\":\"ba436f21f7ebc41802ae2c8a7270c889\",\"v\":1}",
       "answer": "unanswered"
     },
     {
       "name": "alert_id_missing",
       "why": "No alert_id: nothing to name in an answer.",
       "notice": {
-        "class": "grid_power_restored",
-        "created_at_ms": 1787000000000,
         "device_id": "site-a-edge-01",
         "message_type": "app_notice",
-        "notice": "optional",
-        "text": "Grid power is back. The generator has stopped.",
+        "record_b64": "eyJib2R5Ijp7ImFsZXJ0X2lkIjoicTNKeDBiUzZsVmI4blQyYVh3OWUxZyIsImNsYXNzIjoiZ3JpZF9wb3dlcl9yZXN0b3JlZCIsImNyZWF0ZWRfYXRfbXMiOjE3ODcwMDAwMDAwMDAsIm5vdGljZSI6Im9wdGlvbmFsIiwidGV4dCI6IkdyaWQgcG93ZXIgaXMgYmFjay4gVGhlIGdlbmVyYXRvciBoYXMgc3RvcHBlZC4ifSwiZGV2aWNlX2lkIjoic2l0ZS1hLWVkZ2UtMDEiLCJrZXlfaWRlbnRpdHkiOiJzaGEyNTY6OTlhNjc4NWI2NThjMjUzZGMyNzZhYWIwYWQ0MTE1Y2VjMDA5ZjNhNTMxOGM3ZTdiMTkwZGM2Y2EyZjIwZmI0ZCIsImtpbmQiOiJhcHBfbm90aWNlIiwicmVjb3JkX2lkIjoxLCJzaWduYXR1cmVzIjpbImVkMjU1MTk6a21Ob0s5RENXekMzNVJsczNWa1QxK1IrbHBJbExuK1NQenl0Wm9LTlFNWHVId25jeDBKbGNEcWtsYWxROGNkK1NJcG9nMk5jbnNNRDlETTJrK2Y3QWc9PSJdLCJzdG9yZV9lcG9jaCI6ImJhNDM2ZjIxZjdlYmM0MTgwMmFlMmM4YTcyNzBjODg5IiwidiI6MX0=",
         "v": 1
       },
+      "record": "{\"body\":{\"alert_id\":\"q3Jx0bS6lVb8nT2aXw9e1g\",\"class\":\"grid_power_restored\",\"created_at_ms\":1787000000000,\"notice\":\"optional\",\"text\":\"Grid power is back. The generator has stopped.\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:99a6785b658c253dc276aab0ad4115cec009f3a5318c7e7b190dc6ca2f20fb4d\",\"kind\":\"app_notice\",\"record_id\":1,\"signatures\":[\"ed25519:kmNoK9DCWzC35Rls3VkT1+R+lpIlLn+SPzytZoKNQMXuHwncx0JlcDqklalQ8cd+SIpog2NcnsMD9DM2k+f7Ag==\"],\"store_epoch\":\"ba436f21f7ebc41802ae2c8a7270c889\",\"v\":1}",
       "answer": "unanswered"
     },
     {
@@ -358,14 +354,12 @@
         "alert_id": [
           "q3Jx0bS6lVb8nT2aXw9e1g"
         ],
-        "class": "grid_power_restored",
-        "created_at_ms": 1787000000000,
         "device_id": "site-a-edge-01",
         "message_type": "app_notice",
-        "notice": "optional",
-        "text": "Grid power is back. The generator has stopped.",
+        "record_b64": "eyJib2R5Ijp7ImFsZXJ0X2lkIjoicTNKeDBiUzZsVmI4blQyYVh3OWUxZyIsImNsYXNzIjoiZ3JpZF9wb3dlcl9yZXN0b3JlZCIsImNyZWF0ZWRfYXRfbXMiOjE3ODcwMDAwMDAwMDAsIm5vdGljZSI6Im9wdGlvbmFsIiwidGV4dCI6IkdyaWQgcG93ZXIgaXMgYmFjay4gVGhlIGdlbmVyYXRvciBoYXMgc3RvcHBlZC4ifSwiZGV2aWNlX2lkIjoic2l0ZS1hLWVkZ2UtMDEiLCJrZXlfaWRlbnRpdHkiOiJzaGEyNTY6OTlhNjc4NWI2NThjMjUzZGMyNzZhYWIwYWQ0MTE1Y2VjMDA5ZjNhNTMxOGM3ZTdiMTkwZGM2Y2EyZjIwZmI0ZCIsImtpbmQiOiJhcHBfbm90aWNlIiwicmVjb3JkX2lkIjoxLCJzaWduYXR1cmVzIjpbImVkMjU1MTk6a21Ob0s5RENXekMzNVJsczNWa1QxK1IrbHBJbExuK1NQenl0Wm9LTlFNWHVId25jeDBKbGNEcWtsYWxROGNkK1NJcG9nMk5jbnNNRDlETTJrK2Y3QWc9PSJdLCJzdG9yZV9lcG9jaCI6ImJhNDM2ZjIxZjdlYmM0MTgwMmFlMmM4YTcyNzBjODg5IiwidiI6MX0=",
         "v": 1
       },
+      "record": "{\"body\":{\"alert_id\":\"q3Jx0bS6lVb8nT2aXw9e1g\",\"class\":\"grid_power_restored\",\"created_at_ms\":1787000000000,\"notice\":\"optional\",\"text\":\"Grid power is back. The generator has stopped.\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:99a6785b658c253dc276aab0ad4115cec009f3a5318c7e7b190dc6ca2f20fb4d\",\"kind\":\"app_notice\",\"record_id\":1,\"signatures\":[\"ed25519:kmNoK9DCWzC35Rls3VkT1+R+lpIlLn+SPzytZoKNQMXuHwncx0JlcDqklalQ8cd+SIpog2NcnsMD9DM2k+f7Ag==\"],\"store_epoch\":\"ba436f21f7ebc41802ae2c8a7270c889\",\"v\":1}",
       "answer": "unanswered"
     },
     {
@@ -373,29 +367,306 @@
       "why": "A bad alert_id and v 2: the alert_id decides first.",
       "notice": {
         "alert_id": "AAAAAAAAAAAAAAA",
-        "class": "grid_power_restored",
-        "created_at_ms": 1787000000000,
         "device_id": "site-a-edge-01",
         "message_type": "app_notice",
-        "notice": "optional",
-        "text": "Grid power is back. The generator has stopped.",
+        "record_b64": "eyJib2R5Ijp7ImFsZXJ0X2lkIjoicTNKeDBiUzZsVmI4blQyYVh3OWUxZyIsImNsYXNzIjoiZ3JpZF9wb3dlcl9yZXN0b3JlZCIsImNyZWF0ZWRfYXRfbXMiOjE3ODcwMDAwMDAwMDAsIm5vdGljZSI6Im9wdGlvbmFsIiwidGV4dCI6IkdyaWQgcG93ZXIgaXMgYmFjay4gVGhlIGdlbmVyYXRvciBoYXMgc3RvcHBlZC4ifSwiZGV2aWNlX2lkIjoic2l0ZS1hLWVkZ2UtMDEiLCJrZXlfaWRlbnRpdHkiOiJzaGEyNTY6OTlhNjc4NWI2NThjMjUzZGMyNzZhYWIwYWQ0MTE1Y2VjMDA5ZjNhNTMxOGM3ZTdiMTkwZGM2Y2EyZjIwZmI0ZCIsImtpbmQiOiJhcHBfbm90aWNlIiwicmVjb3JkX2lkIjoxLCJzaWduYXR1cmVzIjpbImVkMjU1MTk6a21Ob0s5RENXekMzNVJsczNWa1QxK1IrbHBJbExuK1NQenl0Wm9LTlFNWHVId25jeDBKbGNEcWtsYWxROGNkK1NJcG9nMk5jbnNNRDlETTJrK2Y3QWc9PSJdLCJzdG9yZV9lcG9jaCI6ImJhNDM2ZjIxZjdlYmM0MTgwMmFlMmM4YTcyNzBjODg5IiwidiI6MX0=",
         "v": 2
       },
+      "record": "{\"body\":{\"alert_id\":\"q3Jx0bS6lVb8nT2aXw9e1g\",\"class\":\"grid_power_restored\",\"created_at_ms\":1787000000000,\"notice\":\"optional\",\"text\":\"Grid power is back. The generator has stopped.\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:99a6785b658c253dc276aab0ad4115cec009f3a5318c7e7b190dc6ca2f20fb4d\",\"kind\":\"app_notice\",\"record_id\":1,\"signatures\":[\"ed25519:kmNoK9DCWzC35Rls3VkT1+R+lpIlLn+SPzytZoKNQMXuHwncx0JlcDqklalQ8cd+SIpog2NcnsMD9DM2k+f7Ag==\"],\"store_epoch\":\"ba436f21f7ebc41802ae2c8a7270c889\",\"v\":1}",
       "answer": "unanswered"
+    },
+    {
+      "name": "device_id_not_string",
+      "why": "A device_id that is not a string.",
+      "notice": {
+        "alert_id": "q3Jx0bS6lVb8nT2aXw9e1g",
+        "device_id": 7,
+        "message_type": "app_notice",
+        "record_b64": "eyJib2R5Ijp7ImFsZXJ0X2lkIjoicTNKeDBiUzZsVmI4blQyYVh3OWUxZyIsImNsYXNzIjoiZ3JpZF9wb3dlcl9yZXN0b3JlZCIsImNyZWF0ZWRfYXRfbXMiOjE3ODcwMDAwMDAwMDAsIm5vdGljZSI6Im9wdGlvbmFsIiwidGV4dCI6IkdyaWQgcG93ZXIgaXMgYmFjay4gVGhlIGdlbmVyYXRvciBoYXMgc3RvcHBlZC4ifSwiZGV2aWNlX2lkIjoic2l0ZS1hLWVkZ2UtMDEiLCJrZXlfaWRlbnRpdHkiOiJzaGEyNTY6OTlhNjc4NWI2NThjMjUzZGMyNzZhYWIwYWQ0MTE1Y2VjMDA5ZjNhNTMxOGM3ZTdiMTkwZGM2Y2EyZjIwZmI0ZCIsImtpbmQiOiJhcHBfbm90aWNlIiwicmVjb3JkX2lkIjoxLCJzaWduYXR1cmVzIjpbImVkMjU1MTk6a21Ob0s5RENXekMzNVJsczNWa1QxK1IrbHBJbExuK1NQenl0Wm9LTlFNWHVId25jeDBKbGNEcWtsYWxROGNkK1NJcG9nMk5jbnNNRDlETTJrK2Y3QWc9PSJdLCJzdG9yZV9lcG9jaCI6ImJhNDM2ZjIxZjdlYmM0MTgwMmFlMmM4YTcyNzBjODg5IiwidiI6MX0=",
+        "v": 1
+      },
+      "record": "{\"body\":{\"alert_id\":\"q3Jx0bS6lVb8nT2aXw9e1g\",\"class\":\"grid_power_restored\",\"created_at_ms\":1787000000000,\"notice\":\"optional\",\"text\":\"Grid power is back. The generator has stopped.\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:99a6785b658c253dc276aab0ad4115cec009f3a5318c7e7b190dc6ca2f20fb4d\",\"kind\":\"app_notice\",\"record_id\":1,\"signatures\":[\"ed25519:kmNoK9DCWzC35Rls3VkT1+R+lpIlLn+SPzytZoKNQMXuHwncx0JlcDqklalQ8cd+SIpog2NcnsMD9DM2k+f7Ag==\"],\"store_epoch\":\"ba436f21f7ebc41802ae2c8a7270c889\",\"v\":1}",
+      "answer": "malformed"
+    },
+    {
+      "name": "record_missing",
+      "why": "No record_b64.",
+      "notice": {
+        "alert_id": "q3Jx0bS6lVb8nT2aXw9e1g",
+        "device_id": "site-a-edge-01",
+        "message_type": "app_notice",
+        "v": 1
+      },
+      "answer": "malformed"
+    },
+    {
+      "name": "record_not_string",
+      "why": "record_b64 a number.",
+      "notice": {
+        "alert_id": "q3Jx0bS6lVb8nT2aXw9e1g",
+        "device_id": "site-a-edge-01",
+        "message_type": "app_notice",
+        "record_b64": 7,
+        "v": 1
+      },
+      "answer": "malformed"
+    },
+    {
+      "name": "record_b64_unpadded",
+      "why": "record_b64 without its padding.",
+      "notice": {
+        "alert_id": "q3Jx0bS6lVb8nT2aXw9e1g",
+        "device_id": "site-a-edge-01",
+        "message_type": "app_notice",
+        "record_b64": "eyJib2R5Ijp7ImFsZXJ0X2lkIjoicTNKeDBiUzZsVmI4blQyYVh3OWUxZyIsImNsYXNzIjoiZ3JpZF9wb3dlcl9yZXN0b3JlZCIsImNyZWF0ZWRfYXRfbXMiOjE3ODcwMDAwMDAwMDAsIm5vdGljZSI6Im9wdGlvbmFsIiwidGV4dCI6IkdyaWQgcG93ZXIgaXMgYmFjay4gVGhlIGdlbmVyYXRvciBoYXMgc3RvcHBlZC4ifSwiZGV2aWNlX2lkIjoic2l0ZS1hLWVkZ2UtMDEiLCJrZXlfaWRlbnRpdHkiOiJzaGEyNTY6OTlhNjc4NWI2NThjMjUzZGMyNzZhYWIwYWQ0MTE1Y2VjMDA5ZjNhNTMxOGM3ZTdiMTkwZGM2Y2EyZjIwZmI0ZCIsImtpbmQiOiJhcHBfbm90aWNlIiwicmVjb3JkX2lkIjoxLCJzaWduYXR1cmVzIjpbImVkMjU1MTk6a21Ob0s5RENXekMzNVJsczNWa1QxK1IrbHBJbExuK1NQenl0Wm9LTlFNWHVId25jeDBKbGNEcWtsYWxROGNkK1NJcG9nMk5jbnNNRDlETTJrK2Y3QWc9PSJdLCJzdG9yZV9lcG9jaCI6ImJhNDM2ZjIxZjdlYmM0MTgwMmFlMmM4YTcyNzBjODg5IiwidiI6MX0",
+        "v": 1
+      },
+      "answer": "malformed"
+    },
+    {
+      "name": "record_b64_url_alphabet",
+      "why": "record_b64 in the URL-safe alphabet.",
+      "notice": {
+        "alert_id": "q3Jx0bS6lVb8nT2aXw9e1g",
+        "device_id": "site-a-edge-01",
+        "message_type": "app_notice",
+        "record_b64": "eyJib2R5Ijp7ImFsZXJ0X2lkIjoicTNKeDBiUzZsVmI4blQyYVh3OWUxZyIsImNsYXNzIjoiZ3JpZF9wb3dlcl9yZXN0b3JlZCIsImNyZWF0ZWRfYXRfbXMiOjE3ODcwMDAwMDAwMDAsIm5vdGljZSI6Im9wdGlvbmFsIiwidGV4dCI6IlB1bXAgPz4_PiBvZmYuIn0sImRldmljZV9pZCI6InNpdGUtYS1lZGdlLTAxIiwia2V5X2lkZW50aXR5Ijoic2hhMjU2Ojk5YTY3ODViNjU4YzI1M2RjMjc2YWFiMGFkNDExNWNlYzAwOWYzYTUzMThjN2U3YjE5MGRjNmNhMmYyMGZiNGQiLCJraW5kIjoiYXBwX25vdGljZSIsInJlY29yZF9pZCI6MSwic2lnbmF0dXJlcyI6WyJlZDI1NTE5OlA2ei8xazMvNE5yRnlYc25meEVmYXdVbitrbTdqY2hENFhQRjNyaW1ULy80OHlCdlRNTm5PZjJsZ0plR2w4OFNJNUUybUV3bEVnRG5OemJSK3RuYkN3PT0iXSwic3RvcmVfZXBvY2giOiJiYTQzNmYyMWY3ZWJjNDE4MDJhZTJjOGE3MjcwYzg4OSIsInYiOjF9",
+        "v": 1
+      },
+      "answer": "malformed"
+    },
+    {
+      "name": "record_b64_padding_bits",
+      "why": "record_b64 whose last character before its padding sets padding bits: it decodes, but is not the canonical Base64 of its bytes.",
+      "notice": {
+        "alert_id": "q3Jx0bS6lVb8nT2aXw9e1g",
+        "device_id": "site-a-edge-01",
+        "message_type": "app_notice",
+        "record_b64": "eyJib2R5Ijp7ImFsZXJ0X2lkIjoicTNKeDBiUzZsVmI4blQyYVh3OWUxZyIsImNsYXNzIjoiZ3JpZF9wb3dlcl9yZXN0b3JlZCIsImNyZWF0ZWRfYXRfbXMiOjE3ODcwMDAwMDAwMDAsIm5vdGljZSI6Im9wdGlvbmFsIiwidGV4dCI6IkdyaWQgcG93ZXIgaXMgYmFjay4gVGhlIGdlbmVyYXRvciBoYXMgc3RvcHBlZC4hISEifSwiZGV2aWNlX2lkIjoic2l0ZS1hLWVkZ2UtMDEiLCJrZXlfaWRlbnRpdHkiOiJzaGEyNTY6OTlhNjc4NWI2NThjMjUzZGMyNzZhYWIwYWQ0MTE1Y2VjMDA5ZjNhNTMxOGM3ZTdiMTkwZGM2Y2EyZjIwZmI0ZCIsImtpbmQiOiJhcHBfbm90aWNlIiwicmVjb3JkX2lkIjoxLCJzaWduYXR1cmVzIjpbImVkMjU1MTk6QVUyaTZlcTlwb3ZRUU54Y0hOSzdxR3o2OHIrZHREQXYzNzg3TnF1RTcrelFNR3NCMk9ZVFJXYlE5N05uMXRLckY3WEFucHJXYVp0czBoQ1YzdWNiQ2c9PSJdLCJzdG9yZV9lcG9jaCI6ImJhNDM2ZjIxZjdlYmM0MTgwMmFlMmM4YTcyNzBjODg5IiwidiI6MX1=",
+        "v": 1
+      },
+      "record": "{\"body\":{\"alert_id\":\"q3Jx0bS6lVb8nT2aXw9e1g\",\"class\":\"grid_power_restored\",\"created_at_ms\":1787000000000,\"notice\":\"optional\",\"text\":\"Grid power is back. The generator has stopped.!!!\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:99a6785b658c253dc276aab0ad4115cec009f3a5318c7e7b190dc6ca2f20fb4d\",\"kind\":\"app_notice\",\"record_id\":1,\"signatures\":[\"ed25519:AU2i6eq9povQQNxcHNK7qGz68r+dtDAv3787NquE7+zQMGsB2OYTRWbQ97Nn1tKrF7XAnprWaZts0hCV3ucbCg==\"],\"store_epoch\":\"ba436f21f7ebc41802ae2c8a7270c889\",\"v\":1}",
+      "answer": "malformed"
+    },
+    {
+      "name": "record_not_json",
+      "why": "record_b64 over bytes that are not JSON.",
+      "notice": {
+        "alert_id": "q3Jx0bS6lVb8nT2aXw9e1g",
+        "device_id": "site-a-edge-01",
+        "message_type": "app_notice",
+        "record_b64": "cmVjb3Jk",
+        "v": 1
+      },
+      "record": "record",
+      "answer": "malformed"
+    },
+    {
+      "name": "record_not_object",
+      "why": "record_b64 over a JSON array.",
+      "notice": {
+        "alert_id": "q3Jx0bS6lVb8nT2aXw9e1g",
+        "device_id": "site-a-edge-01",
+        "message_type": "app_notice",
+        "record_b64": "WzFd",
+        "v": 1
+      },
+      "record": "[1]",
+      "answer": "malformed"
+    },
+    {
+      "name": "record_not_canonical",
+      "why": "The record with a space after its first colon.",
+      "notice": {
+        "alert_id": "q3Jx0bS6lVb8nT2aXw9e1g",
+        "device_id": "site-a-edge-01",
+        "message_type": "app_notice",
+        "record_b64": "eyJib2R5IjogeyJhbGVydF9pZCI6InEzSngwYlM2bFZiOG5UMmFYdzllMWciLCJjbGFzcyI6ImdyaWRfcG93ZXJfcmVzdG9yZWQiLCJjcmVhdGVkX2F0X21zIjoxNzg3MDAwMDAwMDAwLCJub3RpY2UiOiJvcHRpb25hbCIsInRleHQiOiJHcmlkIHBvd2VyIGlzIGJhY2suIFRoZSBnZW5lcmF0b3IgaGFzIHN0b3BwZWQuIn0sImRldmljZV9pZCI6InNpdGUtYS1lZGdlLTAxIiwia2V5X2lkZW50aXR5Ijoic2hhMjU2Ojk5YTY3ODViNjU4YzI1M2RjMjc2YWFiMGFkNDExNWNlYzAwOWYzYTUzMThjN2U3YjE5MGRjNmNhMmYyMGZiNGQiLCJraW5kIjoiYXBwX25vdGljZSIsInJlY29yZF9pZCI6MSwic2lnbmF0dXJlcyI6WyJlZDI1NTE5OmttTm9LOURDV3pDMzVSbHMzVmtUMStSK2xwSWxMbitTUHp5dFpvS05RTVh1SHduY3gwSmxjRHFrbGFsUThjZCtTSXBvZzJOY25zTUQ5RE0yaytmN0FnPT0iXSwic3RvcmVfZXBvY2giOiJiYTQzNmYyMWY3ZWJjNDE4MDJhZTJjOGE3MjcwYzg4OSIsInYiOjF9",
+        "v": 1
+      },
+      "record": "{\"body\": {\"alert_id\":\"q3Jx0bS6lVb8nT2aXw9e1g\",\"class\":\"grid_power_restored\",\"created_at_ms\":1787000000000,\"notice\":\"optional\",\"text\":\"Grid power is back. The generator has stopped.\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:99a6785b658c253dc276aab0ad4115cec009f3a5318c7e7b190dc6ca2f20fb4d\",\"kind\":\"app_notice\",\"record_id\":1,\"signatures\":[\"ed25519:kmNoK9DCWzC35Rls3VkT1+R+lpIlLn+SPzytZoKNQMXuHwncx0JlcDqklalQ8cd+SIpog2NcnsMD9DM2k+f7Ag==\"],\"store_epoch\":\"ba436f21f7ebc41802ae2c8a7270c889\",\"v\":1}",
+      "answer": "malformed"
+    },
+    {
+      "name": "record_other_kind",
+      "why": "A record of kind reading.",
+      "notice": {
+        "alert_id": "q3Jx0bS6lVb8nT2aXw9e1g",
+        "device_id": "site-a-edge-01",
+        "message_type": "app_notice",
+        "record_b64": "eyJib2R5Ijp7ImFsZXJ0X2lkIjoicTNKeDBiUzZsVmI4blQyYVh3OWUxZyIsImNsYXNzIjoiZ3JpZF9wb3dlcl9yZXN0b3JlZCIsImNyZWF0ZWRfYXRfbXMiOjE3ODcwMDAwMDAwMDAsIm5vdGljZSI6Im9wdGlvbmFsIiwidGV4dCI6IkdyaWQgcG93ZXIgaXMgYmFjay4gVGhlIGdlbmVyYXRvciBoYXMgc3RvcHBlZC4ifSwiZGV2aWNlX2lkIjoic2l0ZS1hLWVkZ2UtMDEiLCJrZXlfaWRlbnRpdHkiOiJzaGEyNTY6OTlhNjc4NWI2NThjMjUzZGMyNzZhYWIwYWQ0MTE1Y2VjMDA5ZjNhNTMxOGM3ZTdiMTkwZGM2Y2EyZjIwZmI0ZCIsImtpbmQiOiJyZWFkaW5nIiwicmVjb3JkX2lkIjoxLCJzaWduYXR1cmVzIjpbImVkMjU1MTk6Ry9PQ095RjZzSkh3SEdVdm11bEtYZllPN2J4ejVEd2ZSNGdoWHFDRk9OSGM3Y1M2U1dsMmJxU3VqamVmRmJuYkFBTlc1eDlrR2phanlvVmVKdExDQlE9PSJdLCJzdG9yZV9lcG9jaCI6ImJhNDM2ZjIxZjdlYmM0MTgwMmFlMmM4YTcyNzBjODg5IiwidiI6MX0=",
+        "v": 1
+      },
+      "record": "{\"body\":{\"alert_id\":\"q3Jx0bS6lVb8nT2aXw9e1g\",\"class\":\"grid_power_restored\",\"created_at_ms\":1787000000000,\"notice\":\"optional\",\"text\":\"Grid power is back. The generator has stopped.\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:99a6785b658c253dc276aab0ad4115cec009f3a5318c7e7b190dc6ca2f20fb4d\",\"kind\":\"reading\",\"record_id\":1,\"signatures\":[\"ed25519:G/OCOyF6sJHwHGUvmulKXfYO7bxz5DwfR4ghXqCFONHc7cS6SWl2bqSujjefFbnbAANW5x9kGjajyoVeJtLCBQ==\"],\"store_epoch\":\"ba436f21f7ebc41802ae2c8a7270c889\",\"v\":1}",
+      "answer": "malformed"
+    },
+    {
+      "name": "record_other_device",
+      "why": "A record of another device than the topic's.",
+      "notice": {
+        "alert_id": "q3Jx0bS6lVb8nT2aXw9e1g",
+        "device_id": "site-a-edge-01",
+        "message_type": "app_notice",
+        "record_b64": "eyJib2R5Ijp7ImFsZXJ0X2lkIjoicTNKeDBiUzZsVmI4blQyYVh3OWUxZyIsImNsYXNzIjoiZ3JpZF9wb3dlcl9yZXN0b3JlZCIsImNyZWF0ZWRfYXRfbXMiOjE3ODcwMDAwMDAwMDAsIm5vdGljZSI6Im9wdGlvbmFsIiwidGV4dCI6IkdyaWQgcG93ZXIgaXMgYmFjay4gVGhlIGdlbmVyYXRvciBoYXMgc3RvcHBlZC4ifSwiZGV2aWNlX2lkIjoic2l0ZS1hLWVkZ2UtMDIiLCJrZXlfaWRlbnRpdHkiOiJzaGEyNTY6OTlhNjc4NWI2NThjMjUzZGMyNzZhYWIwYWQ0MTE1Y2VjMDA5ZjNhNTMxOGM3ZTdiMTkwZGM2Y2EyZjIwZmI0ZCIsImtpbmQiOiJhcHBfbm90aWNlIiwicmVjb3JkX2lkIjoxLCJzaWduYXR1cmVzIjpbImVkMjU1MTk6aGRZNFc1M2k5NFJCWE9PYWVNdUl6eEdmakozWFhiMzN2N1d3SGFOd0dLTEowNStXYkFKMU50U290dG9mQ2J6UG9Tc0RQbE51YWhaQkdNTlhvWnBoQnc9PSJdLCJzdG9yZV9lcG9jaCI6ImJhNDM2ZjIxZjdlYmM0MTgwMmFlMmM4YTcyNzBjODg5IiwidiI6MX0=",
+        "v": 1
+      },
+      "record": "{\"body\":{\"alert_id\":\"q3Jx0bS6lVb8nT2aXw9e1g\",\"class\":\"grid_power_restored\",\"created_at_ms\":1787000000000,\"notice\":\"optional\",\"text\":\"Grid power is back. The generator has stopped.\"},\"device_id\":\"site-a-edge-02\",\"key_identity\":\"sha256:99a6785b658c253dc276aab0ad4115cec009f3a5318c7e7b190dc6ca2f20fb4d\",\"kind\":\"app_notice\",\"record_id\":1,\"signatures\":[\"ed25519:hdY4W53i94RBXOOaeMuIzxGfjJ3XXb33v7WwHaNwGKLJ05+WbAJ1NtSottofCbzPoSsDPlNuahZBGMNXoZphBw==\"],\"store_epoch\":\"ba436f21f7ebc41802ae2c8a7270c889\",\"v\":1}",
+      "answer": "malformed"
+    },
+    {
+      "name": "record_other_alert_id",
+      "why": "A record naming another alert_id than the payload's.",
+      "notice": {
+        "alert_id": "q3Jx0bS6lVb8nT2aXw9e1g",
+        "device_id": "site-a-edge-01",
+        "message_type": "app_notice",
+        "record_b64": "eyJib2R5Ijp7ImFsZXJ0X2lkIjoiQkJCQkJCQkJCQkJCQkJCQkJCQkJCQiIsImNsYXNzIjoiZ3JpZF9wb3dlcl9yZXN0b3JlZCIsImNyZWF0ZWRfYXRfbXMiOjE3ODcwMDAwMDAwMDAsIm5vdGljZSI6Im9wdGlvbmFsIiwidGV4dCI6IkdyaWQgcG93ZXIgaXMgYmFjay4gVGhlIGdlbmVyYXRvciBoYXMgc3RvcHBlZC4ifSwiZGV2aWNlX2lkIjoic2l0ZS1hLWVkZ2UtMDEiLCJrZXlfaWRlbnRpdHkiOiJzaGEyNTY6OTlhNjc4NWI2NThjMjUzZGMyNzZhYWIwYWQ0MTE1Y2VjMDA5ZjNhNTMxOGM3ZTdiMTkwZGM2Y2EyZjIwZmI0ZCIsImtpbmQiOiJhcHBfbm90aWNlIiwicmVjb3JkX2lkIjoxLCJzaWduYXR1cmVzIjpbImVkMjU1MTk6MkVIY09Tb0ZDUndqbG02ZW5hMGt6WSszcmpmemVLMmRLRlQ1UWZyWjBEZUV5ajRKMWcvMnUzVHY5Y2o2OEkzandqcGltZFBVZ0x1eHErS3h4dFdMREE9PSJdLCJzdG9yZV9lcG9jaCI6ImJhNDM2ZjIxZjdlYmM0MTgwMmFlMmM4YTcyNzBjODg5IiwidiI6MX0=",
+        "v": 1
+      },
+      "record": "{\"body\":{\"alert_id\":\"BBBBBBBBBBBBBBBBBBBBBB\",\"class\":\"grid_power_restored\",\"created_at_ms\":1787000000000,\"notice\":\"optional\",\"text\":\"Grid power is back. The generator has stopped.\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:99a6785b658c253dc276aab0ad4115cec009f3a5318c7e7b190dc6ca2f20fb4d\",\"kind\":\"app_notice\",\"record_id\":1,\"signatures\":[\"ed25519:2EHcOSoFCRwjlm6ena0kzY+3rjfzeK2dKFT5QfrZ0DeEyj4J1g/2u3Tv9cj68I3jwjpimdPUgLuxq+KxxtWLDA==\"],\"store_epoch\":\"ba436f21f7ebc41802ae2c8a7270c889\",\"v\":1}",
+      "answer": "malformed"
+    },
+    {
+      "name": "record_member_missing",
+      "why": "A record with no store_epoch.",
+      "notice": {
+        "alert_id": "q3Jx0bS6lVb8nT2aXw9e1g",
+        "device_id": "site-a-edge-01",
+        "message_type": "app_notice",
+        "record_b64": "eyJib2R5Ijp7ImFsZXJ0X2lkIjoicTNKeDBiUzZsVmI4blQyYVh3OWUxZyIsImNsYXNzIjoiZ3JpZF9wb3dlcl9yZXN0b3JlZCIsImNyZWF0ZWRfYXRfbXMiOjE3ODcwMDAwMDAwMDAsIm5vdGljZSI6Im9wdGlvbmFsIiwidGV4dCI6IkdyaWQgcG93ZXIgaXMgYmFjay4gVGhlIGdlbmVyYXRvciBoYXMgc3RvcHBlZC4ifSwiZGV2aWNlX2lkIjoic2l0ZS1hLWVkZ2UtMDEiLCJrZXlfaWRlbnRpdHkiOiJzaGEyNTY6OTlhNjc4NWI2NThjMjUzZGMyNzZhYWIwYWQ0MTE1Y2VjMDA5ZjNhNTMxOGM3ZTdiMTkwZGM2Y2EyZjIwZmI0ZCIsImtpbmQiOiJhcHBfbm90aWNlIiwicmVjb3JkX2lkIjoxLCJzaWduYXR1cmVzIjpbImVkMjU1MTk6a21Ob0s5RENXekMzNVJsczNWa1QxK1IrbHBJbExuK1NQenl0Wm9LTlFNWHVId25jeDBKbGNEcWtsYWxROGNkK1NJcG9nMk5jbnNNRDlETTJrK2Y3QWc9PSJdLCJ2IjoxfQ==",
+        "v": 1
+      },
+      "record": "{\"body\":{\"alert_id\":\"q3Jx0bS6lVb8nT2aXw9e1g\",\"class\":\"grid_power_restored\",\"created_at_ms\":1787000000000,\"notice\":\"optional\",\"text\":\"Grid power is back. The generator has stopped.\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:99a6785b658c253dc276aab0ad4115cec009f3a5318c7e7b190dc6ca2f20fb4d\",\"kind\":\"app_notice\",\"record_id\":1,\"signatures\":[\"ed25519:kmNoK9DCWzC35Rls3VkT1+R+lpIlLn+SPzytZoKNQMXuHwncx0JlcDqklalQ8cd+SIpog2NcnsMD9DM2k+f7Ag==\"],\"v\":1}",
+      "answer": "malformed"
+    },
+    {
+      "name": "record_member_extra",
+      "why": "A record holding the store's seq beside its members.",
+      "notice": {
+        "alert_id": "q3Jx0bS6lVb8nT2aXw9e1g",
+        "device_id": "site-a-edge-01",
+        "message_type": "app_notice",
+        "record_b64": "eyJib2R5Ijp7ImFsZXJ0X2lkIjoicTNKeDBiUzZsVmI4blQyYVh3OWUxZyIsImNsYXNzIjoiZ3JpZF9wb3dlcl9yZXN0b3JlZCIsImNyZWF0ZWRfYXRfbXMiOjE3ODcwMDAwMDAwMDAsIm5vdGljZSI6Im9wdGlvbmFsIiwidGV4dCI6IkdyaWQgcG93ZXIgaXMgYmFjay4gVGhlIGdlbmVyYXRvciBoYXMgc3RvcHBlZC4ifSwiZGV2aWNlX2lkIjoic2l0ZS1hLWVkZ2UtMDEiLCJrZXlfaWRlbnRpdHkiOiJzaGEyNTY6OTlhNjc4NWI2NThjMjUzZGMyNzZhYWIwYWQ0MTE1Y2VjMDA5ZjNhNTMxOGM3ZTdiMTkwZGM2Y2EyZjIwZmI0ZCIsImtpbmQiOiJhcHBfbm90aWNlIiwicmVjb3JkX2lkIjoxLCJzZXEiOjEsInNpZ25hdHVyZXMiOlsiZWQyNTUxOTpmZFVpb3k4Tk96eGY2RzlrdUJpTWVJNXpPRU9FUmJrZVAweERDVnVMYVpqYkpoVDE5ODFldVBZYnVRanpKUHIxTVhJSmUzQWk5bWxuMGxDVHg5S01EQT09Il0sInN0b3JlX2Vwb2NoIjoiYmE0MzZmMjFmN2ViYzQxODAyYWUyYzhhNzI3MGM4ODkiLCJ2IjoxfQ==",
+        "v": 1
+      },
+      "record": "{\"body\":{\"alert_id\":\"q3Jx0bS6lVb8nT2aXw9e1g\",\"class\":\"grid_power_restored\",\"created_at_ms\":1787000000000,\"notice\":\"optional\",\"text\":\"Grid power is back. The generator has stopped.\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:99a6785b658c253dc276aab0ad4115cec009f3a5318c7e7b190dc6ca2f20fb4d\",\"kind\":\"app_notice\",\"record_id\":1,\"seq\":1,\"signatures\":[\"ed25519:fdUioy8NOzxf6G9kuBiMeI5zOEOERbkeP0xDCVuLaZjbJhT1981euPYbuQjzJPr1MXIJe3Ai9mln0lCTx9KMDA==\"],\"store_epoch\":\"ba436f21f7ebc41802ae2c8a7270c889\",\"v\":1}",
+      "answer": "malformed"
+    },
+    {
+      "name": "record_v_two",
+      "why": "A record of v 2.",
+      "notice": {
+        "alert_id": "q3Jx0bS6lVb8nT2aXw9e1g",
+        "device_id": "site-a-edge-01",
+        "message_type": "app_notice",
+        "record_b64": "eyJib2R5Ijp7ImFsZXJ0X2lkIjoicTNKeDBiUzZsVmI4blQyYVh3OWUxZyIsImNsYXNzIjoiZ3JpZF9wb3dlcl9yZXN0b3JlZCIsImNyZWF0ZWRfYXRfbXMiOjE3ODcwMDAwMDAwMDAsIm5vdGljZSI6Im9wdGlvbmFsIiwidGV4dCI6IkdyaWQgcG93ZXIgaXMgYmFjay4gVGhlIGdlbmVyYXRvciBoYXMgc3RvcHBlZC4ifSwiZGV2aWNlX2lkIjoic2l0ZS1hLWVkZ2UtMDEiLCJrZXlfaWRlbnRpdHkiOiJzaGEyNTY6OTlhNjc4NWI2NThjMjUzZGMyNzZhYWIwYWQ0MTE1Y2VjMDA5ZjNhNTMxOGM3ZTdiMTkwZGM2Y2EyZjIwZmI0ZCIsImtpbmQiOiJhcHBfbm90aWNlIiwicmVjb3JkX2lkIjoxLCJzaWduYXR1cmVzIjpbImVkMjU1MTk6dE9CSEwvNUJobWlnYm54OG90Zmg4L0FjcEdvcTBwTXBrL0dPaEhUK2MwbTIxUG1qMFVadGZGQlcyaVNIbjhLci9PR1FYVVNpZDlaZlIxV2JQcytiQXc9PSJdLCJzdG9yZV9lcG9jaCI6ImJhNDM2ZjIxZjdlYmM0MTgwMmFlMmM4YTcyNzBjODg5IiwidiI6Mn0=",
+        "v": 1
+      },
+      "record": "{\"body\":{\"alert_id\":\"q3Jx0bS6lVb8nT2aXw9e1g\",\"class\":\"grid_power_restored\",\"created_at_ms\":1787000000000,\"notice\":\"optional\",\"text\":\"Grid power is back. The generator has stopped.\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:99a6785b658c253dc276aab0ad4115cec009f3a5318c7e7b190dc6ca2f20fb4d\",\"kind\":\"app_notice\",\"record_id\":1,\"signatures\":[\"ed25519:tOBHL/5Bhmigbnx8otfh8/AcpGoq0pMpk/GOhHT+c0m21Pmj0UZtfFBW2iSHn8Kr/OGQXUSid9ZfR1WbPs+bAw==\"],\"store_epoch\":\"ba436f21f7ebc41802ae2c8a7270c889\",\"v\":2}",
+      "answer": "malformed"
+    },
+    {
+      "name": "record_store_epoch_bad_form",
+      "why": "A store_epoch in upper-case hex: not 32 lowercase hex characters.",
+      "notice": {
+        "alert_id": "q3Jx0bS6lVb8nT2aXw9e1g",
+        "device_id": "site-a-edge-01",
+        "message_type": "app_notice",
+        "record_b64": "eyJib2R5Ijp7ImFsZXJ0X2lkIjoicTNKeDBiUzZsVmI4blQyYVh3OWUxZyIsImNsYXNzIjoiZ3JpZF9wb3dlcl9yZXN0b3JlZCIsImNyZWF0ZWRfYXRfbXMiOjE3ODcwMDAwMDAwMDAsIm5vdGljZSI6Im9wdGlvbmFsIiwidGV4dCI6IkdyaWQgcG93ZXIgaXMgYmFjay4gVGhlIGdlbmVyYXRvciBoYXMgc3RvcHBlZC4ifSwiZGV2aWNlX2lkIjoic2l0ZS1hLWVkZ2UtMDEiLCJrZXlfaWRlbnRpdHkiOiJzaGEyNTY6OTlhNjc4NWI2NThjMjUzZGMyNzZhYWIwYWQ0MTE1Y2VjMDA5ZjNhNTMxOGM3ZTdiMTkwZGM2Y2EyZjIwZmI0ZCIsImtpbmQiOiJhcHBfbm90aWNlIiwicmVjb3JkX2lkIjoxLCJzaWduYXR1cmVzIjpbImVkMjU1MTk6KzRGSFM4ZUNzcjRHaVVrdFhXUUo5ejlGNWFZS3Q0TjBhWng5bDVhZmZnZ24zRHFUbG85TWlRcWZrVU1IOURVUjIvVlJ3NXhzMi9TVVFhSzJwYmdhQ0E9PSJdLCJzdG9yZV9lcG9jaCI6IkJBNDM2RjIxRjdFQkM0MTgwMkFFMkM4QTcyNzBDODg5IiwidiI6MX0=",
+        "v": 1
+      },
+      "record": "{\"body\":{\"alert_id\":\"q3Jx0bS6lVb8nT2aXw9e1g\",\"class\":\"grid_power_restored\",\"created_at_ms\":1787000000000,\"notice\":\"optional\",\"text\":\"Grid power is back. The generator has stopped.\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:99a6785b658c253dc276aab0ad4115cec009f3a5318c7e7b190dc6ca2f20fb4d\",\"kind\":\"app_notice\",\"record_id\":1,\"signatures\":[\"ed25519:+4FHS8eCsr4GiUktXWQJ9z9F5aYKt4N0aZx9l5affggn3DqTlo9MiQqfkUMH9DUR2/VRw5xs2/SUQaK2pbgaCA==\"],\"store_epoch\":\"BA436F21F7EBC41802AE2C8A7270C889\",\"v\":1}",
+      "answer": "malformed"
+    },
+    {
+      "name": "record_key_identity_bad_form",
+      "why": "A key_identity with no sha256: prefix.",
+      "notice": {
+        "alert_id": "q3Jx0bS6lVb8nT2aXw9e1g",
+        "device_id": "site-a-edge-01",
+        "message_type": "app_notice",
+        "record_b64": "eyJib2R5Ijp7ImFsZXJ0X2lkIjoicTNKeDBiUzZsVmI4blQyYVh3OWUxZyIsImNsYXNzIjoiZ3JpZF9wb3dlcl9yZXN0b3JlZCIsImNyZWF0ZWRfYXRfbXMiOjE3ODcwMDAwMDAwMDAsIm5vdGljZSI6Im9wdGlvbmFsIiwidGV4dCI6IkdyaWQgcG93ZXIgaXMgYmFjay4gVGhlIGdlbmVyYXRvciBoYXMgc3RvcHBlZC4ifSwiZGV2aWNlX2lkIjoic2l0ZS1hLWVkZ2UtMDEiLCJrZXlfaWRlbnRpdHkiOiI5OWE2Nzg1YjY1OGMyNTNkYzI3NmFhYjBhZDQxMTVjZWMwMDlmM2E1MzE4YzdlN2IxOTBkYzZjYTJmMjBmYjRkIiwia2luZCI6ImFwcF9ub3RpY2UiLCJyZWNvcmRfaWQiOjEsInNpZ25hdHVyZXMiOlsiZWQyNTUxOTpHM0dzTzhIenBXSi8ydmpLZlArcXphZlJuRmRwb3F2eWZyellYM1hKQUpmZVY5SS9wblp5NWxRMyt4UjdpUnVXRzNNak1SSEFoZStjczFiNEQydHVDZz09Il0sInN0b3JlX2Vwb2NoIjoiYmE0MzZmMjFmN2ViYzQxODAyYWUyYzhhNzI3MGM4ODkiLCJ2IjoxfQ==",
+        "v": 1
+      },
+      "record": "{\"body\":{\"alert_id\":\"q3Jx0bS6lVb8nT2aXw9e1g\",\"class\":\"grid_power_restored\",\"created_at_ms\":1787000000000,\"notice\":\"optional\",\"text\":\"Grid power is back. The generator has stopped.\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"99a6785b658c253dc276aab0ad4115cec009f3a5318c7e7b190dc6ca2f20fb4d\",\"kind\":\"app_notice\",\"record_id\":1,\"signatures\":[\"ed25519:G3GsO8HzpWJ/2vjKfP+qzafRnFdpoqvyfrzYX3XJAJfeV9I/pnZy5lQ3+xR7iRuWG3MjMRHAhe+cs1b4D2tuCg==\"],\"store_epoch\":\"ba436f21f7ebc41802ae2c8a7270c889\",\"v\":1}",
+      "answer": "malformed"
+    },
+    {
+      "name": "record_kind_not_string",
+      "why": "A record whose kind is a number.",
+      "notice": {
+        "alert_id": "q3Jx0bS6lVb8nT2aXw9e1g",
+        "device_id": "site-a-edge-01",
+        "message_type": "app_notice",
+        "record_b64": "eyJib2R5Ijp7ImFsZXJ0X2lkIjoicTNKeDBiUzZsVmI4blQyYVh3OWUxZyIsImNsYXNzIjoiZ3JpZF9wb3dlcl9yZXN0b3JlZCIsImNyZWF0ZWRfYXRfbXMiOjE3ODcwMDAwMDAwMDAsIm5vdGljZSI6Im9wdGlvbmFsIiwidGV4dCI6IkdyaWQgcG93ZXIgaXMgYmFjay4gVGhlIGdlbmVyYXRvciBoYXMgc3RvcHBlZC4ifSwiZGV2aWNlX2lkIjoic2l0ZS1hLWVkZ2UtMDEiLCJrZXlfaWRlbnRpdHkiOiJzaGEyNTY6OTlhNjc4NWI2NThjMjUzZGMyNzZhYWIwYWQ0MTE1Y2VjMDA5ZjNhNTMxOGM3ZTdiMTkwZGM2Y2EyZjIwZmI0ZCIsImtpbmQiOjcsInJlY29yZF9pZCI6MSwic2lnbmF0dXJlcyI6WyJlZDI1NTE5OnNIeEVwT29QTU5xYVE0N2xYQUdqOVBlQ1hNcWZYZ00yWGR6SXl5YnpHeGhQTnIvVjBnYS9NUFFMWlg5QVdLYXZOcFBPQ3ZqcUp1ZjM2REdtQXV6VUJRPT0iXSwic3RvcmVfZXBvY2giOiJiYTQzNmYyMWY3ZWJjNDE4MDJhZTJjOGE3MjcwYzg4OSIsInYiOjF9",
+        "v": 1
+      },
+      "record": "{\"body\":{\"alert_id\":\"q3Jx0bS6lVb8nT2aXw9e1g\",\"class\":\"grid_power_restored\",\"created_at_ms\":1787000000000,\"notice\":\"optional\",\"text\":\"Grid power is back. The generator has stopped.\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:99a6785b658c253dc276aab0ad4115cec009f3a5318c7e7b190dc6ca2f20fb4d\",\"kind\":7,\"record_id\":1,\"signatures\":[\"ed25519:sHxEpOoPMNqaQ47lXAGj9PeCXMqfXgM2XdzIyybzGxhPNr/V0ga/MPQLZX9AWKavNpPOCvjqJuf36DGmAuzUBQ==\"],\"store_epoch\":\"ba436f21f7ebc41802ae2c8a7270c889\",\"v\":1}",
+      "answer": "malformed"
+    },
+    {
+      "name": "record_body_not_object",
+      "why": "A record whose body is an array.",
+      "notice": {
+        "alert_id": "q3Jx0bS6lVb8nT2aXw9e1g",
+        "device_id": "site-a-edge-01",
+        "message_type": "app_notice",
+        "record_b64": "eyJib2R5IjpbeyJhbGVydF9pZCI6InEzSngwYlM2bFZiOG5UMmFYdzllMWciLCJjbGFzcyI6ImdyaWRfcG93ZXJfcmVzdG9yZWQiLCJjcmVhdGVkX2F0X21zIjoxNzg3MDAwMDAwMDAwLCJub3RpY2UiOiJvcHRpb25hbCIsInRleHQiOiJHcmlkIHBvd2VyIGlzIGJhY2suIFRoZSBnZW5lcmF0b3IgaGFzIHN0b3BwZWQuIn1dLCJkZXZpY2VfaWQiOiJzaXRlLWEtZWRnZS0wMSIsImtleV9pZGVudGl0eSI6InNoYTI1Njo5OWE2Nzg1YjY1OGMyNTNkYzI3NmFhYjBhZDQxMTVjZWMwMDlmM2E1MzE4YzdlN2IxOTBkYzZjYTJmMjBmYjRkIiwia2luZCI6ImFwcF9ub3RpY2UiLCJyZWNvcmRfaWQiOjEsInNpZ25hdHVyZXMiOlsiZWQyNTUxOTo2cGUwd3ljK29yMWsxNU4rNmc0RzkrNHAxM1JZRTRlaU5pSWJtR2p2VGJCRlZBN04rV3Y2ZGxmUFloM0djdGUzQi90djlPblNYZStXNkZXM2xlbWVCdz09Il0sInN0b3JlX2Vwb2NoIjoiYmE0MzZmMjFmN2ViYzQxODAyYWUyYzhhNzI3MGM4ODkiLCJ2IjoxfQ==",
+        "v": 1
+      },
+      "record": "{\"body\":[{\"alert_id\":\"q3Jx0bS6lVb8nT2aXw9e1g\",\"class\":\"grid_power_restored\",\"created_at_ms\":1787000000000,\"notice\":\"optional\",\"text\":\"Grid power is back. The generator has stopped.\"}],\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:99a6785b658c253dc276aab0ad4115cec009f3a5318c7e7b190dc6ca2f20fb4d\",\"kind\":\"app_notice\",\"record_id\":1,\"signatures\":[\"ed25519:6pe0wyc+or1k15N+6g4G9+4p13RYE4eiNiIbmGjvTbBFVA7N+Wv6dlfPYh3Gcte3B/tv9OnSXe+W6FW3lemeBw==\"],\"store_epoch\":\"ba436f21f7ebc41802ae2c8a7270c889\",\"v\":1}",
+      "answer": "malformed"
+    },
+    {
+      "name": "record_id_zero",
+      "why": "A record_id of 0.",
+      "notice": {
+        "alert_id": "q3Jx0bS6lVb8nT2aXw9e1g",
+        "device_id": "site-a-edge-01",
+        "message_type": "app_notice",
+        "record_b64": "eyJib2R5Ijp7ImFsZXJ0X2lkIjoicTNKeDBiUzZsVmI4blQyYVh3OWUxZyIsImNsYXNzIjoiZ3JpZF9wb3dlcl9yZXN0b3JlZCIsImNyZWF0ZWRfYXRfbXMiOjE3ODcwMDAwMDAwMDAsIm5vdGljZSI6Im9wdGlvbmFsIiwidGV4dCI6IkdyaWQgcG93ZXIgaXMgYmFjay4gVGhlIGdlbmVyYXRvciBoYXMgc3RvcHBlZC4ifSwiZGV2aWNlX2lkIjoic2l0ZS1hLWVkZ2UtMDEiLCJrZXlfaWRlbnRpdHkiOiJzaGEyNTY6OTlhNjc4NWI2NThjMjUzZGMyNzZhYWIwYWQ0MTE1Y2VjMDA5ZjNhNTMxOGM3ZTdiMTkwZGM2Y2EyZjIwZmI0ZCIsImtpbmQiOiJhcHBfbm90aWNlIiwicmVjb3JkX2lkIjowLCJzaWduYXR1cmVzIjpbImVkMjU1MTk6YUcwQ1hGYVZ3RWFJY2N2Z2RzVkdjcGx4anpPU0pNN3RLSmhRcFZDM0tMbHlaSFRwQ2NtbFVIRXI2a2ZoTHF1akNUNzVpL0ZCY1Izd3U0c011bXF3Q1E9PSJdLCJzdG9yZV9lcG9jaCI6ImJhNDM2ZjIxZjdlYmM0MTgwMmFlMmM4YTcyNzBjODg5IiwidiI6MX0=",
+        "v": 1
+      },
+      "record": "{\"body\":{\"alert_id\":\"q3Jx0bS6lVb8nT2aXw9e1g\",\"class\":\"grid_power_restored\",\"created_at_ms\":1787000000000,\"notice\":\"optional\",\"text\":\"Grid power is back. The generator has stopped.\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:99a6785b658c253dc276aab0ad4115cec009f3a5318c7e7b190dc6ca2f20fb4d\",\"kind\":\"app_notice\",\"record_id\":0,\"signatures\":[\"ed25519:aG0CXFaVwEaIccvgdsVGcplxjzOSJM7tKJhQpVC3KLlyZHTpCcmlUHEr6kfhLqujCT75i/FBcR3wu4sMumqwCQ==\"],\"store_epoch\":\"ba436f21f7ebc41802ae2c8a7270c889\",\"v\":1}",
+      "answer": "malformed"
+    },
+    {
+      "name": "body_seq",
+      "why": "The record's body holds the store's seq: a store-local member is never signed.",
+      "notice": {
+        "alert_id": "q3Jx0bS6lVb8nT2aXw9e1g",
+        "device_id": "site-a-edge-01",
+        "message_type": "app_notice",
+        "record_b64": "eyJib2R5Ijp7ImFsZXJ0X2lkIjoicTNKeDBiUzZsVmI4blQyYVh3OWUxZyIsImNsYXNzIjoiZ3JpZF9wb3dlcl9yZXN0b3JlZCIsImNyZWF0ZWRfYXRfbXMiOjE3ODcwMDAwMDAwMDAsIm5vdGljZSI6Im9wdGlvbmFsIiwic2VxIjoxLCJ0ZXh0IjoiR3JpZCBwb3dlciBpcyBiYWNrLiBUaGUgZ2VuZXJhdG9yIGhhcyBzdG9wcGVkLiJ9LCJkZXZpY2VfaWQiOiJzaXRlLWEtZWRnZS0wMSIsImtleV9pZGVudGl0eSI6InNoYTI1Njo5OWE2Nzg1YjY1OGMyNTNkYzI3NmFhYjBhZDQxMTVjZWMwMDlmM2E1MzE4YzdlN2IxOTBkYzZjYTJmMjBmYjRkIiwia2luZCI6ImFwcF9ub3RpY2UiLCJyZWNvcmRfaWQiOjEsInNpZ25hdHVyZXMiOlsiZWQyNTUxOTpMdU16THIwMFN0UXdPekdTQlp5eFphTjFkdlJ3Y3kvWERkVmxNWVNFRzQ3QTBwc1dhTGpBNzM5bENDUi93ZUxoeWFBcjNyMGgzb3I3ZkxMeW1aS3JDZz09Il0sInN0b3JlX2Vwb2NoIjoiYmE0MzZmMjFmN2ViYzQxODAyYWUyYzhhNzI3MGM4ODkiLCJ2IjoxfQ==",
+        "v": 1
+      },
+      "record": "{\"body\":{\"alert_id\":\"q3Jx0bS6lVb8nT2aXw9e1g\",\"class\":\"grid_power_restored\",\"created_at_ms\":1787000000000,\"notice\":\"optional\",\"seq\":1,\"text\":\"Grid power is back. The generator has stopped.\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:99a6785b658c253dc276aab0ad4115cec009f3a5318c7e7b190dc6ca2f20fb4d\",\"kind\":\"app_notice\",\"record_id\":1,\"signatures\":[\"ed25519:LuMzLr00StQwOzGSBZyxZaN1dvRwcy/XDdVlMYSEG47A0psWaLjA739lCCR/weLhyaAr3r0h3or7fLLymZKrCg==\"],\"store_epoch\":\"ba436f21f7ebc41802ae2c8a7270c889\",\"v\":1}",
+      "answer": "malformed"
+    },
+    {
+      "name": "body_received_at",
+      "why": "The record's body holds received_at_ms.",
+      "notice": {
+        "alert_id": "q3Jx0bS6lVb8nT2aXw9e1g",
+        "device_id": "site-a-edge-01",
+        "message_type": "app_notice",
+        "record_b64": "eyJib2R5Ijp7ImFsZXJ0X2lkIjoicTNKeDBiUzZsVmI4blQyYVh3OWUxZyIsImNsYXNzIjoiZ3JpZF9wb3dlcl9yZXN0b3JlZCIsImNyZWF0ZWRfYXRfbXMiOjE3ODcwMDAwMDAwMDAsIm5vdGljZSI6Im9wdGlvbmFsIiwicmVjZWl2ZWRfYXRfbXMiOjE3ODcwMDAwMDA3MDAsInRleHQiOiJHcmlkIHBvd2VyIGlzIGJhY2suIFRoZSBnZW5lcmF0b3IgaGFzIHN0b3BwZWQuIn0sImRldmljZV9pZCI6InNpdGUtYS1lZGdlLTAxIiwia2V5X2lkZW50aXR5Ijoic2hhMjU2Ojk5YTY3ODViNjU4YzI1M2RjMjc2YWFiMGFkNDExNWNlYzAwOWYzYTUzMThjN2U3YjE5MGRjNmNhMmYyMGZiNGQiLCJraW5kIjoiYXBwX25vdGljZSIsInJlY29yZF9pZCI6MSwic2lnbmF0dXJlcyI6WyJlZDI1NTE5OnN6T3Q5TmplRXUzZGU1c2ExVzVua3huNE9sYkNuUWhsMEFSU3V5cElPbUptUzBkYkFUbm5VdXBVb2l5SnljempOYysxMDNGM1RKaGt6ZUpzMnF1S0JnPT0iXSwic3RvcmVfZXBvY2giOiJiYTQzNmYyMWY3ZWJjNDE4MDJhZTJjOGE3MjcwYzg4OSIsInYiOjF9",
+        "v": 1
+      },
+      "record": "{\"body\":{\"alert_id\":\"q3Jx0bS6lVb8nT2aXw9e1g\",\"class\":\"grid_power_restored\",\"created_at_ms\":1787000000000,\"notice\":\"optional\",\"received_at_ms\":1787000000700,\"text\":\"Grid power is back. The generator has stopped.\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:99a6785b658c253dc276aab0ad4115cec009f3a5318c7e7b190dc6ca2f20fb4d\",\"kind\":\"app_notice\",\"record_id\":1,\"signatures\":[\"ed25519:szOt9NjeEu3de5sa1W5nkxn4OlbCnQhl0ARSuypIOmJmS0dbATnnUupUoiyJyczjNc+103F3TJhkzeJs2quKBg==\"],\"store_epoch\":\"ba436f21f7ebc41802ae2c8a7270c889\",\"v\":1}",
+      "answer": "malformed"
     },
     {
       "name": "notice_unknown",
       "why": "A notice outside the vocabulary, with a null class.",
       "notice": {
         "alert_id": "q3Jx0bS6lVb8nT2aXw9e1g",
-        "class": null,
-        "created_at_ms": 1787000000000,
         "device_id": "site-a-edge-01",
         "message_type": "app_notice",
-        "notice": "mandatory",
-        "text": "Grid power is back. The generator has stopped.",
+        "record_b64": "eyJib2R5Ijp7ImFsZXJ0X2lkIjoicTNKeDBiUzZsVmI4blQyYVh3OWUxZyIsImNsYXNzIjpudWxsLCJjcmVhdGVkX2F0X21zIjoxNzg3MDAwMDAwMDAwLCJub3RpY2UiOiJtYW5kYXRvcnkiLCJ0ZXh0IjoiR3JpZCBwb3dlciBpcyBiYWNrLiBUaGUgZ2VuZXJhdG9yIGhhcyBzdG9wcGVkLiJ9LCJkZXZpY2VfaWQiOiJzaXRlLWEtZWRnZS0wMSIsImtleV9pZGVudGl0eSI6InNoYTI1Njo5OWE2Nzg1YjY1OGMyNTNkYzI3NmFhYjBhZDQxMTVjZWMwMDlmM2E1MzE4YzdlN2IxOTBkYzZjYTJmMjBmYjRkIiwia2luZCI6ImFwcF9ub3RpY2UiLCJyZWNvcmRfaWQiOjEsInNpZ25hdHVyZXMiOlsiZWQyNTUxOTpQdmlDb2syQkdqb05OU1FVeFg0Q0NvSjQwd3F6a2ZTR1FMM0ZDb0liVjdLdnEvUFRDaDZRTVY0cEJ1eThwckZaTy9ZejRPSXRRTkptcnJvRVJsUHFDQT09Il0sInN0b3JlX2Vwb2NoIjoiYmE0MzZmMjFmN2ViYzQxODAyYWUyYzhhNzI3MGM4ODkiLCJ2IjoxfQ==",
         "v": 1
       },
+      "record": "{\"body\":{\"alert_id\":\"q3Jx0bS6lVb8nT2aXw9e1g\",\"class\":null,\"created_at_ms\":1787000000000,\"notice\":\"mandatory\",\"text\":\"Grid power is back. The generator has stopped.\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:99a6785b658c253dc276aab0ad4115cec009f3a5318c7e7b190dc6ca2f20fb4d\",\"kind\":\"app_notice\",\"record_id\":1,\"signatures\":[\"ed25519:PviCok2BGjoNNSQUxX4CCoJ40wqzkfSGQL3FCoIbV7Kvq/PTCh6QMV4pBuy8prFZO/Yz4OItQNJmrroERlPqCA==\"],\"store_epoch\":\"ba436f21f7ebc41802ae2c8a7270c889\",\"v\":1}",
       "answer": "malformed"
     },
     {
@@ -403,14 +674,12 @@
       "why": "A class on a tier_d notice.",
       "notice": {
         "alert_id": "q3Jx0bS6lVb8nT2aXw9e1g",
-        "class": "grid_power_restored",
-        "created_at_ms": 1787000000000,
         "device_id": "site-a-edge-01",
         "message_type": "app_notice",
-        "notice": "tier_d",
-        "text": "Grid power is back. The generator has stopped.",
+        "record_b64": "eyJib2R5Ijp7ImFsZXJ0X2lkIjoicTNKeDBiUzZsVmI4blQyYVh3OWUxZyIsImNsYXNzIjoiZ3JpZF9wb3dlcl9yZXN0b3JlZCIsImNyZWF0ZWRfYXRfbXMiOjE3ODcwMDAwMDAwMDAsIm5vdGljZSI6InRpZXJfZCIsInRleHQiOiJHcmlkIHBvd2VyIGlzIGJhY2suIFRoZSBnZW5lcmF0b3IgaGFzIHN0b3BwZWQuIn0sImRldmljZV9pZCI6InNpdGUtYS1lZGdlLTAxIiwia2V5X2lkZW50aXR5Ijoic2hhMjU2Ojk5YTY3ODViNjU4YzI1M2RjMjc2YWFiMGFkNDExNWNlYzAwOWYzYTUzMThjN2U3YjE5MGRjNmNhMmYyMGZiNGQiLCJraW5kIjoiYXBwX25vdGljZSIsInJlY29yZF9pZCI6MSwic2lnbmF0dXJlcyI6WyJlZDI1NTE5OmlYeE1yOWNWakNzSWVZWGtWM0tBUGZxT1pvaFZTcFVuaUxtMXFIejdvcHBmRGhpelhRemplenJYQmpXSTdFa3V3ZmIwaGhxbnJ5MFJNUDNsVSsyOEFBPT0iXSwic3RvcmVfZXBvY2giOiJiYTQzNmYyMWY3ZWJjNDE4MDJhZTJjOGE3MjcwYzg4OSIsInYiOjF9",
         "v": 1
       },
+      "record": "{\"body\":{\"alert_id\":\"q3Jx0bS6lVb8nT2aXw9e1g\",\"class\":\"grid_power_restored\",\"created_at_ms\":1787000000000,\"notice\":\"tier_d\",\"text\":\"Grid power is back. The generator has stopped.\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:99a6785b658c253dc276aab0ad4115cec009f3a5318c7e7b190dc6ca2f20fb4d\",\"kind\":\"app_notice\",\"record_id\":1,\"signatures\":[\"ed25519:iXxMr9cVjCsIeYXkV3KAPfqOZohVSpUniLm1qHz7oppfDhizXQzjezrXBjWI7Ekuwfb0hhqnry0RMP3lU+28AA==\"],\"store_epoch\":\"ba436f21f7ebc41802ae2c8a7270c889\",\"v\":1}",
       "answer": "malformed"
     },
     {
@@ -418,14 +687,12 @@
       "why": "A class on a protection_degraded notice.",
       "notice": {
         "alert_id": "q3Jx0bS6lVb8nT2aXw9e1g",
-        "class": "grid_power_restored",
-        "created_at_ms": 1787000000000,
         "device_id": "site-a-edge-01",
         "message_type": "app_notice",
-        "notice": "protection_degraded",
-        "text": "Grid power is back. The generator has stopped.",
+        "record_b64": "eyJib2R5Ijp7ImFsZXJ0X2lkIjoicTNKeDBiUzZsVmI4blQyYVh3OWUxZyIsImNsYXNzIjoiZ3JpZF9wb3dlcl9yZXN0b3JlZCIsImNyZWF0ZWRfYXRfbXMiOjE3ODcwMDAwMDAwMDAsIm5vdGljZSI6InByb3RlY3Rpb25fZGVncmFkZWQiLCJ0ZXh0IjoiR3JpZCBwb3dlciBpcyBiYWNrLiBUaGUgZ2VuZXJhdG9yIGhhcyBzdG9wcGVkLiJ9LCJkZXZpY2VfaWQiOiJzaXRlLWEtZWRnZS0wMSIsImtleV9pZGVudGl0eSI6InNoYTI1Njo5OWE2Nzg1YjY1OGMyNTNkYzI3NmFhYjBhZDQxMTVjZWMwMDlmM2E1MzE4YzdlN2IxOTBkYzZjYTJmMjBmYjRkIiwia2luZCI6ImFwcF9ub3RpY2UiLCJyZWNvcmRfaWQiOjEsInNpZ25hdHVyZXMiOlsiZWQyNTUxOTpneWJJZDhMQUErY1FwZWl0OWlaaVpVcHdlRGlFRDNRaGQvcXNIN2Z2MmRnRUF0ekI4UWJEVVloVlo4V1YvOWowZld4TlZLMnNKK1ZJWVFISXJiSUlBUT09Il0sInN0b3JlX2Vwb2NoIjoiYmE0MzZmMjFmN2ViYzQxODAyYWUyYzhhNzI3MGM4ODkiLCJ2IjoxfQ==",
         "v": 1
       },
+      "record": "{\"body\":{\"alert_id\":\"q3Jx0bS6lVb8nT2aXw9e1g\",\"class\":\"grid_power_restored\",\"created_at_ms\":1787000000000,\"notice\":\"protection_degraded\",\"text\":\"Grid power is back. The generator has stopped.\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:99a6785b658c253dc276aab0ad4115cec009f3a5318c7e7b190dc6ca2f20fb4d\",\"kind\":\"app_notice\",\"record_id\":1,\"signatures\":[\"ed25519:gybId8LAA+cQpeit9iZiZUpweDiED3Qhd/qsH7fv2dgEAtzB8QbDUYhVZ8WV/9j0fWxNVK2sJ+VIYQHIrbIIAQ==\"],\"store_epoch\":\"ba436f21f7ebc41802ae2c8a7270c889\",\"v\":1}",
       "answer": "malformed"
     },
     {
@@ -433,13 +700,12 @@
       "why": "No class member: null must be written.",
       "notice": {
         "alert_id": "q3Jx0bS6lVb8nT2aXw9e1g",
-        "created_at_ms": 1787000000000,
         "device_id": "site-a-edge-01",
         "message_type": "app_notice",
-        "notice": "optional",
-        "text": "Grid power is back. The generator has stopped.",
+        "record_b64": "eyJib2R5Ijp7ImFsZXJ0X2lkIjoicTNKeDBiUzZsVmI4blQyYVh3OWUxZyIsImNyZWF0ZWRfYXRfbXMiOjE3ODcwMDAwMDAwMDAsIm5vdGljZSI6Im9wdGlvbmFsIiwidGV4dCI6IkdyaWQgcG93ZXIgaXMgYmFjay4gVGhlIGdlbmVyYXRvciBoYXMgc3RvcHBlZC4ifSwiZGV2aWNlX2lkIjoic2l0ZS1hLWVkZ2UtMDEiLCJrZXlfaWRlbnRpdHkiOiJzaGEyNTY6OTlhNjc4NWI2NThjMjUzZGMyNzZhYWIwYWQ0MTE1Y2VjMDA5ZjNhNTMxOGM3ZTdiMTkwZGM2Y2EyZjIwZmI0ZCIsImtpbmQiOiJhcHBfbm90aWNlIiwicmVjb3JkX2lkIjoxLCJzaWduYXR1cmVzIjpbImVkMjU1MTk6VTdsd0hqd1g1SFRaY0puT0lQWnNsRGdPOUdETWQrUEhydFJ4UnIvS0VsdzFHdTJjUEdBdVIyWUN3RlRKaHdYVVdXMzdTYm5FVENzQmhlWThVK2ZFQ3c9PSJdLCJzdG9yZV9lcG9jaCI6ImJhNDM2ZjIxZjdlYmM0MTgwMmFlMmM4YTcyNzBjODg5IiwidiI6MX0=",
         "v": 1
       },
+      "record": "{\"body\":{\"alert_id\":\"q3Jx0bS6lVb8nT2aXw9e1g\",\"created_at_ms\":1787000000000,\"notice\":\"optional\",\"text\":\"Grid power is back. The generator has stopped.\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:99a6785b658c253dc276aab0ad4115cec009f3a5318c7e7b190dc6ca2f20fb4d\",\"kind\":\"app_notice\",\"record_id\":1,\"signatures\":[\"ed25519:U7lwHjwX5HTZcJnOIPZslDgO9GDMd+PHrtRxRr/KElw1Gu2cPGAuR2YCwFTJhwXUWW37SbnETCsBheY8U+fECw==\"],\"store_epoch\":\"ba436f21f7ebc41802ae2c8a7270c889\",\"v\":1}",
       "answer": "malformed"
     },
     {
@@ -447,14 +713,12 @@
       "why": "A class with a capital letter.",
       "notice": {
         "alert_id": "q3Jx0bS6lVb8nT2aXw9e1g",
-        "class": "Grid_power_restored",
-        "created_at_ms": 1787000000000,
         "device_id": "site-a-edge-01",
         "message_type": "app_notice",
-        "notice": "optional",
-        "text": "Grid power is back. The generator has stopped.",
+        "record_b64": "eyJib2R5Ijp7ImFsZXJ0X2lkIjoicTNKeDBiUzZsVmI4blQyYVh3OWUxZyIsImNsYXNzIjoiR3JpZF9wb3dlcl9yZXN0b3JlZCIsImNyZWF0ZWRfYXRfbXMiOjE3ODcwMDAwMDAwMDAsIm5vdGljZSI6Im9wdGlvbmFsIiwidGV4dCI6IkdyaWQgcG93ZXIgaXMgYmFjay4gVGhlIGdlbmVyYXRvciBoYXMgc3RvcHBlZC4ifSwiZGV2aWNlX2lkIjoic2l0ZS1hLWVkZ2UtMDEiLCJrZXlfaWRlbnRpdHkiOiJzaGEyNTY6OTlhNjc4NWI2NThjMjUzZGMyNzZhYWIwYWQ0MTE1Y2VjMDA5ZjNhNTMxOGM3ZTdiMTkwZGM2Y2EyZjIwZmI0ZCIsImtpbmQiOiJhcHBfbm90aWNlIiwicmVjb3JkX2lkIjoxLCJzaWduYXR1cmVzIjpbImVkMjU1MTk6ajFOa0h2M3owRi9wQ2N2a05CZ2VlK3J2WSt2WUN3OHVPV2dkV0ZBeEdPQ1hjNHQ2dXBVQ2RKOUNBdkVwOTBiWDZpdGNpQTlhNEU5TnV6ZlNWajdPQXc9PSJdLCJzdG9yZV9lcG9jaCI6ImJhNDM2ZjIxZjdlYmM0MTgwMmFlMmM4YTcyNzBjODg5IiwidiI6MX0=",
         "v": 1
       },
+      "record": "{\"body\":{\"alert_id\":\"q3Jx0bS6lVb8nT2aXw9e1g\",\"class\":\"Grid_power_restored\",\"created_at_ms\":1787000000000,\"notice\":\"optional\",\"text\":\"Grid power is back. The generator has stopped.\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:99a6785b658c253dc276aab0ad4115cec009f3a5318c7e7b190dc6ca2f20fb4d\",\"kind\":\"app_notice\",\"record_id\":1,\"signatures\":[\"ed25519:j1NkHv3z0F/pCcvkNBgee+rvY+vYCw8uOWgdWFAxGOCXc4t6upUCdJ9CAvEp90bX6itciA9a4E9NuzfSVj7OAw==\"],\"store_epoch\":\"ba436f21f7ebc41802ae2c8a7270c889\",\"v\":1}",
       "answer": "malformed"
     },
     {
@@ -462,14 +726,12 @@
       "why": "A 33-character class.",
       "notice": {
         "alert_id": "q3Jx0bS6lVb8nT2aXw9e1g",
-        "class": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "created_at_ms": 1787000000000,
         "device_id": "site-a-edge-01",
         "message_type": "app_notice",
-        "notice": "optional",
-        "text": "Grid power is back. The generator has stopped.",
+        "record_b64": "eyJib2R5Ijp7ImFsZXJ0X2lkIjoicTNKeDBiUzZsVmI4blQyYVh3OWUxZyIsImNsYXNzIjoiYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhIiwiY3JlYXRlZF9hdF9tcyI6MTc4NzAwMDAwMDAwMCwibm90aWNlIjoib3B0aW9uYWwiLCJ0ZXh0IjoiR3JpZCBwb3dlciBpcyBiYWNrLiBUaGUgZ2VuZXJhdG9yIGhhcyBzdG9wcGVkLiJ9LCJkZXZpY2VfaWQiOiJzaXRlLWEtZWRnZS0wMSIsImtleV9pZGVudGl0eSI6InNoYTI1Njo5OWE2Nzg1YjY1OGMyNTNkYzI3NmFhYjBhZDQxMTVjZWMwMDlmM2E1MzE4YzdlN2IxOTBkYzZjYTJmMjBmYjRkIiwia2luZCI6ImFwcF9ub3RpY2UiLCJyZWNvcmRfaWQiOjEsInNpZ25hdHVyZXMiOlsiZWQyNTUxOTp4ZExuWEd3dnF6SnJrdDQxem5GY3lmWUlKMFlIdDZNNEdZSEZ6aklkQWpJUklPamFLRkJXWWpBb1A2cG1FL2tNYzBVL1JLOHVTTzhtT3ZUM3Q4STJEQT09Il0sInN0b3JlX2Vwb2NoIjoiYmE0MzZmMjFmN2ViYzQxODAyYWUyYzhhNzI3MGM4ODkiLCJ2IjoxfQ==",
         "v": 1
       },
+      "record": "{\"body\":{\"alert_id\":\"q3Jx0bS6lVb8nT2aXw9e1g\",\"class\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"created_at_ms\":1787000000000,\"notice\":\"optional\",\"text\":\"Grid power is back. The generator has stopped.\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:99a6785b658c253dc276aab0ad4115cec009f3a5318c7e7b190dc6ca2f20fb4d\",\"kind\":\"app_notice\",\"record_id\":1,\"signatures\":[\"ed25519:xdLnXGwvqzJrkt41znFcyfYIJ0YHt6M4GYHFzjIdAjIRIOjaKFBWYjAoP6pmE/kMc0U/RK8uSO8mOvT3t8I2DA==\"],\"store_epoch\":\"ba436f21f7ebc41802ae2c8a7270c889\",\"v\":1}",
       "answer": "malformed"
     },
     {
@@ -477,14 +739,12 @@
       "why": "An empty text.",
       "notice": {
         "alert_id": "q3Jx0bS6lVb8nT2aXw9e1g",
-        "class": "grid_power_restored",
-        "created_at_ms": 1787000000000,
         "device_id": "site-a-edge-01",
         "message_type": "app_notice",
-        "notice": "optional",
-        "text": "",
+        "record_b64": "eyJib2R5Ijp7ImFsZXJ0X2lkIjoicTNKeDBiUzZsVmI4blQyYVh3OWUxZyIsImNsYXNzIjoiZ3JpZF9wb3dlcl9yZXN0b3JlZCIsImNyZWF0ZWRfYXRfbXMiOjE3ODcwMDAwMDAwMDAsIm5vdGljZSI6Im9wdGlvbmFsIiwidGV4dCI6IiJ9LCJkZXZpY2VfaWQiOiJzaXRlLWEtZWRnZS0wMSIsImtleV9pZGVudGl0eSI6InNoYTI1Njo5OWE2Nzg1YjY1OGMyNTNkYzI3NmFhYjBhZDQxMTVjZWMwMDlmM2E1MzE4YzdlN2IxOTBkYzZjYTJmMjBmYjRkIiwia2luZCI6ImFwcF9ub3RpY2UiLCJyZWNvcmRfaWQiOjEsInNpZ25hdHVyZXMiOlsiZWQyNTUxOTpPemJLbHZPYkp6R1AvQ3g2WmZKRmpMUFAxUk03cnJyZXhIb3BUN051MktVYkg5RlUzbkxvYW1ub0xFTjFvK0FSSlpraHp5NXk1VnRKVWJwWWFGNjhDZz09Il0sInN0b3JlX2Vwb2NoIjoiYmE0MzZmMjFmN2ViYzQxODAyYWUyYzhhNzI3MGM4ODkiLCJ2IjoxfQ==",
         "v": 1
       },
+      "record": "{\"body\":{\"alert_id\":\"q3Jx0bS6lVb8nT2aXw9e1g\",\"class\":\"grid_power_restored\",\"created_at_ms\":1787000000000,\"notice\":\"optional\",\"text\":\"\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:99a6785b658c253dc276aab0ad4115cec009f3a5318c7e7b190dc6ca2f20fb4d\",\"kind\":\"app_notice\",\"record_id\":1,\"signatures\":[\"ed25519:OzbKlvObJzGP/Cx6ZfJFjLPP1RM7rrrexHopT7Nu2KUbH9FU3nLoamnoLEN1o+ARJZkhzy5y5VtJUbpYaF68Cg==\"],\"store_epoch\":\"ba436f21f7ebc41802ae2c8a7270c889\",\"v\":1}",
       "answer": "malformed"
     },
     {
@@ -492,14 +752,12 @@
       "why": "A text of 513 UTF-8 bytes.",
       "notice": {
         "alert_id": "q3Jx0bS6lVb8nT2aXw9e1g",
-        "class": "grid_power_restored",
-        "created_at_ms": 1787000000000,
         "device_id": "site-a-edge-01",
         "message_type": "app_notice",
-        "notice": "optional",
-        "text": "🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌a",
+        "record_b64": "eyJib2R5Ijp7ImFsZXJ0X2lkIjoicTNKeDBiUzZsVmI4blQyYVh3OWUxZyIsImNsYXNzIjoiZ3JpZF9wb3dlcl9yZXN0b3JlZCIsImNyZWF0ZWRfYXRfbXMiOjE3ODcwMDAwMDAwMDAsIm5vdGljZSI6Im9wdGlvbmFsIiwidGV4dCI6IvCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SM8J+UjPCflIzwn5SMYSJ9LCJkZXZpY2VfaWQiOiJzaXRlLWEtZWRnZS0wMSIsImtleV9pZGVudGl0eSI6InNoYTI1Njo5OWE2Nzg1YjY1OGMyNTNkYzI3NmFhYjBhZDQxMTVjZWMwMDlmM2E1MzE4YzdlN2IxOTBkYzZjYTJmMjBmYjRkIiwia2luZCI6ImFwcF9ub3RpY2UiLCJyZWNvcmRfaWQiOjEsInNpZ25hdHVyZXMiOlsiZWQyNTUxOTp1cURHaWJ6MWh6eHp5QTR5SEtLQlUwUmZtTDNVdjNPcURGZE9hcGhtZ3p5cy9OS3Ara3hyc1dkdVJwenZ2eS9FcmRJWFdWdWNmY0hvb2RtZHNqV3BEUT09Il0sInN0b3JlX2Vwb2NoIjoiYmE0MzZmMjFmN2ViYzQxODAyYWUyYzhhNzI3MGM4ODkiLCJ2IjoxfQ==",
         "v": 1
       },
+      "record": "{\"body\":{\"alert_id\":\"q3Jx0bS6lVb8nT2aXw9e1g\",\"class\":\"grid_power_restored\",\"created_at_ms\":1787000000000,\"notice\":\"optional\",\"text\":\"🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌🔌a\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:99a6785b658c253dc276aab0ad4115cec009f3a5318c7e7b190dc6ca2f20fb4d\",\"kind\":\"app_notice\",\"record_id\":1,\"signatures\":[\"ed25519:uqDGibz1hzxzyA4yHKKBU0RfmL3Uv3OqDFdOaphmgzys/NKp+kxrsWduRpzvvy/ErdIXWVucfcHoodmdsjWpDQ==\"],\"store_epoch\":\"ba436f21f7ebc41802ae2c8a7270c889\",\"v\":1}",
       "answer": "malformed"
     },
     {
@@ -507,16 +765,12 @@
       "why": "A text that is not a string.",
       "notice": {
         "alert_id": "q3Jx0bS6lVb8nT2aXw9e1g",
-        "class": "grid_power_restored",
-        "created_at_ms": 1787000000000,
         "device_id": "site-a-edge-01",
         "message_type": "app_notice",
-        "notice": "optional",
-        "text": [
-          "Grid power is back."
-        ],
+        "record_b64": "eyJib2R5Ijp7ImFsZXJ0X2lkIjoicTNKeDBiUzZsVmI4blQyYVh3OWUxZyIsImNsYXNzIjoiZ3JpZF9wb3dlcl9yZXN0b3JlZCIsImNyZWF0ZWRfYXRfbXMiOjE3ODcwMDAwMDAwMDAsIm5vdGljZSI6Im9wdGlvbmFsIiwidGV4dCI6WyJHcmlkIHBvd2VyIGlzIGJhY2suIl19LCJkZXZpY2VfaWQiOiJzaXRlLWEtZWRnZS0wMSIsImtleV9pZGVudGl0eSI6InNoYTI1Njo5OWE2Nzg1YjY1OGMyNTNkYzI3NmFhYjBhZDQxMTVjZWMwMDlmM2E1MzE4YzdlN2IxOTBkYzZjYTJmMjBmYjRkIiwia2luZCI6ImFwcF9ub3RpY2UiLCJyZWNvcmRfaWQiOjEsInNpZ25hdHVyZXMiOlsiZWQyNTUxOTphOWl4TmtVUUZvL1ZabkpaRDVxQXNSZE5QSWJQWHV6Uk5LRitQVkhtdUo5enVieHUyLyt6UHBpWHJZRVpFZStYeTBScng0SHhFL0xHdEhpSGh2d0NBZz09Il0sInN0b3JlX2Vwb2NoIjoiYmE0MzZmMjFmN2ViYzQxODAyYWUyYzhhNzI3MGM4ODkiLCJ2IjoxfQ==",
         "v": 1
       },
+      "record": "{\"body\":{\"alert_id\":\"q3Jx0bS6lVb8nT2aXw9e1g\",\"class\":\"grid_power_restored\",\"created_at_ms\":1787000000000,\"notice\":\"optional\",\"text\":[\"Grid power is back.\"]},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:99a6785b658c253dc276aab0ad4115cec009f3a5318c7e7b190dc6ca2f20fb4d\",\"kind\":\"app_notice\",\"record_id\":1,\"signatures\":[\"ed25519:a9ixNkUQFo/VZnJZD5qAsRdNPIbPXuzRNKF+PVHmuJ9zubxu2/+zPpiXrYEZEe+Xy0Rrx4HxE/LGtHiHhvwCAg==\"],\"store_epoch\":\"ba436f21f7ebc41802ae2c8a7270c889\",\"v\":1}",
       "answer": "malformed"
     },
     {
@@ -524,14 +778,12 @@
       "why": "created_at_ms 0.",
       "notice": {
         "alert_id": "q3Jx0bS6lVb8nT2aXw9e1g",
-        "class": "grid_power_restored",
-        "created_at_ms": 0,
         "device_id": "site-a-edge-01",
         "message_type": "app_notice",
-        "notice": "optional",
-        "text": "Grid power is back. The generator has stopped.",
+        "record_b64": "eyJib2R5Ijp7ImFsZXJ0X2lkIjoicTNKeDBiUzZsVmI4blQyYVh3OWUxZyIsImNsYXNzIjoiZ3JpZF9wb3dlcl9yZXN0b3JlZCIsImNyZWF0ZWRfYXRfbXMiOjAsIm5vdGljZSI6Im9wdGlvbmFsIiwidGV4dCI6IkdyaWQgcG93ZXIgaXMgYmFjay4gVGhlIGdlbmVyYXRvciBoYXMgc3RvcHBlZC4ifSwiZGV2aWNlX2lkIjoic2l0ZS1hLWVkZ2UtMDEiLCJrZXlfaWRlbnRpdHkiOiJzaGEyNTY6OTlhNjc4NWI2NThjMjUzZGMyNzZhYWIwYWQ0MTE1Y2VjMDA5ZjNhNTMxOGM3ZTdiMTkwZGM2Y2EyZjIwZmI0ZCIsImtpbmQiOiJhcHBfbm90aWNlIiwicmVjb3JkX2lkIjoxLCJzaWduYXR1cmVzIjpbImVkMjU1MTk6U21UWEFPTExFL0lERXdPTXFvQXVvSGlvT3ZEWWJBZHd3eU01M1dLL3gwNlFtdTcrdDE1Wk4wWXkyQWxiVTl1S2ZUZEx3ZTZBaEg5ckluRDcrZ3BPRGc9PSJdLCJzdG9yZV9lcG9jaCI6ImJhNDM2ZjIxZjdlYmM0MTgwMmFlMmM4YTcyNzBjODg5IiwidiI6MX0=",
         "v": 1
       },
+      "record": "{\"body\":{\"alert_id\":\"q3Jx0bS6lVb8nT2aXw9e1g\",\"class\":\"grid_power_restored\",\"created_at_ms\":0,\"notice\":\"optional\",\"text\":\"Grid power is back. The generator has stopped.\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:99a6785b658c253dc276aab0ad4115cec009f3a5318c7e7b190dc6ca2f20fb4d\",\"kind\":\"app_notice\",\"record_id\":1,\"signatures\":[\"ed25519:SmTXAOLLE/IDEwOMqoAuoHioOvDYbAdwwyM53WK/x06Qmu7+t15ZN0Yy2AlbU9uKfTdLwe6AhH9rInD7+gpODg==\"],\"store_epoch\":\"ba436f21f7ebc41802ae2c8a7270c889\",\"v\":1}",
       "answer": "malformed"
     },
     {
@@ -539,44 +791,25 @@
       "why": "created_at_ms above 2^53 - 1.",
       "notice": {
         "alert_id": "q3Jx0bS6lVb8nT2aXw9e1g",
-        "class": "grid_power_restored",
-        "created_at_ms": 9007199254740992,
         "device_id": "site-a-edge-01",
         "message_type": "app_notice",
-        "notice": "optional",
-        "text": "Grid power is back. The generator has stopped.",
+        "record_b64": "eyJib2R5Ijp7ImFsZXJ0X2lkIjoicTNKeDBiUzZsVmI4blQyYVh3OWUxZyIsImNsYXNzIjoiZ3JpZF9wb3dlcl9yZXN0b3JlZCIsImNyZWF0ZWRfYXRfbXMiOjkwMDcxOTkyNTQ3NDA5OTIsIm5vdGljZSI6Im9wdGlvbmFsIiwidGV4dCI6IkdyaWQgcG93ZXIgaXMgYmFjay4gVGhlIGdlbmVyYXRvciBoYXMgc3RvcHBlZC4ifSwiZGV2aWNlX2lkIjoic2l0ZS1hLWVkZ2UtMDEiLCJrZXlfaWRlbnRpdHkiOiJzaGEyNTY6OTlhNjc4NWI2NThjMjUzZGMyNzZhYWIwYWQ0MTE1Y2VjMDA5ZjNhNTMxOGM3ZTdiMTkwZGM2Y2EyZjIwZmI0ZCIsImtpbmQiOiJhcHBfbm90aWNlIiwicmVjb3JkX2lkIjoxLCJzaWduYXR1cmVzIjpbImVkMjU1MTk6c3VUV29SWWxJeWo0S3l6YUllNkgxaFIrR3ZzVFdzdEVkVk5XTytEbE93ajVzczJ0TGFJUE0xN1JjWWpOdkUwbnluMjh0d2h2SWtTbmJaRWo5ZGlqQkE9PSJdLCJzdG9yZV9lcG9jaCI6ImJhNDM2ZjIxZjdlYmM0MTgwMmFlMmM4YTcyNzBjODg5IiwidiI6MX0=",
         "v": 1
       },
+      "record": "{\"body\":{\"alert_id\":\"q3Jx0bS6lVb8nT2aXw9e1g\",\"class\":\"grid_power_restored\",\"created_at_ms\":9007199254740992,\"notice\":\"optional\",\"text\":\"Grid power is back. The generator has stopped.\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:99a6785b658c253dc276aab0ad4115cec009f3a5318c7e7b190dc6ca2f20fb4d\",\"kind\":\"app_notice\",\"record_id\":1,\"signatures\":[\"ed25519:suTWoRYlIyj4KyzaIe6H1hR+GvsTWstEdVNWO+DlOwj5ss2tLaIPM17RcYjNvE0nyn28twhvIkSnbZEj9dijBA==\"],\"store_epoch\":\"ba436f21f7ebc41802ae2c8a7270c889\",\"v\":1}",
       "answer": "malformed"
     },
     {
-      "name": "created_at_float",
-      "why": "created_at_ms as a number with a fraction.",
+      "name": "created_at_fraction",
+      "why": "created_at_ms written with a fraction.",
       "notice": {
         "alert_id": "q3Jx0bS6lVb8nT2aXw9e1g",
-        "class": "grid_power_restored",
-        "created_at_ms": 1787000000000.5,
         "device_id": "site-a-edge-01",
         "message_type": "app_notice",
-        "notice": "optional",
-        "text": "Grid power is back. The generator has stopped.",
+        "record_b64": "eyJib2R5Ijp7ImFsZXJ0X2lkIjoicTNKeDBiUzZsVmI4blQyYVh3OWUxZyIsImNsYXNzIjoiZ3JpZF9wb3dlcl9yZXN0b3JlZCIsImNyZWF0ZWRfYXRfbXMiOjE3ODcwMDAwMDAwMDAuNSwibm90aWNlIjoib3B0aW9uYWwiLCJ0ZXh0IjoiR3JpZCBwb3dlciBpcyBiYWNrLiBUaGUgZ2VuZXJhdG9yIGhhcyBzdG9wcGVkLiJ9LCJkZXZpY2VfaWQiOiJzaXRlLWEtZWRnZS0wMSIsImtleV9pZGVudGl0eSI6InNoYTI1Njo5OWE2Nzg1YjY1OGMyNTNkYzI3NmFhYjBhZDQxMTVjZWMwMDlmM2E1MzE4YzdlN2IxOTBkYzZjYTJmMjBmYjRkIiwia2luZCI6ImFwcF9ub3RpY2UiLCJyZWNvcmRfaWQiOjEsInNpZ25hdHVyZXMiOlsiZWQyNTUxOTpqdjRtMEJYVCtJYmJXMlhzSHFWbXZ0MnNUaWxIK2FjaVk4NjdMQmFnVjBsZkUrNlFpSVYxNEpjOHprRFN2UHVJY0ZTMXVJS2Mydmpkak9mdjlwSEVCZz09Il0sInN0b3JlX2Vwb2NoIjoiYmE0MzZmMjFmN2ViYzQxODAyYWUyYzhhNzI3MGM4ODkiLCJ2IjoxfQ==",
         "v": 1
       },
-      "answer": "malformed"
-    },
-    {
-      "name": "device_id_not_string",
-      "why": "A device_id that is not a string.",
-      "notice": {
-        "alert_id": "q3Jx0bS6lVb8nT2aXw9e1g",
-        "class": "grid_power_restored",
-        "created_at_ms": 1787000000000,
-        "device_id": 7,
-        "message_type": "app_notice",
-        "notice": "optional",
-        "text": "Grid power is back. The generator has stopped.",
-        "v": 1
-      },
+      "record": "{\"body\":{\"alert_id\":\"q3Jx0bS6lVb8nT2aXw9e1g\",\"class\":\"grid_power_restored\",\"created_at_ms\":1787000000000.5,\"notice\":\"optional\",\"text\":\"Grid power is back. The generator has stopped.\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:99a6785b658c253dc276aab0ad4115cec009f3a5318c7e7b190dc6ca2f20fb4d\",\"kind\":\"app_notice\",\"record_id\":1,\"signatures\":[\"ed25519:jv4m0BXT+IbbW2XsHqVmvt2sTilH+aciY867LBagV0lfE+6QiIV14Jc8zkDSvPuIcFS1uIKc2vjdjOfv9pHEBg==\"],\"store_epoch\":\"ba436f21f7ebc41802ae2c8a7270c889\",\"v\":1}",
       "answer": "malformed"
     }
   ],
@@ -589,37 +822,25 @@
         {
           "arrive": {
             "alert_id": "first-notice-0000001",
-            "class": "grid_power_restored",
-            "created_at_ms": 1787000000000,
-            "device_id": "site-a-edge-01",
-            "message_type": "app_notice",
             "notice": "optional",
             "text": "A notice.",
-            "v": 1
+            "class": "grid_power_restored"
           }
         },
         {
           "arrive": {
             "alert_id": "first-notice-0000001",
-            "class": "grid_power_restored",
-            "created_at_ms": 1787000000000,
-            "device_id": "site-a-edge-01",
-            "message_type": "app_notice",
             "notice": "optional",
             "text": "Other text.",
-            "v": 1
+            "class": "grid_power_restored"
           }
         },
         {
           "arrive": {
             "alert_id": "second-notice-000001",
-            "class": "grid_power_restored",
-            "created_at_ms": 1787000000000,
-            "device_id": "site-a-edge-01",
-            "message_type": "app_notice",
             "notice": "optional",
             "text": "A notice.",
-            "v": 1
+            "class": "grid_power_restored"
           }
         }
       ],
@@ -671,13 +892,9 @@
         {
           "arrive": {
             "alert_id": "late-notice-00000001",
-            "class": "grid_power_restored",
-            "created_at_ms": 1787000000000,
-            "device_id": "site-a-edge-01",
-            "message_type": "app_notice",
             "notice": "optional",
             "text": "A notice.",
-            "v": 1
+            "class": "grid_power_restored"
           }
         }
       ],
@@ -717,13 +934,9 @@
         {
           "arrive": {
             "alert_id": "late-notice-00000001",
-            "class": "grid_power_restored",
-            "created_at_ms": 1787000000000,
-            "device_id": "site-a-edge-01",
-            "message_type": "app_notice",
             "notice": "optional",
             "text": "A notice.",
-            "v": 1
+            "class": "grid_power_restored"
           }
         }
       ],
@@ -783,13 +996,9 @@
         {
           "arrive": {
             "alert_id": "late-notice-00000001",
-            "class": "grid_power_restored",
-            "created_at_ms": 1787000000000,
-            "device_id": "site-a-edge-01",
-            "message_type": "app_notice",
             "notice": "optional",
             "text": "A notice.",
-            "v": 1
+            "class": "grid_power_restored"
           }
         }
       ],
@@ -849,13 +1058,9 @@
         {
           "arrive": {
             "alert_id": "late-notice-00000001",
-            "class": "grid_power_restored",
-            "created_at_ms": 1787000000000,
-            "device_id": "site-a-edge-01",
-            "message_type": "app_notice",
             "notice": "optional",
             "text": "A notice.",
-            "v": 1
+            "class": "grid_power_restored"
           }
         }
       ],
@@ -903,26 +1108,18 @@
         {
           "arrive": {
             "alert_id": "notice-0000000000000002",
-            "class": "grid_power_restored",
-            "created_at_ms": 1787000000000,
-            "device_id": "site-a-edge-01",
-            "message_type": "app_notice",
             "notice": "optional",
             "text": "A notice.",
-            "v": 1
+            "class": "grid_power_restored"
           },
           "store_available": false
         },
         {
           "arrive": {
             "alert_id": "new-notice-000000001",
-            "class": "grid_power_restored",
-            "created_at_ms": 1787000000000,
-            "device_id": "site-a-edge-01",
-            "message_type": "app_notice",
             "notice": "optional",
             "text": "A notice.",
-            "v": 1
+            "class": "grid_power_restored"
           },
           "store_available": false
         }
@@ -961,13 +1158,9 @@
         {
           "arrive": {
             "alert_id": "notice-0000000000000250",
-            "class": "grid_power_restored",
-            "created_at_ms": 1787000000000,
-            "device_id": "site-a-edge-01",
-            "message_type": "app_notice",
             "notice": "optional",
             "text": "A notice.",
-            "v": 1
+            "class": "grid_power_restored"
           }
         }
       ],
@@ -1193,13 +1386,9 @@
         {
           "arrive": {
             "alert_id": "late-notice-00000001",
-            "class": "grid_power_restored",
-            "created_at_ms": 1787000000000,
-            "device_id": "site-a-edge-01",
-            "message_type": "app_notice",
             "notice": "optional",
             "text": "A notice.",
-            "v": 1
+            "class": "grid_power_restored"
           }
         },
         {
@@ -1210,13 +1399,9 @@
         {
           "arrive": {
             "alert_id": "late-notice-00000002",
-            "class": "grid_power_restored",
-            "created_at_ms": 1787000000000,
-            "device_id": "site-a-edge-01",
-            "message_type": "app_notice",
             "notice": "optional",
             "text": "A notice.",
-            "v": 1
+            "class": "grid_power_restored"
           }
         }
       ],
@@ -1323,25 +1508,17 @@
         {
           "arrive": {
             "alert_id": "late-notice-00000001",
-            "class": "grid_power_restored",
-            "created_at_ms": 1787000000000,
-            "device_id": "site-a-edge-01",
-            "message_type": "app_notice",
             "notice": "optional",
             "text": "A notice.",
-            "v": 1
+            "class": "grid_power_restored"
           }
         },
         {
           "arrive": {
             "alert_id": "late-notice-00000002",
-            "class": "grid_power_restored",
-            "created_at_ms": 1787000000000,
-            "device_id": "site-a-edge-01",
-            "message_type": "app_notice",
             "notice": "optional",
             "text": "A notice.",
-            "v": 1
+            "class": "grid_power_restored"
           }
         }
       ],

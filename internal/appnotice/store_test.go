@@ -4,20 +4,30 @@
 package appnotice
 
 import (
+	"bytes"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ori-platform/ori-gateway/internal/appnotice/appnoticetest"
+	"github.com/ori-platform/ori-gateway/internal/contracts"
 )
 
+// testNotice is an optional notice of alertID, as check 5 admits it.
 func testNotice(alertID string) Notice {
-	return Notice{AlertID: alertID, Kind: KindOptional, Class: new("grid_power_restored"), Text: "Grid power is back.", CreatedAtMS: 1787000000000}
+	n, ok := parseNoticeRecord(appnoticetest.Record(corpusDevice, 1, appnoticetest.OptionalBody(alertID)), corpusDevice)
+	if !ok {
+		panic("appnotice: the test record does not parse")
+	}
+	return n
 }
 
 func noticeFiles(t *testing.T, dir string) []string {
@@ -145,13 +155,27 @@ func TestAStagedFileIsRemovedOnRead(t *testing.T) {
 // A notice file the store cannot account for opens it unavailable: every
 // notice is store_unavailable and every read refused, and nothing changes.
 func TestAStoreThatCannotBeReadIsUnavailable(t *testing.T) {
+	tierDWithClass := appnoticetest.OptionalBody("first-notice-0000001")
+	tierDWithClass["notice"] = KindTierD
 	for name, body := range map[string]string{
-		"not json":        "{",
-		"unknown member":  `{"v":1,"device_id":"d","seq":1,"alert_id":"first-notice-0000001","notice":"optional","class":null,"text":"x","created_at_ms":1,"received_at_ms":1,"extra":1}`,
-		"missing member":  `{"v":1,"device_id":"d","seq":1,"alert_id":"first-notice-0000001","notice":"optional","text":"x","created_at_ms":1,"received_at_ms":1}`,
-		"class on tier_d": `{"v":1,"device_id":"d","seq":1,"alert_id":"first-notice-0000001","notice":"tier_d","class":"a","text":"x","created_at_ms":1,"received_at_ms":1}`,
-		"seq zero":        `{"v":1,"device_id":"d","seq":0,"alert_id":"first-notice-0000001","notice":"optional","class":null,"text":"x","created_at_ms":1,"received_at_ms":1}`,
-		"case variant":    `{"v":1,"device_id":"d","seq":1,"Seq":2,"alert_id":"first-notice-0000001","notice":"optional","class":null,"text":"x","created_at_ms":1,"received_at_ms":1}`,
+		"not json":            "{",
+		"earlier form":        `{"v":1,"device_id":"` + corpusDevice + `","seq":1,"alert_id":"first-notice-0000001","notice":"optional","class":null,"text":"x","created_at_ms":1,"received_at_ms":1}`,
+		"unknown member":      heldFileWith(t, "extra", 1),
+		"missing record":      heldFileWith(t, "record_b64", nil),
+		"v one":               heldFileWith(t, "v", 1),
+		"empty device_id":     heldFileWith(t, "device_id", ""),
+		"seq zero":            heldFileWith(t, "seq", 0),
+		"seq over the bound":  heldFileWith(t, "seq", json.Number("9007199254740992")),
+		"received_at below 0": heldFileWith(t, "received_at_ms", -1),
+		"received_at missing": heldFileWith(t, "received_at_ms", nil),
+		"received_at null":    heldFileWith(t, "received_at_ms", json.RawMessage("null")),
+		"seq null":            heldFileWith(t, "seq", json.RawMessage("null")),
+		"case variant":        heldFileWith(t, "Seq", 2),
+		"record not base64":   heldFileWith(t, "record_b64", "not base64"),
+		"record of another device": heldFileWith(t, "record_b64",
+			base64.StdEncoding.EncodeToString(appnoticetest.Record("site-b-edge-09", 1, appnoticetest.OptionalBody("first-notice-0000001")))),
+		"class on tier_d": heldFileWith(t, "record_b64",
+			base64.StdEncoding.EncodeToString(appnoticetest.Record(corpusDevice, 1, tierDWithClass))),
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -195,10 +219,41 @@ func TestRepeatsAndStrangeSlotsAreUnavailable(t *testing.T) {
 	}
 }
 
+// heldFileWith is a held file the store writes for the corpus device, seq 1,
+// with member name set to value, or removed when value is nil.
+func heldFileWith(t *testing.T, name string, value any) string {
+	t.Helper()
+	body, err := recordBody(corpusDevice, Held{Seq: 1, Notice: testNotice("first-notice-0000001"), ReceivedAtMS: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, held, ok := parseRecord(body); !ok || held.Seq != 1 {
+		t.Fatal("the unchanged file is not a held notice")
+	}
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.UseNumber()
+	var m map[string]any
+	if err := dec.Decode(&m); err != nil {
+		t.Fatal(err)
+	}
+	if value == nil {
+		delete(m, name)
+	} else {
+		m[name] = value
+	}
+	out, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(out)
+}
+
 func writeRecord(t *testing.T, dir, name string, h Held) {
 	t.Helper()
-	body := []byte(`{"v":1,"device_id":"` + corpusDevice + `","seq":` + strconv.FormatInt(h.Seq, 10) + `,"alert_id":"` + h.AlertID +
-		`","notice":"optional","class":null,"text":"x","created_at_ms":1,"received_at_ms":1}`)
+	body, err := recordBody(corpusDevice, h)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(dir, name), body, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -514,5 +569,35 @@ func TestAWithheldRefusalIsAnsweredTruthfullyAfterARestart(t *testing.T) {
 	again := openTestStore(t, dir)
 	if outcome, reason, seq := again.Commit(corpusDevice, testNotice("first-notice-0000001")); outcome != OutcomeAccepted || reason != "" || seq != 0 {
 		t.Fatalf("republication: %s %q seq %d", outcome, reason, seq)
+	}
+}
+
+// A record whose signatures member fills the notice topic's maximum is held
+// and read back: the file bound follows the topic's, not the record's
+// largest well-formed size.
+func TestARecordAtTheTopicBoundIsReadBack(t *testing.T) {
+	alertID := strings.Repeat("a", 64)
+	device := strings.Repeat("d", 128)
+	limit := contracts.PayloadMaxima[contracts.FamilyRuntimeAppNotice]
+	var record []byte
+	for n := 1; ; n++ {
+		next := appnoticetest.RecordWithSignatures(device, MaxSeq, appnoticetest.OptionalBody(alertID), n)
+		if len(appnoticetest.Notice(device, next, alertID)["record_b64"].(string)) >= limit {
+			break
+		}
+		record = next
+	}
+	notice, ok := parseNoticeRecord(record, device)
+	if !ok {
+		t.Fatal("the record does not parse")
+	}
+	dir := t.TempDir()
+	at := time.UnixMilli(MaxSeq)
+	s := Open(dir, func() time.Time { return at })
+	if outcome, _, _ := s.Commit(device, notice); outcome != OutcomeAccepted {
+		t.Fatalf("commit %s", outcome)
+	}
+	if page, ok := openTestStore(t, dir).Page(device, 0, pageBound); !ok || len(page.Notices) != 1 {
+		t.Fatalf("read back %+v %v", page, ok)
 	}
 }

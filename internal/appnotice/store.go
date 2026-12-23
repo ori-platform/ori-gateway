@@ -5,6 +5,7 @@ package appnotice
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ori-platform/ori-gateway/internal/canonb64"
 	"github.com/ori-platform/ori-gateway/internal/contracts"
 	"github.com/ori-platform/ori-gateway/internal/evidence/durable"
 	"github.com/ori-platform/ori-gateway/internal/viewlock"
@@ -33,10 +35,17 @@ const (
 	stagedPrefix = ".staged-"
 	// probeName is the file a write and a read of the store are proved on.
 	probeName = ".probe"
-	// maxFileBytes bounds what is read of one file: a held notice, every
-	// byte of its text escaped, is well within it.
-	maxFileBytes = 8192
 )
+
+// maxFileBytes bounds what is read of one file. A held notice's record_b64
+// is the text the notice carried, so within the notice topic's maximum
+// (check 1), whatever its signatures member holds: a held file, that text
+// and its own members, is within the maximum and fileMembersBytes.
+var maxFileBytes = contracts.PayloadMaxima[contracts.FamilyRuntimeAppNotice] + fileMembersBytes
+
+// fileMembersBytes bounds a held file's bytes outside record_b64: its member
+// names, a device_id of at most 128 bytes, and integers of at most 16 digits.
+const fileMembersBytes = 512
 
 // The store's states, as site health reports them (app-notice/v1 Site
 // health).
@@ -85,20 +94,22 @@ func (d *deviceNotices) highest() int64 {
 
 func (d *deviceNotices) full() bool { return len(d.entries) >= MaxPerDevice && d.served == 0 }
 
-// record is a held notice's file: exactly these members.
-type record struct {
-	V            int     `json:"v"`
-	DeviceID     string  `json:"device_id"`
-	Seq          int64   `json:"seq"`
-	AlertID      string  `json:"alert_id"`
-	Notice       string  `json:"notice"`
-	Class        *string `json:"class"`
-	Text         string  `json:"text"`
-	CreatedAtMS  int64   `json:"created_at_ms"`
-	ReceivedAtMS int64   `json:"received_at_ms"`
+// heldFile is a held notice's file: exactly these members. The record is
+// the runtime's, as record_b64 carried it; seq and received_at_ms are the
+// store's and sit beside it, never inside it (app-notice/v1 The store). Its
+// v is the file's own version, 2 since a notice carries its record: a file
+// of the earlier form is not a held notice.
+type heldFile struct {
+	V            int    `json:"v"`
+	DeviceID     string `json:"device_id"`
+	Seq          int64  `json:"seq"`
+	RecordB64    string `json:"record_b64"`
+	ReceivedAtMS int64  `json:"received_at_ms"`
 }
 
-var recordMembers = []string{"v", "device_id", "seq", "alert_id", "notice", "class", "text", "created_at_ms", "received_at_ms"}
+const heldFileVersion = 2
+
+var heldFileMembers = []string{"v", "device_id", "seq", "record_b64", "received_at_ms"}
 
 // Store is the gateway's app-notice store: each held notice in a file of its
 // own in a directory of the state directory, at most MaxPerDevice for each
@@ -351,9 +362,9 @@ func (s *Store) restore(name string, prior []byte) error {
 
 // recordBody is held's file under device.
 func recordBody(device string, held Held) ([]byte, error) {
-	return json.Marshal(record{
-		V: 1, DeviceID: device, Seq: held.Seq, AlertID: held.AlertID, Notice: held.Kind, Class: held.Class,
-		Text: held.Text, CreatedAtMS: held.CreatedAtMS, ReceivedAtMS: held.ReceivedAtMS,
+	return json.Marshal(heldFile{
+		V: heldFileVersion, DeviceID: device, Seq: held.Seq,
+		RecordB64: base64.StdEncoding.EncodeToString(held.Record), ReceivedAtMS: held.ReceivedAtMS,
 	})
 }
 
@@ -542,30 +553,44 @@ func (s *Store) reloadLocked() error {
 }
 
 // parseRecord reads a held notice's file: exactly its members, under the
-// Payload Member Rule's refusals, each in its form.
+// Payload Member Rule's refusals, each in its form, its record read under
+// check 5's rules for the file's device.
 func parseRecord(body []byte) (string, Held, bool) {
-	if contracts.AdmitPayloadWithMembers(recordMembers, body) != nil {
+	if contracts.AdmitPayloadWithMembers(heldFileMembers, body) != nil {
 		return "", Held{}, false
 	}
+	// Every member is present and not null: a decode would leave an absent
+	// or null member at its zero value, and received_at_ms 0 is in form. The
+	// member rule refuses a case variant, and the decoder any other member.
 	var raw map[string]json.RawMessage
-	if json.Unmarshal(body, &raw) != nil || len(raw) != len(recordMembers) {
+	if json.Unmarshal(body, &raw) != nil {
 		return "", Held{}, false
+	}
+	for _, name := range heldFileMembers {
+		if value, ok := raw[name]; !ok || string(value) == "null" {
+			return "", Held{}, false
+		}
 	}
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.DisallowUnknownFields()
-	var r record
-	if dec.Decode(&r) != nil {
+	var f heldFile
+	if dec.Decode(&f) != nil {
 		return "", Held{}, false
 	}
-	held := Held{
-		Seq:     r.Seq,
-		AlertID: r.AlertID, Kind: r.Notice, Class: r.Class, Text: r.Text, CreatedAtMS: r.CreatedAtMS,
-		ReceivedAtMS: r.ReceivedAtMS,
-	}
-	if r.V != 1 || r.DeviceID == "" || r.Seq < 1 || r.Seq > MaxSeq || r.ReceivedAtMS < 0 || !validNotice(held.Notice) {
+	if f.V != heldFileVersion || f.Seq < 1 || f.Seq > MaxSeq || f.ReceivedAtMS < 0 {
 		return "", Held{}, false
 	}
-	return r.DeviceID, held, true
+	record, ok := canonb64.Std(f.RecordB64)
+	if !ok {
+		return "", Held{}, false
+	}
+	// The record's device_id is the file's, in node-state/v1's form, so an
+	// empty or unformed device_id is refused there.
+	notice, ok := parseNoticeRecord(record, f.DeviceID)
+	if !ok {
+		return "", Held{}, false
+	}
+	return f.DeviceID, Held{Seq: f.Seq, Notice: notice, ReceivedAtMS: f.ReceivedAtMS}, true
 }
 
 // probe writes the probe file and reads it back.

@@ -5,14 +5,17 @@ package appnotice
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/ori-platform/ori-gateway/internal/appnotice/appnoticetest"
 	"github.com/ori-platform/ori-gateway/internal/contracts"
 	"github.com/ori-platform/ori-gateway/internal/specvectors"
 )
@@ -45,6 +48,7 @@ type corpus struct {
 	NoticeCases    []struct {
 		Name   string          `json:"name"`
 		Notice json.RawMessage `json:"notice"`
+		Record *string         `json:"record"`
 		Answer string          `json:"answer"`
 	} `json:"notice_cases"`
 	StoreSequences []struct {
@@ -141,9 +145,18 @@ func TestNoticeCases(t *testing.T) {
 			if got != "passes" {
 				return
 			}
-			s := openTestStore(t, t.TempDir())
+			// The store holds the record as record_b64 carried it.
+			if c.Record == nil || !bytes.Equal(judged.Notice.Record, []byte(*c.Record)) {
+				t.Fatalf("held record %q, want the case's record", judged.Notice.Record)
+			}
+			dir := t.TempDir()
+			s := openTestStore(t, dir)
 			if outcome, reason, seq := s.Commit(corpusDevice, judged.Notice); outcome != OutcomeAccepted || reason != "" || seq != 1 {
 				t.Fatalf("commit %s %q seq %d", outcome, reason, seq)
+			}
+			page, ok := openTestStore(t, dir).Page(corpusDevice, 0, pageBound)
+			if !ok || len(page.Notices) != 1 || !bytes.Equal(page.Notices[0].Record, judged.Notice.Record) {
+				t.Fatalf("the record read again from disk: %+v", page)
 			}
 		})
 	}
@@ -155,6 +168,30 @@ func TestNoticeCasesAreJudgedOnTheTopicsDevice(t *testing.T) {
 	c := loadCorpus(t).NoticeCases[0]
 	if judged := Judge(decodeNumbers(t, c.Notice), "site-b-edge-09"); judged.Reason != ReasonMalformed {
 		t.Fatalf("a notice naming another device: %+v", judged)
+	}
+}
+
+// sealTestRecord is a notice's record of body for the corpus device, with
+// record_id id, as its canonical bytes.
+func sealTestRecord(t *testing.T, id int64, body map[string]any) []byte {
+	t.Helper()
+	return appnoticetest.Record(corpusDevice, id, body)
+}
+
+// arrival is a store sequence's arriving notice, which the corpus shows by
+// its record's body members, as a notice carrying that record.
+func arrival(t *testing.T, i int, raw json.RawMessage) map[string]any {
+	t.Helper()
+	body := decodeNumbers(t, raw)
+	// The corpus shows an arrival's body without its creation time, which
+	// no store rule reads.
+	if _, ok := body["created_at_ms"]; !ok {
+		body["created_at_ms"] = json.Number("1787000000000")
+	}
+	record := sealTestRecord(t, int64(i)+1, body)
+	return map[string]any{
+		"v": json.Number("1"), "message_type": "app_notice", "device_id": corpusDevice,
+		"alert_id": body["alert_id"], "record_b64": base64.StdEncoding.EncodeToString(record),
 	}
 }
 
@@ -183,13 +220,16 @@ func seed(t *testing.T, dir string, runs []run) *Store {
 			if r.AlertID != nil {
 				alertID = *r.AlertID
 			}
-			var class *string
+			var class any
 			if r.Notice == KindOptional {
-				class = new("grid_power_restored")
+				class = "grid_power_restored"
 			}
-			body, err := json.Marshal(record{
-				V: 1, DeviceID: corpusDevice, Seq: seq, AlertID: alertID, Notice: r.Notice, Class: class,
-				Text: "A notice.", CreatedAtMS: 1787000000000, ReceivedAtMS: 1787000000100,
+			record := sealTestRecord(t, seq, map[string]any{
+				"alert_id": alertID, "notice": r.Notice, "class": class, "text": "A notice.", "created_at_ms": 1787000000000,
+			})
+			body, err := json.Marshal(heldFile{
+				V: heldFileVersion, DeviceID: corpusDevice, Seq: seq,
+				RecordB64: base64.StdEncoding.EncodeToString(record), ReceivedAtMS: 1787000000100,
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -284,7 +324,7 @@ func TestStoreSequences(t *testing.T) {
 					}
 					s.Serve(corpusDevice, page.Notices)
 				default:
-					judged := Judge(decodeNumbers(t, ev.Arrive), corpusDevice)
+					judged := Judge(arrival(t, i, ev.Arrive), corpusDevice)
 					if !judged.Answered || judged.Reason != "" {
 						t.Fatalf("event %d: check 5 %+v", i, judged)
 					}
@@ -339,5 +379,31 @@ func TestCursorCases(t *testing.T) {
 				t.Fatalf("detected %v missed %v, want %v %v", detected, missed, c.Detected, c.Missed)
 			}
 		})
+	}
+}
+
+// The record's own forms the corpus leaves out: a record_id at 2^53 - 1 and
+// above it, and a device_id outside node-state/v1's pattern on a topic
+// device configuration admits, which the topic match alone would pass.
+func TestTheRecordsBoundsBeyondTheCorpus(t *testing.T) {
+	judge := func(device string, id int64, rawID string) Judgement {
+		record := appnoticetest.Record(device, id, appnoticetest.OptionalBody("first-notice-0000001"))
+		if rawID != "" {
+			record = bytes.Replace(record, []byte(`"record_id":1,`), []byte(`"record_id":`+rawID+`,`), 1)
+		}
+		m := appnoticetest.Notice(device, record, "first-notice-0000001")
+		m["v"] = json.Number("1")
+		return Judge(m, device)
+	}
+	if j := judge(corpusDevice, 1, "9007199254740991"); !j.Answered || j.Reason != "" {
+		t.Fatalf("record_id at 2^53 - 1: %+v", j)
+	}
+	if j := judge(corpusDevice, 1, "9007199254740992"); j.Reason != ReasonMalformed {
+		t.Fatalf("record_id above 2^53 - 1: %+v", j)
+	}
+	for _, device := range []string{"site:a", "edge 01", strings.Repeat("d", 129)} {
+		if j := judge(device, 1, ""); j.Reason != ReasonMalformed {
+			t.Fatalf("record device_id %q outside its pattern: %+v", device, j)
+		}
 	}
 }

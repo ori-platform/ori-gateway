@@ -5,6 +5,7 @@ package appnotice
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"maps"
@@ -14,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ori-platform/ori-gateway/internal/appnotice/appnoticetest"
 	"github.com/ori-platform/ori-gateway/internal/contracts"
 	"github.com/ori-platform/ori-gateway/internal/mqttauth"
 	"github.com/ori-platform/ori-gateway/internal/mqttauth/mqttauthtest"
@@ -153,7 +155,7 @@ func TestASignedNoticeIsAcceptedAndAcknowledged(t *testing.T) {
 	if page, _ := rig.store.Page(corpusDevice, 0, pageBound); len(page.Notices) != 1 || page.Notices[0].ReceivedAtMS != 1787000000500 {
 		t.Fatalf("%+v", page)
 	}
-	m["text"] = "Other text."
+	m = withRecordBody(m, alertID, "text", "Other text.")
 	if err := rig.r.Handle(t.Context(), noticeTopic, signed(t, m, alertID, previousSecret, 1787000000650)); err != nil {
 		t.Fatal(err)
 	}
@@ -224,8 +226,8 @@ func TestAFormRefusalIsAnsweredRefused(t *testing.T) {
 		reason  string
 	}{
 		{withMember(m, "v", 2), ReasonUnsupportedVersion},
-		{withMember(m, "text", ""), ReasonMalformed},
-		{withMember(withMember(m, "notice", KindTierD), "class", "grid_power_restored"), ReasonMalformed},
+		{withRecordBody(m, alertID, "text", ""), ReasonMalformed},
+		{withRecordBody(m, alertID, "notice", KindTierD), ReasonMalformed},
 	} {
 		if err := rig.r.Handle(t.Context(), noticeTopic, signed(t, c.payload, alertID, currentSecret, int64(1787000000600+i))); err != nil {
 			t.Fatal(err)
@@ -257,6 +259,14 @@ func TestAFailedPublishIsReturned(t *testing.T) {
 
 // withMember returns a copy of m with name set to value, or removed when
 // value is nil.
+// withRecordBody is m carrying a record of alertID whose body member name
+// holds value.
+func withRecordBody(m map[string]any, alertID, name string, value any) map[string]any {
+	body := appnoticetest.OptionalBody(alertID)
+	body[name] = value
+	return withMember(m, "record_b64", base64.StdEncoding.EncodeToString(appnoticetest.Record(corpusDevice, 1, body)))
+}
+
 func withMember(m map[string]any, name string, value any) map[string]any {
 	out := make(map[string]any, len(m))
 	maps.Copy(out, m)

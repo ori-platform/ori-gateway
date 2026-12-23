@@ -1,11 +1,11 @@
 {
   "source_repository": "ori-platform/ori-specs",
-  "source_commit": "42b35a4895b153fc8274b0355798044403a61b6f",
+  "source_commit": "cfdcca59f1ac9649dea4a37b897581a32766c893",
   "note": "Vendored copies of the ori-specs vectors the gateway's tests read, in whole or in part, each at its path in the source repository. Digests detect a local edit; the source commit is the provenance trail. Re-vendor from the source commit rather than editing a copy.",
   "files": {
     "alert-delivery-transport/vectors/alert-delivery-transport-v1.json": "126ad3f7ae37a13ecc16719721ece598120c81d7855bb8b5b4c79f03e6555781",
     "alert-delivery/vectors/alert-delivery-v1.json": "864547880d3552f294305abdcf647dac5024d3e07319f3f54196fe83c33865e0",
-    "app-notice/vectors/app-notice-v1.json": "00314f8eb4cef988b1cc2d74b9313facd423976299afb7d6d174a2527aa3092e",
+    "app-notice/vectors/app-notice-v1.json": "467bdd1ddae54fddb307440e9742de16de6995025bcad25c3aa1e9dacec6feba",
     "ed25519-key-admission/vectors-v1.json": "61417302b3b22ee298c3f060b89085dd7c10ef33d500f9c69e82f4294d1a716b",
     "evidence-exchange/vectors/anchor-registration-v2.json": "c8c56f2d8ab1a316724f3f6487359c1e39035ce5207af956ec583086a4b94f62",
     "evidence-exchange/vectors/checkpoint.json": "642ef97c5f7cc41401d0d3d262fa34c50359ca897457ab2bd78bdb89bd444a03",
@@ -25,7 +25,7 @@
     "gateway-api/vectors/payload-members-v3.json": "73772d5210609757bf36654d9ff9b0f560bb0875b38ff922c30d7041b970a4dd",
     "gateway-api/vectors/payload-size-v3.json": "25fdb67f653f484a026910a715f89ff06993e316e7526cc53416384e20aa4608",
     "gateway-api/vectors/replay-v2.json": "8038ba42c8569e6ce26c29ea2473a5478f2b8032df143a6c9241d999a8144daf",
-    "gateway-cloud-hop/vectors/gateway-cloud-hop-relay-v2.json": "489f8a6549b5a49997931261714d41def9e16016ba52ca3eeefee6d533fd8437",
+    "gateway-cloud-hop/vectors/gateway-cloud-hop-relay-v2.json": "7f729baa3d27d824c5e3bbee94609198d9786dbd5840fb9e6cbfcacdbddc0dd6",
     "gateway-cloud-hop/vectors/gateway-cloud-hop-v1.json": "476b44b2b084f6a5ba34272abfd00e3fbfc1707399b6df4bde3cc83aafabe29a",
     "gateway-config/vectors/broker-connection-v2.json": "9b83331889bfa3344cdd8782bc94ee96f6e4e16e0fce23ad8ce81679bd3be6cb",
     "gateway-config/vectors/device-credentials-v3.json": "ff52b694948bfb95cf7b1799b8069923452fbd0d6d3a96505704d0d395de7943",

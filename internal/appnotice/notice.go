@@ -11,10 +11,14 @@
 package appnotice
 
 import (
+	"bytes"
 	"encoding/json"
 	"regexp"
 	"strconv"
 
+	canonicaljson "github.com/ori-platform/ori-canonicaljson"
+
+	"github.com/ori-platform/ori-gateway/internal/canonb64"
 	"github.com/ori-platform/ori-gateway/internal/contracts"
 )
 
@@ -52,17 +56,40 @@ const (
 	KindProtectionDegraded = "protection_degraded"
 )
 
+// recordKind is the kind of a notice's record under gateway-cloud-hop/v2
+// Record kinds.
+const recordKind = "app_notice"
+
 var (
 	alertIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{16,64}$`)
 	classPattern   = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
 	// integerToken is a JSON number written as an integer: no fraction and
 	// no exponent.
 	integerToken = regexp.MustCompile(`^-?(0|[1-9][0-9]*)$`)
+	// positiveToken is an integer token of a record: from 1, unsigned.
+	positiveToken = regexp.MustCompile(`^[1-9][0-9]*$`)
+	// The record's patterns (gateway-cloud-hop/v2 The record): the
+	// device_id of node-state/v1, a store epoch, and a runtime-posture/v1
+	// key_identity.
+	recordDevicePattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
+	storeEpochPattern   = regexp.MustCompile(`^[0-9a-f]{32}$`)
+	keyIdentityPattern  = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 )
 
-// Notice is a notice's content as check 5 admitted it, and as the store
-// holds it.
+// The members of a notice's record and of its body, exactly
+// (gateway-cloud-hop/v2 The record; app-notice/v1 The notice's record).
+var (
+	noticeRecordMembers = []string{"body", "device_id", "key_identity", "kind", "record_id", "signatures", "store_epoch", "v"}
+	noticeBodyMembers   = []string{"alert_id", "class", "created_at_ms", "notice", "text"}
+)
+
+// Notice is a notice as check 5 admitted it, and as the store holds it: its
+// record's exact bytes, and the body members the LAN read serves, read from
+// them.
 type Notice struct {
+	// Record is the notice's record as record_b64 carried it: the runtime
+	// signed it, and the gateway never changes or verifies it.
+	Record  []byte
 	AlertID string
 	// Kind is the notice member: optional, tier_d or protection_degraded.
 	Kind string
@@ -88,7 +115,7 @@ type Judgement struct {
 // notice's members (decoded with json.Number), on device's topic: the
 // alert_id first, unanswered when it is missing or out of its form; then a v
 // that is an integer other than 1, unsupported_version; then every other
-// member, malformed.
+// member and the record record_b64 carries, malformed.
 func Judge(m map[string]any, device string) Judgement {
 	alertID, ok := m["alert_id"].(string)
 	if !ok || !alertIDPattern.MatchString(alertID) {
@@ -105,38 +132,113 @@ func Judge(m map[string]any, device string) Judgement {
 	if d, ok := m["device_id"].(string); !ok || d != device {
 		return malformed
 	}
-	n := Notice{AlertID: alertID}
-	if n.Kind, ok = m["notice"].(string); !ok {
-		return malformed
-	}
-	classValue, present := m["class"]
-	if !present {
-		return malformed
-	}
-	switch class := classValue.(type) {
-	case nil:
-	case string:
-		n.Class = &class
-	default:
-		return malformed
-	}
-	if n.Text, ok = m["text"].(string); !ok {
-		return malformed
-	}
-	created, ok := integer(m["created_at_ms"])
+	encoded, ok := m["record_b64"].(string)
 	if !ok {
 		return malformed
 	}
-	if n.CreatedAtMS, ok = boundedInteger(created); !ok || !validNotice(n) {
+	record, ok := canonb64.Std(encoded)
+	if !ok {
+		return malformed
+	}
+	n, ok := parseNoticeRecord(record, device)
+	if !ok || n.AlertID != alertID {
 		return malformed
 	}
 	return Judgement{Answered: true, Notice: n}
 }
 
-// validNotice holds every member of n to its form: the alert_id's pattern,
-// a known kind, a class of its pattern or null (null for a mandatory kind),
-// a text of 1 to MaxTextBytes bytes, and a creation time from 1 to MaxSeq.
-// The store holds every notice it reads back to the same forms.
+// parseNoticeRecord reads a notice's record: bytes that are one JSON object
+// written as its own canonical bytes, holding gateway-cloud-hop/v2 *Verifying*
+// checks 1 and 3 for the kind app_notice, of device. Its key and signature
+// are not judged. The store reads every record it holds back through it.
+func parseNoticeRecord(record []byte, device string) (Notice, bool) {
+	canonical, err := canonicaljson.MarshalWire(record)
+	if err != nil || !bytes.Equal(canonical, record) {
+		return Notice{}, false
+	}
+	members, ok := exactObject(record, noticeRecordMembers)
+	if !ok || string(members["v"]) != "1" {
+		return Notice{}, false
+	}
+	if kind, ok := jsonString(members["kind"]); !ok || kind != recordKind {
+		return Notice{}, false
+	}
+	if d, ok := jsonString(members["device_id"]); !ok || !recordDevicePattern.MatchString(d) || d != device {
+		return Notice{}, false
+	}
+	if epoch, ok := jsonString(members["store_epoch"]); !ok || !storeEpochPattern.MatchString(epoch) {
+		return Notice{}, false
+	}
+	if _, ok := recordInteger(members["record_id"]); !ok {
+		return Notice{}, false
+	}
+	if key, ok := jsonString(members["key_identity"]); !ok || !keyIdentityPattern.MatchString(key) {
+		return Notice{}, false
+	}
+	// Check 1 asks of signatures only that it is an array.
+	if signatures := members["signatures"]; len(signatures) == 0 || signatures[0] != '[' {
+		return Notice{}, false
+	}
+	body, ok := exactObject(members["body"], noticeBodyMembers)
+	if !ok {
+		return Notice{}, false
+	}
+	n := Notice{Record: record}
+	if n.AlertID, ok = jsonString(body["alert_id"]); !ok {
+		return Notice{}, false
+	}
+	if n.Kind, ok = jsonString(body["notice"]); !ok {
+		return Notice{}, false
+	}
+	if string(body["class"]) != "null" {
+		class, ok := jsonString(body["class"])
+		if !ok {
+			return Notice{}, false
+		}
+		n.Class = &class
+	}
+	if n.Text, ok = jsonString(body["text"]); !ok {
+		return Notice{}, false
+	}
+	if n.CreatedAtMS, ok = recordInteger(body["created_at_ms"]); !ok || !validNotice(n) {
+		return Notice{}, false
+	}
+	return n, true
+}
+
+// exactObject reads raw as a JSON object with exactly the named members.
+func exactObject(raw json.RawMessage, names []string) (map[string]json.RawMessage, bool) {
+	if len(raw) == 0 || raw[0] != '{' {
+		return nil, false
+	}
+	var members map[string]json.RawMessage
+	if json.Unmarshal(raw, &members) != nil || len(members) != len(names) {
+		return nil, false
+	}
+	for _, name := range names {
+		if _, ok := members[name]; !ok {
+			return nil, false
+		}
+	}
+	return members, true
+}
+
+// jsonString reads a JSON string.
+func jsonString(raw json.RawMessage) (string, bool) {
+	if len(raw) == 0 || raw[0] != '"' {
+		return "", false
+	}
+	var s string
+	if json.Unmarshal(raw, &s) != nil {
+		return "", false
+	}
+	return s, true
+}
+
+// validNotice holds every body member of n to its form: the alert_id's
+// pattern, a known kind, a class of its pattern or null (null for a
+// mandatory kind), a text of 1 to MaxTextBytes bytes, and a creation time
+// from 1 to MaxSeq.
 func validNotice(n Notice) bool {
 	if !alertIDPattern.MatchString(n.AlertID) {
 		return false
@@ -163,6 +265,15 @@ func integer(v any) (string, bool) {
 		return "", false
 	}
 	return n.String(), true
+}
+
+// recordInteger reads a record's integer token, from 1 to MaxSeq, as
+// written: no sign, fraction, exponent or leading zero.
+func recordInteger(raw json.RawMessage) (int64, bool) {
+	if !positiveToken.Match(raw) {
+		return 0, false
+	}
+	return boundedInteger(string(raw))
 }
 
 // boundedInteger reads an integer token from 1 to MaxSeq.

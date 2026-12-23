@@ -66,7 +66,7 @@ var PayloadMaxima = map[string]int{
 	FamilyRuntimeNodeState:        49152,
 	FamilyRuntimeAlertDelivery:    4096,
 	FamilyRuntimeAlertDeliveryAck: 4096,
-	FamilyRuntimeAppNotice:        4096,
+	FamilyRuntimeAppNotice:        8192,
 	FamilyRuntimeAppNoticeAck:     4096,
 	FamilyLanProposal:             16384,
 	FamilyLanReply:                16384,
