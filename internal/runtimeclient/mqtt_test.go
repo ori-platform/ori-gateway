@@ -778,6 +778,39 @@ func TestMQTTRuntimeClientRuntimeError(t *testing.T) {
 	}
 }
 
+// TestAnItemTooLargeForAPageEndsTheExportWithoutRequestingItAgain answers the
+// second page with gateway-api/v3's item_exceeds_payload_maximum: the export
+// fails and that page is not requested again, though the answer still carries
+// a token and is not complete.
+func TestAnItemTooLargeForAPageEndsTheExportWithoutRequestingItAgain(t *testing.T) {
+	b := newFakeBroker()
+	client := newTestMQTTClient(t, b, "item-1", "item-2", "item-3")
+	b.publishHook = func(_ string, payload []byte) {
+		var req exportRequest
+		if err := json.Unmarshal(payload, &req); err != nil {
+			t.Fatal(err)
+		}
+		if req.PageToken == "" {
+			b.respond(req.DeviceID, req.RequestID, map[string]any{
+				"export_type": "tier_c_decision_log", "complete": false,
+				"next_page_token": "1", "items": []any{map[string]any{"proposal_id": "first"}},
+			})
+			return
+		}
+		b.respond(req.DeviceID, req.RequestID, map[string]any{
+			"export_type": "tier_c_decision_log", "complete": false,
+			"next_page_token": "1", "items": []any{}, "error": "item_exceeds_payload_maximum",
+		})
+	}
+	_, err := readTierC(context.Background(), client, TierCDecisionLogRequest{DeviceID: "edge-1", SinceMS: 1, Limit: 1})
+	if err == nil || !strings.Contains(err.Error(), "the runtime reported an error") {
+		t.Fatalf("err = %v, want the export to fail with the runtime's error", err)
+	}
+	if requests := b.publishedRequests(); len(requests) != 2 || requests[0].PageToken != "" || requests[1].PageToken != "1" {
+		t.Fatalf("requests = %#v, want the first page and the second page once each", requests)
+	}
+}
+
 func TestMQTTRuntimeClientSignsExportRequestAndVerifiesResponse(t *testing.T) {
 	b := newFakeBroker()
 	now := time.UnixMilli(1234567890000)
