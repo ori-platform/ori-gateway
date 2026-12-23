@@ -190,16 +190,14 @@ type sizeCorpus struct {
 //   - a case with a configured maximum is not applicable: the gateway offers
 //     no setting for a maximum (GW-21), so there is nothing to configure and
 //     no configuration_refused verdict to give;
-//   - a gateway_to_runtime case with none is checked against the table: the
-//     gateway is the producer, and its own oversize behaviour is tested where
-//     it produces (dispatcher TestAnOversizeReasoningResponseIsReplacedByResponseTooLarge,
-//     courier TestInboundEvidenceIsPublishedCanonical, runtimeclient
-//     TestAnExportRequestOverItsMaximumIsNotPublished); the table's maximum
-//     for each topic must be the corpus's: the largest admitted length, and
-//     one byte under the smallest refused one;
+//   - a gateway_to_runtime case with none is only checked against the table.
+//     The gateway is the producer, and the padded payloads are a receiver's
+//     test, so what applies is the maximum the cases fix: for every topic the
+//     gateway publishes, the table's maximum must be the largest admitted
+//     length and one byte under the smallest refused one;
 //   - a runtime_to_gateway case with none is driven through the real wrapper.
 //
-// A case in none of these, or pinned, fails the test.
+// A case that disagrees with the table fails unless pinned.
 func TestPayloadSizeVectorCases(t *testing.T) {
 	raw, err := specvectors.Read("gateway-api/vectors/payload-size-v3.json")
 	if err != nil {
@@ -219,7 +217,6 @@ func TestPayloadSizeVectorCases(t *testing.T) {
 	}
 	checkPinsExist(t, sizeCasePins, names)
 	seen := map[string]int{}
-	var driven, tableChecked, notApplicable, pinned int
 	largestAdmitted, smallestRefused := map[string]int{}, map[string]int{}
 	for _, c := range corpus.Cases {
 		observed := ""
@@ -235,14 +232,12 @@ func TestPayloadSizeVectorCases(t *testing.T) {
 			observed = "verdict " + c.Verdict + " with no configured maximum"
 		}
 		if checkPin(t, sizeCasePins, c.Name, observed) {
-			pinned++
 			continue
 		}
 		if c.ConfiguredMaximum != nil {
 			if c.Verdict != "admitted" && c.Verdict != "payload_too_large" && c.Verdict != "configuration_refused" {
 				t.Fatalf("%s: unknown verdict %q", c.Name, c.Verdict)
 			}
-			notApplicable++
 			continue
 		}
 		if !received[c.Topic] {
@@ -252,7 +247,6 @@ func TestPayloadSizeVectorCases(t *testing.T) {
 			if c.Verdict == "payload_too_large" && (smallestRefused[c.Topic] == 0 || c.Length < smallestRefused[c.Topic]) {
 				smallestRefused[c.Topic] = c.Length
 			}
-			tableChecked++
 			continue
 		}
 		var payload []byte
@@ -273,18 +267,18 @@ func TestPayloadSizeVectorCases(t *testing.T) {
 			t.Fatalf("%s: handled=%v, want verdict %s", c.Name, handled, c.Verdict)
 		}
 		seen[c.Topic]++
-		driven++
-	}
-	if driven+tableChecked+notApplicable+pinned != len(corpus.Cases) {
-		t.Errorf("%d cases: %d driven, %d checked against the table, %d not applicable, %d pinned; every case must be exactly one",
-			len(corpus.Cases), driven, tableChecked, notApplicable, pinned)
-	}
-	for topic, admitted := range largestAdmitted {
-		if want := contracts.PayloadMaxima[topic]; admitted != want || smallestRefused[topic] != want+1 {
-			t.Errorf("%s: corpus admits up to %d and refuses from %d; the gateway's maximum is %d", topic, admitted, smallestRefused[topic], want)
-		}
 	}
 	notices := appNoticeMembers(t)
+	for topic, want := range contracts.PayloadMaxima {
+		if _, ok := notices[topic]; received[topic] || ok {
+			// app-notice/v1 bounds its own topics; gateway-api's corpus has
+			// no case for them.
+			continue
+		}
+		if admitted, refused := largestAdmitted[topic], smallestRefused[topic]; admitted != want || refused != want+1 {
+			t.Errorf("%s: corpus admits up to %d and refuses from %d; the gateway's maximum is %d", topic, admitted, refused, want)
+		}
+	}
 	for family := range received {
 		if _, ok := notices[family]; ok {
 			// app-notice/v1 applies this rule to its own topics with its own

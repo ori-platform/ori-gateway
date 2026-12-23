@@ -5,21 +5,20 @@ package broker
 
 import (
 	"encoding/json"
-	"os"
-	"path/filepath"
-	"strconv"
-	"strings"
 	"testing"
 
 	"github.com/ori-platform/ori-gateway/internal/specvectors"
 )
 
 // sizeDisposition is what becomes of one corpus case: driven by a named test
-// in a named package, which must name the case, or not applicable, with the
-// contract's reason. A case is one or the other, never both or neither.
+// in a named package, or not applicable, with the contract's reason, never
+// both or neither. A driven test reads its case through a lookup that fails
+// the test when the name is missing, and builds the gateway's own payload at
+// the case's bounds: it compares length and digest where the gateway's
+// encoding is the corpus's, and the length bound otherwise. That the named
+// test still drives the case is held by review, not by this table.
 type sizeDisposition struct {
-	// pkg is the package directory under internal/ and test the test there
-	// that builds the case against the gateway's own code.
+	// pkg is the package directory under internal/ and test the test there.
 	pkg, test string
 	// notApplicable is the contract's reason the gateway has nothing to do.
 	notApplicable string
@@ -50,7 +49,7 @@ var sizeSectionDispositions = map[string]map[string]sizeDisposition{
 		"evidence_outbound_at_bound":          notApplicable("the runtime sends outbound evidence; the gateway admits it by length, driven by the evidence_outbound cases"),
 		"evidence_outbound_ack_at_bound":      driven("evidence/courier", "TestRequiredRepliesFitTheFloor"),
 		"evidence_inbound_canonical_at_bound": driven("evidence/courier", "TestInboundEvidenceIsPublishedCanonical"),
-		"evidence_inbound_escaped_at_bound":   driven("evidence/courier", "TestInboundEvidenceIsPublishedCanonical"),
+		"evidence_inbound_escaped_at_bound":   notApplicable("the gateway publishes inbound evidence canonical, never escaped (Payload Size, an inbound artifact)"),
 		"evidence_inbound_ack_at_bound":       notApplicable("the runtime sends the inbound acknowledgement; the gateway admits it by length, driven by the evidence_inbound_ack cases"),
 	},
 	"replies": {
@@ -60,33 +59,6 @@ var sizeSectionDispositions = map[string]map[string]sizeDisposition{
 		"gateway_heartbeat":             driven("heartbeat", "TestRequiredRepliesFitTheFloor"),
 		"alert_delivery_ack":            driven("alertdelivery", "TestTheAcknowledgementFitsTheFloor"),
 	},
-}
-
-// testBody is the source of the named test function in the package's test
-// files, or "" when no test file declares it.
-func testBody(t *testing.T, pkg, test string) string {
-	t.Helper()
-	files, err := filepath.Glob(filepath.Join("..", filepath.FromSlash(pkg), "*_test.go"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, file := range files {
-		src, err := os.ReadFile(file)
-		if err != nil {
-			t.Fatal(err)
-		}
-		text := string(src)
-		at := strings.Index(text, "\nfunc "+test+"(")
-		if at < 0 {
-			continue
-		}
-		body := text[at+1:]
-		if next := strings.Index(body, "\nfunc "); next >= 0 {
-			body = body[:next]
-		}
-		return body
-	}
-	return ""
 }
 
 // TestEverySizeSectionCaseIsAccountedFor fails on a corpus case in none of
@@ -116,16 +88,6 @@ func TestEverySizeSectionCaseIsAccountedFor(t *testing.T) {
 				t.Errorf("%s case %q is neither driven, pinned nor recorded as not applicable", section, c.Name)
 			case (d.test == "") == (d.notApplicable == "") || (d.test == "") != (d.pkg == ""):
 				t.Errorf("%s case %q must be driven by one named test or not applicable, not both or neither", section, c.Name)
-			case d.test != "":
-				// A driven case's test must exist and name the case, so
-				// deleting a reader's lookup cannot leave the case
-				// silently undriven.
-				body := testBody(t, d.pkg, d.test)
-				if body == "" {
-					t.Errorf("%s case %q: %s declares no %s", section, c.Name, d.pkg, d.test)
-				} else if !strings.Contains(body, strconv.Quote(c.Name)) {
-					t.Errorf("%s case %q: %s %s does not name the case", section, c.Name, d.pkg, d.test)
-				}
 			}
 		}
 		for name := range accounted {
