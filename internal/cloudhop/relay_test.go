@@ -550,10 +550,10 @@ func TestRelayQueueKeepsNoSentBatch(t *testing.T) {
 	}
 	r := s.relay
 	queue := r.waiting["a"]
-	if _, batch, _ := r.take(time.Now()); string(batch) != `{"a":0}` || queue[0] != nil {
+	if _, batch, _ := r.take(time.Now(), true); string(batch) != `{"a":0}` || queue[0] != nil {
 		t.Fatalf("took %q; the queue still holds %q", batch, queue[0])
 	}
-	if _, batch, _ := r.take(time.Now()); string(batch) != `{"a":1}` || queue[1] != nil {
+	if _, batch, _ := r.take(time.Now(), true); string(batch) != `{"a":1}` || queue[1] != nil {
 		t.Fatalf("took %q; the queue still holds %q", batch, queue[1])
 	}
 	if _, ok := r.waiting["a"]; ok {

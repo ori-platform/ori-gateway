@@ -5,6 +5,10 @@ package cloudhop
 
 import (
 	"context"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"testing"
 	"time"
@@ -265,4 +269,54 @@ func TestARequestThePacerHoldsBackHoldsNoSlot(t *testing.T) {
 	cancel()
 	<-done
 	noRequestWithin(t, rc, 50*time.Millisecond, "a request sent past its share")
+}
+
+// TestNoRelayRequestStartsWithoutAPlace: a relay batch that becomes
+// sendable while the relay loop runs, here its back-off passing between two
+// reads of a clock that moves on at every read, still waits for a place
+// under R in a full window.
+func TestNoRelayRequestStartsWithoutAPlace(t *testing.T) {
+	clock := newTestClock()
+	moving := func() time.Time {
+		clock.advance(time.Millisecond)
+		return clock.now()
+	}
+	rc := newReceiver(t, relayStored)
+	s := relaySender(t, rc, []string{"a"}, newAnswers(), moving)
+	for range RequestRate {
+		s.pace.acquire(context.Background(), KindSiteHealth)
+	}
+	// The relay's first read is before the back-off ends and its next at
+	// its end.
+	s.relay.notBefore = clock.now().Add(2 * time.Millisecond)
+	s.SubmitRelayBatch("a", []byte(`{"a":0}`))
+	runSender(t, s)
+	noRequestWithin(t, rc, 300*time.Millisecond, "a relay request without a place under R")
+}
+
+// TestAnAttemptWithNoResponseCounts: a send the receiver never answers
+// still takes its place under R, as every retry does.
+func TestAnAttemptWithNoResponseCounts(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		conn, _, err := w.(http.Hijacker).Hijack()
+		if err == nil {
+			_ = conn.Close()
+		}
+	}))
+	t.Cleanup(server.Close)
+	s, err := NewSender(Options{
+		Endpoint: server.URL, ClientID: testClientID, Secret: testSecret, HTTPClient: server.Client(),
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 3 {
+		if _, sent := s.send(context.Background(), KindSiteHealth, []byte(`{}`)); sent {
+			t.Fatal("a dropped connection was answered")
+		}
+		if n := len(s.pace.starts); n != i+1 {
+			t.Fatalf("%d places taken after %d attempts with no response", n, i+1)
+		}
+	}
 }

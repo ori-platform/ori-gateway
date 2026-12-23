@@ -112,35 +112,12 @@ func (r *relayState) release(device string) {
 	r.wake()
 }
 
-// ready reports whether take would return a batch at now.
-func (r *relayState) ready(now time.Time) bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if now.Before(r.notBefore) {
-		return false
-	}
-	for _, device := range r.devices {
-		if len(r.waiting[device]) == 0 {
-			continue
-		}
-		n := 0
-		for _, at := range r.sends[device] {
-			if now.Sub(at) < RelayRateWindow {
-				n++
-			}
-		}
-		if n < RelayRatePerDevice {
-			return true
-		}
-	}
-	return false
-}
-
 // take returns the next batch to send and its device: the runtimes with a
 // batch waiting are served in turn, one batch each, skipping one that has
 // sent RelayRatePerDevice requests in the last RelayRateWindow. When none
-// may go it returns how long until one may, or -1 for none waiting.
-func (r *relayState) take(now time.Time) (string, []byte, time.Duration) {
+// may go it returns how long until one may, or -1 for none waiting. Without
+// commit it only looks: the batch it returns stays queued and uncounted.
+func (r *relayState) take(now time.Time, commit bool) (string, []byte, time.Duration) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if now.Before(r.notBefore) {
@@ -167,6 +144,9 @@ func (r *relayState) take(now time.Time) (string, []byte, time.Duration) {
 				wake = w
 			}
 			continue
+		}
+		if !commit {
+			return device, r.waiting[device][0], 0
 		}
 		// The queue keeps no reference to a batch it hands on, and an
 		// empty queue none to its array, so a sent batch is held only by
@@ -212,15 +192,8 @@ func (s *Sender) runRelay(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		}
-		// A batch that may go waits for its place under R before it is
-		// taken, so its runtime's rate counts the time it starts. A place
-		// taken when none is left to send by then stays counted.
-		if r.ready(s.now()) && !s.pace.acquire(ctx, KindRecordRelay) {
-			<-r.slots
-			return
-		}
-		device, batch, wait := r.take(s.now())
-		if batch == nil {
+		_, ready, wait := r.take(s.now(), false)
+		if ready == nil {
 			<-r.slots
 			var (
 				t     *time.Timer
@@ -238,6 +211,19 @@ func (s *Sender) runRelay(ctx context.Context) {
 			if t != nil {
 				t.Stop()
 			}
+			continue
+		}
+		// A batch that may go waits for its place under R, and only then is
+		// it taken, so no relay request starts without a place and its
+		// runtime's rate counts the time it starts. A place taken when no
+		// batch may go by then stays counted.
+		if !s.pace.acquire(ctx, KindRecordRelay) {
+			<-r.slots
+			return
+		}
+		device, batch, _ := r.take(s.now(), true)
+		if batch == nil {
+			<-r.slots
 			continue
 		}
 		wg.Go(func() {

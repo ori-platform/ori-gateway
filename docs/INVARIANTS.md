@@ -207,8 +207,9 @@ reserve is the gateway's own accounting. Verified by
 `TestPacerTierCLeavesTheOtherKindsTheirShare`,
 `TestPacerReserveIsTheOtherKindsSchedules`,
 `TestTierCWindowOverRIsPacedAndTheOtherKindsStillSent`,
-`TestARequestThePacerHoldsBackHoldsNoSlot` and
-`TestRelayWaitsForAPlaceUnderR`.
+`TestARequestThePacerHoldsBackHoldsNoSlot`,
+`TestAnAttemptWithNoResponseCounts`, `TestRelayWaitsForAPlaceUnderR` and
+`TestNoRelayRequestStartsWithoutAPlace`.
 
 ## GW-8: Site coordination is LAN-scoped
 
