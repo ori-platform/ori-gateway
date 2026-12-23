@@ -96,8 +96,10 @@ var reviewedImports = map[string]map[string]string{
 		"net/http": "the cloud hop sender, over transportsec.NewHTTP1Client or an injected client",
 		"net/url":  "the cloud receiver's origin",
 	},
-	"internal/contracts":        {"github.com/ori-platform/ori-canonicaljson": "canonical JSON; no I/O"},
-	"internal/evidence/custody": {"github.com/ori-platform/ori-canonicaljson": "canonical JSON; no I/O"},
+	"internal/appnotice":               {"github.com/ori-platform/ori-canonicaljson": "canonical JSON; no I/O"},
+	"internal/appnotice/appnoticetest": {"github.com/ori-platform/ori-canonicaljson": "canonical JSON; no I/O"},
+	"internal/contracts":               {"github.com/ori-platform/ori-canonicaljson": "canonical JSON; no I/O"},
+	"internal/evidence/custody":        {"github.com/ori-platform/ori-canonicaljson": "canonical JSON; no I/O"},
 	"internal/evidence/courier": {
 		"github.com/ori-platform/ori-canonicaljson": "canonical JSON; no I/O",
 		"net/http": "the evidence channel, over transportsec.NewHTTPClient or an injected client",
