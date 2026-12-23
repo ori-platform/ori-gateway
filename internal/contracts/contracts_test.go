@@ -404,7 +404,7 @@ func TestAppNoticeTopicsMatchTheContract(t *testing.T) {
 			t.Errorf("%q read as a notice topic", topic)
 		}
 	}
-	for family, want := range map[string]int{FamilyRuntimeAppNotice: 4096, FamilyRuntimeAppNoticeAck: 4096} {
+	for family, want := range map[string]int{FamilyRuntimeAppNotice: 8192, FamilyRuntimeAppNoticeAck: 4096} {
 		if PayloadMaxima[family] != want {
 			t.Errorf("%s maximum %d, want %d", family, PayloadMaxima[family], want)
 		}

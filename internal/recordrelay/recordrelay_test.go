@@ -259,6 +259,7 @@ func TestABatchTheHopCannotHoldIsCountedAndItsReplayKeyNotRecorded(t *testing.T)
 var gatewayDrops = map[string]string{
 	"body_bound_exceeded":                             ReasonOverBodyBound,
 	"body_bound_exceeded_29_largest_tier_c_decisions": ReasonOverBodyBound,
+	"body_bound_exceeded_18_largest_app_notices":      ReasonOverBodyBound,
 	"malformed_not_json":                              ReasonMemberRulePrefix + contracts.ReasonMalformedJSON,
 	"malformed_two_objects":                           ReasonMemberRulePrefix + contracts.ReasonTrailingData,
 	"malformed_not_object":                            ReasonMemberRulePrefix + contracts.ReasonNotAnObject,

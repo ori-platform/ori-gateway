@@ -1889,7 +1889,9 @@ With `lan_app` enabled, the gateway holds the runtime's app notices
 (app-notice/v1) for the operators' application to read over the LAN
 (`GET /lan/v1/notices`, lan-app-api/v2). A notice is an extra copy of an
 alert for the app. It never replaces an SMS or WhatsApp message, and the
-runtime never counts an accepted notice as the alert delivered.
+runtime never counts an accepted notice as the alert delivered. Each notice
+carries a record the runtime signs; the gateway keeps that record's bytes
+unchanged and does not check its signature.
 
 **Where they are held.** The store is `app-notice-store` in
 `gateway.state_directory`, one file per notice, at most 500 notices per

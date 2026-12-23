@@ -10,14 +10,21 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ori-platform/ori-gateway/internal/appnotice/appnoticetest"
+	"github.com/ori-platform/ori-gateway/internal/contracts"
 )
 
+// testNotice is an optional notice of alertID, as check 5 admits it.
 func testNotice(alertID string) Notice {
-	return Notice{AlertID: alertID, Kind: KindOptional, Class: new("grid_power_restored"), Text: "Grid power is back.", CreatedAtMS: 1787000000000}
+	n, ok := parseNoticeRecord(appnoticetest.Record(corpusDevice, 1, appnoticetest.OptionalBody(alertID)), corpusDevice)
+	if !ok {
+		panic("appnotice: the test record does not parse")
+	}
+	return n
 }
 
 func noticeFiles(t *testing.T, dir string) []string {
@@ -197,8 +204,10 @@ func TestRepeatsAndStrangeSlotsAreUnavailable(t *testing.T) {
 
 func writeRecord(t *testing.T, dir, name string, h Held) {
 	t.Helper()
-	body := []byte(`{"v":1,"device_id":"` + corpusDevice + `","seq":` + strconv.FormatInt(h.Seq, 10) + `,"alert_id":"` + h.AlertID +
-		`","notice":"optional","class":null,"text":"x","created_at_ms":1,"received_at_ms":1}`)
+	body, err := recordBody(corpusDevice, h)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(dir, name), body, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -514,5 +523,35 @@ func TestAWithheldRefusalIsAnsweredTruthfullyAfterARestart(t *testing.T) {
 	again := openTestStore(t, dir)
 	if outcome, reason, seq := again.Commit(corpusDevice, testNotice("first-notice-0000001")); outcome != OutcomeAccepted || reason != "" || seq != 0 {
 		t.Fatalf("republication: %s %q seq %d", outcome, reason, seq)
+	}
+}
+
+// A record whose signatures member fills the notice topic's maximum is held
+// and read back: the file bound follows the topic's, not the record's
+// largest well-formed size.
+func TestARecordAtTheTopicBoundIsReadBack(t *testing.T) {
+	alertID := strings.Repeat("a", 64)
+	device := strings.Repeat("d", 128)
+	limit := contracts.PayloadMaxima[contracts.FamilyRuntimeAppNotice]
+	var record []byte
+	for n := 1; ; n++ {
+		next := appnoticetest.RecordWithSignatures(device, MaxSeq, appnoticetest.OptionalBody(alertID), n)
+		if len(appnoticetest.Notice(device, next, alertID)["record_b64"].(string)) >= limit {
+			break
+		}
+		record = next
+	}
+	notice, ok := parseNoticeRecord(record, device)
+	if !ok {
+		t.Fatal("the record does not parse")
+	}
+	dir := t.TempDir()
+	at := time.UnixMilli(MaxSeq)
+	s := Open(dir, func() time.Time { return at })
+	if outcome, _, _ := s.Commit(device, notice); outcome != OutcomeAccepted {
+		t.Fatalf("commit %s", outcome)
+	}
+	if page, ok := openTestStore(t, dir).Page(device, 0, pageBound); !ok || len(page.Notices) != 1 {
+		t.Fatalf("read back %+v %v", page, ok)
 	}
 }

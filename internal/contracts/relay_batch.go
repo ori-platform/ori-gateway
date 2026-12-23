@@ -30,6 +30,7 @@ var (
 			"operator_response_channel", "operator_response_received_at_ms", "proposal_id", "proposed_action",
 			"safe_default_action", "safe_default_used",
 		},
+		"app_notice": {"alert_id", "class", "created_at_ms", "notice", "text"},
 	}
 )
 

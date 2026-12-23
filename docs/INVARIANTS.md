@@ -2227,13 +2227,22 @@ the configured device, the envelope (the runtime-gateway secret, its
 `device_id` the topic's, freshness and replay, under the `alert_id` as its
 `request_id`), then the form (an `alert_id` out of its form unanswered, a `v`
 other than 1 `unsupported_version`, anything else `malformed`), then the
-store. A notice refused before its form is judged is not answered; every other
+store. The form takes in the notice's record, which `record_b64` carries in
+canonical padded standard Base64: one JSON object written as its own
+canonical bytes, holding gateway-cloud-hop/v2 *Verifying* checks 1 and 3, of
+`kind` `app_notice`, its `device_id` the topic's and its body's `alert_id` the
+notice's. The runtime signs the record; the gateway judges neither its key nor
+its signature, holds no report key, and keeps the record's exact bytes. A
+notice refused before its form is judged is not answered; every other
 is answered on `.../app-notice/ack` at QoS 1, signed from the shared signing
 clock under its `alert_id`. A notice is display text the runtime vouches for:
 the gateway holds it and judges nothing else of it, and `accepted` never
 counts as the alert delivered. The store is `app-notice-store` in
 `gateway.state_directory`, one file per held notice, read whole at start under
-the run's lock. A notice is answered `accepted` only once its file is written,
+the run's lock. A file holds the record's exact bytes, and beside them, never
+inside them, the notice's `seq` and `received_at_ms`; the LAN read serves the
+record body's members, and each file read back is judged again under the
+record's form. A notice is answered `accepted` only once its file is written,
 synced, renamed into place and its directory synced; a notice already held for
 its device and `alert_id` is `accepted` and changes nothing. Each device holds
 at most 500 (a release constant); a 501st evicts the device's served notice of

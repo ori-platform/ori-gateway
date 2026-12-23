@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ori-platform/ori-gateway/internal/appnotice/appnoticetest"
 	"github.com/ori-platform/ori-gateway/internal/broker"
 	"github.com/ori-platform/ori-gateway/internal/config"
 	"github.com/ori-platform/ori-gateway/internal/contracts"
@@ -83,10 +84,7 @@ func gatewayPosture(t *testing.T, addr string) map[string]json.RawMessage {
 
 func signedNotice(t *testing.T, device, alertID string, signedAt int64) []byte {
 	t.Helper()
-	notice := map[string]any{
-		"v": 1, "message_type": contracts.AppNoticeMessageType, "device_id": device, "alert_id": alertID,
-		"notice": "optional", "class": "grid_power_restored", "text": "Grid power is back.", "created_at_ms": 1787000000000,
-	}
+	notice := appnoticetest.Notice(device, appnoticetest.Record(device, 1, appnoticetest.OptionalBody(alertID)), alertID)
 	auth, err := mqttauth.Sign(notice, contracts.AppNoticeMessageType, device, alertID, signedAt, deviceSecretValue(defaultTestGatewaySecret, device))
 	if err != nil {
 		t.Fatal(err)

@@ -147,9 +147,9 @@ var definedMembers = map[string][]string{
 	// app-notice/v1 The notice and The acknowledgement, with the Envelope
 	// Members keys; the app-notice corpus lists the same sets.
 	FamilyRuntimeAppNotice: {
-		"alert_id", "auth", "ciphertext", "class", "created_at_ms", "device_id",
-		"encrypted", "encryption", "format", "key_id", "message_type", "nonce",
-		"notice", "scheme", "signature", "signed_at_ms", "text", "v",
+		"alert_id", "auth", "ciphertext", "device_id", "encrypted", "encryption",
+		"format", "key_id", "message_type", "nonce", "record_b64", "scheme",
+		"signature", "signed_at_ms", "v",
 	},
 	FamilyRuntimeAppNoticeAck: {
 		"acknowledged_at_ms", "alert_id", "auth", "ciphertext", "device_id",
