@@ -181,8 +181,7 @@ backs the kind off as a whole on an answer not stored. A batch not stored is
 dropped, never sent again. A stored answer is carried to the runtime on
 `ori/{device_id}/relay/acceptance` as its exact bytes, signed from the shared
 signing clock under that device's secret; nothing else is published there.
-The hop-wide request rate R of gateway-cloud-hop/v2 *Bounds* is not yet
-paced. Verified by `TestCloudHopRelaysEachDevicesBatchesAndCarriesTheAnswer`,
+Verified by `TestCloudHopRelaysEachDevicesBatchesAndCarriesTheAnswer`,
 `TestCloudHopDisabledSubscribesNoRelayTopic`,
 `TestRelayCorpusBatchesAreAdmittedOrDroppedAtTheirStep`,
 `TestABatchFailingAStepIsDropped`, `TestARelayBatchIsAdmittedPerObject`,
@@ -191,6 +190,25 @@ paced. Verified by `TestCloudHopRelaysEachDevicesBatchesAndCarriesTheAnswer`,
 `TestRelayHasItsOwnTwoRequests`, `TestRelayServesRuntimesInTurn`,
 `TestRelaySendsAtMost16ARuntimeAMinute` and
 `TestRelayNotStoredIsDroppedAndBacksOff`.
+
+The whole hop is paced to its request rate R (gateway-cloud-hop/v2 *Bounds*):
+at most 192 requests start in any 60 s of the gateway's send time, on its
+monotonic clock, over every kind, and every attempt counts as it starts, a
+retry and a send with no response included. A `record_relay` batch takes its
+place before it is taken from its runtime's queue, so the runtime's 16 in any
+60 s counts the time it starts. `tier_c_decisions` is best effort: it starts
+only while no request of another kind waits for a place, and holds at most
+192 less the other enabled kinds' most in any 60 s, from their own schedules
+(184 at 8 runtimes with every kind on), never less than 1, so the other kinds
+keep their share. A request waits for its place before it takes one of the
+hop's 2 request slots, so one the pacer holds back holds no slot. That
+reserve is the gateway's own accounting. Verified by
+`TestPacerStartsAtMostRInAnyWindow`, `TestPacerTierCYieldsToAWaitingKind`,
+`TestPacerTierCLeavesTheOtherKindsTheirShare`,
+`TestPacerReserveIsTheOtherKindsSchedules`,
+`TestTierCWindowOverRIsPacedAndTheOtherKindsStillSent`,
+`TestARequestThePacerHoldsBackHoldsNoSlot` and
+`TestRelayWaitsForAPlaceUnderR`.
 
 ## GW-8: Site coordination is LAN-scoped
 

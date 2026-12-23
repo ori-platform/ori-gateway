@@ -22,7 +22,7 @@ import (
 	"github.com/ori-platform/ori-gateway/internal/transportsec"
 )
 
-// The gateway's bounds, gateway-cloud-hop/v1 *Bounds*.
+// The gateway's bounds, gateway-cloud-hop/v1 *Bounds*; R is in pacer.go.
 const (
 	// MaxRequests is the most requests in flight at once, over every kind;
 	// each kind sends at most one at a time.
@@ -131,6 +131,8 @@ type Sender struct {
 	devices    []string
 
 	slots chan struct{}
+	// pace holds every kind's attempts to the hop's request rate, R.
+	pace *pacer
 	// relay is record_relay's state, nil while the kind is off.
 	relay *relayState
 
@@ -213,6 +215,7 @@ func NewSender(opts Options) (*Sender, error) {
 		s.tierC = opts.TierC
 		s.devices = append([]string(nil), opts.Devices...)
 	}
+	s.pace = newPacer(now, reserveFor(opts))
 	return s, nil
 }
 
@@ -553,20 +556,32 @@ func (s *Sender) sendTierC(ctx context.Context, device string, r *retry) time.Du
 	return TierCInterval
 }
 
-// send makes one exchange for kind, within a slot of MaxRequests, and
-// classes the answer. sent is false when no response arrived.
+// send makes one exchange for kind, within a slot of MaxRequests and a place
+// under R, and classes the answer. sent is false when no response arrived.
 func (s *Sender) send(ctx context.Context, kind Kind, body []byte) (Verdict, bool) {
-	select {
-	case s.slots <- struct{}{}:
-	case <-ctx.Done():
-		return Verdict{}, false
+	// The place under R is awaited before the slot, so a request the pacer
+	// holds back holds no slot, and taken once the slot is held, as the
+	// attempt starts.
+	for {
+		if !s.pace.wait(ctx, kind) {
+			return Verdict{}, false
+		}
+		select {
+		case s.slots <- struct{}{}:
+		case <-ctx.Done():
+			return Verdict{}, false
+		}
+		if s.pace.take(kind) {
+			break
+		}
+		<-s.slots
 	}
 	defer func() { <-s.slots }()
 	return s.exchangeAndClass(ctx, kind, body)
 }
 
-// exchangeAndClass makes one exchange for kind within a slot the caller
-// holds, classes the answer and logs it. sent is false when no response
+// exchangeAndClass makes one exchange for kind within a slot and a place under
+// R the caller holds, classes the answer and logs it. sent is false when no response
 // arrived.
 func (s *Sender) exchangeAndClass(ctx context.Context, kind Kind, body []byte) (Verdict, bool) {
 	status, header, response, err := s.exchange(ctx, kind, body)

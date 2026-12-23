@@ -112,6 +112,30 @@ func (r *relayState) release(device string) {
 	r.wake()
 }
 
+// ready reports whether take would return a batch at now.
+func (r *relayState) ready(now time.Time) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if now.Before(r.notBefore) {
+		return false
+	}
+	for _, device := range r.devices {
+		if len(r.waiting[device]) == 0 {
+			continue
+		}
+		n := 0
+		for _, at := range r.sends[device] {
+			if now.Sub(at) < RelayRateWindow {
+				n++
+			}
+		}
+		if n < RelayRatePerDevice {
+			return true
+		}
+	}
+	return false
+}
+
 // take returns the next batch to send and its device: the runtimes with a
 // batch waiting are served in turn, one batch each, skipping one that has
 // sent RelayRatePerDevice requests in the last RelayRateWindow. When none
@@ -186,6 +210,13 @@ func (s *Sender) runRelay(ctx context.Context) {
 		select {
 		case r.slots <- struct{}{}:
 		case <-ctx.Done():
+			return
+		}
+		// A batch that may go waits for its place under R before it is
+		// taken, so its runtime's rate counts the time it starts. A place
+		// taken when none is left to send by then stays counted.
+		if r.ready(s.now()) && !s.pace.acquire(ctx, KindRecordRelay) {
+			<-r.slots
 			return
 		}
 		device, batch, wait := r.take(s.now())

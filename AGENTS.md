@@ -62,7 +62,9 @@ performs zero HTTP, DNS, auth, credential, or background cloud work for it.
 too, and a time assertion only when pairing needs qualified time. The record
 relay subscribes to `relay/batch` only while `cloud_hop` is enabled, carries
 each batch and each stored answer as exact bytes, verifies no record and holds
-nothing past a batch's exchange.
+nothing past a batch's exchange. The whole hop starts at most 192 requests in
+any 60 s, every attempt counted, and `tier_c_decisions` takes only what the
+other kinds leave.
 
 8. `GW-8` Site coordination is LAN-scoped. Cross-device correlation is a site
 function; fleet analytics and billing belong in the fleet backend.
