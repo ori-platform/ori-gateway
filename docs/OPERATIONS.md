@@ -40,6 +40,44 @@ A configuration the gateway refuses is refused again on every restart, every 5
 seconds, until it is corrected; `systemctl status ori-gateway` and the journal
 name the refusal.
 
+## The custody secret
+
+The gateway authenticates each custody acknowledgement it produces with a
+secret of its own. The variable that holds it is whatever
+`gateway.custody.secret_env` names. The operator chooses the name; the gateway
+has no fixed one. Put the name in
+`gateway.yaml` and the value in the environment file (`gateway.yaml.example`
+shows the key). Evidence carriage needs it: with `evidence.enabled`, a
+configuration that sets no `gateway.custody.secret_env` stops the start
+(`evidence courier requires dedicated custody configuration`).
+
+The name has surrounding whitespace removed. After that, the load refuses
+it unless:
+
+- it holds no space, tab, line break or `=`; and
+- it differs from every `secret_env` and `previous_secret_env` under
+  `gateway.auth.devices`.
+
+The gateway also compares the values when it reads them, and refuses a custody
+secret equal to any device's current or previous secret. With
+`evidence.enabled`, `evidence.secret_env`'s value must differ from it too.
+With `cloud_hop` enabled, `cloud_hop.secret_env` must name a different
+variable from the custody one, and hold a different value. `gateway.broker_password_env` must also name a different variable from
+the custody one. So must `alert_delivery.secret_env`, once `alert_delivery` is
+enabled with its forwarding keys set.
+
+At start, whenever `gateway.custody.secret_env` is set, whether or not evidence
+is enabled, the gateway reads the variable exactly as set, without trimming:
+
+- A variable that is unset or empty stops the start
+  (`gateway.custody.secret_env names "<name>" but that environment variable is
+  empty`).
+- A value with leading or trailing whitespace stops the start, so provision it
+  without a trailing newline.
+
+With the key unset or empty and evidence disabled, the gateway issues no
+custody and starts normally.
+
 ## Evidence delivery blocked
 
 The courier delivers each device's artifacts to the evidence authority in two
