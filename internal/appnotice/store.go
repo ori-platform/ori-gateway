@@ -559,8 +559,18 @@ func parseRecord(body []byte) (string, Held, bool) {
 	if contracts.AdmitPayloadWithMembers(heldFileMembers, body) != nil {
 		return "", Held{}, false
 	}
-	// The member rule refuses a case variant of a member, and the decoder
-	// any other member: the file holds its members exactly.
+	// Every member is present and not null: a decode would leave an absent
+	// or null member at its zero value, and received_at_ms 0 is in form. The
+	// member rule refuses a case variant, and the decoder any other member.
+	var raw map[string]json.RawMessage
+	if json.Unmarshal(body, &raw) != nil {
+		return "", Held{}, false
+	}
+	for _, name := range heldFileMembers {
+		if value, ok := raw[name]; !ok || string(value) == "null" {
+			return "", Held{}, false
+		}
+	}
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.DisallowUnknownFields()
 	var f heldFile
