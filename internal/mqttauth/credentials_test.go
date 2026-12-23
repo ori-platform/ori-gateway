@@ -269,11 +269,11 @@ func TestTheKeyBoundCoversEveryAdmittedKey(t *testing.T) {
 	}
 	// The bound at the defaults, pinned exactly, so a hold or rate one short
 	// is seen: 2*skew+1 ms over every family's rate, rounded up.
-	if got := v.keyBound("dev-b"); got != 34998 {
-		t.Fatalf("dev-b's bound %d, want exactly %d", got, 34998)
+	if got := v.keyBound("dev-b"); got != 35607 {
+		t.Fatalf("dev-b's bound %d, want exactly %d", got, 35607)
 	}
-	if got := v.keyBound("dev-a"); got != 47063 {
-		t.Fatalf("dev-a's bound %d, want exactly %d", got, 47063)
+	if got := v.keyBound("dev-a"); got != 47672 {
+		t.Fatalf("dev-a's bound %d, want exactly %d", got, 47672)
 	}
 	fw := broker.IngressRates[contracts.FamilyEvidenceInboundAck]
 	if got := v.keyBound("dev-a") - v.keyBound("dev-b"); got < fw.Burst+int(fw.PerSecond*float64(hold)/1000) {

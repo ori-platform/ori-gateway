@@ -139,7 +139,7 @@ intervals. Verified by `TestALoggerThatBlocksNeverKeepsTheHeartbeatFromItsExit`,
 
 ## GW-7: Cloud forwarding is opt-in
 
-The cloud hop (gateway-cloud-hop/v1, gateway-config/v3 `cloud_hop`) is the
+The cloud hop (gateway-cloud-hop/v2, gateway-config/v3 `cloud_hop`) is the
 gateway's one northbound path. While `cloud_hop` is disabled the gateway
 reads none of its variables for the hop, builds no sender and no client for
 it, starts no goroutine for it and builds no runtime export client that only
@@ -163,6 +163,34 @@ its own. Verified by `TestCloudHopWithLanAppSendsTheBinding`,
 `TestTimeAssertionIsSentOnDemandAtMostOnceEveryTenSeconds`,
 `TestTimeAssertionBacksOffAndHonoursRetryAfter` and
 `TestOneTimeAssertionAtATime`.
+
+The record relay (gateway-cloud-hop/v2 *Record relay*, gateway-api/v3
+*Record Relay*) has no switch either: the gateway subscribes to
+`ori/{device_id}/relay/batch` for each device in `gateway.device_ids` only
+while `cloud_hop` is enabled. It admits a batch in the contract's order
+(length, volume and the Payload Member Rule, then the envelope under the
+topic device's secret, then the decoded batch under the rule against the
+names gateway-cloud-hop/v2 gives each of its objects, then the batch's
+`device_id` against the topic's) and hands the decoded bytes to the hop
+unchanged; it verifies no record. A batch that fails a step is dropped,
+neither answered nor forwarded. The hop holds a batch in memory only while it
+is in flight, at most 4 a runtime and 32 in all, sends at most 2
+`record_relay` requests at once in a pool of their own, serves the runtimes
+with a batch waiting in turn, sends at most 16 a runtime in any 60 s, and
+backs the kind off as a whole on an answer not stored. A batch not stored is
+dropped, never sent again. A stored answer is carried to the runtime on
+`ori/{device_id}/relay/acceptance` as its exact bytes, signed from the shared
+signing clock under that device's secret; nothing else is published there.
+The hop-wide request rate R of gateway-cloud-hop/v2 *Bounds* is not yet
+paced. Verified by `TestCloudHopRelaysEachDevicesBatchesAndCarriesTheAnswer`,
+`TestCloudHopDisabledSubscribesNoRelayTopic`,
+`TestRelayCorpusBatchesAreAdmittedOrDroppedAtTheirStep`,
+`TestABatchFailingAStepIsDropped`, `TestARelayBatchIsAdmittedPerObject`,
+`TestRelayCorpusBatchesAreCarriedAndAnswersClassed`,
+`TestRelayAnswerFormsAreJudged`, `TestRelayHoldsAtMostItsWindowAndItsBound`,
+`TestRelayHasItsOwnTwoRequests`, `TestRelayServesRuntimesInTurn`,
+`TestRelaySendsAtMost16ARuntimeAMinute` and
+`TestRelayNotStoredIsDroppedAndBacksOff`.
 
 ## GW-8: Site coordination is LAN-scoped
 

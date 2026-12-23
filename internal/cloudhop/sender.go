@@ -76,6 +76,12 @@ type Options struct {
 	// Binding, set only while lan_app is enabled, enables site_binding and
 	// time_assertion.
 	Binding *Binding
+	// RelayDevices are the runtimes whose relay batches the gateway carries,
+	// gateway.device_ids, and RelayAnswer takes each stored answer to one.
+	// Both set enable record_relay; batches arrive through
+	// SubmitRelayBatch.
+	RelayDevices []string
+	RelayAnswer  RelayAnswer
 	// HTTPClient replaces the gateway.cloud_hop client; tests only.
 	HTTPClient *http.Client
 	// Now is the wall clock for sent-at, the window and the schedule; nil is
@@ -125,6 +131,8 @@ type Sender struct {
 	devices    []string
 
 	slots chan struct{}
+	// relay is record_relay's state, nil while the kind is off.
+	relay *relayState
 
 	mu sync.Mutex
 	// nodeState holds each device's latest accepted node-state record not
@@ -192,6 +200,15 @@ func NewSender(opts Options) (*Sender, error) {
 		}
 		s.binding, s.onRevoked = body, b.OnRevocations
 	}
+	if len(opts.RelayDevices) > 0 || opts.RelayAnswer != nil {
+		if len(opts.RelayDevices) == 0 || opts.RelayAnswer == nil {
+			return nil, fmt.Errorf("%w: the record relay needs its devices and its answer", ErrConfig)
+		}
+		s.relay = newRelayState(opts.RelayDevices, opts.RelayAnswer)
+		for _, device := range s.relay.devices {
+			s.relay.held[device] = 0
+		}
+	}
 	if opts.TierC != nil && len(opts.Devices) > 0 {
 		s.tierC = opts.TierC
 		s.devices = append([]string(nil), opts.Devices...)
@@ -230,6 +247,9 @@ func (s *Sender) Run(ctx context.Context) error {
 	}
 	if s.nodeStateOn {
 		start(s.runNodeState)
+	}
+	if s.relay != nil {
+		start(s.runRelay)
 	}
 	<-ctx.Done()
 	wg.Wait()
@@ -542,6 +562,13 @@ func (s *Sender) send(ctx context.Context, kind Kind, body []byte) (Verdict, boo
 		return Verdict{}, false
 	}
 	defer func() { <-s.slots }()
+	return s.exchangeAndClass(ctx, kind, body)
+}
+
+// exchangeAndClass makes one exchange for kind within a slot the caller
+// holds, classes the answer and logs it. sent is false when no response
+// arrived.
+func (s *Sender) exchangeAndClass(ctx context.Context, kind Kind, body []byte) (Verdict, bool) {
 	status, header, response, err := s.exchange(ctx, kind, body)
 	if err != nil {
 		if ctx.Err() == nil {

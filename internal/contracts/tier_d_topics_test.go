@@ -212,6 +212,8 @@ var topicBuilders = map[string]func(string) (string, error){
 	"EvidenceInboundTopic":             EvidenceInboundTopic,
 	"EvidenceInboundAckTopic":          EvidenceInboundAckTopic,
 	"ExportRequestTopic":               ExportRequestTopic,
+	"RelayBatchTopic":                  RelayBatchTopic,
+	"RelayAcceptanceTopic":             RelayAcceptanceTopic,
 	"ExportResponseTopic": func(d string) (string, error) {
 		return ExportResponseTopic(d, "req-1")
 	},

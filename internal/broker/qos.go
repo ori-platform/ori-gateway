@@ -18,4 +18,7 @@ const (
 	QoSAppNotice = 1
 	// QoSLan is gateway-api/v2's QoS for every LAN Tier C Reply Relay topic.
 	QoSLan = 1
+	// QoSRelay is gateway-api/v3's QoS for a relay batch and its
+	// acceptance.
+	QoSRelay = 1
 )

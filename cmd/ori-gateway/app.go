@@ -44,6 +44,7 @@ import (
 	"github.com/ori-platform/ori-gateway/internal/operatorsocket"
 	"github.com/ori-platform/ori-gateway/internal/posture"
 	"github.com/ori-platform/ori-gateway/internal/provider"
+	"github.com/ori-platform/ori-gateway/internal/recordrelay"
 	"github.com/ori-platform/ori-gateway/internal/runtimeclient"
 	"github.com/ori-platform/ori-gateway/internal/site"
 	"github.com/ori-platform/ori-gateway/internal/transportsec"
@@ -83,6 +84,9 @@ type cloudHopSender interface {
 	// TimeAssertion is the hop's time_assertion exchange, which pairing's
 	// qualified clock challenges.
 	TimeAssertion(ctx context.Context, nonce string) ([]byte, error)
+	// SubmitRelayBatch takes each relay batch the gateway admits, and
+	// reports whether the hop holds it.
+	SubmitRelayBatch(device string, batch []byte) bool
 }
 
 type appDependencies struct {
@@ -789,6 +793,10 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 	var hop cloudHopSender
 	var hopProjection func() ([]byte, error)
 	var nodeStates *nodestate.Receiver
+	// The record relay's MQTT leg (gateway-api/v3 Record Relay) runs only
+	// while the hop is enabled: with the hop off nothing is subscribed, and
+	// the runtime keeps its records.
+	var recordRelay *recordrelay.Relay
 	if cfg.CloudHop.Enabled {
 		if err := checkCloudHopSecret(cfg, lookupEnv); err != nil {
 			return err
@@ -833,6 +841,18 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 				},
 			}
 		}
+		recordRelay, err = recordrelay.New(recordrelay.Options{
+			Credentials: gatewayCreds, Clock: signingClock, QoS: broker.QoSRelay, Now: deps.now, Logger: deps.logger,
+			Publish: client.Publish,
+			// Bound once the hop is built, before anything is subscribed.
+			Submit:  func(device string, batch []byte) bool { return hop.SubmitRelayBatch(device, batch) },
+			Dropped: func(length int) { ingress.Drop(contracts.FamilyRelayBatch, length) },
+		})
+		if err != nil {
+			return fmt.Errorf("record relay: %w", err)
+		}
+		opts.RelayDevices = cfg.Gateway.DeviceIDs
+		opts.RelayAnswer = recordRelay.PublishAnswer
 		hop, err = deps.newCloudHop(opts)
 		if err != nil {
 			return fmt.Errorf("cloud hop: %w", err)
@@ -1189,6 +1209,22 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 			if err := client.Subscribe(runCtx, topic, broker.QoSNodeState, nodeStates.Handle); err != nil {
 				shutdownRunners()
 				return stopCause(fmt.Errorf("subscribe runtime node-state records: %w", err))
+			}
+		}
+	}
+
+	// Each configured device's relay batch topic, only while the cloud hop
+	// is enabled, and no other device's.
+	if recordRelay != nil {
+		for _, deviceID := range cfg.Gateway.DeviceIDs {
+			topic, err := contracts.RelayBatchTopic(deviceID)
+			if err != nil {
+				shutdownRunners()
+				return fmt.Errorf("relay batch topic: %w", err)
+			}
+			if err := client.Subscribe(runCtx, topic, broker.QoSRelay, recordRelay.HandleBatch); err != nil {
+				shutdownRunners()
+				return stopCause(fmt.Errorf("subscribe relay batches: %w", err))
 			}
 		}
 	}

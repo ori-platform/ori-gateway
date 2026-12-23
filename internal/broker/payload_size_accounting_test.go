@@ -34,8 +34,8 @@ func notApplicable(reason string) sizeDisposition { return sizeDisposition{notAp
 // TestAnItemTooLargeForAPageEndsTheExportWithoutRequestingItAgain.
 const runtimeBuildsPages = "the runtime builds the pages"
 
-// sizeSectionDispositions accounts for every `paging`, `envelopes` and
-// `replies` case of the payload-size corpus. `cases` are accounted in
+// sizeSectionDispositions accounts for every `paging`, `envelopes`, `relay`
+// and `replies` case of the payload-size corpus. `cases` are accounted in
 // TestPayloadSizeVectorCases.
 var sizeSectionDispositions = map[string]map[string]sizeDisposition{
 	"paging": {
@@ -51,6 +51,10 @@ var sizeSectionDispositions = map[string]map[string]sizeDisposition{
 		"evidence_inbound_canonical_at_bound": driven("evidence/courier", "TestInboundEvidenceIsPublishedCanonical"),
 		"evidence_inbound_escaped_at_bound":   notApplicable("the gateway publishes inbound evidence canonical, never escaped (Payload Size, an inbound artifact)"),
 		"evidence_inbound_ack_at_bound":       notApplicable("the runtime sends the inbound acknowledgement; the gateway admits it by length, driven by the evidence_inbound_ack cases"),
+	},
+	"relay": {
+		"relay_batch_at_bound":      driven("recordrelay", "TestTheBatchAtItsBoundIsAdmitted"),
+		"relay_acceptance_at_bound": driven("recordrelay", "TestTheAcceptanceAtItsBoundFitsItsMaximum"),
 	},
 	"replies": {
 		"reasoning_error":               driven("dispatcher", "TestRequiredRepliesFitTheFloor"),

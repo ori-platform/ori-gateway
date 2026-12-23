@@ -31,6 +31,8 @@ const (
 	LanDisclosureResponseMessageType   = "lan_disclosure_response"
 	LanCustomerReplyMessageType        = "lan_customer_reply"
 	EvidenceInboundAckMessageType      = "evidence_inbound_ack"
+	RelayBatchMessageType              = "relay_batch"
+	RelayAcceptanceMessageType         = "relay_acceptance"
 	HeartbeatAuthScheme                = "hmac-sha256"
 
 	ActionTierA = "A"
@@ -234,6 +236,36 @@ func DeviceIDFromRuntimeAlertDeliveryTopic(topic string) (string, error) {
 	parts := strings.Split(topic, "/")
 	if len(parts) != 4 || parts[0] != "ori" || parts[2] != "runtime" || parts[3] != "alert-delivery" {
 		return "", fmt.Errorf("invalid runtime alert-delivery topic %q", topic)
+	}
+	if err := validateMQTTDeviceID(parts[1]); err != nil {
+		return "", err
+	}
+	return parts[1], nil
+}
+
+// RelayBatchTopic is the device's relay batch topic (gateway-api/v3 Record
+// Relay).
+func RelayBatchTopic(deviceID string) (string, error) {
+	if err := validateMQTTDeviceID(deviceID); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("ori/%s/relay/batch", deviceID), nil
+}
+
+// RelayAcceptanceTopic is the topic of the cloud service's answers to the
+// device's relay batches (gateway-api/v3 Relay Acceptance).
+func RelayAcceptanceTopic(deviceID string) (string, error) {
+	if err := validateMQTTDeviceID(deviceID); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("ori/%s/relay/acceptance", deviceID), nil
+}
+
+// DeviceIDFromRelayBatchTopic is the device of a relay batch topic.
+func DeviceIDFromRelayBatchTopic(topic string) (string, error) {
+	parts := strings.Split(topic, "/")
+	if len(parts) != 4 || parts[0] != "ori" || parts[2] != "relay" || parts[3] != "batch" {
+		return "", fmt.Errorf("invalid relay batch topic %q", topic)
 	}
 	if err := validateMQTTDeviceID(parts[1]); err != nil {
 		return "", err
