@@ -179,14 +179,14 @@ The binding rules are the gateway invariants, `GW-1` to `GW-28`. Each is summari
 
 ## Contracts
 
-The gateway implements these [`ori-specs`](https://github.com/ori-platform/ori-specs) contracts. Where a contract has vectors, the tests read a vendored copy pinned by commit, never a live checkout.
+The gateway is built against these [`ori-specs`](https://github.com/ori-platform/ori-specs) contracts. This list is not a conformance claim: what the gateway implements of each version is recorded in the `ori-specs` status records, and a version marked partial is only partly adopted. Where a contract has vectors, the tests read a vendored copy pinned by commit, never a live checkout.
 
 | Contract | The gateway's role |
 | --- | --- |
-| `gateway-api/v2` | 🛰️ The runtime-gateway MQTT API: reasoning, heartbeats, exports, payload bounds, replay |
+| `gateway-api/v2` · `gateway-api/v3` (partial) | 🛰️ The runtime-gateway MQTT API: reasoning, heartbeats, exports, payload bounds, replay |
 | `gateway-config/v3` | 🛰️ This repository's configuration |
 | `gateway-mqtt-canonical-json/v1` | 🛰️ The canonical JSON the gateway and the runtime both sign |
-| `gateway-evidence-carriage/v1` · `evidence-exchange/v1` · `evidence-transport/v2` | 📦 Evidence custody and delivery to the authority |
+| `gateway-evidence-carriage/v1` · `gateway-evidence-carriage/v2` · `evidence-exchange/v1` · `evidence-transport/v2` | 📦 Evidence custody and delivery to the authority |
 | `alert-delivery/v1` · `alert-delivery-transport/v1` | 🔔 Alert-delivery custody |
 | `runtime-health/v4` · `runtime-posture/v1` · `node-state/v1` | 🗺️ Reads the runtime's health and verifies its signed records |
 | `gateway-cloud-hop/v1` | ☁️ The opt-in hop to the cloud service |
