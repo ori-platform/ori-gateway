@@ -43,8 +43,9 @@ name the refusal.
 ## The custody secret
 
 The gateway authenticates each custody acknowledgement it produces with a
-secret of its own. The variable that holds it is whatever `gateway.custody.secret_env` names. The
-operator chooses the name; the gateway has no fixed one. Put the name in
+secret of its own. The variable that holds it is whatever
+`gateway.custody.secret_env` names. The operator chooses the name; the gateway
+has no fixed one. Put the name in
 `gateway.yaml` and the value in the environment file (`gateway.yaml.example`
 shows the key). Evidence carriage needs it: with `evidence.enabled`, a
 configuration that sets no `gateway.custody.secret_env` stops the start
@@ -59,9 +60,9 @@ it unless:
 
 The gateway also compares the values when it reads them, and refuses a custody
 secret equal to any device's current or previous secret. With
-`evidence.enabled`, `evidence.secret_env`'s value must differ from it too. With `cloud_hop` enabled, `cloud_hop.secret_env`
-must name a different variable from the custody one, and hold a different
-value. `gateway.broker_password_env` must also name a different variable from
+`evidence.enabled`, `evidence.secret_env`'s value must differ from it too.
+With `cloud_hop` enabled, `cloud_hop.secret_env` must name a different
+variable from the custody one, and hold a different value. `gateway.broker_password_env` must also name a different variable from
 the custody one. So must `alert_delivery.secret_env`, once `alert_delivery` is
 enabled with its forwarding keys set.
 
