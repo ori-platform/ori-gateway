@@ -324,6 +324,12 @@ func TestRelayCorpusBatchesAreAdmittedOrDroppedAtTheirStep(t *testing.T) {
 func TestTheAnswerIsPublishedAsItsExactBytes(t *testing.T) {
 	h := newHarness(t, testDevice, "site-a-edge-02")
 	answer := []byte(`{"acceptance_b64":"","body_digest":"sha256:00","outcome":"stored","reason":"","refused":[{"index":0,"reason":"malformed"}],"v":1}`)
+	// The verifier's replay floor starts at its own clock, so it is built
+	// before the acceptance is signed.
+	verifier, err := mqttauth.NewVerifier(mqttauth.Config{Credentials: h.creds})
+	if err != nil {
+		t.Fatal(err)
+	}
 	h.relay.PublishAnswer(context.Background(), "site-a-edge-02", answer)
 	h.mu.Lock()
 	out := h.out
@@ -332,10 +338,6 @@ func TestTheAnswerIsPublishedAsItsExactBytes(t *testing.T) {
 		t.Fatalf("published %+v", out)
 	}
 	if err := contracts.AdmitPayload(contracts.FamilyRelayAcceptance, out[0].payload); err != nil {
-		t.Fatal(err)
-	}
-	verifier, err := mqttauth.NewVerifier(mqttauth.Config{Credentials: h.creds})
-	if err != nil {
 		t.Fatal(err)
 	}
 	unsigned, err := verifier.VerifyJSON(out[0].payload, contracts.RelayAcceptanceMessageType, "site-a-edge-02", "")
