@@ -1655,7 +1655,8 @@ record of the device and recognised key, with the 300,000 ms regression bound.
 A key is learned only from `posture.runtime_keys`, refused at load under its
 four rules in order, never from MQTT or a record. The gateway never
 re-serialises, summarises, re-signs, merges or edits a record, and answers
-none: site health carries each expected node's `posture_record` with the held
+none: site health, as each expected node's `posture_record`, and
+`GET /lan/v1/posture` carry the same view, with the held
 record's exact bytes as `record_b64`, and `state`, `reason`, `received_at_ms`,
 `last_refusal` and `last_refusal_at_ms` as the gateway's assertions. A record
 grants nothing and never changes a node's status or any authority (GW-4).
@@ -1932,7 +1933,7 @@ not exactly one X.509 certificate of that key, or an anchor that is that key
 refuses the start before the broker is constructed, naming no path or key.
 This version serves `POST /lan/v1/pair`, `GET /lan/v1/proposal-challenge`,
 `POST /lan/v1/proposal-session`, `POST /lan/v1/product-session`,
-`GET /lan/v1/site/health`,
+`GET /lan/v1/site/health`, `GET /lan/v1/posture`,
 `GET /lan/v1/readings`, `GET /lan/v1/notices`, `GET /lan/v1/proposals` and
 `POST /lan/v1/proposals/{proposal_id}/replies`, matched as the request target sends them,
 with nothing cleaned or redirected; every other target is a bare 404. A challenge is
@@ -2049,7 +2050,7 @@ unknown path and an unknown method never are, and an interim 100 Continue
 never replaces the final answer. Verified by `TestLanAppLoadRules`, `TestLanAppAbsentOrDisabledIsNotValidated`,
 `TestLanAppPostureRulesComeFirst`, `TestLanAppRefusalNamesNoValue`,
 `TestLoadIdentityRefusals`, `TestPKCS8Encodings`, `TestHTTPAnswerCorpus`,
-`TestSessionCorpus`,
+`TestServedReadRefusalsMatchTheCorpus`, `TestSessionCorpus`,
 `TestSessionPresentationUsesUpTheChallenge`, `TestSessionShape`,
 `TestProposalSessionOverTLS`, `TestChallengeIsBoundToItsKey`,
 `TestProposalSessionRefusalsOverTLS`, `TestUnknownPathsAndMethods`,
@@ -2076,6 +2077,8 @@ never replaces the final answer. Verified by `TestLanAppLoadRules`, `TestLanAppA
 `TestStopDuringDisclosureIsABare503`,
 `TestStopDuringACandidateReadIsABare503`,
 `TestStopDuringTheSiteHealthReadIsABare503`,
+`TestPostureAnswer`, `TestStopDuringThePostureReadIsABare503`,
+`TestLanPostureServesTheReceiversView`,
 `TestProjectionsAreHeldOnlyWhenVerifiedAndCurrent`,
 `TestHeldProjectionsAreBounded`, `TestDisclosureCorpus`,
 `TestDisclosureRequestIsTheContractsShape`,

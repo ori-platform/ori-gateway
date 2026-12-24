@@ -39,6 +39,7 @@ const (
 	PathProposalSession   = "/lan/v1/proposal-session"
 	PathProductSession    = "/lan/v1/product-session"
 	PathSiteHealth        = "/lan/v1/site/health"
+	PathPosture           = "/lan/v1/posture"
 	PathReadings          = "/lan/v1/readings"
 	PathProposals         = "/lan/v1/proposals"
 	PathNotices           = "/lan/v1/notices"
@@ -84,6 +85,9 @@ type Options struct {
 	// false while the gateway cannot tell retained_critical from unknown;
 	// nil reads false.
 	SiteHealth func() ([]site.DeviceHealth, bool)
+	// Posture returns every configured device's posture record view; nil, or
+	// a view that lacks one, answers the posture read with a bare 503.
+	Posture func() map[string]site.PostureRecord
 	// Readings runs one sensor's sensor_history export, page by page; nil
 	// fails every traversal.
 	Readings func(ctx context.Context, req runtimeclient.SensorHistoryWindow, visit runtimeclient.PageVisitor) error
@@ -281,6 +285,8 @@ func (s *Server) dispatch(w http.ResponseWriter, r *http.Request) {
 		s.productSession(w, r)
 	case PathSiteHealth:
 		s.siteHealth(w, r)
+	case PathPosture:
+		s.posture(w, r)
 	case PathReadings:
 		s.readingsRead(w, r)
 	case PathProposals:

@@ -698,6 +698,7 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 			Listen:     deps.listenLanApp,
 			DeviceIDs:  cfg.Gateway.DeviceIDs,
 			SiteHealth: lanSiteHealth(siteRegistry, retained, cfg.Gateway.DeviceIDs),
+			Posture:    func() map[string]site.PostureRecord { return sitePostureRecords(postureService.States()) },
 			Readings: func(ctx context.Context, req runtimeclient.SensorHistoryWindow, visit runtimeclient.PageVisitor) error {
 				return runtimeExportClient.SensorHistoryPages(ctx, req, visit)
 			},
