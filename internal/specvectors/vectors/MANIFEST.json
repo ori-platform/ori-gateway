@@ -1,6 +1,6 @@
 {
   "source_repository": "ori-platform/ori-specs",
-  "source_commit": "c8b25f424e5c005e0e47cffacb8e3a3ae3461c86",
+  "source_commit": "8f5b4634d715a7c932cf4f313a3b5087cd6845be",
   "note": "Vendored copies of the ori-specs vectors the gateway's tests read, in whole or in part, each at its path in the source repository. Digests detect a local edit; the source commit is the provenance trail. Re-vendor from the source commit rather than editing a copy.",
   "files": {
     "alert-delivery-transport/vectors/alert-delivery-transport-v2.json": "95e8bc01494392419721fb70d9296361dec21ef337dba1b8fcc64525db4e95a7",

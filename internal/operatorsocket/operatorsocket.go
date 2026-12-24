@@ -157,7 +157,7 @@ type Server struct {
 	// Admit admits a request to the store, until release is called, unless
 	// the gateway has decided to stop: then it admits nothing, and the
 	// request is refused stopping. The gateway joins every admitted request
-	// before it releases the outbound store, so no acknowledgement begins
+	// before it releases the outbound store, so no acknowledgement is admitted
 	// after the decision or outlasts the store. Nil admits every request.
 	Admit func() (release func(), admitted bool)
 }
