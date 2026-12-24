@@ -49,7 +49,7 @@ type transportCorpus struct {
 
 func loadTransportCorpus(t *testing.T) transportCorpus {
 	t.Helper()
-	raw, err := specvectors.Read("alert-delivery-transport/vectors/alert-delivery-transport-v1.json")
+	raw, err := specvectors.Read("alert-delivery-transport/vectors/alert-delivery-transport-v2.json")
 	if err != nil {
 		t.Fatal(err)
 	}

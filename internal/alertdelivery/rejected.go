@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-// The rejected store, alert-delivery-transport/v1 *Response*: a record the
+// The rejected store, alert-delivery-transport/v2 *Response*: a record the
 // receiver refuses, or whose hold ends, moves out of custody into it, with
 // the answer and the time, in one step that commits before the record leaves
 // custody. Payloads are kept 30 days where capacity permits; each device has

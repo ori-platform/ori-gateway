@@ -31,7 +31,7 @@ const (
 
 const evidenceUsage = `usage: ori-gateway evidence <command> --gateway-user UID|NAME (--state-directory DIR | --socket PATH) [flags]
 
-commands, each one request on the gateway's operator socket (gateway-operator-socket/v1):
+commands, each one request on the gateway's operator socket (gateway-operator-socket/v2):
   incidents          list incidents, four a page; give the --after-* flags the previous page's next
   incident-members   list an incident's member digests from --start, 128 a page
   acknowledge        acknowledge an incident

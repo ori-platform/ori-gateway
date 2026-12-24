@@ -33,7 +33,7 @@ var codes = map[string]bool{
 // naming the incident the request named, and an acknowledge success carrying
 // an acknowledgement. It never checks an answer against the store or one
 // member against another: what the store holds is the gateway's word,
-// which no client can verify (gateway-operator-socket/v1 binds the server
+// which no client can verify (gateway-operator-socket/v2 binds the server
 // to it, and a client only to authenticating the server).
 func CheckAnswer(request, answer []byte) (ok bool, code string, err error) {
 	req, err := parseRequest(request)
@@ -82,7 +82,7 @@ func checkResult(req request, raw json.RawMessage) error {
 				return err
 			}
 			// The page holds incidents whose keys come after the request's
-			// after (gateway-operator-socket/v1 incidents).
+			// after (gateway-operator-socket/v2 incidents).
 			if req.after != nil && Compare(entry.Key, *req.after) <= 0 {
 				return ErrNotAnAnswer
 			}
@@ -181,7 +181,7 @@ func entryOf(raw json.RawMessage) (Entry, error) {
 	at, err1 := natural(ack["at_ms"])
 	uid, err2 := natural(ack["uid"])
 	covered, err3 := naturalInt(ack["count"])
-	// In this version uid is always 0 (gateway-operator-socket/v1 An
+	// In this version uid is always 0 (gateway-operator-socket/v2 An
 	// incident entry): a value the contract fixes, not one read from a store.
 	if errors.Join(err1, err2, err3) != nil || uid != RootUID || covered < 1 {
 		return Entry{}, ErrNotAnAnswer

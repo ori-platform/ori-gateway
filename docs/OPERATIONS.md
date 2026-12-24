@@ -1002,7 +1002,7 @@ digest stay in the outbound queue directory. When a refusal with a digest the
 incident does not already hold is archived into it, the incident reopens and
 is reported again; the same artifact archived again does not reopen it.
 
-On Linux the gateway serves gateway-operator-socket/v1 at `operator.sock` in
+On Linux the gateway serves gateway-operator-socket/v2 at `operator.sock` in
 `gateway.state_directory`, with mode `0600`, once the outbound store is open.
 It admits only root: the caller's effective user ID, as the kernel reports it,
 must be `0`; any other caller is answered `unauthenticated`. Each connection
@@ -2192,7 +2192,7 @@ gateway's user cannot read and sync refuses the start.
 
 **Forwarding.** With `endpoint_env`, `client_id_env` and `secret_env` set,
 the gateway forwards each record to the report receiver under
-alert-delivery-transport/v1:
+alert-delivery-transport/v2:
 
 ```yaml
 alert_delivery:

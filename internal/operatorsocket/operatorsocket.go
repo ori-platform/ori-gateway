@@ -1,7 +1,7 @@
 // Copyright 2026 Ori Nexus Systems LTD
 // SPDX-License-Identifier: Apache-2.0
 
-// Package operatorsocket serves ori-specs gateway-operator-socket/v1: the
+// Package operatorsocket serves ori-specs gateway-operator-socket/v2: the
 // local socket through which root lists the gateway's evidence incidents and
 // their members and acknowledges an incident.
 //
@@ -65,7 +65,7 @@ type Key struct {
 	Reason        string `json:"reason"`
 }
 
-// outboundTypes is gateway-operator-socket/v1's artifact_type domain: the
+// outboundTypes is gateway-operator-socket/v2's artifact_type domain: the
 // closed outbound carriage vocabulary of gateway-evidence-carriage/v2.
 var outboundTypes = map[string]bool{
 	"anchor_registration": true, "firmware_anchor_registration": true,

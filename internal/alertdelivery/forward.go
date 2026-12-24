@@ -21,7 +21,7 @@ import (
 	"github.com/ori-platform/ori-gateway/internal/transportsec"
 )
 
-// The forwarding hop's bounds, alert-delivery-transport/v1 *Bounds*.
+// The forwarding hop's bounds, alert-delivery-transport/v2 *Bounds*.
 const (
 	// MaxForwardRequests is the most requests in flight at once.
 	MaxForwardRequests = 4
@@ -58,7 +58,7 @@ type ForwarderOptions struct {
 
 // Forwarder sends each record in custody to the receiver, and retires,
 // keeps, holds or rejects it on the answer, under
-// alert-delivery-transport/v1. It shares nothing with the evidence courier,
+// alert-delivery-transport/v2. It shares nothing with the evidence courier,
 // fleet or reporting.
 type Forwarder struct {
 	url      string

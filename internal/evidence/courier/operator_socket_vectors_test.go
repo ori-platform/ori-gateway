@@ -55,7 +55,7 @@ type socketCorpus struct {
 	} `json:"cases"`
 }
 
-// TestTheOperatorSocketCorpus replays gateway-operator-socket/v1's corpus:
+// TestTheOperatorSocketCorpus replays gateway-operator-socket/v2's corpus:
 // each step's request bytes, as one connection's, are answered by the
 // socket's server over the real outbound queue, with the step's caller, stop,
 // store condition and clock, and archives between steps are committed by the
@@ -63,7 +63,7 @@ type socketCorpus struct {
 // end, must be the corpus's; error.detail is diagnostic text and is not
 // compared.
 func TestTheOperatorSocketCorpus(t *testing.T) {
-	raw, err := specvectors.Read("gateway-operator-socket/vectors/incidents-v1.json")
+	raw, err := specvectors.Read("gateway-operator-socket/vectors/incidents-v2.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +73,7 @@ func TestTheOperatorSocketCorpus(t *testing.T) {
 	if err := decoder.Decode(&corpus); err != nil {
 		t.Fatalf("decode the corpus: %v", err)
 	}
-	if corpus.Contract != "gateway-operator-socket/v1" || corpus.Bound != operatorsocket.MaxRequestBytes ||
+	if corpus.Contract != "gateway-operator-socket/v2" || corpus.Bound != operatorsocket.MaxRequestBytes ||
 		corpus.PageSizes["incidents"] != operatorsocket.IncidentsPageSize || corpus.PageSizes["incident_members"] != operatorsocket.MembersPageSize {
 		t.Fatalf("the corpus's parameters are not this server's: %s %d %v", corpus.Contract, corpus.Bound, corpus.PageSizes)
 	}

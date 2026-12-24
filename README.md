@@ -187,13 +187,13 @@ The gateway is built against the current versions of these [`ori-specs`](https:/
 | `gateway-config/v3` | 🛰️ This repository's configuration |
 | `gateway-mqtt-canonical-json/v1` | 🛰️ The canonical JSON the gateway and the runtime both sign |
 | `gateway-evidence-carriage/v1` · `gateway-evidence-carriage/v2` · `evidence-exchange/v1` · `evidence-transport/v2` | 📦 Evidence custody and delivery to the authority |
-| `alert-delivery/v1` · `alert-delivery/v3` · `alert-delivery-transport/v1` | 🔔 Alert-delivery custody |
+| `alert-delivery/v1` · `alert-delivery/v3` · `alert-delivery-transport/v2` | 🔔 Alert-delivery custody |
 | `runtime-health/v4` · `runtime-health/v5` · `runtime-posture/v1` · `node-state/v1` · `ed25519-verification/v1` | 🗺️ Reads the runtime's health and verifies its signed records |
 | `gateway-cloud-hop/v1` · `gateway-cloud-hop/v2` | ☁️ The opt-in hop to the cloud service, with the record relay |
 | `lan-app-api/v2` · `app-notice/v1` · `ed25519-key-admission/v1` | 📱 The LAN app surface, reply relay and app notices |
 | `webhook-bridge/v1` | ✉️ The SMS webhook bridge |
 | `transport-security/v1` | 🔐 The TLS policy on every link |
-| `gateway-operator-socket/v1` | 🧰 Local operator commands |
+| `gateway-operator-socket/v2` | 🧰 Local operator commands |
 
 ---
 
@@ -229,6 +229,7 @@ Contributions are welcome. Read [`CONTRIBUTING.md`](CONTRIBUTING.md) first.
 | Release | Status |
 | --- | --- |
 | `v1.0.0` | ✅ Tagged. The first supported deployment, verified with the runtime. |
+| `v2.0.0-rc.1` | 🧪 Notes prepared in [`docs/releases/v2.0.0-rc.1.md`](docs/releases/v2.0.0-rc.1.md). Not yet tagged. |
 | `v2.0.0` | 🧪 Notes prepared in [`docs/releases/v2.0.0.md`](docs/releases/v2.0.0.md). Not yet tagged. |
 
 Each release claim rests on the vendored contract vectors and the gateway's own tests. A claim names any hardware run or end-to-end run separately, and makes none it hasn't done.

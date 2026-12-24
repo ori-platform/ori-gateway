@@ -800,7 +800,7 @@ more. A re-offer of an archived artifact's bytes is queued, counted and held
 like any admission, and archiving it again changes no field of its incident;
 so does the resend of a head whose incident committed but whose record could
 not be removed. An incident is acknowledged only through the operator socket
-(gateway-operator-socket/v1), served on Linux at `operator.sock` in
+(gateway-operator-socket/v2), served on Linux at `operator.sock` in
 `gateway.state_directory` and admitting only a peer whose effective user ID,
 read with `SO_PEERCRED`, is `0`. An acknowledgement records the time, that
 user ID and the incident's member count in the incident's own file, and
@@ -1827,7 +1827,7 @@ credential's or forwarding key's refuses the start. Disabled, nothing
 subscribes and no store is opened.
 
 With forwarding configured, `alertdelivery.Forwarder` sends each record's
-exact bytes to the receiver under alert-delivery-transport/v1, over the
+exact bytes to the receiver under alert-delivery-transport/v2, over the
 `gateway.alert_delivery` link of `internal/transportsec`, sharing no client,
 credential, queue or state with the evidence courier, fleet or reporting.
 An endpoint that is not an HTTPS origin, or a client identifier outside 1 to

@@ -3819,6 +3819,206 @@
       }
     },
     {
+      "name": "stored_nesting_at_depth_32_beside_good_record",
+      "note": "An object or array at depth 32: within the bound, so each record is judged; the one holding it is refused malformed alone and the other accepted.",
+      "request_site": "site-a",
+      "cloud_signing_key_sets": [
+        "sha256:c2ec0bfbd8d8f30cbdccafb3022452f0e198633055c6a3e55d9e142838471f06"
+      ],
+      "size": 1080,
+      "body": "{\"device_id\":\"site-a-edge-01\",\"records\":[{\"body\":{\"observed_at_ms\":1787000000000,\"producer_time\":\"reported\",\"quality\":\"1\",\"sensor_id\":\"soil-moisture-01\",\"unit\":{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[\"x\"]}]}]}]}]}]}]}]}]}]}]}]}]}]},\"value\":\"23.75\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:32215a9a8564b4a832cd6e0533c8e80317760cd87a99ba1002866ad9648cbb4e\",\"kind\":\"reading\",\"record_id\":50,\"signatures\":[\"ed25519:eOZQ4fwOarzRjQaUIcgsce0jxywAViucwajMjjUuRuM1dOexp4iBkyvP/6++i8j5C/V3L0xk3jwO0hiibhVRDg==\"],\"store_epoch\":\"8a69e8814e960c82468f1b69300d30b7\",\"v\":1},{\"body\":{\"observed_at_ms\":1787000000000,\"producer_time\":\"reported\",\"quality\":\"1\",\"sensor_id\":\"soil-moisture-01\",\"unit\":\"%\",\"value\":\"23.75\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:32215a9a8564b4a832cd6e0533c8e80317760cd87a99ba1002866ad9648cbb4e\",\"kind\":\"reading\",\"record_id\":20,\"signatures\":[\"ed25519:1+GZ+ymtz7Anb1Dg3iBkMO2Zm2job70UT4phSO7oMuuUTe8V3xycUbG3lC2lgG57f6BKSb/IAfxG18k6tORfDQ==\"],\"store_epoch\":\"8a69e8814e960c82468f1b69300d30b7\",\"v\":1}],\"v\":1}",
+      "body_digest": "sha256:fb520884c4529486931edc8ec4a98ead2ae8353a2e1ceedbea8779dba6ba5760",
+      "verdict": {
+        "check": null,
+        "status": 200,
+        "outcome": "stored",
+        "reason": "",
+        "accepted": [
+          {
+            "kind": "reading",
+            "store_epoch": "8a69e8814e960c82468f1b69300d30b7",
+            "record_id": 20,
+            "record_digest": "sha256:3dbbe3109f3574ca937b36cf2b90995f2c2e9c2afb6ef0bed99d7983e70a0855"
+          }
+        ],
+        "refused": [
+          {
+            "index": 0,
+            "reason": "malformed"
+          }
+        ],
+        "answer": "{\"acceptance_b64\":\"eyJkZXZpY2VfaWQiOiJzaXRlLWEtZWRnZS0wMSIsImVudHJpZXMiOlt7ImtpbmQiOiJyZWFkaW5nIiwicmVjb3JkX2RpZ2VzdCI6InNoYTI1NjozZGJiZTMxMDlmMzU3NGNhOTM3YjM2Y2YyYjkwOTk1ZjJjMmU5YzJhZmI2ZWYwYmVkOTlkNzk4M2U3MGEwODU1IiwicmVjb3JkX2lkIjoyMCwic3RvcmVfZXBvY2giOiI4YTY5ZTg4MTRlOTYwYzgyNDY4ZjFiNjkzMDBkMzBiNyJ9XSwic2lnbmF0dXJlcyI6W3sia2V5X3NldF9pZCI6InNoYTI1NjpjMmVjMGJmYmQ4ZDhmMzBjYmRjY2FmYjMwMjI0NTJmMGUxOTg2MzMwNTVjNmEzZTU1ZDllMTQyODM4NDcxZjA2Iiwic2lnbmF0dXJlX3NldCI6WyJlZDI1NTE5OnAxcFRaZ3dFZWU5bHY2TzN4SUN3b1V1U3I3L01XTStkQXppL2hyT2dkMEhuZEpnZ0RYTFFkMnV6VWpXTXA5b3puWFpJeko5U1djZHF0cTZPMm5mcERnPT0iXX1dLCJ2IjoxfQ==\",\"body_digest\":\"sha256:fb520884c4529486931edc8ec4a98ead2ae8353a2e1ceedbea8779dba6ba5760\",\"outcome\":\"stored\",\"reason\":\"\",\"refused\":[{\"index\":0,\"reason\":\"malformed\"}],\"v\":1}"
+      }
+    },
+    {
+      "name": "malformed_nesting_at_depth_33_beside_good_record",
+      "note": "A valid record, then one reaching depth 33: the batch is refused whole and neither is judged.",
+      "request_site": "site-a",
+      "cloud_signing_key_sets": [
+        "sha256:c2ec0bfbd8d8f30cbdccafb3022452f0e198633055c6a3e55d9e142838471f06"
+      ],
+      "size": 1082,
+      "body": "{\"device_id\":\"site-a-edge-01\",\"records\":[{\"body\":{\"observed_at_ms\":1787000000000,\"producer_time\":\"reported\",\"quality\":\"1\",\"sensor_id\":\"soil-moisture-01\",\"unit\":\"%\",\"value\":\"23.75\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:32215a9a8564b4a832cd6e0533c8e80317760cd87a99ba1002866ad9648cbb4e\",\"kind\":\"reading\",\"record_id\":20,\"signatures\":[\"ed25519:1+GZ+ymtz7Anb1Dg3iBkMO2Zm2job70UT4phSO7oMuuUTe8V3xycUbG3lC2lgG57f6BKSb/IAfxG18k6tORfDQ==\"],\"store_epoch\":\"8a69e8814e960c82468f1b69300d30b7\",\"v\":1},{\"body\":{\"observed_at_ms\":1787000000000,\"producer_time\":\"reported\",\"quality\":\"1\",\"sensor_id\":\"soil-moisture-01\",\"unit\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[\"x\"]}]}]}]}]}]}]}]}]}]}]}]}]}]}],\"value\":\"23.75\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:32215a9a8564b4a832cd6e0533c8e80317760cd87a99ba1002866ad9648cbb4e\",\"kind\":\"reading\",\"record_id\":50,\"signatures\":[\"ed25519:WWbxq/3UVEEczGvE5o+yXYjlTo8pE2IIM2+IpJGom3yIUNNvUYrMUNoZzs9hYqabnv7dusIQFYUOYGTrRVhrAg==\"],\"store_epoch\":\"8a69e8814e960c82468f1b69300d30b7\",\"v\":1}],\"v\":1}",
+      "body_digest": "sha256:06d261753652ab5e84204f598e19e34f158f68da8ac5203844c8af17ed20379c",
+      "verdict": {
+        "check": 6,
+        "status": 400,
+        "outcome": "refused",
+        "reason": "malformed"
+      }
+    },
+    {
+      "name": "malformed_nesting_at_depth_33_not_canonical",
+      "note": "Depth 33 in bytes that are also not canonical: malformed, not not_canonical.",
+      "request_site": "site-a",
+      "cloud_signing_key_sets": [
+        "sha256:c2ec0bfbd8d8f30cbdccafb3022452f0e198633055c6a3e55d9e142838471f06"
+      ],
+      "size": 1083,
+      "body": "{\"device_id\":\"site-a-edge-01\",\"records\":[{\"body\":{\"observed_at_ms\":1787000000000,\"producer_time\":\"reported\",\"quality\":\"1\",\"sensor_id\":\"soil-moisture-01\",\"unit\":\"%\",\"value\":\"23.75\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:32215a9a8564b4a832cd6e0533c8e80317760cd87a99ba1002866ad9648cbb4e\",\"kind\":\"reading\",\"record_id\":20,\"signatures\":[\"ed25519:1+GZ+ymtz7Anb1Dg3iBkMO2Zm2job70UT4phSO7oMuuUTe8V3xycUbG3lC2lgG57f6BKSb/IAfxG18k6tORfDQ==\"],\"store_epoch\":\"8a69e8814e960c82468f1b69300d30b7\",\"v\":1},{\"body\":{\"observed_at_ms\":1787000000000,\"producer_time\":\"reported\",\"quality\":\"1\",\"sensor_id\":\"soil-moisture-01\",\"unit\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[\"x\"]}]}]}]}]}]}]}]}]}]}]}]}]}]}],\"value\":\"23.75\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:32215a9a8564b4a832cd6e0533c8e80317760cd87a99ba1002866ad9648cbb4e\",\"kind\":\"reading\",\"record_id\":50,\"signatures\":[\"ed25519:WWbxq/3UVEEczGvE5o+yXYjlTo8pE2IIM2+IpJGom3yIUNNvUYrMUNoZzs9hYqabnv7dusIQFYUOYGTrRVhrAg==\"],\"store_epoch\":\"8a69e8814e960c82468f1b69300d30b7\",\"v\":1}],\"v\":1}\n",
+      "body_digest": "sha256:a579a5da18c49dfa813dfdd12de990eddcdbb54cee8080d6556e02e627e440eb",
+      "verdict": {
+        "check": 6,
+        "status": 400,
+        "outcome": "refused",
+        "reason": "malformed"
+      }
+    },
+    {
+      "name": "malformed_duplicate_member_in_body_beside_good_record",
+      "note": "A valid record, then one whose body names unit twice: the batch is refused whole.",
+      "request_site": "site-a",
+      "cloud_signing_key_sets": [
+        "sha256:c2ec0bfbd8d8f30cbdccafb3022452f0e198633055c6a3e55d9e142838471f06"
+      ],
+      "size": 979,
+      "body": "{\"device_id\":\"site-a-edge-01\",\"records\":[{\"body\":{\"observed_at_ms\":1787000000000,\"producer_time\":\"reported\",\"quality\":\"1\",\"sensor_id\":\"soil-moisture-01\",\"unit\":\"%\",\"value\":\"23.75\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:32215a9a8564b4a832cd6e0533c8e80317760cd87a99ba1002866ad9648cbb4e\",\"kind\":\"reading\",\"record_id\":20,\"signatures\":[\"ed25519:1+GZ+ymtz7Anb1Dg3iBkMO2Zm2job70UT4phSO7oMuuUTe8V3xycUbG3lC2lgG57f6BKSb/IAfxG18k6tORfDQ==\"],\"store_epoch\":\"8a69e8814e960c82468f1b69300d30b7\",\"v\":1},{\"body\":{\"observed_at_ms\":1787000000000,\"producer_time\":\"reported\",\"quality\":\"1\",\"sensor_id\":\"soil-moisture-01\",\"unit\":\"%\",\"unit\":\"%\",\"value\":\"23.75\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:32215a9a8564b4a832cd6e0533c8e80317760cd87a99ba1002866ad9648cbb4e\",\"kind\":\"reading\",\"record_id\":51,\"signatures\":[\"ed25519:XVpn9BRtpDoqXWZlFX7yziRzhC7aDKv/eQpcrW7vlWo1r8aJUx2lvWvrpDcuFuziVWK/nxXiwuC20lUEkSRaAw==\"],\"store_epoch\":\"8a69e8814e960c82468f1b69300d30b7\",\"v\":1}],\"v\":1}",
+      "body_digest": "sha256:ca5caf4d249ef4c2e7d5fc19d569d87ae1771e3de41c76243890f413ded580a7",
+      "verdict": {
+        "check": 6,
+        "status": 400,
+        "outcome": "refused",
+        "reason": "malformed"
+      }
+    },
+    {
+      "name": "malformed_case_variant_pair_in_body_beside_good_record",
+      "note": "A valid record, then one whose body holds note and Note, names no section gives: the batch is refused whole.",
+      "request_site": "site-a",
+      "cloud_signing_key_sets": [
+        "sha256:c2ec0bfbd8d8f30cbdccafb3022452f0e198633055c6a3e55d9e142838471f06"
+      ],
+      "size": 990,
+      "body": "{\"device_id\":\"site-a-edge-01\",\"records\":[{\"body\":{\"observed_at_ms\":1787000000000,\"producer_time\":\"reported\",\"quality\":\"1\",\"sensor_id\":\"soil-moisture-01\",\"unit\":\"%\",\"value\":\"23.75\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:32215a9a8564b4a832cd6e0533c8e80317760cd87a99ba1002866ad9648cbb4e\",\"kind\":\"reading\",\"record_id\":20,\"signatures\":[\"ed25519:1+GZ+ymtz7Anb1Dg3iBkMO2Zm2job70UT4phSO7oMuuUTe8V3xycUbG3lC2lgG57f6BKSb/IAfxG18k6tORfDQ==\"],\"store_epoch\":\"8a69e8814e960c82468f1b69300d30b7\",\"v\":1},{\"body\":{\"Note\":\"b\",\"note\":\"a\",\"observed_at_ms\":1787000000000,\"producer_time\":\"reported\",\"quality\":\"1\",\"sensor_id\":\"soil-moisture-01\",\"unit\":\"%\",\"value\":\"23.75\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:32215a9a8564b4a832cd6e0533c8e80317760cd87a99ba1002866ad9648cbb4e\",\"kind\":\"reading\",\"record_id\":51,\"signatures\":[\"ed25519:HxcossNFebK61EjyQXlpStnKDZ5DltjwG2DXNELSFO8l/wK/ZGdxkjZTz17zUkZ49eL2VXQLUEhntn7j7yhfAg==\"],\"store_epoch\":\"8a69e8814e960c82468f1b69300d30b7\",\"v\":1}],\"v\":1}",
+      "body_digest": "sha256:833e9fff34bfd05892f098300c42ae063dcf1922b89576a30219cdad4e4e6947",
+      "verdict": {
+        "check": 6,
+        "status": 400,
+        "outcome": "refused",
+        "reason": "malformed"
+      }
+    },
+    {
+      "name": "malformed_case_variant_of_body_name_beside_good_record",
+      "note": "A valid record, then one whose body holds Unit for unit: the batch is refused whole.",
+      "request_site": "site-a",
+      "cloud_signing_key_sets": [
+        "sha256:c2ec0bfbd8d8f30cbdccafb3022452f0e198633055c6a3e55d9e142838471f06"
+      ],
+      "size": 968,
+      "body": "{\"device_id\":\"site-a-edge-01\",\"records\":[{\"body\":{\"observed_at_ms\":1787000000000,\"producer_time\":\"reported\",\"quality\":\"1\",\"sensor_id\":\"soil-moisture-01\",\"unit\":\"%\",\"value\":\"23.75\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:32215a9a8564b4a832cd6e0533c8e80317760cd87a99ba1002866ad9648cbb4e\",\"kind\":\"reading\",\"record_id\":20,\"signatures\":[\"ed25519:1+GZ+ymtz7Anb1Dg3iBkMO2Zm2job70UT4phSO7oMuuUTe8V3xycUbG3lC2lgG57f6BKSb/IAfxG18k6tORfDQ==\"],\"store_epoch\":\"8a69e8814e960c82468f1b69300d30b7\",\"v\":1},{\"body\":{\"Unit\":\"%\",\"observed_at_ms\":1787000000000,\"producer_time\":\"reported\",\"quality\":\"1\",\"sensor_id\":\"soil-moisture-01\",\"value\":\"23.75\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:32215a9a8564b4a832cd6e0533c8e80317760cd87a99ba1002866ad9648cbb4e\",\"kind\":\"reading\",\"record_id\":51,\"signatures\":[\"ed25519:J5D2d9MfxkRVelUYst/D2j1+O5/jDmQtL5uN6G3aEUSxmoZNhWMeb6i8xZDloUAc0ptL3OBZ3Hnx6dVBh/OIDg==\"],\"store_epoch\":\"8a69e8814e960c82468f1b69300d30b7\",\"v\":1}],\"v\":1}",
+      "body_digest": "sha256:bcd6141f141ba1f101ee87cd4816a150bf0a86578d8c46a640d526b54f947004",
+      "verdict": {
+        "check": 6,
+        "status": 400,
+        "outcome": "refused",
+        "reason": "malformed"
+      }
+    },
+    {
+      "name": "malformed_non_ascii_case_variant_of_body_name_beside_good_record",
+      "note": "A valid record, then one whose body spells sensor_id with U+017F for its s: the batch is refused whole.",
+      "request_site": "site-a",
+      "cloud_signing_key_sets": [
+        "sha256:c2ec0bfbd8d8f30cbdccafb3022452f0e198633055c6a3e55d9e142838471f06"
+      ],
+      "size": 969,
+      "body": "{\"device_id\":\"site-a-edge-01\",\"records\":[{\"body\":{\"observed_at_ms\":1787000000000,\"producer_time\":\"reported\",\"quality\":\"1\",\"sensor_id\":\"soil-moisture-01\",\"unit\":\"%\",\"value\":\"23.75\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:32215a9a8564b4a832cd6e0533c8e80317760cd87a99ba1002866ad9648cbb4e\",\"kind\":\"reading\",\"record_id\":20,\"signatures\":[\"ed25519:1+GZ+ymtz7Anb1Dg3iBkMO2Zm2job70UT4phSO7oMuuUTe8V3xycUbG3lC2lgG57f6BKSb/IAfxG18k6tORfDQ==\"],\"store_epoch\":\"8a69e8814e960c82468f1b69300d30b7\",\"v\":1},{\"body\":{\"observed_at_ms\":1787000000000,\"producer_time\":\"reported\",\"quality\":\"1\",\"unit\":\"%\",\"value\":\"23.75\",\"ſensor_id\":\"soil-moisture-01\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:32215a9a8564b4a832cd6e0533c8e80317760cd87a99ba1002866ad9648cbb4e\",\"kind\":\"reading\",\"record_id\":51,\"signatures\":[\"ed25519:CY/8qSsDS0tbykac+6nMKZs5prgYthea+/OQ5OD6NlhZ/zUAEBrMFCPii7+UUcv28CPtJVgOpq8KlKK3b3aLDQ==\"],\"store_epoch\":\"8a69e8814e960c82468f1b69300d30b7\",\"v\":1}],\"v\":1}",
+      "body_digest": "sha256:c4776e9b77a4874b2ab6840ab099b51fd27859b3f532758e3dc92f3d0d9d3781",
+      "verdict": {
+        "check": 6,
+        "status": 400,
+        "outcome": "refused",
+        "reason": "malformed"
+      }
+    },
+    {
+      "name": "malformed_case_variant_pair_nested_in_body_beside_good_record",
+      "note": "A valid record, then one holding a and A in an object inside a body member: the batch is refused whole.",
+      "request_site": "site-a",
+      "cloud_signing_key_sets": [
+        "sha256:c2ec0bfbd8d8f30cbdccafb3022452f0e198633055c6a3e55d9e142838471f06"
+      ],
+      "size": 984,
+      "body": "{\"device_id\":\"site-a-edge-01\",\"records\":[{\"body\":{\"observed_at_ms\":1787000000000,\"producer_time\":\"reported\",\"quality\":\"1\",\"sensor_id\":\"soil-moisture-01\",\"unit\":\"%\",\"value\":\"23.75\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:32215a9a8564b4a832cd6e0533c8e80317760cd87a99ba1002866ad9648cbb4e\",\"kind\":\"reading\",\"record_id\":20,\"signatures\":[\"ed25519:1+GZ+ymtz7Anb1Dg3iBkMO2Zm2job70UT4phSO7oMuuUTe8V3xycUbG3lC2lgG57f6BKSb/IAfxG18k6tORfDQ==\"],\"store_epoch\":\"8a69e8814e960c82468f1b69300d30b7\",\"v\":1},{\"body\":{\"observed_at_ms\":1787000000000,\"producer_time\":\"reported\",\"quality\":\"1\",\"sensor_id\":\"soil-moisture-01\",\"unit\":{\"x\":{\"A\":2,\"a\":1}},\"value\":\"23.75\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:32215a9a8564b4a832cd6e0533c8e80317760cd87a99ba1002866ad9648cbb4e\",\"kind\":\"reading\",\"record_id\":51,\"signatures\":[\"ed25519:F5ynBLleKBh4THygzQOUsR/wz06UrkvgVfIxeFHepfVNRvlOokdq64nmorPsiDFDO606Qy1bAGS0Ue/T4QbFDg==\"],\"store_epoch\":\"8a69e8814e960c82468f1b69300d30b7\",\"v\":1}],\"v\":1}",
+      "body_digest": "sha256:a081d7743259b454c5302d920d75b66510c674016f2eb79f0d93c31e31fd4501",
+      "verdict": {
+        "check": 6,
+        "status": 400,
+        "outcome": "refused",
+        "reason": "malformed"
+      }
+    },
+    {
+      "name": "malformed_case_variant_of_record_name_beside_good_record",
+      "note": "A valid record, then one holding Kind for kind: the batch is refused whole.",
+      "request_site": "site-a",
+      "cloud_signing_key_sets": [
+        "sha256:c2ec0bfbd8d8f30cbdccafb3022452f0e198633055c6a3e55d9e142838471f06"
+      ],
+      "size": 968,
+      "body": "{\"device_id\":\"site-a-edge-01\",\"records\":[{\"body\":{\"observed_at_ms\":1787000000000,\"producer_time\":\"reported\",\"quality\":\"1\",\"sensor_id\":\"soil-moisture-01\",\"unit\":\"%\",\"value\":\"23.75\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:32215a9a8564b4a832cd6e0533c8e80317760cd87a99ba1002866ad9648cbb4e\",\"kind\":\"reading\",\"record_id\":20,\"signatures\":[\"ed25519:1+GZ+ymtz7Anb1Dg3iBkMO2Zm2job70UT4phSO7oMuuUTe8V3xycUbG3lC2lgG57f6BKSb/IAfxG18k6tORfDQ==\"],\"store_epoch\":\"8a69e8814e960c82468f1b69300d30b7\",\"v\":1},{\"Kind\":\"reading\",\"body\":{\"observed_at_ms\":1787000000000,\"producer_time\":\"reported\",\"quality\":\"1\",\"sensor_id\":\"soil-moisture-01\",\"unit\":\"%\",\"value\":\"23.75\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:32215a9a8564b4a832cd6e0533c8e80317760cd87a99ba1002866ad9648cbb4e\",\"record_id\":51,\"signatures\":[\"ed25519:XVpn9BRtpDoqXWZlFX7yziRzhC7aDKv/eQpcrW7vlWo1r8aJUx2lvWvrpDcuFuziVWK/nxXiwuC20lUEkSRaAw==\"],\"store_epoch\":\"8a69e8814e960c82468f1b69300d30b7\",\"v\":1}],\"v\":1}",
+      "body_digest": "sha256:c86022f68218ccbd5d3215177b6cf0389fe73f3f134ef0a5040d25582d0abf60",
+      "verdict": {
+        "check": 6,
+        "status": 400,
+        "outcome": "refused",
+        "reason": "malformed"
+      }
+    },
+    {
+      "name": "stored_record_name_variant_in_body_refused_per_record",
+      "note": "Device_ID in a body, which names no device_id: no row of the rule, so the record holding it is refused malformed alone.",
+      "request_site": "site-a",
+      "cloud_signing_key_sets": [
+        "sha256:c2ec0bfbd8d8f30cbdccafb3022452f0e198633055c6a3e55d9e142838471f06"
+      ],
+      "size": 984,
+      "body": "{\"device_id\":\"site-a-edge-01\",\"records\":[{\"body\":{\"observed_at_ms\":1787000000000,\"producer_time\":\"reported\",\"quality\":\"1\",\"sensor_id\":\"soil-moisture-01\",\"unit\":\"%\",\"value\":\"23.75\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:32215a9a8564b4a832cd6e0533c8e80317760cd87a99ba1002866ad9648cbb4e\",\"kind\":\"reading\",\"record_id\":20,\"signatures\":[\"ed25519:1+GZ+ymtz7Anb1Dg3iBkMO2Zm2job70UT4phSO7oMuuUTe8V3xycUbG3lC2lgG57f6BKSb/IAfxG18k6tORfDQ==\"],\"store_epoch\":\"8a69e8814e960c82468f1b69300d30b7\",\"v\":1},{\"body\":{\"Device_ID\":\"x\",\"observed_at_ms\":1787000000000,\"producer_time\":\"reported\",\"quality\":\"1\",\"sensor_id\":\"soil-moisture-01\",\"unit\":\"%\",\"value\":\"23.75\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:32215a9a8564b4a832cd6e0533c8e80317760cd87a99ba1002866ad9648cbb4e\",\"kind\":\"reading\",\"record_id\":51,\"signatures\":[\"ed25519:gO5+tUps1AJGO1M9CLtUk0cQJXQ3K1CgGNP3lG4f2Zxzb6wasWF/wbyPMtAzScyN8n25Qayfx3PlUxcyfm4EDg==\"],\"store_epoch\":\"8a69e8814e960c82468f1b69300d30b7\",\"v\":1}],\"v\":1}",
+      "body_digest": "sha256:91709f6f7387ffec8eb902f501059c7748c3f27c8c231111b3b761be4f9e4500",
+      "verdict": {
+        "check": null,
+        "status": 200,
+        "outcome": "stored",
+        "reason": "",
+        "accepted": [
+          {
+            "kind": "reading",
+            "store_epoch": "8a69e8814e960c82468f1b69300d30b7",
+            "record_id": 20,
+            "record_digest": "sha256:3dbbe3109f3574ca937b36cf2b90995f2c2e9c2afb6ef0bed99d7983e70a0855"
+          }
+        ],
+        "refused": [
+          {
+            "index": 1,
+            "reason": "malformed"
+          }
+        ],
+        "answer": "{\"acceptance_b64\":\"eyJkZXZpY2VfaWQiOiJzaXRlLWEtZWRnZS0wMSIsImVudHJpZXMiOlt7ImtpbmQiOiJyZWFkaW5nIiwicmVjb3JkX2RpZ2VzdCI6InNoYTI1NjozZGJiZTMxMDlmMzU3NGNhOTM3YjM2Y2YyYjkwOTk1ZjJjMmU5YzJhZmI2ZWYwYmVkOTlkNzk4M2U3MGEwODU1IiwicmVjb3JkX2lkIjoyMCwic3RvcmVfZXBvY2giOiI4YTY5ZTg4MTRlOTYwYzgyNDY4ZjFiNjkzMDBkMzBiNyJ9XSwic2lnbmF0dXJlcyI6W3sia2V5X3NldF9pZCI6InNoYTI1NjpjMmVjMGJmYmQ4ZDhmMzBjYmRjY2FmYjMwMjI0NTJmMGUxOTg2MzMwNTVjNmEzZTU1ZDllMTQyODM4NDcxZjA2Iiwic2lnbmF0dXJlX3NldCI6WyJlZDI1NTE5OnAxcFRaZ3dFZWU5bHY2TzN4SUN3b1V1U3I3L01XTStkQXppL2hyT2dkMEhuZEpnZ0RYTFFkMnV6VWpXTXA5b3puWFpJeko5U1djZHF0cTZPMm5mcERnPT0iXX1dLCJ2IjoxfQ==\",\"body_digest\":\"sha256:91709f6f7387ffec8eb902f501059c7748c3f27c8c231111b3b761be4f9e4500\",\"outcome\":\"stored\",\"reason\":\"\",\"refused\":[{\"index\":1,\"reason\":\"malformed\"}],\"v\":1}"
+      }
+    },
+    {
       "name": "malformed_65_records",
       "note": "65 records.",
       "request_site": "site-a",

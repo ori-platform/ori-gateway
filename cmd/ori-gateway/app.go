@@ -609,7 +609,7 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 		}
 		defer func() { _ = alertStore.Close() }()
 		if cfg.AlertDelivery.Forwarding() {
-			// alert-delivery-transport/v1: settings it does not admit refuse
+			// alert-delivery-transport/v2: settings it does not admit refuse
 			// the start, naming no value.
 			alertForwarder, err = alertdelivery.NewForwarder(alertdelivery.ForwarderOptions{
 				Endpoint: strings.TrimSpace(os.Getenv(cfg.AlertDelivery.EndpointEnv)),
@@ -884,7 +884,7 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 	// one is still running (GW-15).
 	postureDebounce := newPostureDebouncer()
 	// The operator socket's requests are refused stopping from the decision
-	// on (gateway-operator-socket/v1).
+	// on (gateway-operator-socket/v2).
 	operatorRequests := newCallbackGate()
 	decision := &stopDecision{callbacks: callbacks, webhook: webhookIngress, lan: lanIngress, operator: operatorRequests, posture: postureDebounce, stopSigning: stopSigning, cancel: cancel}
 	decideStop := decision.decide
@@ -964,7 +964,7 @@ func runGateway(ctx context.Context, configPath string, deps appDependencies) (r
 			return authoritySink.ProbeLoop(ctx, probeInterval)
 		})
 		runners.start("evidence return publisher", returnPublisher.Run)
-		// The operator socket (gateway-operator-socket/v1), bound once the
+		// The operator socket (gateway-operator-socket/v2), bound once the
 		// state directory's lock is held and the outbound store is open.
 		// Cancelling the run closes it, and its runner returns only once
 		// every accepted connection is answered, so an acknowledgement that
