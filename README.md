@@ -229,7 +229,7 @@ Contributions are welcome. Read [`CONTRIBUTING.md`](CONTRIBUTING.md) first.
 | Release | Status |
 | --- | --- |
 | `v1.0.0` | ✅ Tagged. The first supported deployment, verified with the runtime. |
-| `v1.1.0` | 🧪 Notes prepared in [`docs/releases/v1.1.0.md`](docs/releases/v1.1.0.md). Not yet tagged. |
+| `v2.0.0` | 🧪 Notes prepared in [`docs/releases/v2.0.0.md`](docs/releases/v2.0.0.md). Not yet tagged. |
 
 Each release claim rests on the vendored contract vectors and the gateway's own tests. A claim names any hardware run or end-to-end run separately, and makes none it hasn't done.
 
@@ -237,7 +237,7 @@ The gateway carries its own [SemVer](https://semver.org) line, because it deploy
 
 ```bash
 go build -ldflags "\
-  -X main.version=v1.1.0 \
+  -X main.version=v2.0.0 \
   -X main.commit=$(git rev-parse HEAD) \
   -X main.buildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
   ./cmd/ori-gateway

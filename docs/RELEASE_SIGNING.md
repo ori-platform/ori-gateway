@@ -1,8 +1,8 @@
 # Gateway release signing
 
-Gateway issue #186 follows the runtime's release path, scaled to two static Go
-binaries. Per the maintainer's 2026-12-08 ruling, **v1.1.0 is the first signed
-binary release**. v1.0.0 remains a signed tag only; it is not moved or backfilled.
+The gateway follows the runtime's release path, scaled to two static Go
+binaries. **v2.0.0 is the first signed binary release.** v1.0.0 remains a signed
+tag only; it is not moved or backfilled.
 
 ## Public authority
 
@@ -91,8 +91,8 @@ Obtain the verifier and public anchor from a reviewed source revision. Download
 all four assets into one directory, then run:
 
 ```sh
-python3 scripts/release_checksums.py verify /path/to/downloads --version v1.1.0
-/path/to/downloads/ori-gateway-1.1.0-linux-amd64 --version
+python3 scripts/release_checksums.py verify /path/to/downloads --version v2.0.0
+/path/to/downloads/ori-gateway-2.0.0-linux-amd64 --version
 ```
 
 Use the matching arm64 binary on an arm64 host. Requires Python 3 and OpenSSL
