@@ -1071,7 +1071,10 @@ which the contract permits, since `last_error` is optional.
 stopped custody, each its `device_id`, `lane`, `scope` (`identity` when an
 identity stop covers the device, otherwise `epoch`) and `count`, read under
 the same lock as the queue counts; a stopped entry is never pending, in
-`devices`, or a reason for `blocked`. `faults` is always carried, and a fault never makes `blocked` true:
+`devices`, or a reason for `blocked`. A device removed from the
+configuration is still named by each entry its evidence gives: its stopped
+custody, its unacknowledged incidents, and in `devices` a lane of its queued
+artifacts that is not delivering cleanly. Each keeps the courier degraded. `faults` is always carried, and a fault never makes `blocked` true:
 `store_unavailable` per durable store, raised by any failed store operation and
 by a failed store probe, and cleared only by that store's next successful
 probe, never by a successful operation; `admission_failed` per admission form (durable outbound queueing, and
@@ -1141,7 +1144,7 @@ Verified by the tests in `internal/evidence/courier`, including
 `evidence-transport/vectors/refusal-policy-v2.json` corpus through
 `TestRefusalPolicyVectorCases` and `TestRefusalPolicyVectorSequences`, and in
 `cmd/ori-gateway` by `TestRealProjectionsSatisfyTheContract`,
-`TestRealProjectionCarriesIncidents` and
+`TestRealProjectionCarriesIncidents`, `TestARemovedDeviceStaysInTheRealProjection` and
 `TestProjectionOracleAgreesWithTheVectors`.
 
 An authority artifact returned to a runtime retires only on an authenticated

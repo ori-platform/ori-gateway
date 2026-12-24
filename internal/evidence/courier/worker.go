@@ -1232,10 +1232,9 @@ type DeliveryStatus struct {
 	// Faults is the active courier-level fault set, sorted, empty when none.
 	// A fault never makes Blocked true.
 	Faults []string
-	// Incidents is every incident of archived refusals, ordered by first
-	// refusal. An archived refusal is never pending, in Devices, or a reason
-	// Blocked is true. This revision defines no acknowledgement, so every
-	// incident is listed.
+	// Incidents is every unacknowledged incident of archived refusals,
+	// ordered by first refusal. An archived refusal is never pending, in
+	// Devices, or a reason Blocked is true.
 	Incidents []IncidentStatus
 	// StoppedCustody has one entry for each device and lane holding stopped
 	// custody, in device and lane order. A stopped entry is never pending,

@@ -620,7 +620,7 @@ The blocked lines carry:
   chooses reaches the log and an invalid pair never looks valid;
 - `first_held_at` — when this artifact was first refused, carried across
   restarts;
-- `acknowledged` — always `false`: no acknowledgement command exists yet;
+- `acknowledged` — always `false`: no command acknowledges a hold;
 - `hold_persisted` — whether the hold was written beside the record;
 - `queued_behind` — how many artifacts are waiting behind it in its lane.
 
@@ -682,7 +682,10 @@ device and lane, as `gateway-evidence-carriage/v1` defines it:
     configured and a later handoff for it is admitted. Past 256 distinct
     devices the record only counts overflow, which no admission clears; remove
     the file with the gateway stopped once the topic ACLs are corrected;
-  - `reprovisioning_required` exactly while any stopped custody is held;
+  - `reprovisioning_required` exactly while any stopped custody is held. It does
+    not say whether the device has since been given a new epoch or a replacement
+    identity, so the gateway stays degraded after a correct recovery, and after
+    the device is removed from `gateway.device_ids`, while that custody is held;
   - `return_path_incompatible` exactly while the return store keeps an
     artifact a device's declared carriage cannot carry (Kept artifacts,
     above); it does not name the device;
@@ -699,8 +702,9 @@ device and lane, as `gateway-evidence-carriage/v1` defines it:
   and `first_digest` and `latest_digest`. Each member can be retrieved from
   the evidence authority by digest. An archive removes the artifact from
   `devices` and `pending`; a later re-offer of the same bytes is queued and
-  counted like any other, and leaves its incident unchanged. No acknowledgement exists yet, so every incident stays
-  listed and keeps the gateway degraded;
+  counted like any other, and leaves its incident unchanged. An
+  incident stays listed, and keeps the gateway degraded, until an operator
+  acknowledges it (*Acknowledging an evidence incident*, below);
 - `stopped_custody` lists one entry for each device and lane holding stopped
   custody, empty when none: its `device_id`, `lane`, `scope` (`identity` when
   an identity stop covers the device, otherwise `epoch`) and `count`. Stopped
