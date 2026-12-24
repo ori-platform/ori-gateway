@@ -1,8 +1,8 @@
 # Gateway release signing
 
 The gateway follows the runtime's release path, scaled to two static Go
-binaries. **v2.0.0 is the first signed binary release.** v1.0.0 remains a signed
-tag only; it is not moved or backfilled.
+binaries. **v2.0.0 is the first final release with signed binaries.** v1.0.0
+remains a signed tag only; it is not moved or backfilled.
 
 ## Public authority
 

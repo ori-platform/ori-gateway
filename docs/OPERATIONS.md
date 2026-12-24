@@ -2253,8 +2253,9 @@ the device's records rejected and of rejected payloads evicted for capacity
 `rejected_store_state` (`available`, `unavailable`, or `disabled`); `held`,
 the records now held back by the receiver, by `key_not_enrolled` and
 `not_owned`; and `unauthenticated_refusals`, the sends since start that the
-receiver could not authenticate (a 400 without a record digest; check the
-forwarding client identifier and secret). Every reason is listed, at zero
+receiver refused as malformed before it authenticated them (a 400 without a
+record digest). A wrong forwarding client identifier or secret gets a 401, which
+this does not count. Every reason is listed, at zero
 when none. None of it changes the node's status. A record replayed is answered `queued` again and
 is not a refusal. Size, volume and member-rule refusals are counted under
 `mqtt_ingress`, with every other topic's.
