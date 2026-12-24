@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -205,6 +206,28 @@ func TestTheSocketPathRules(t *testing.T) {
 	_ = edge.Close()
 	if _, err := Listen(at(MaxSocketPathBytes+1), server); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("a path of %d bytes = %v, want ErrUnavailable", MaxSocketPathBytes+1, err)
+	}
+}
+
+// TestTheSocketIsCreatedPrivate binds under an empty umask, which would leave
+// an unprotected socket open to every user, and finds the file at mode 0600.
+// It reads the mode once Listen has returned, so it cannot tell a mode set at
+// bind from one set just after it.
+func TestTheSocketIsCreatedPrivate(t *testing.T) {
+	path := filepath.Join(shortDir(t), SocketName)
+	umask := syscall.Umask(0)
+	l, err := Listen(path, &Server{Store: &oneIncidentStore{}, Now: time.Now})
+	syscall.Umask(umask)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	info, err := os.Lstat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := info.Mode(); got != os.ModeSocket|0o600 {
+		t.Fatalf("the socket has mode %v under an empty umask, want a socket at 0600", got)
 	}
 }
 

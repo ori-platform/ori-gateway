@@ -36,7 +36,8 @@ type Listener struct {
 // socket address holds, or any file at the path but a socket, a symbolic link
 // included, is left in place and binds nothing: ErrUnavailable. A socket left
 // at the path is stale, since the caller holds the state directory's lock, and
-// is removed. The socket grants no access to group or other users.
+// is removed. The socket is created granting no access to group or other users:
+// Linux gives the file the mode its descriptor holds at bind, less the umask.
 func Listen(path string, server *Server) (*Listener, error) {
 	if len(path) > MaxSocketPathBytes {
 		return nil, fmt.Errorf("%w: the socket path exceeds %d bytes", ErrUnavailable, MaxSocketPathBytes)
@@ -51,16 +52,20 @@ func Listen(path string, server *Server) (*Listener, error) {
 	case !errors.Is(err, fs.ErrNotExist):
 		return nil, fmt.Errorf("%w: inspect the socket path: %w", ErrUnavailable, err)
 	}
-	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	config := net.ListenConfig{Control: func(_, _ string, raw syscall.RawConn) error {
+		var modeErr error
+		if err := raw.Control(func(fd uintptr) { modeErr = syscall.Fchmod(int(fd), 0o600) }); err != nil {
+			return err
+		}
+		return modeErr
+	}}
+	ln, err := config.Listen(context.Background(), "unix", path)
 	if err != nil {
 		return nil, fmt.Errorf("%w: bind: %w", ErrUnavailable, err)
 	}
-	ln.SetUnlinkOnClose(true)
-	if err := os.Chmod(path, 0o600); err != nil {
-		_ = ln.Close()
-		return nil, fmt.Errorf("%w: protect the socket: %w", ErrUnavailable, err)
-	}
-	return &Listener{ln: ln, server: server}, nil
+	unix := ln.(*net.UnixListener)
+	unix.SetUnlinkOnClose(true)
+	return &Listener{ln: unix, server: server}, nil
 }
 
 // Serve accepts connections until ctx ends or the listener is closed,
