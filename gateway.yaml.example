@@ -225,9 +225,13 @@ posture:
 
 # Custody of runtime alert-delivery/v1 records. Disabled, the gateway
 # subscribes to no alert-delivery topic and records wait in the runtime's own
-# queue. This release forwards nothing: a device's share fills, then each
-# further record is refused queue_full, which the runtime retries.
+# queue. The gateway forwards records to the report receiver only when the three
+# forwarding keys are set, together. Without them a device's share fills, then
+# each further record is refused queue_full, which the runtime retries.
 alert_delivery:
   enabled: false
   queue_directory: "/var/lib/ori-gateway/alert-delivery"
   max_records_per_device: 4096
+  # endpoint_env: "ORI_ALERT_RECEIVER_ORIGIN" # env var holding the receiver's HTTPS origin
+  # client_id_env: "ORI_ALERT_FORWARD_CLIENT" # env var holding the client identifier
+  # secret_env: "ORI_ALERT_FORWARD_SECRET"    # env var holding the forwarding secret
