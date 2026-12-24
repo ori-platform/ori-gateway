@@ -1104,9 +1104,6 @@ Limits:
   evidence test, so an admitted request through the real socket and
   `stopping` through it are tested only by running the tests as root; the
   contract corpus covers the same answers without the socket.
-- **The socket's mode is set after it is bound.** For the moment between
-  them, the socket has the mode the process's umask gives it; the private
-  state directory still keeps other users out.
 - **No rollback past an acknowledgement.** A gateway built before the operator
   socket refuses to open an outbound queue directory holding an acknowledged
   incident. Rolling back is not supported once an incident has been
