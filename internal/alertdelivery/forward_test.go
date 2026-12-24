@@ -8,6 +8,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -19,6 +20,9 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/ori-platform/ori-gateway/internal/mqttauth"
+	"github.com/ori-platform/ori-gateway/internal/mqttauth/mqttauthtest"
 )
 
 // fakeClock is a settable wall clock.
@@ -150,6 +154,60 @@ func TestAStoredAnswerRetiresTheExactBytesSent(t *testing.T) {
 	}
 	if got.header.Get("Content-Type") != ForwardContentType || sent != h.clock.now().UnixMilli() {
 		t.Fatalf("content type %q sent-at %d", got.header.Get("Content-Type"), sent)
+	}
+}
+
+// TestAnAppChannelRecordIsHeldAcknowledgedAndForwardedUnchanged takes a v 3
+// record on app from its topic to the receiver: held and acknowledged queued,
+// sent as its exact bytes, and kept while a receiver that does not take v 3
+// answers unsupported_version.
+func TestAnAppChannelRecordIsHeldAcknowledgedAndForwardedUnchanged(t *testing.T) {
+	var record string
+	for _, tc := range loadAppChannelRecords(t) {
+		if tc.Name == "app_row1_accepted" {
+			record = tc.Record
+		}
+	}
+	if record == "" {
+		t.Fatal("the corpus has no app_row1_accepted record")
+	}
+	var bodies []string
+	h := newForwardHarness(t, 8, func(w http.ResponseWriter, r *http.Request, digest string) {
+		bodies = append(bodies, digest)
+		if len(bodies) == 1 {
+			answerJSON(w, 202, "retry_later", "unsupported_version", digest)
+			return
+		}
+		answerJSON(w, 200, "stored", "", digest)
+	})
+	rec := &recorder{}
+	receiver, err := NewReceiver(h.store, []string{"site-a-edge-01"}, rec.publish, mqttauth.NewSigningClock(time.Now, nil),
+		mqttauthtest.One(t, "site-a-edge-01", testSecret, ""), h.clock.now, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := receiver.Handle(context.Background(), topic, []byte(record)); err != nil {
+		t.Fatal(err)
+	}
+	var ack acknowledgement
+	if len(rec.sent) != 1 || json.Unmarshal(rec.sent[0].payload, &ack) != nil ||
+		ack.Outcome != "queued" || ack.Reason != "" || ack.RecordDigest != RecordDigest([]byte(record)) {
+		t.Fatalf("acknowledged %+v (%d published)", ack, len(rec.sent))
+	}
+	for sends, wantHeld := range []int{1, 0} {
+		entries := h.store.Entries()
+		if len(entries) != 1 {
+			t.Fatalf("%d records held before send %d", len(entries), sends+1)
+		}
+		h.fwd.forward(context.Background(), entries[0])
+		if held := len(h.store.Entries()); held != wantHeld {
+			t.Fatalf("%d records held after send %d, want %d", held, sends+1, wantHeld)
+		}
+	}
+	// The harness digests the body it received, so an equal digest is the
+	// record's exact bytes.
+	if want := RecordDigest([]byte(record)); len(bodies) != 2 || bodies[0] != want || bodies[1] != want {
+		t.Fatalf("sent %v, want %s twice", bodies, want)
 	}
 }
 

@@ -2166,11 +2166,11 @@ exists, remove the pin and restart: the device then reads
 ## Alert-delivery custody
 
 With `alert_delivery.enabled`, the gateway takes custody of each configured
-device's alert-delivery/v1 records on `ori/{device_id}/runtime/alert-delivery`
+device's alert-delivery records, at `v` 1 or 3, on `ori/{device_id}/runtime/alert-delivery`
 and answers each with a signed acknowledgement on
 `ori/{device_id}/runtime/alert-delivery/ack`. It holds no device or authority signing key and
 never verifies a record's signature or judges its outcome. It does read each
-record: it judges the form of every member (alert-delivery/v1 checks 3 to 7),
+record: it judges the form of every member (alert-delivery/v1 checks 3 to 7, check 4 as alert-delivery/v3 *Versions* amends it),
 and holds the bytes in plaintext in the queue directory. `queued` says only
 that the gateway holds the bytes durably.
 

@@ -80,6 +80,50 @@ func TestJudgeRecordVectors(t *testing.T) {
 	}
 }
 
+// loadAppChannelRecords returns the record cases of alert-delivery/v3's
+// corpus, whose configured devices are one list for the whole corpus.
+func loadAppChannelRecords(t *testing.T) []recordCase {
+	t.Helper()
+	raw, err := specvectors.Read("alert-delivery/vectors/app-channel-v3.json")
+	if err != nil {
+		t.Fatalf("the alert-delivery/v3 vectors are required: %v", err)
+	}
+	var c struct {
+		ConfiguredDevices []string     `json:"configured_devices"`
+		Records           []recordCase `json:"records"`
+	}
+	if err := json.Unmarshal(raw, &c); err != nil {
+		t.Fatal(err)
+	}
+	if len(c.Records) == 0 || len(c.ConfiguredDevices) == 0 {
+		t.Fatal("the corpus has no record cases or no configured devices")
+	}
+	for i := range c.Records {
+		c.Records[i].ConfiguredDevices = c.ConfiguredDevices
+	}
+	return c.Records
+}
+
+// TestJudgeAppChannelVectors replays every record case of alert-delivery/v3's
+// corpus: records at v 1 and v 3, and the versions and forms neither takes.
+func TestJudgeAppChannelVectors(t *testing.T) {
+	maximum := contracts.PayloadMaxima[contracts.FamilyRuntimeAlertDelivery]
+	for _, tc := range loadAppChannelRecords(t) {
+		t.Run(tc.Name, func(t *testing.T) {
+			if len(tc.Record) > maximum {
+				t.Fatalf("%d bytes, over the family's %d", len(tc.Record), maximum)
+			}
+			got := Judge(func(d string) bool { return slices.Contains(tc.ConfiguredDevices, d) }, tc.TopicDevice, []byte(tc.Record))
+			if got == "" {
+				got = "pass"
+			}
+			if got != tc.ExpectedGateway {
+				t.Fatalf("verdict %s, want %s", got, tc.ExpectedGateway)
+			}
+		})
+	}
+}
+
 // TestIntegerRule holds the integer rule at its edges, past where a uint64
 // would wrap included.
 func TestIntegerRule(t *testing.T) {

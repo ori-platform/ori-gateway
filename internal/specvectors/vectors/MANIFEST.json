@@ -5,6 +5,7 @@
   "files": {
     "alert-delivery-transport/vectors/alert-delivery-transport-v1.json": "126ad3f7ae37a13ecc16719721ece598120c81d7855bb8b5b4c79f03e6555781",
     "alert-delivery/vectors/alert-delivery-v1.json": "864547880d3552f294305abdcf647dac5024d3e07319f3f54196fe83c33865e0",
+    "alert-delivery/vectors/app-channel-v3.json": "771a2a44d9872e4066a9b90f6aeebf19f36bdf75817fb8b0a709517843c20cfd",
     "app-notice/vectors/app-notice-v1.json": "b157b6900da47f835d3b1abad29631ccda959870116ebc0e7d34776b96961546",
     "ed25519-key-admission/vectors-v1.json": "61417302b3b22ee298c3f060b89085dd7c10ef33d500f9c69e82f4294d1a716b",
     "evidence-exchange/vectors/anchor-registration-v2.json": "c8c56f2d8ab1a316724f3f6487359c1e39035ce5207af956ec583086a4b94f62",
