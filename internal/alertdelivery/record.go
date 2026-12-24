@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package alertdelivery is the gateway's custody of runtime alert-delivery
-// records (alert-delivery/v1 Carriage and custody). The gateway holds no
+// records, at v 1 and v 3 (alert-delivery/v1 Carriage and custody, as
+// alert-delivery/v3 Versions amends check 4). The gateway holds no
 // device or authority signing key and reads every member: it judges a record's form (a signature
 // only for its length and encoding), never the signature itself, its outcome
 // or its order;
@@ -42,14 +43,20 @@ const (
 const maxInteger = 1<<53 - 1
 
 var (
-	integerToken    = regexp.MustCompile(`^(0|[1-9][0-9]*)$`)
-	devicePattern   = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
-	digestPattern   = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
-	opaquePattern   = regexp.MustCompile(`^[A-Za-z0-9_-]{16,64}$`)
-	classPattern    = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
-	monthPattern    = regexp.MustCompile(`^[0-9]{4}-(0[1-9]|1[0-2])$`)
-	notices         = []string{"optional", "tier_d", "protection_degraded"}
-	channels        = []string{"sms", "whatsapp"}
+	integerToken  = regexp.MustCompile(`^(0|[1-9][0-9]*)$`)
+	devicePattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
+	digestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+	opaquePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{16,64}$`)
+	classPattern  = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
+	monthPattern  = regexp.MustCompile(`^[0-9]{4}-(0[1-9]|1[0-2])$`)
+	notices       = []string{"optional", "tier_d", "protection_degraded"}
+	// recordChannels gives each record version the gateway takes its channel
+	// vocabulary (alert-delivery/v3 Versions and Records). No other v names a
+	// record form.
+	recordChannels = map[uint64][]string{
+		1: {"sms", "whatsapp"},
+		3: {"sms", "whatsapp", "app"},
+	}
 	outcomes        = []string{"accepted", "failed", "unconfirmed"}
 	tallyReasons    = []string{"disabled", "capped"}
 	detailCodes     = []string{"provider_refused", "provider_reported_failure", "not_submitted", "timeout_after_submit", "response_unreadable"}
@@ -97,10 +104,12 @@ func form(payload []byte) (string, string) {
 	if err := json.Unmarshal(payload, &members); err != nil {
 		return "", ReasonMalformed
 	}
-	switch v, ok := integer(members["v"]); {
-	case !ok:
+	v, ok := integer(members["v"])
+	if !ok {
 		return "", ReasonMalformed
-	case v != 1:
+	}
+	channels, ok := recordChannels[v]
+	if !ok {
 		return "", ReasonUnsupportedVersion
 	}
 	var names []string
@@ -128,6 +137,10 @@ func form(payload []byte) (string, string) {
 	}
 	if len(names) == len(tallyNames) {
 		if !oneOf(members["reason"], tallyReasons) || !matches(members["month"], monthPattern) || !positive(members["count"]) {
+			return "", ReasonMalformed
+		}
+		// No cap names app, so a capped tally on it is outside the form.
+		if oneOf(members["reason"], []string{"capped"}) && oneOf(members["channel"], []string{"app"}) {
 			return "", ReasonMalformed
 		}
 		return deviceID, ""
