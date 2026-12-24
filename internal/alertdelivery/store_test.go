@@ -85,6 +85,25 @@ func TestCustodySurvivesARestart(t *testing.T) {
 	}
 }
 
+// TestAppChannelCustodySurvivesARestart: a v 3 record on app is read back
+// from the queue directory as its exact bytes and answered replayed.
+func TestAppChannelCustodySurvivesARestart(t *testing.T) {
+	record := []byte(loadAppChannelRecords(t)[0].Record)
+	dir := filepath.Join(t.TempDir(), "q")
+	first := openStore(t, dir, 4)
+	if v, _ := first.Commit("site-a-edge-01", record); v != VerdictQueued {
+		t.Fatalf("commit: %s", v)
+	}
+	_ = first.Close()
+	second := openStore(t, dir, 4)
+	if entries := second.Entries(); !second.Available() || len(entries) != 1 || "sha256:"+entries[0].Digest != RecordDigest(record) {
+		t.Fatalf("available %v, entries %v", second.Available(), entries)
+	}
+	if v, _ := second.Commit("site-a-edge-01", record); v != VerdictReplayed {
+		t.Fatalf("the same bytes after a restart: %s", v)
+	}
+}
+
 // TestAnUnreadableStoreChangesNothing: a record whose bytes no longer match
 // their name leaves the store unavailable, every record store_unavailable,
 // until a read and a write succeed again.

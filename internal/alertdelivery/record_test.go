@@ -124,6 +124,19 @@ func TestJudgeAppChannelVectors(t *testing.T) {
 	}
 }
 
+// TestNoOtherRecordVersionIsTaken holds the closed version set: any integer
+// other than 1 and 3 is unsupported_version, whatever the record holds.
+func TestNoOtherRecordVersionIsTaken(t *testing.T) {
+	for _, v := range []string{"2", "4", "5", "9007199254740991"} {
+		if _, reason := form([]byte(`{"v":` + v + `}`)); reason != ReasonUnsupportedVersion {
+			t.Errorf("v %s: %q, want %s", v, reason, ReasonUnsupportedVersion)
+		}
+	}
+	if len(recordChannels) != 2 {
+		t.Errorf("%d record versions are taken, want 2", len(recordChannels))
+	}
+}
+
 // TestIntegerRule holds the integer rule at its edges, past where a uint64
 // would wrap included.
 func TestIntegerRule(t *testing.T) {

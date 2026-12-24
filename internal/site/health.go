@@ -50,7 +50,7 @@ type SiteNode struct {
 	// that reads it may present it as protection, actuation availability or
 	// authority (gateway-api/v2 Site Health, The runtime posture record).
 	PostureRecord PostureRecord `json:"posture_record"`
-	// AlertDelivery is the gateway's custody of the node's alert-delivery/v1
+	// AlertDelivery is the gateway's custody of the node's alert-delivery
 	// records. All of it is the gateway's assertion; it never changes the
 	// node's status (gateway-api/v2 Site Health, Alert-delivery custody).
 	AlertDelivery AlertDelivery `json:"alert_delivery"`

@@ -24,7 +24,7 @@ const (
 	FamilyRuntimePosture      = "ori/{device_id}/runtime/posture"
 	// FamilyRuntimeNodeState carries node-state/v1 records.
 	FamilyRuntimeNodeState = "ori/{device_id}/runtime/node-state"
-	// FamilyRuntimeAlertDelivery carries alert-delivery/v1 records, and
+	// FamilyRuntimeAlertDelivery carries alert-delivery records, and
 	// FamilyRuntimeAlertDeliveryAck the gateway's custody acknowledgements.
 	FamilyRuntimeAlertDelivery    = "ori/{device_id}/runtime/alert-delivery"
 	FamilyRuntimeAlertDeliveryAck = "ori/{device_id}/runtime/alert-delivery/ack"

@@ -1802,8 +1802,8 @@ device's `ori/{device_id}/runtime/alert-delivery` and judges each message in
 alert-delivery/v1 *Carriage and custody* order: Payload Size and Volume, the
 member rule, then checks 3 to 7 in `internal/alertdelivery` alone. Check 4 is
 alert-delivery/v3 *Versions*' own: a record is taken at `v` 1, on `sms` or
-`whatsapp`, or at `v` 3, on `app` too, and any other version is
-`unsupported_version`. It never
+`whatsapp`, or at `v` 3, on `app` too, where a `capped` tally on `app` is
+`malformed`, and any other version is `unsupported_version`. It never
 verifies a record's signature, judges its outcome or orders records. A record
 is committed, its exact bytes written, synced, renamed into place and the
 directory synced, in the queue directory, opened at start under the state
@@ -1870,7 +1870,8 @@ every count is zero and both states read `disabled`. Site health reads custody
 and rejections as the store's last write left them, never waiting on a write
 in progress. Verified by `TestSiteHealthReadsNeverWaitOnAWrite`,
 `TestADispatchTakesOneStoreSection`, `TestAlertDeliveryConfigVectors`, `TestJudgeRecordVectors`,
-`TestJudgeAppChannelVectors`,
+`TestAppChannelCustodySurvivesARestart`,
+`TestJudgeAppChannelVectors`, `TestNoOtherRecordVersionIsTaken`,
 `TestAnAppChannelRecordIsHeldAcknowledgedAndForwardedUnchanged`,
 `TestSignatureFormIsCanonical`,
 `TestCarriageSequenceVectors`, `TestCustodySurvivesARestart`,
