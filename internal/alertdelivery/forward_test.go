@@ -162,15 +162,7 @@ func TestAStoredAnswerRetiresTheExactBytesSent(t *testing.T) {
 // sent as its exact bytes, and kept while a receiver that does not take v 3
 // answers unsupported_version.
 func TestAnAppChannelRecordIsHeldAcknowledgedAndForwardedUnchanged(t *testing.T) {
-	var record string
-	for _, tc := range loadAppChannelRecords(t) {
-		if tc.Name == "app_row1_accepted" {
-			record = tc.Record
-		}
-	}
-	if record == "" {
-		t.Fatal("the corpus has no app_row1_accepted record")
-	}
+	record := appChannelRecord(t)
 	var bodies []string
 	h := newForwardHarness(t, 8, func(w http.ResponseWriter, r *http.Request, digest string) {
 		bodies = append(bodies, digest)
@@ -186,12 +178,12 @@ func TestAnAppChannelRecordIsHeldAcknowledgedAndForwardedUnchanged(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := receiver.Handle(context.Background(), topic, []byte(record)); err != nil {
+	if err := receiver.Handle(context.Background(), topic, record); err != nil {
 		t.Fatal(err)
 	}
 	var ack acknowledgement
 	if len(rec.sent) != 1 || json.Unmarshal(rec.sent[0].payload, &ack) != nil ||
-		ack.Outcome != "queued" || ack.Reason != "" || ack.RecordDigest != RecordDigest([]byte(record)) {
+		ack.Outcome != "queued" || ack.Reason != "" || ack.RecordDigest != RecordDigest(record) {
 		t.Fatalf("acknowledged %+v (%d published)", ack, len(rec.sent))
 	}
 	for sends, wantHeld := range []int{1, 0} {
@@ -206,7 +198,7 @@ func TestAnAppChannelRecordIsHeldAcknowledgedAndForwardedUnchanged(t *testing.T)
 	}
 	// The harness digests the body it received, so an equal digest is the
 	// record's exact bytes.
-	if want := RecordDigest([]byte(record)); len(bodies) != 2 || bodies[0] != want || bodies[1] != want {
+	if want := RecordDigest(record); len(bodies) != 2 || bodies[0] != want || bodies[1] != want {
 		t.Fatalf("sent %v, want %s twice", bodies, want)
 	}
 }

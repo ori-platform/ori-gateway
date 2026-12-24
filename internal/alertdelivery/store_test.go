@@ -88,7 +88,7 @@ func TestCustodySurvivesARestart(t *testing.T) {
 // TestAppChannelCustodySurvivesARestart: a v 3 record on app is read back
 // from the queue directory as its exact bytes and answered replayed.
 func TestAppChannelCustodySurvivesARestart(t *testing.T) {
-	record := []byte(loadAppChannelRecords(t)[0].Record)
+	record := appChannelRecord(t)
 	dir := filepath.Join(t.TempDir(), "q")
 	first := openStore(t, dir, 4)
 	if v, _ := first.Commit("site-a-edge-01", record); v != VerdictQueued {

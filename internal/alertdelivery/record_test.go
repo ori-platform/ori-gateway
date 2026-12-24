@@ -104,6 +104,19 @@ func loadAppChannelRecords(t *testing.T) []recordCase {
 	return c.Records
 }
 
+// appChannelRecord returns the corpus's app_row1_accepted record: a v 3
+// record on app the gateway takes.
+func appChannelRecord(t *testing.T) []byte {
+	t.Helper()
+	for _, tc := range loadAppChannelRecords(t) {
+		if tc.Name == "app_row1_accepted" {
+			return []byte(tc.Record)
+		}
+	}
+	t.Fatal("the corpus has no app_row1_accepted record")
+	return nil
+}
+
 // TestJudgeAppChannelVectors replays every record case of alert-delivery/v3's
 // corpus: records at v 1 and v 3, and the versions and forms neither takes.
 func TestJudgeAppChannelVectors(t *testing.T) {
