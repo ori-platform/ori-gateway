@@ -1832,8 +1832,8 @@ floor, at most 5 minutes.
 ## A paired LAN application keeps reading offline
 
 With `lan_app` enabled, an app that paired with the gateway can open a new
-product session (site health and readings) at any later time, by a local
-challenge. It needs no internet, no new grant from the backend and no
+product session (site health, readings, posture and app notices) at any later
+time, by a local challenge. It needs no internet, no new grant from the backend and no
 qualified time, and this still works after a gateway restart
 (lan-app-api/v2 *Offline product session*). A product session gives read
 access only. It confers no Tier C approval, and every proposal still needs the

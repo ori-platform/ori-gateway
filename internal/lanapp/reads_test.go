@@ -462,6 +462,52 @@ func TestReadsGateOrder(t *testing.T) {
 	}
 }
 
+// TestReadRefusalsAreTheCorpuss asks each read endpoint for every refusal
+// and bare answer the corpus gives it, and holds what is served to the case. A
+// case this test does not know how to provoke fails it.
+func TestReadRefusalsAreTheCorpuss(t *testing.T) {
+	f := startReads(t, []string{"edge-01"})
+	product := f.session(t, SessionProduct)
+	dead := base64.StdEncoding.EncodeToString(make([]byte, 32))
+	good := "?device_id=edge-01&sensor_id=s&since_ms=0&until_ms=300000&bucket_ms=300000"
+	requests := map[string]struct {
+		query, bearer string
+		prepare       func()
+	}{
+		"read_unauthenticated_401":                 {},
+		"read_session_expired_401":                 {bearer: dead},
+		"readings_malformed_400":                   {bearer: product},
+		"health_bare_503":                          {bearer: product, prepare: func() { f.healthy = false }},
+		"refusal_runtime_readings_unavailable_503": {query: good, bearer: product, prepare: func() { f.fail = errors.New("export failed") }},
+	}
+	served := map[string]bool{}
+	for _, c := range readHTTPAnswers(t) {
+		path, isGet := strings.CutPrefix(c.Endpoint, "GET ")
+		read := isGet && (path == PathSiteHealth || path == PathReadings || path == PathPosture || path == PathNotices)
+		if !read || c.Expect != "valid" || c.Status == http.StatusOK {
+			continue
+		}
+		request, ok := requests[c.Name]
+		if !ok {
+			t.Errorf("%s: no request provokes this %s case", c.Name, c.Endpoint)
+			continue
+		}
+		served[c.Name] = true
+		if request.prepare != nil {
+			f.set(request.prepare)
+		}
+		status, header, raw := f.get(t, path+request.query, request.bearer)
+		if !sameAnswer(c, answer{status: status, header: header, body: raw}) {
+			t.Errorf("%s: %s answered %d %v %s, want %d %v %s", c.Name, c.Endpoint, status, header, raw, c.Status, c.Headers, c.Body)
+		}
+	}
+	for name := range requests {
+		if !served[name] {
+			t.Errorf("%s is not in the corpus", name)
+		}
+	}
+}
+
 // TestReadingsTraversal holds the traversal: the window sent is the query's
 // exactly, a traversal that begins again keeps only its second pass, and
 // the in-flight bound answers 429 before any export is asked.
@@ -549,8 +595,8 @@ func TestStopMidTraversalIsABare503(t *testing.T) {
 	}
 }
 
-// TestStopDuringTheSiteHealthReadIsABare503 holds that a stop decided while
-// the site health is read answers a bare 503, never the health.
+// TestStopDuringThePostureReadIsABare503 holds that a stop decided while the
+// posture is read answers a bare 503, never the records.
 func TestStopDuringThePostureReadIsABare503(t *testing.T) {
 	var decide func()
 	r := startServer(t, Options{
@@ -600,6 +646,8 @@ func TestPostureAnswer(t *testing.T) {
 	}
 }
 
+// TestStopDuringTheSiteHealthReadIsABare503 holds that a stop decided while
+// the site health is read answers a bare 503, never the health.
 func TestStopDuringTheSiteHealthReadIsABare503(t *testing.T) {
 	var decide func()
 	r := startServer(t, Options{

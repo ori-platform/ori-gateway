@@ -219,7 +219,7 @@ the one shared `mqttauth.SigningClock`, whose mark lives in
 25. `GW-25` Runtime posture and node-state records are carried, never
 authored. Each runtime-posture/v1 record is judged in `internal/posture` alone, under the key
 `posture.runtime_keys` pins (never learned from MQTT), and its exact bytes are
-carried in site health `posture_record`; it is never re-serialised, re-signed,
+carried in site health `posture_record` and `GET /lan/v1/posture`; it is never re-serialised, re-signed,
 answered, or read as status or authority. Held state lives in the posture
 store in `gateway.state_directory`; while the store is unavailable every
 pinned device reads `unknown(store_unavailable)` and the gateway reports
