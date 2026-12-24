@@ -2216,8 +2216,8 @@ further record is refused `queue_full`, which the runtime retries.
 A record leaves custody only when the receiver answers `stored`, `duplicate`
 or `superseded` for that record's digest. Every other answer, a network
 failure, a redirect or a timeout keeps it, sent again after a back-off that
-doubles from 1 s to 5 minutes (to an hour after `retry_later` with a reason,
-or after the receiver's `Retry-After`). A record the receiver answers
+doubles from 1 s to 5 minutes (to an hour after `retry_later` with a reason
+or `403` `not_owned`, or after the receiver's `Retry-After`). A record the receiver answers
 `key_not_enrolled` or `not_owned` is held for at most 7 days from the first
 such answer, across restarts; enrol the runtime's key, or grant the forwarding
 permission, within that time. At most 4 requests are in flight.

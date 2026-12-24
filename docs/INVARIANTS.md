@@ -1840,7 +1840,7 @@ first: `v` is the integer token `1`, and `outcome`, `reason` and
 `record_digest` are strings, never null. Only an authenticated 200 bound to the
 record's digest retires it; only an authenticated 400 or 422 bound to it, or
 the end of its hold, rejects it; everything else keeps it, with a back-off
-doubling from 1 s to 300 s (3600 s after `retry_later` with a reason, and a
+doubling from 1 s to 300 s (3600 s after `retry_later` with a reason or 403 `not_owned`, and a
 `Retry-After` of delta seconds within 3600 s replacing it). A 202
 `key_not_enrolled` or 403 `not_owned` holds a record for 7 days from the first
 such answer, recorded durably beside it; elapsed time is measured to the later
