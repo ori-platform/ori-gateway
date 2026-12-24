@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -116,6 +117,43 @@ func siteHealthBody(entries []site.DeviceHealth) map[string]any {
 		devices = append(devices, device)
 	}
 	return map[string]any{"v": 1, "devices": devices}
+}
+
+// posture serves GET /lan/v1/posture: each configured device's posture as the
+// gateway holds it, its signed record as exact bytes, sorted by device_id.
+func (s *Server) posture(w http.ResponseWriter, r *http.Request) {
+	if !s.readGate(w, r, noQuery) {
+		return
+	}
+	if s.opts.Posture == nil {
+		s.refuseUnavailable(w)
+		return
+	}
+	views := s.opts.Posture()
+	if r.Context().Err() != nil {
+		// The run decided to stop during the read: a bare 503.
+		s.refuseUnavailable(w)
+		return
+	}
+	records := make([]postureEntry, 0, len(s.opts.DeviceIDs))
+	for _, deviceID := range slices.Sorted(slices.Values(s.opts.DeviceIDs)) {
+		view, ok := views[deviceID]
+		if !ok {
+			s.refuseUnavailable(w)
+			return
+		}
+		records = append(records, postureEntry{DeviceID: deviceID, PostureRecord: view})
+	}
+	writeJSON(w, map[string]any{"v": 1, "records": records})
+}
+
+// postureEntry is one posture answer entry. runtime-posture/v1 *Carriage*
+// gives the LAN API and site health the same members, so it is site health's
+// posture record beside its device_id; a member that is absent is not
+// rendered.
+type postureEntry struct {
+	DeviceID string `json:"device_id"`
+	site.PostureRecord
 }
 
 // readingsQuery is an admitted readings query.

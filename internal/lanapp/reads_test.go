@@ -102,6 +102,7 @@ type readFixture struct {
 	healthy bool
 	rows    []map[string]any
 	fail    error
+	posture map[string]site.PostureRecord
 	asked   []runtimeclient.SensorHistoryWindow
 }
 
@@ -114,6 +115,11 @@ func startReads(t *testing.T, devices []string) *readFixture {
 			f.mu.Lock()
 			defer f.mu.Unlock()
 			return f.health, f.healthy
+		},
+		Posture: func() map[string]site.PostureRecord {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			return f.posture
 		},
 		Readings: func(ctx context.Context, req runtimeclient.SensorHistoryWindow, visit runtimeclient.PageVisitor) error {
 			f.mu.Lock()
@@ -375,7 +381,10 @@ func TestReadingsAnswerCorpus(t *testing.T) {
 // bound, then, for readings, the device's membership of gateway.device_ids.
 func TestReadsGateOrder(t *testing.T) {
 	f := startReads(t, []string{"edge-01"})
-	f.set(func() { f.health = []site.DeviceHealth{{DeviceID: "edge-01", State: site.DeviceStateUnknown}} })
+	f.set(func() {
+		f.health = []site.DeviceHealth{{DeviceID: "edge-01", State: site.DeviceStateUnknown}}
+		f.posture = map[string]site.PostureRecord{"edge-01": {State: "unknown", Reason: "no_record"}}
+	})
 	good := PathReadings + "?device_id=edge-01&sensor_id=s&since_ms=0&until_ms=300000&bucket_ms=300000"
 	product := f.session(t, SessionProduct)
 	proposal := f.session(t, SessionProposal)
@@ -415,6 +424,12 @@ func TestReadsGateOrder(t *testing.T) {
 	check(PathSiteHealth, proposal, http.StatusUnauthorized, ReasonUnauthenticated)
 	check(good, proposal, http.StatusUnauthorized, ReasonUnauthenticated)
 	check(PathSiteHealth, other, http.StatusUnauthorized, ReasonSessionExpired)
+	check(PathPosture, product, http.StatusOK, "")
+	check(PathPosture+"?", product, http.StatusBadRequest, ReasonMalformed)
+	check(PathPosture+"?device_id=edge-01", "", http.StatusBadRequest, ReasonMalformed)
+	check(PathPosture, "", http.StatusUnauthorized, ReasonUnauthenticated)
+	check(PathPosture, proposal, http.StatusUnauthorized, ReasonUnauthenticated)
+	check(PathPosture, other, http.StatusUnauthorized, ReasonSessionExpired)
 
 	f.set(func() { f.healthy = false })
 	check(PathSiteHealth, product, http.StatusServiceUnavailable, "")
@@ -536,6 +551,55 @@ func TestStopMidTraversalIsABare503(t *testing.T) {
 
 // TestStopDuringTheSiteHealthReadIsABare503 holds that a stop decided while
 // the site health is read answers a bare 503, never the health.
+func TestStopDuringThePostureReadIsABare503(t *testing.T) {
+	var decide func()
+	r := startServer(t, Options{
+		DeviceIDs: []string{"edge-01"},
+		Posture: func() map[string]site.PostureRecord {
+			decide()
+			return map[string]site.PostureRecord{"edge-01": {State: "unknown", Reason: "no_record"}}
+		},
+	})
+	decide = r.decide
+	f := &readFixture{r: r, healthy: true}
+	f.app = newApp(t, r, nil)
+	status, _, body := f.get(t, PathPosture, f.session(t, SessionProduct))
+	if status != http.StatusServiceUnavailable || len(body) != 0 {
+		t.Fatalf("status %d body %s, want a bare 503", status, body)
+	}
+}
+
+// TestPostureAnswer holds GET /lan/v1/posture to lan-app-api/v1: one record
+// per gateway.device_ids entry sorted by device_id, each with exactly the
+// members its state and refusals give, and a bare 503 when a configured
+// device has no view.
+func TestPostureAnswer(t *testing.T) {
+	f := startReads(t, []string{"edge-03", "edge-01", "edge-04", "edge-02"})
+	at, refused := int64(1787000000000), int64(1787000001000)
+	views := map[string]site.PostureRecord{
+		"edge-01": {State: "current", RecordB64: "e30=", ReceivedAtMS: &at},
+		"edge-02": {State: "stale", RecordB64: "e30=", ReceivedAtMS: &at, LastRefusal: "key_mismatch", LastRefusalAtMS: &refused},
+		"edge-03": {State: "unknown", Reason: "no_pinned_key"},
+		"edge-04": {State: "unknown", Reason: "conflict", LastRefusal: "conflict", LastRefusalAtMS: &refused},
+		"edge-09": {State: "unknown", Reason: "no_record"},
+	}
+	f.set(func() { f.posture = views })
+	session := f.session(t, SessionProduct)
+	status, header, raw := f.get(t, PathPosture, session)
+	want := `{"records":[` +
+		`{"device_id":"edge-01","state":"current","record_b64":"e30=","received_at_ms":1787000000000},` +
+		`{"device_id":"edge-02","state":"stale","record_b64":"e30=","received_at_ms":1787000000000,"last_refusal":"key_mismatch","last_refusal_at_ms":1787000001000},` +
+		`{"device_id":"edge-03","state":"unknown","reason":"no_pinned_key"},` +
+		`{"device_id":"edge-04","state":"unknown","reason":"conflict","last_refusal":"conflict","last_refusal_at_ms":1787000001000}],"v":1}`
+	if status != http.StatusOK || string(raw) != want || header.Get("Cache-Control") != "no-store" || header.Get("Content-Type") != "application/json" {
+		t.Fatalf("%d %v\n%s\nwant\n%s", status, header, raw, want)
+	}
+	f.set(func() { f.posture = map[string]site.PostureRecord{"edge-01": views["edge-01"]} })
+	if status, _, raw := f.get(t, PathPosture, session); status != http.StatusServiceUnavailable || len(raw) != 0 {
+		t.Fatalf("a device with no view answered %d %s, want a bare 503", status, raw)
+	}
+}
+
 func TestStopDuringTheSiteHealthReadIsABare503(t *testing.T) {
 	var decide func()
 	r := startServer(t, Options{

@@ -4,28 +4,38 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
+	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
 	"log/slog"
 	"math/big"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/ori-platform/ori-canonicaljson"
 	"github.com/ori-platform/ori-gateway/internal/broker"
 	"github.com/ori-platform/ori-gateway/internal/config"
 	"github.com/ori-platform/ori-gateway/internal/contracts"
 	"github.com/ori-platform/ori-gateway/internal/gatewaystate"
+	"github.com/ori-platform/ori-gateway/internal/lanapp"
+	"github.com/ori-platform/ori-gateway/internal/lanpair"
 	"github.com/ori-platform/ori-gateway/internal/lanrelay"
 	"github.com/ori-platform/ori-gateway/internal/mqttauth"
+	"github.com/ori-platform/ori-gateway/internal/posture"
 	"github.com/ori-platform/ori-gateway/internal/runtimeclient"
 	"github.com/ori-platform/ori-gateway/internal/site"
 )
@@ -375,4 +385,159 @@ func TestLanReplyOutboxIsPublishedAtStart(t *testing.T) {
 		entries, _ := os.ReadDir(dir)
 		return len(entries) == 0
 	})
+}
+
+// TestLanPostureServesTheReceiversView runs the gateway with a paired
+// application and a pinned runtime: the application reopens a product session
+// over TLS and reads, at GET /lan/v1/posture, the exact bytes of the record
+// the posture receiver holds.
+func TestLanPostureServesTheReceiversView(t *testing.T) {
+	cfg := validConfig()
+	cfg.Gateway.StateDirectory = filepath.Join(t.TempDir(), "gateway-state")
+	cfg.Posture = config.PostureConfig{RuntimeKeys: map[string]posture.Key{"dev-01": postureTestPin(t)}}
+	certFile, keyFile := lanAppFiles(t)
+	cfg.LanApp = lanAppConfig(certFile, keyFile)
+	identity, err := lanapp.LoadIdentity(cfg.LanApp)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The application's key, with the redemption an earlier run's pairing
+	// committed for it and a complete answer that revokes nobody.
+	public, private, _ := ed25519.GenerateKey(rand.Reader)
+	template := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour)}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, public, private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	certificate, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(certificate.RawSubjectPublicKeyInfo)
+	appSPKI := "sha256:" + hex.EncodeToString(sum[:])
+	owner, err := gatewaystate.Acquire(cfg.Gateway.StateDirectory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := lanpair.NewStore(owner.LanPairingStore())
+	store.Lock()
+	err = store.Redeem("grant-1", lanpair.Record{Redeemed: true, ExpiresAtMS: 1}, appSPKI, lanpair.Redemption{
+		CustomerID: "customer-1", Role: "owner", IssuedAtMS: 1, SiteID: cfg.LanApp.SiteID, GatewayID: cfg.LanApp.GatewayID,
+		DeviceID: cfg.LanApp.DeviceID, GatewaySPKISHA256: identity.SPKISHA256,
+	}, 0)
+	store.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.ApplyAnswer(nil, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := owner.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	fb := newFakeBroker()
+	deps := baseDeps(t, cfg, fb, &fakeProvider{healthy: true}, newFakeHeartbeat())
+	opened := make(chan net.Listener, 1)
+	deps.listenLanApp = func(string) (net.Listener, error) {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err == nil {
+			opened <- ln
+		}
+		return ln, err
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- runGateway(ctx, "gateway.yaml", deps) }()
+	defer func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Errorf("runGateway returned %v", err)
+		}
+	}()
+	var base string
+	select {
+	case ln := <-opened:
+		base = "https://" + ln.Addr().String()
+	case <-time.After(eventBound):
+		t.Fatal("the LAN application surface did not start")
+	}
+	client := &http.Client{Timeout: eventBound, Transport: &http.Transport{TLSClientConfig: &tls.Config{
+		MinVersion:         tls.VersionTLS13,
+		Certificates:       []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: private}},
+		InsecureSkipVerify: true, // a throwaway gateway certificate on loopback
+	}}}
+	defer client.CloseIdleConnections()
+	do := func(method, path, bearer string, body []byte, out any) int {
+		t.Helper()
+		req, err := http.NewRequest(method, base+path, bytes.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bearer != "" {
+			req.Header.Set("Authorization", "Bearer "+bearer)
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode == http.StatusOK {
+			if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return resp.StatusCode
+	}
+
+	var challenge struct {
+		Challenge string `json:"challenge"`
+	}
+	if status := do(http.MethodGet, lanapp.PathProposalChallenge, "", nil, &challenge); status != http.StatusOK {
+		t.Fatalf("challenge: %d", status)
+	}
+	proof, err := canonicaljson.Marshal(map[string]any{
+		"v": json.Number("1"), "site_id": cfg.LanApp.SiteID, "device_id": cfg.LanApp.DeviceID,
+		"challenge": challenge.Challenge, "app_spki_sha256": appSPKI,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	signature := ed25519.Sign(private, append([]byte("ori.lan.product-session.v1\x00"), proof...))
+	body, _ := json.Marshal(map[string]any{"proof": json.RawMessage(proof), "signature": base64.StdEncoding.EncodeToString(signature)})
+	var session struct {
+		SessionID string `json:"session_id"`
+	}
+	if status := do(http.MethodPost, lanapp.PathProductSession, "", body, &session); status != http.StatusOK {
+		t.Fatalf("product session: %d", status)
+	}
+
+	const topic = "ori/dev-01/runtime/posture"
+	for deadline := time.Now().Add(eventBound); fb.handlerFor(topic) == nil; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the posture topic was never subscribed")
+		}
+	}
+	record := postureTestRecord(t, "dev-01", 1, time.Unix(1_700_000_000, 0).UnixMilli())
+	fb.handlerFor(topic)(topic, record)
+	for deadline := time.Now().Add(eventBound); ; time.Sleep(300 * time.Millisecond) {
+		var answer struct {
+			Records []struct {
+				DeviceID  string `json:"device_id"`
+				State     string `json:"state"`
+				RecordB64 string `json:"record_b64"`
+			} `json:"records"`
+		}
+		status := do(http.MethodGet, lanapp.PathPosture, session.SessionID, nil, &answer)
+		if status == http.StatusOK && len(answer.Records) == 1 && answer.Records[0].State == "current" {
+			if got := answer.Records[0]; got.DeviceID != "dev-01" || got.RecordB64 != base64.StdEncoding.EncodeToString(record) {
+				t.Fatalf("answered %+v, not the record's exact bytes", got)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("status %d, records %+v: the record never read current", status, answer.Records)
+		}
+	}
 }

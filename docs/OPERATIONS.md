@@ -2072,7 +2072,8 @@ step](#keeping-site-clocks-in-step).
 ## A runtime's posture record reads unknown or stale
 
 Each node in site health carries `posture_record`, the gateway's view of the
-runtime's signed runtime-posture/v1 record. `record_b64` is the runtime's
+runtime's signed runtime-posture/v1 record. With `lan_app` enabled, a paired
+application reads the same view at `GET /lan/v1/posture`. `record_b64` is the runtime's
 exact bytes; `state`, `reason`, `received_at_ms`, `last_refusal` and
 `last_refusal_at_ms` are the gateway's own assertions. None of it says what
 the runtime may do: a `current` record is not protection, actuation
