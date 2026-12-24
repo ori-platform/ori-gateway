@@ -313,6 +313,7 @@ encryption off and on) and
 `TestHealthTransitionReachesSiteHealth` (into the site posture and the site
 health projection), and by
 `TestProjectionCorpusV5`, `TestAProjectionMarkIsComparedWhole`,
+`TestADisabledCapabilityPostureIsNeverRefused`,
 `TestALatchBelongsToTheRequestedDevice`, `TestAFaultIsLoggedOncePerEpisode`,
 `TestConcurrentReadingsShareOneReader` (under `-race`) and
 `TestSiteExportSeverityNeverReadsAnUnknownValueAsOK`.

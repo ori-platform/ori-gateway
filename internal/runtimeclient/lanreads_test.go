@@ -6,6 +6,8 @@ package runtimeclient
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -150,7 +152,9 @@ func TestProjectionCorpusV5(t *testing.T) {
 			item := decodeExport(t, string(tc.Item))
 			deviceID, _ := item["device_id"].(string)
 			runtime := newHealthRuntime(t, now)
+			logs := &lockedBuffer{}
 			c, err := NewMQTTClient(runtime.broker, WithExportWait(5*time.Second),
+				WithLogger(slog.New(slog.NewJSONHandler(logs, nil))),
 				WithMessageAuth(testCreds(t, healthTransitionSecret, ""), func() time.Time { return now }))
 			if err != nil {
 				t.Fatal(err)
@@ -180,7 +184,36 @@ func TestProjectionCorpusV5(t *testing.T) {
 			if string(snapshot.Projection) != held {
 				t.Errorf("holds %s, want %s", snapshot.Projection, held)
 			}
+			// A marked item that is not held is logged under either mark.
+			c.warn("sentinel")
+			logged := logs.once(func(s string) bool { return strings.Contains(s, "sentinel") })
+			refused := tc.Marked && tc.Expect != "accept"
+			if got := strings.Contains(logged, `"fault":"projection_members"`); got != refused {
+				t.Errorf("logged as not held = %t, want %t:\n%s", got, refused, logged)
+			}
 		})
+	}
+}
+
+// TestADisabledCapabilityPostureIsNeverRefused: under either mark, an export
+// whose capability_posture is disabled reads its own status and is held, and
+// gateway_seen is unknown, whatever else the block holds.
+func TestADisabledCapabilityPostureIsNeverRefused(t *testing.T) {
+	now := time.UnixMilli(1_787_000_003_000)
+	for _, mark := range healthProjectionMarks {
+		runtime := newHealthRuntime(t, now)
+		c, err := NewMQTTClient(runtime.broker, WithExportWait(5*time.Second),
+			WithMessageAuth(testCreds(t, healthTransitionSecret, ""), func() time.Time { return now }))
+		if err != nil {
+			t.Fatal(err)
+		}
+		snapshot := runtime.health(c, "edge-1", map[string]any{
+			"projection": mark, "device_id": "edge-1", "status": HealthStatusOK, "critical": false,
+			"capability_posture": map[string]any{"state": "disabled", "available": false, "gateway_reachable": false},
+		})
+		if snapshot.Status != HealthStatusOK || snapshot.Projection == nil || snapshot.GatewaySeen != nil {
+			t.Errorf("%s: status %q, projection %s, gateway_seen %v", mark, snapshot.Status, snapshot.Projection, snapshot.GatewaySeen)
+		}
 	}
 }
 
