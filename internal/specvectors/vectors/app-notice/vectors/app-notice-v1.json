@@ -631,6 +631,19 @@
       "answer": "malformed"
     },
     {
+      "name": "record_id_over_top",
+      "why": "A record_id above 2^53 - 1.",
+      "notice": {
+        "alert_id": "q3Jx0bS6lVb8nT2aXw9e1g",
+        "device_id": "site-a-edge-01",
+        "message_type": "app_notice",
+        "record_b64": "eyJib2R5Ijp7ImFsZXJ0X2lkIjoicTNKeDBiUzZsVmI4blQyYVh3OWUxZyIsImNsYXNzIjoiZ3JpZF9wb3dlcl9yZXN0b3JlZCIsImNyZWF0ZWRfYXRfbXMiOjE3ODcwMDAwMDAwMDAsIm5vdGljZSI6Im9wdGlvbmFsIiwidGV4dCI6IkdyaWQgcG93ZXIgaXMgYmFjay4gVGhlIGdlbmVyYXRvciBoYXMgc3RvcHBlZC4ifSwiZGV2aWNlX2lkIjoic2l0ZS1hLWVkZ2UtMDEiLCJrZXlfaWRlbnRpdHkiOiJzaGEyNTY6OTlhNjc4NWI2NThjMjUzZGMyNzZhYWIwYWQ0MTE1Y2VjMDA5ZjNhNTMxOGM3ZTdiMTkwZGM2Y2EyZjIwZmI0ZCIsImtpbmQiOiJhcHBfbm90aWNlIiwicmVjb3JkX2lkIjo5MDA3MTk5MjU0NzQwOTkyLCJzaWduYXR1cmVzIjpbImVkMjU1MTk6TndwV3ljRDkya2ZWSjIrZ3pINktqemo2WEs3TVE4ZllGTnJIemtNeFl5cjVBRjk4aXp1VC9vNGlhdG5vUEFBK01WMzJTMGdSSjBQWnpIeTk1MktrQVE9PSJdLCJzdG9yZV9lcG9jaCI6ImJhNDM2ZjIxZjdlYmM0MTgwMmFlMmM4YTcyNzBjODg5IiwidiI6MX0=",
+        "v": 1
+      },
+      "record": "{\"body\":{\"alert_id\":\"q3Jx0bS6lVb8nT2aXw9e1g\",\"class\":\"grid_power_restored\",\"created_at_ms\":1787000000000,\"notice\":\"optional\",\"text\":\"Grid power is back. The generator has stopped.\"},\"device_id\":\"site-a-edge-01\",\"key_identity\":\"sha256:99a6785b658c253dc276aab0ad4115cec009f3a5318c7e7b190dc6ca2f20fb4d\",\"kind\":\"app_notice\",\"record_id\":9007199254740992,\"signatures\":[\"ed25519:NwpWycD92kfVJ2+gzH6Kjzj6XK7MQ8fYFNrHzkMxYyr5AF98izuT/o4iatnoPAA+MV32S0gRJ0PZzHy952KkAQ==\"],\"store_epoch\":\"ba436f21f7ebc41802ae2c8a7270c889\",\"v\":1}",
+      "answer": "malformed"
+    },
+    {
       "name": "body_seq",
       "why": "The record's body holds the store's seq: a store-local member is never signed.",
       "notice": {

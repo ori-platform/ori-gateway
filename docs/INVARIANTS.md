@@ -295,7 +295,7 @@ the export request contract. Future transport tests must preserve this boundary
 and must not add direct SQLite access.
 The severity of a runtime health export is read once, in
 `runtimeclient.MQTTClient.Health` after the export has verified, by
-gateway-api/v2's reading of `status` while runtimes adopt runtime-health/v4,
+gateway-api/v3's reading of `status` while runtimes adopt runtime-health/v4,
 and every consumer, site health among them, reads it
 from `HealthSnapshot.Status`: `ok`, `degraded`, `critical` or `unknown`.
 Critical is never read as less; `ok` comes only from an explicit `ok` in a
@@ -304,12 +304,15 @@ the v2.5.0 encoding that states no condition holds, so an absent, unknown,
 mistyped or inconsistent member reads `unknown`, logged once with a fixed fault
 name and never the export's content. Once a device has served the projection,
 its unmarked items read `unknown`, unless critical, for as long as the client
-runs; the device is the requested one, never the item's `device_id`.
+runs; an item marked `runtime-health/v4/remote` or `runtime-health/v5/remote`
+is marked, for the reading and for this latch; the device is the requested
+one, never the item's `device_id`.
 Verified by the `gateway-api/vectors/health-transition-v2.json` corpus and its
 baselines through `TestHealthTransitionCorpus` (the verified export path, with
 encryption off and on) and
 `TestHealthTransitionReachesSiteHealth` (into the site posture and the site
 health projection), and by
+`TestProjectionCorpusV5`, `TestAProjectionMarkIsComparedWhole`,
 `TestALatchBelongsToTheRequestedDevice`, `TestAFaultIsLoggedOncePerEpisode`,
 `TestConcurrentReadingsShareOneReader` (under `-race`) and
 `TestSiteExportSeverityNeverReadsAnUnknownValueAsOK`.
@@ -552,12 +555,15 @@ Consumers depend on the `site.Viewer` interface, not on MQTT or registry interna
 The one exception is the remote health projection `Registry.DeviceHealth` hands
 to the LAN surface, which lan-app-api/v1 has carried with its members
 unchanged. The gateway holds one only when its top-level members are all in
-runtime-health/v4's projection table and it carries none of the members that
-contract says are never projected (`health_socket_path`, `diagnostics`,
+its mark's projection table, runtime-health/v4's or runtime-health/v5's (v4's
+and `safety_orphans`), and it carries none of the members those
+contracts say are never projected (`health_socket_path`, `diagnostics`,
 `contract_version`, `by_trigger`, `senders`, the firmware device-ID lists and
 documents, `last_verdict.stage` and `.reason`); otherwise the device reads
 `unknown`. Below that, the gateway relies on the runtime keeping that
-contract's allowlist within each block, and does not check it.
+contract's allowlist within each block, and does not check it. It reads no
+`safety_zones` or `safety_orphans` entry and shows no protection claim of its
+own: both reach the LAN surface together, unchanged.
 The optional `site_health` HTTP server (`HealthHandler`) exposes `GET /health`
 on a loopback address (default `127.0.0.1:8765`) and must not appear in the
 JSON output. When `site_health.enabled=false`, no socket is opened and no goroutine
@@ -2063,7 +2069,8 @@ never replaces the final answer. Verified by `TestLanAppLoadRules`, `TestLanAppA
 `TestLanAppAloneFetchesHealthOnHeartbeat`, `TestStopMidTraversalIsABare503`,
 `TestAFailedHealthFetchForgetsTheProjection`,
 `TestLanSiteHealthIsAnsweredWhileTheStoreIsOnlyUnwritten`,
-`TestEveryProjectionCaseIsHeld`, `TestProposalResponseCorpus`,
+`TestEveryProjectionCaseIsHeld`, `TestProjectionCorpusV5`,
+`TestProposalResponseCorpus`,
 `TestProposalsGateOrder`, `TestNewRequiresAProposalSourceAndAReplyRelay`,
 `TestStopDuringDisclosureIsABare503`,
 `TestStopDuringACandidateReadIsABare503`,

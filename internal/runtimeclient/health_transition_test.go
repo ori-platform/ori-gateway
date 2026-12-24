@@ -145,6 +145,9 @@ func (r *healthRuntime) health(c *MQTTClient, deviceID string, item any) HealthS
 	return snapshot
 }
 
+// healthProjectionMarks are the two marks gateway-api/v3 reads as marked.
+var healthProjectionMarks = [2]string{healthProjectionV4, healthProjectionV5}
+
 // TestHealthTransitionCorpus reads every case of the health transition corpus
 // through the runtime client's verified export path: a health export signed
 // under the shared secret, with message encryption off and on, answered on the
@@ -152,10 +155,11 @@ func (r *healthRuntime) health(c *MQTTClient, deviceID string, item any) HealthS
 // severity it gives, logs a fault exactly when it reads unknown, without the
 // item's content, and leaves the device's latch as it gives, which a later
 // well-formed producer export then shows. Each producer baseline reads ok.
+// Every case reads the same with either mark (gateway-api/v3 health), as the
+// item's and as the latching item's.
 func TestHealthTransitionCorpus(t *testing.T) {
 	corpus, baselines := loadHealthTransition(t)
 	healthyLater := decodeItem(t, baselines["e4ba3e92"])
-	marker := map[string]any{"projection": healthProjectionMarker, "status": HealthStatusOK}
 	now := time.UnixMilli(1_787_000_003_000)
 
 	for _, encrypted := range []bool{false, true} {
@@ -183,8 +187,10 @@ func TestHealthTransitionCorpus(t *testing.T) {
 				}
 			})
 		}
-		for _, tc := range corpus.Cases {
-			t.Run(fmt.Sprintf("encrypted=%t/%s", encrypted, tc.Name), func(t *testing.T) {
+		for i := range 2 * len(corpus.Cases) {
+			tc, mark := corpus.Cases[i/2], healthProjectionMarks[i%2]
+			t.Run(fmt.Sprintf("encrypted=%t/%s/%s", encrypted, tc.Name, mark), func(t *testing.T) {
+				marker := map[string]any{"projection": mark, "status": HealthStatusOK}
 				runtime := newHealthRuntime(t, now)
 				c, logs := newClient(t, runtime)
 				if tc.Latched {
@@ -193,6 +199,9 @@ func TestHealthTransitionCorpus(t *testing.T) {
 					}
 				}
 				item := decodeItem(t, tc.Item)
+				if m, ok := item.(map[string]any); ok && m["projection"] == healthProjectionV4 {
+					m["projection"] = mark
+				}
 				snapshot := runtime.health(c, tc.RequestedDeviceID, item)
 				if snapshot.Status != tc.Expect.Severity {
 					t.Fatalf("%s (%s): severity %q, want %q", tc.Name, tc.Note, snapshot.Status, tc.Expect.Severity)
@@ -298,7 +307,7 @@ func TestALatchBelongsToTheRequestedDevice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	marked := map[string]any{"projection": healthProjectionMarker, "status": HealthStatusDegraded, "device_id": "dev-02"}
+	marked := map[string]any{"projection": healthProjectionV4, "status": HealthStatusDegraded, "device_id": "dev-02"}
 	if got := runtime.health(c, "dev-01", marked).Status; got != HealthStatusDegraded {
 		t.Fatalf("marked item reads %q", got)
 	}
@@ -402,7 +411,7 @@ func TestConcurrentReadingsShareOneReader(t *testing.T) {
 		item := decodeItem(t, baselines["e4ba3e92"]).(map[string]any)
 		item["device_id"] = req.DeviceID
 		if served[req.DeviceID].Add(1)%2 == 0 {
-			item = map[string]any{"projection": healthProjectionMarker, "status": HealthStatusDegraded}
+			item = map[string]any{"projection": healthProjectionV4, "status": HealthStatusDegraded}
 		}
 		resp := withEnvelope(map[string]any{
 			"request_id": req.RequestID, "device_id": req.DeviceID, "export_type": req.ExportType, "items": []any{item},

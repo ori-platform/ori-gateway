@@ -85,9 +85,9 @@ type HealthSnapshot struct {
 	StateStoreEncryption *StateStoreEncryptionPosture `json:"state_store_encryption,omitempty"`
 	AlertOutbox          *AlertOutboxPosture          `json:"alert_outbox,omitempty"`
 	// Projection is the export's item as admitted, encoded once, when it is
-	// a remote health projection (projection runtime-health/v4/remote) whose
-	// device_id is the device the export was requested from, and nil
-	// otherwise. Its members are the runtime's, unchanged.
+	// a remote health projection (projection runtime-health/v4/remote or
+	// runtime-health/v5/remote) whose device_id is the device the export was
+	// requested from, and nil otherwise. Its members are the runtime's, unchanged.
 	Projection json.RawMessage `json:"-"`
 }
 

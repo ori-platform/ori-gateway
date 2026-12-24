@@ -8,7 +8,7 @@ import (
 	"sync"
 )
 
-// The severities a health export reads as (gateway-api/v2, Reading `status`
+// The severities a health export reads as (gateway-api/v3, Reading `status`
 // while runtimes adopt runtime-health/v4). HealthSnapshot.Status is always
 // one of them.
 const (
@@ -18,12 +18,21 @@ const (
 	HealthStatusUnknown  = "unknown"
 )
 
-// healthProjectionMarker marks an item as runtime-health/v4's remote health
-// projection. It is compared whole, never by prefix or after trimming.
-const healthProjectionMarker = "runtime-health/v4/remote"
+// The marks of the two remote health projections, runtime-health/v4's and
+// runtime-health/v5's. A mark is compared whole, never by prefix or after
+// trimming.
+const (
+	healthProjectionV4 = "runtime-health/v4/remote"
+	healthProjectionV5 = "runtime-health/v5/remote"
+)
 
-// projectionMembers are the remote health projection's members, its member
-// table in runtime-health/v4 *Remote Health Projection*, whole.
+// projectionMarked reports whether item carries either projection's mark.
+func projectionMarked(item map[string]any) bool {
+	return item["projection"] == healthProjectionV4 || item["projection"] == healthProjectionV5
+}
+
+// projectionMembers are runtime-health/v4's member table in *Remote Health
+// Projection*, whole. runtime-health/v5's is this table and safety_orphans.
 var projectionMembers = map[string]bool{
 	"projection": true, "device_id": true, "uptime_s": true, "status": true, "critical": true,
 	"degradation_reasons": true, "capability_posture": true, "sensors": true, "device_policy": true,
@@ -36,7 +45,7 @@ var projectionMembers = map[string]bool{
 	"firmware_reading_age": true, "firmware_controller_profiles": true,
 }
 
-// neverProjected are the nested members that contract says are never
+// neverProjected are the nested members both contracts say are never
 // projected, each a path of member names below a projection member.
 var neverProjected = [][]string{
 	{"last_alert_timestamps", "by_trigger"},
@@ -50,12 +59,17 @@ var neverProjected = [][]string{
 	{"commissioning", "last_verdict", "reason"},
 }
 
-// projectionShaped reports whether item holds only the projection's
-// members and none of those it never carries, so that carrying it unchanged
-// exposes nothing the contract keeps on the runtime.
+// projectionShaped reports whether item carries a projection's mark, only
+// members of that mark's member table and none of those it never carries, so
+// that carrying it unchanged exposes nothing the contract keeps on the
+// runtime.
 func projectionShaped(item map[string]any) bool {
+	if !projectionMarked(item) {
+		return false
+	}
 	for name := range item {
-		if !projectionMembers[name] {
+		orphans := name == "safety_orphans" && item["projection"] == healthProjectionV5
+		if !projectionMembers[name] && !orphans {
 			return false
 		}
 	}
@@ -192,14 +206,13 @@ func (r *healthReader) read(item map[string]any, deviceID string) (healthReading
 }
 
 // readHealthItem reads the severity of items[0] of a verified health export
-// requested from deviceID, under gateway-api/v2's reading of `status` while
+// requested from deviceID, under gateway-api/v3's reading of `status` while
 // runtimes adopt runtime-health/v4. latched is whether a marked item has been
 // read from deviceID before. Nothing healthy is ever inferred from absence:
 // ok comes only from an explicit ok in a marked item, or from an unmarked
 // item well formed for its encoding that states no condition holds.
 func readHealthItem(item map[string]any, deviceID string, latched bool) healthReading {
-	projection, hasProjection := item["projection"]
-	marked := hasProjection && projection == healthProjectionMarker
+	marked := projectionMarked(item)
 	status, hasStatus := item["status"]
 
 	// Critical is never read as less: not for a malformed item, a mistyped
