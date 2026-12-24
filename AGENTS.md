@@ -145,7 +145,8 @@ and open, never sign.
 authority, never imports `internal/runtimeclient`, and exposes no secrets,
 URLs, env var names, phone numbers, paths or trigger names. The remote
 health projection the LAN surface carries unchanged is held only with
-runtime-health/v4's top-level members and none of its never-projected ones;
+the top-level members its mark's version gives (runtime-health/v4 or v5) and
+none of the never-projected ones;
 within a block the gateway relies on the runtime's allowlist. Severity is never
 folded: `critical` stays `critical`, and a node silent after a critical
 heartbeat or export is retained, across a gateway restart too, through the

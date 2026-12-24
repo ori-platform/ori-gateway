@@ -278,7 +278,7 @@ func (c *MQTTClient) Health(ctx context.Context, req HealthRequest) (HealthSnaps
 	}
 	snapshot := mapHealthSnapshot(items[0], normalized.DeviceID, reading.severity)
 	snapshot.Projection = remoteProjection(items[0], normalized.DeviceID)
-	if snapshot.Projection == nil && items[0]["projection"] == healthProjectionMarker {
+	if snapshot.Projection == nil && projectionMarked(items[0]) {
 		c.warn("runtime health projection not held; the LAN surface reads the device unknown",
 			"device_id", normalized.DeviceID, "fault", "projection_members")
 	}
@@ -286,11 +286,11 @@ func (c *MQTTClient) Health(ctx context.Context, req HealthRequest) (HealthSnaps
 }
 
 // remoteProjection encodes item when it is a remote health projection
-// (gateway-api/v2 health, runtime-health/v4) naming deviceID that holds only
-// the projection's members and none it never carries, and is nil otherwise.
+// (gateway-api/v3 health, runtime-health/v4 or v5) naming deviceID that holds
+// only its mark's members and none it never carries, and is nil otherwise.
 // Numbers keep the text they arrived with.
 func remoteProjection(item map[string]any, deviceID string) json.RawMessage {
-	if item["projection"] != healthProjectionMarker || item["device_id"] != deviceID || !projectionShaped(item) {
+	if item["device_id"] != deviceID || !projectionShaped(item) {
 		return nil
 	}
 	raw, err := json.Marshal(item)

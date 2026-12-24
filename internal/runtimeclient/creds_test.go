@@ -10,7 +10,7 @@ import (
 )
 
 // testDevices are the runtime devices the tests hold credentials for.
-var testDevices = []string{"edge-1", "edge-2", "dev-01", "dev-02", "dev-03"}
+var testDevices = []string{"site-a-edge-01", "ori-runtime-configured", "edge-1", "edge-2", "dev-01", "dev-02", "dev-03"}
 
 // deviceSecretFor is the secret a test device holds when its tests name
 // base: base itself for edge-1, a distinct one for every other device, since

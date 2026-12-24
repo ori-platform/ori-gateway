@@ -1,11 +1,11 @@
 {
   "source_repository": "ori-platform/ori-specs",
-  "source_commit": "cfdcca59f1ac9649dea4a37b897581a32766c893",
+  "source_commit": "2d9d588dfaaf2205975dd1142ef1cda1b81c511e",
   "note": "Vendored copies of the ori-specs vectors the gateway's tests read, in whole or in part, each at its path in the source repository. Digests detect a local edit; the source commit is the provenance trail. Re-vendor from the source commit rather than editing a copy.",
   "files": {
     "alert-delivery-transport/vectors/alert-delivery-transport-v1.json": "126ad3f7ae37a13ecc16719721ece598120c81d7855bb8b5b4c79f03e6555781",
     "alert-delivery/vectors/alert-delivery-v1.json": "864547880d3552f294305abdcf647dac5024d3e07319f3f54196fe83c33865e0",
-    "app-notice/vectors/app-notice-v1.json": "467bdd1ddae54fddb307440e9742de16de6995025bcad25c3aa1e9dacec6feba",
+    "app-notice/vectors/app-notice-v1.json": "b157b6900da47f835d3b1abad29631ccda959870116ebc0e7d34776b96961546",
     "ed25519-key-admission/vectors-v1.json": "61417302b3b22ee298c3f060b89085dd7c10ef33d500f9c69e82f4294d1a716b",
     "evidence-exchange/vectors/anchor-registration-v2.json": "c8c56f2d8ab1a316724f3f6487359c1e39035ce5207af956ec583086a4b94f62",
     "evidence-exchange/vectors/checkpoint.json": "642ef97c5f7cc41401d0d3d262fa34c50359ca897457ab2bd78bdb89bd444a03",
@@ -40,6 +40,7 @@
     "lan-app-api/vectors/admission.json": "f15be6b03f0d4b8fd29fcdaee82bf797e8184d73262d053f16d13b69806b2ecc",
     "node-state/vectors/node-state-v1.json": "f163dc91d56fd0ae050dcc48a116e61e1ba7821b62fd79263a2e570394901c19",
     "runtime-health/health-vectors-v4.json": "bfa2c1214553a87ac0692013165d7b5ded26f9a95e2b165fec9e9b611fc75623",
+    "runtime-health/projection-vectors-v5.json": "949e75f4c82ec59e5c5b815335e8acce7c4412473b0ca0740b21aec39e2d399f",
     "runtime-posture/vectors/posture-v1.json": "6c713932379b701ad0cdc4854b60bf10aace3d3e87af3ba3d4d73df989986d2f",
     "webhook-bridge/vectors/signing-v1.json": "be8574e7703f86dc4f60f9b85706a47bf2dc7949c1648d21b7aaf17d451acdec"
   }

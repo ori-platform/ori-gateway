@@ -1554,7 +1554,7 @@ upgrade, from a CSPRNG with at least 256 bits of entropy (for example
 ## A runtime's health export reads unknown
 
 The gateway reads the severity of a runtime's `health` export, for site
-health, by gateway-api/v2's reading of `status` while runtimes adopt
+health, by gateway-api/v3's reading of `status` while runtimes adopt
 runtime-health/v4: `ok`, `degraded`, `critical` or `unknown`. `critical`
 always reads `critical`, from `critical: true` or a `critical` status, however
 the rest of the export looks. `ok` comes only from an export the gateway
@@ -1598,12 +1598,19 @@ before any source changes is restored from it.
   its degradation reasons or its `health_socket_path`. A runtime release the
   gateway does not recognise, or a misbehaving runtime, causes it; check the
   runtime's version.
-- `fault=unmarked_after_projection`: once the gateway has read the
-  runtime-health/v4 projection from a device, it refuses every later export
-  from that device that is not the projection, until the gateway restarts. A
+- `fault=projection_member_unmarked`: the export carries a projection's
+  members without a projection mark this release reads
+  (`runtime-health/v4/remote` or `runtime-health/v5/remote`). A runtime newer
+  than the gateway can cause it; upgrade the gateway to the gateway release
+  the runtime's release notes name.
+- `fault=unmarked_after_projection`: once the gateway has read a
+  runtime-health/v4 or v5 projection from a device, it refuses every later
+  export from that device that is not the projection, until the gateway restarts. A
   runtime rolled back to an earlier release, as its installer does after a
   failed health check, reads `unknown` (or `critical`, if it reports critical)
-  until then; restart the gateway once the rollback is intended.
+  until then; restart the gateway once the rollback is intended. A runtime
+  newer than the gateway, sending a mark this release does not read, reads the
+  same way; upgrade the gateway instead.
 
 ## SMS webhook bridge forward target and source addresses
 

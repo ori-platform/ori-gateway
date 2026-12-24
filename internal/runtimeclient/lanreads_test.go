@@ -6,7 +6,10 @@ package runtimeclient
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/ori-platform/ori-gateway/internal/specvectors"
 )
@@ -106,7 +109,7 @@ func TestEveryProjectionCaseIsHeld(t *testing.T) {
 				continue
 			}
 			item := decodeExport(t, string(c[key]))
-			if item["projection"] != healthProjectionMarker {
+			if item["projection"] != healthProjectionV4 {
 				continue
 			}
 			deviceID, _ := item["device_id"].(string)
@@ -118,5 +121,115 @@ func TestEveryProjectionCaseIsHeld(t *testing.T) {
 	}
 	if held == 0 {
 		t.Fatal("no projection case was read")
+	}
+}
+
+// TestProjectionCorpusV5 sends every case of runtime-health/v5's projection
+// corpus through the verified export path. The mark decides the severity: a
+// marked item reads its own status and latches the device, and an unmarked
+// one reads unknown. The gateway holds an item, byte for byte its members,
+// exactly when it is a projection under its mark; an item it does not hold
+// leaves the LAN surface to read the device unknown.
+func TestProjectionCorpusV5(t *testing.T) {
+	raw, err := specvectors.Read("runtime-health/projection-vectors-v5.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var corpus struct {
+		Cases []struct {
+			Name   string          `json:"name"`
+			Marked bool            `json:"marked"`
+			Expect string          `json:"expect"`
+			Item   json.RawMessage `json:"item"`
+		} `json:"projection_cases"`
+	}
+	if err := json.Unmarshal(raw, &corpus); err != nil || len(corpus.Cases) == 0 {
+		t.Fatalf("projection_cases: %v", err)
+	}
+	now := time.UnixMilli(1_787_000_003_000)
+	for _, tc := range corpus.Cases {
+		t.Run(tc.Name, func(t *testing.T) {
+			item := decodeExport(t, string(tc.Item))
+			deviceID, _ := item["device_id"].(string)
+			runtime := newHealthRuntime(t, now)
+			logs := &lockedBuffer{}
+			c, err := NewMQTTClient(runtime.broker, WithExportWait(5*time.Second),
+				WithLogger(slog.New(slog.NewJSONHandler(logs, nil))),
+				WithMessageAuth(testCreds(t, healthTransitionSecret, ""), func() time.Time { return now }))
+			if err != nil {
+				t.Fatal(err)
+			}
+			snapshot := runtime.health(c, deviceID, item)
+			want := HealthStatusUnknown
+			if tc.Marked {
+				want, _ = item["status"].(string)
+			}
+			if snapshot.Status != want {
+				t.Errorf("reads %q, want %q", snapshot.Status, want)
+			}
+			c.health.mu.Lock()
+			latched := c.health.latched[deviceID]
+			c.health.mu.Unlock()
+			if latched != tc.Marked {
+				t.Errorf("latched = %t, want %t", latched, tc.Marked)
+			}
+			var held string
+			if tc.Expect == "accept" {
+				encoded, err := json.Marshal(item)
+				if err != nil {
+					t.Fatal(err)
+				}
+				held = string(encoded)
+			}
+			if string(snapshot.Projection) != held {
+				t.Errorf("holds %s, want %s", snapshot.Projection, held)
+			}
+			// A marked item that is not held is logged under either mark.
+			c.warn("sentinel")
+			logged := logs.once(func(s string) bool { return strings.Contains(s, "sentinel") })
+			refused := tc.Marked && tc.Expect != "accept"
+			if got := strings.Contains(logged, `"fault":"projection_members"`); got != refused {
+				t.Errorf("logged as not held = %t, want %t:\n%s", got, refused, logged)
+			}
+		})
+	}
+}
+
+// TestADisabledCapabilityPostureIsNeverRefused: under either mark, an export
+// whose capability_posture is disabled reads its own status and is held, and
+// gateway_seen is unknown, whatever else the block holds.
+func TestADisabledCapabilityPostureIsNeverRefused(t *testing.T) {
+	now := time.UnixMilli(1_787_000_003_000)
+	for _, mark := range healthProjectionMarks {
+		runtime := newHealthRuntime(t, now)
+		c, err := NewMQTTClient(runtime.broker, WithExportWait(5*time.Second),
+			WithMessageAuth(testCreds(t, healthTransitionSecret, ""), func() time.Time { return now }))
+		if err != nil {
+			t.Fatal(err)
+		}
+		snapshot := runtime.health(c, "edge-1", map[string]any{
+			"projection": mark, "device_id": "edge-1", "status": HealthStatusOK, "critical": false,
+			"capability_posture": map[string]any{"state": "disabled", "available": false, "gateway_reachable": false},
+		})
+		if snapshot.Status != HealthStatusOK || snapshot.Projection == nil || snapshot.GatewaySeen != nil {
+			t.Errorf("%s: status %q, projection %s, gateway_seen %v", mark, snapshot.Status, snapshot.Projection, snapshot.GatewaySeen)
+		}
+	}
+}
+
+// TestAProjectionMarkIsComparedWhole: a mark that only resembles one of the
+// two is unmarked, so its item reads unknown and is not held.
+func TestAProjectionMarkIsComparedWhole(t *testing.T) {
+	for _, mark := range []any{
+		"runtime-health/v5", "runtime-health/v5/remote ", "Runtime-health/v5/remote", "runtime-health/v5/remote/x",
+		"runtime-health/v6/remote", "", nil, true, []any{"runtime-health/v5/remote"}, map[string]any{},
+	} {
+		item := map[string]any{"projection": mark, "device_id": "edge-1", "status": HealthStatusOK, "critical": false}
+		if got := readHealthItem(item, "edge-1", false); got.severity != HealthStatusUnknown || got.marked {
+			t.Errorf("%#v reads %+v", mark, got)
+		}
+		if held := remoteProjection(item, "edge-1"); held != nil {
+			t.Errorf("%#v held as %s", mark, held)
+		}
 	}
 }

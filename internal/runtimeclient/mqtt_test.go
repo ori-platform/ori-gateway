@@ -240,6 +240,7 @@ func TestHealthFactsTheRuntimeDidNotReportReadAsUnknown(t *testing.T) {
 		`{"capability_posture":{"gateway_reachable":false}}`,
 		`{"capability_posture":{"available":false,"gateway_reachable":false,"checked_at_ms":0}}`,
 		`{"capability_posture":{"state":"starting","available":false}}`,
+		`{"capability_posture":{"state":"disabled","available":false}}`,
 		`{"capability_posture":{"available":"true","gateway_reachable":true}}`,
 		`{"capability_posture":{"available":true}}`,
 		`{"capability_posture":{"available":true,"gateway_reachable":"false"}}`,

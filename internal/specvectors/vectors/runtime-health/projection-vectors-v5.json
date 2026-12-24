@@ -1,0 +1,2123 @@
+{
+  "contract": "runtime-health/v5",
+  "version": 1,
+  "note": "Each item is a remote health projection as a gateway receives it in a health export's items[0]. marked is whether gateway-api/v3's marked reading names its projection member. expect is accept when the item is a projection under its mark: the mark is runtime-health/v4/remote or runtime-health/v5/remote, every top-level member is in that mark's member table, and no never-projected path is present; otherwise refuse, with reason the first of mark_unknown, member_not_in_table and never_projected that applies. Members within a projected block are not judged here. expect judges whether the item conforms to its mark's member table, which is what the runtime emits; a gateway's severity reading depends on marked and gateway-api/v3 alone, and this corpus defines no other receiver action.",
+  "projection_cases": [
+    {
+      "name": "v5_with_orphans",
+      "item": {
+        "projection": "runtime-health/v5/remote",
+        "device_id": "site-a-edge-01",
+        "uptime_s": 3600.5,
+        "status": "ok",
+        "critical": false,
+        "degradation_reasons": [],
+        "unknown_critical_blocks": [],
+        "capability_posture": {
+          "state": "available",
+          "available": true,
+          "sms_available": true,
+          "whatsapp_available": false,
+          "gateway_reachable": false,
+          "local_slm_loaded": false,
+          "relay_connected": false,
+          "internet_available": true,
+          "checked_at_ms": 1717000000000,
+          "expires_at_ms": 1717000060000,
+          "gateway_last_heartbeat_ms": null
+        },
+        "device_policy": {
+          "state": "available",
+          "enabled": true,
+          "available": true,
+          "policy_held": true,
+          "policy_version": 3,
+          "tier": "standard",
+          "relay_b_enabled": false,
+          "relay_c_enabled": false,
+          "cloud_llm_enabled": false,
+          "alert_sms_monthly_cap": null,
+          "alert_whatsapp_monthly_cap": null,
+          "expiry": "never",
+          "valid_until": null,
+          "issued_at": 1716000000,
+          "is_expired": false
+        },
+        "alert_outbox": {
+          "state": "available",
+          "backlog_count": 0,
+          "tier_d_unresolved_count": 0,
+          "tier_d_max_attempts": null,
+          "tier_d_oldest_age_ms": null,
+          "tier_d_age_bound_ms": 300000,
+          "protection_degraded_unresolved_count": 0,
+          "protection_degraded_max_attempts": null,
+          "protection_degraded_oldest_age_ms": null,
+          "oldest_non_tier_d_age_ms": null,
+          "overdue_bound_ms": 3600000,
+          "oldest_queued_original_ts": null,
+          "oldest_queued_at_ms": null,
+          "oldest_queued_age_ms": null,
+          "retry_interval_minutes": 0.5,
+          "max_non_tier_d_attempts": 10,
+          "tier_d_critical_warning_threshold": 3,
+          "batch_size": 50
+        },
+        "gateway_broker_posture": {
+          "state": "available",
+          "available": true,
+          "gateway_enabled": false,
+          "deployment_check": "warning",
+          "anonymous_access": "unknown",
+          "acl_policy": "unknown",
+          "require_credentials": false,
+          "credentials_configured": false,
+          "requires_acl_hardening": false
+        },
+        "state_store_encryption": {
+          "state": "available",
+          "available": true,
+          "mode": "disabled",
+          "satisfied": false,
+          "marker_configured": false,
+          "path_prefix_configured": false
+        },
+        "evidence": {
+          "state": "disabled",
+          "enabled": false,
+          "available": false,
+          "public_key_hex": "",
+          "protocol_version": "",
+          "action_event_type": "",
+          "anchor_epoch_id": "",
+          "inbound_route_connected": false,
+          "posture_problems": [],
+          "application_storage_fault": false,
+          "application_defect_fault": false,
+          "action_records": {
+            "state": "available",
+            "pending": 0,
+            "outcome_unknown": 0,
+            "dispatch_unproven": 0,
+            "lost": 0,
+            "ceiling": 64,
+            "unknown_live": 0,
+            "oldest_pending_age_ms": null,
+            "recovery_failed": false
+          },
+          "attestation_summary_available": false,
+          "registration_available": true,
+          "delivery_ledger_available": false,
+          "registration_status": "disabled",
+          "registration_pending_since_ms": null,
+          "registration_confirmation_overdue": false,
+          "registration_offer": "not_applicable",
+          "last_disposition": null
+        },
+        "action_log_records": {
+          "state": "available",
+          "pending": 0,
+          "oldest_pending_age_ms": null,
+          "ceiling": 1000,
+          "lost": 0,
+          "stall_bound_ms": 30000,
+          "decision_records_lost": 0,
+          "loss_incidents": []
+        },
+        "commissioning": {
+          "state": "available",
+          "binding_seq": 0,
+          "binding_hash": null,
+          "anchors_configured": false,
+          "actuation_licensed": true,
+          "problems": [],
+          "zones": [],
+          "last_verdict": null
+        },
+        "safety_registry": {
+          "state": "available",
+          "trip_verification_deadline_ms": 10000
+        },
+        "community_skills": {
+          "state": "available",
+          "anchor_usable": true,
+          "refused_skills": 0
+        },
+        "config_authority": {
+          "state": "available",
+          "signature_required": false,
+          "signature_verified": false,
+          "dotenv_loaded": false,
+          "unsigned_value_source": false
+        },
+        "skill_hooks": {
+          "state": "disabled"
+        },
+        "gateway_publication": {
+          "state": "disabled"
+        },
+        "reasoning": {
+          "state": "disabled"
+        },
+        "process_supervision": {
+          "state": "available",
+          "posture": "unsupervised",
+          "checked_at_ms": null
+        },
+        "node_state": {
+          "state": "disabled"
+        },
+        "alert_reports": {
+          "state": "available",
+          "report_key_loaded": true,
+          "unreported_attempts": 0,
+          "unreported_observations": 0,
+          "unreported_withholdings": 0,
+          "dropped_optional_observations": 0,
+          "dropped_tier_d_observations": 0,
+          "dropped_protection_degraded_observations": 0,
+          "disabled_overflow": 0,
+          "capped_overflow": 0,
+          "refused_not_canonical": 0,
+          "refused_malformed": 0,
+          "refused_device_mismatch": 0
+        },
+        "telemetry_export": {
+          "state": "disabled"
+        },
+        "sensors": [
+          {
+            "id": "load-current",
+            "type": "ads1115_current",
+            "protocol": "i2c",
+            "poll_interval_ms": 1000,
+            "connection": "connected",
+            "connected": true,
+            "last_seen_ms": 1716999999000,
+            "stale": false,
+            "measurement_degraded": false,
+            "consecutive_refusals": 0,
+            "near_floor": "unbound",
+            "near_floor_ms": null
+          }
+        ],
+        "safety_zones": [],
+        "safety_orphans": [
+          {
+            "zone_id": "zone-retired",
+            "profile_id": "profile-a",
+            "held_binding_seq": 3
+          }
+        ],
+        "last_alert_timestamps": {
+          "by_channel": {}
+        },
+        "remote_command_lockout": {
+          "state": "available",
+          "enforcement_enabled": false,
+          "risk_window_ms": 3600000,
+          "stale_after_ms": 86400000,
+          "incident_sender_limit": 100,
+          "sender_count": 0,
+          "locked_out_sender_count": 0
+        },
+        "firmware_liveness": {
+          "state": "disabled"
+        },
+        "mqtt_ingress": {
+          "state": "disabled"
+        },
+        "firmware_reading_age": {
+          "state": "disabled"
+        },
+        "firmware_controller_profiles": {
+          "state": "disabled"
+        }
+      },
+      "marked": true,
+      "expect": "accept",
+      "reason": null
+    },
+    {
+      "name": "v5_orphans_empty",
+      "item": {
+        "projection": "runtime-health/v5/remote",
+        "device_id": "site-a-edge-01",
+        "uptime_s": 3600.5,
+        "status": "ok",
+        "critical": false,
+        "degradation_reasons": [],
+        "unknown_critical_blocks": [],
+        "capability_posture": {
+          "state": "available",
+          "available": true,
+          "sms_available": true,
+          "whatsapp_available": false,
+          "gateway_reachable": false,
+          "local_slm_loaded": false,
+          "relay_connected": false,
+          "internet_available": true,
+          "checked_at_ms": 1717000000000,
+          "expires_at_ms": 1717000060000,
+          "gateway_last_heartbeat_ms": null
+        },
+        "device_policy": {
+          "state": "available",
+          "enabled": true,
+          "available": true,
+          "policy_held": true,
+          "policy_version": 3,
+          "tier": "standard",
+          "relay_b_enabled": false,
+          "relay_c_enabled": false,
+          "cloud_llm_enabled": false,
+          "alert_sms_monthly_cap": null,
+          "alert_whatsapp_monthly_cap": null,
+          "expiry": "never",
+          "valid_until": null,
+          "issued_at": 1716000000,
+          "is_expired": false
+        },
+        "alert_outbox": {
+          "state": "available",
+          "backlog_count": 0,
+          "tier_d_unresolved_count": 0,
+          "tier_d_max_attempts": null,
+          "tier_d_oldest_age_ms": null,
+          "tier_d_age_bound_ms": 300000,
+          "protection_degraded_unresolved_count": 0,
+          "protection_degraded_max_attempts": null,
+          "protection_degraded_oldest_age_ms": null,
+          "oldest_non_tier_d_age_ms": null,
+          "overdue_bound_ms": 3600000,
+          "oldest_queued_original_ts": null,
+          "oldest_queued_at_ms": null,
+          "oldest_queued_age_ms": null,
+          "retry_interval_minutes": 0.5,
+          "max_non_tier_d_attempts": 10,
+          "tier_d_critical_warning_threshold": 3,
+          "batch_size": 50
+        },
+        "gateway_broker_posture": {
+          "state": "available",
+          "available": true,
+          "gateway_enabled": false,
+          "deployment_check": "warning",
+          "anonymous_access": "unknown",
+          "acl_policy": "unknown",
+          "require_credentials": false,
+          "credentials_configured": false,
+          "requires_acl_hardening": false
+        },
+        "state_store_encryption": {
+          "state": "available",
+          "available": true,
+          "mode": "disabled",
+          "satisfied": false,
+          "marker_configured": false,
+          "path_prefix_configured": false
+        },
+        "evidence": {
+          "state": "disabled",
+          "enabled": false,
+          "available": false,
+          "public_key_hex": "",
+          "protocol_version": "",
+          "action_event_type": "",
+          "anchor_epoch_id": "",
+          "inbound_route_connected": false,
+          "posture_problems": [],
+          "application_storage_fault": false,
+          "application_defect_fault": false,
+          "action_records": {
+            "state": "available",
+            "pending": 0,
+            "outcome_unknown": 0,
+            "dispatch_unproven": 0,
+            "lost": 0,
+            "ceiling": 64,
+            "unknown_live": 0,
+            "oldest_pending_age_ms": null,
+            "recovery_failed": false
+          },
+          "attestation_summary_available": false,
+          "registration_available": true,
+          "delivery_ledger_available": false,
+          "registration_status": "disabled",
+          "registration_pending_since_ms": null,
+          "registration_confirmation_overdue": false,
+          "registration_offer": "not_applicable",
+          "last_disposition": null
+        },
+        "action_log_records": {
+          "state": "available",
+          "pending": 0,
+          "oldest_pending_age_ms": null,
+          "ceiling": 1000,
+          "lost": 0,
+          "stall_bound_ms": 30000,
+          "decision_records_lost": 0,
+          "loss_incidents": []
+        },
+        "commissioning": {
+          "state": "available",
+          "binding_seq": 0,
+          "binding_hash": null,
+          "anchors_configured": false,
+          "actuation_licensed": true,
+          "problems": [],
+          "zones": [],
+          "last_verdict": null
+        },
+        "safety_registry": {
+          "state": "disabled"
+        },
+        "community_skills": {
+          "state": "available",
+          "anchor_usable": true,
+          "refused_skills": 0
+        },
+        "config_authority": {
+          "state": "available",
+          "signature_required": false,
+          "signature_verified": false,
+          "dotenv_loaded": false,
+          "unsigned_value_source": false
+        },
+        "skill_hooks": {
+          "state": "disabled"
+        },
+        "gateway_publication": {
+          "state": "disabled"
+        },
+        "reasoning": {
+          "state": "disabled"
+        },
+        "process_supervision": {
+          "state": "available",
+          "posture": "unsupervised",
+          "checked_at_ms": null
+        },
+        "node_state": {
+          "state": "disabled"
+        },
+        "alert_reports": {
+          "state": "available",
+          "report_key_loaded": true,
+          "unreported_attempts": 0,
+          "unreported_observations": 0,
+          "unreported_withholdings": 0,
+          "dropped_optional_observations": 0,
+          "dropped_tier_d_observations": 0,
+          "dropped_protection_degraded_observations": 0,
+          "disabled_overflow": 0,
+          "capped_overflow": 0,
+          "refused_not_canonical": 0,
+          "refused_malformed": 0,
+          "refused_device_mismatch": 0
+        },
+        "telemetry_export": {
+          "state": "disabled"
+        },
+        "sensors": [
+          {
+            "id": "load-current",
+            "type": "ads1115_current",
+            "protocol": "i2c",
+            "poll_interval_ms": 1000,
+            "connection": "connected",
+            "connected": true,
+            "last_seen_ms": 1716999999000,
+            "stale": false,
+            "measurement_degraded": false,
+            "consecutive_refusals": 0,
+            "near_floor": "unbound",
+            "near_floor_ms": null
+          }
+        ],
+        "safety_zones": [],
+        "safety_orphans": [],
+        "last_alert_timestamps": {
+          "by_channel": {}
+        },
+        "remote_command_lockout": {
+          "state": "available",
+          "enforcement_enabled": false,
+          "risk_window_ms": 3600000,
+          "stale_after_ms": 86400000,
+          "incident_sender_limit": 100,
+          "sender_count": 0,
+          "locked_out_sender_count": 0
+        },
+        "firmware_liveness": {
+          "state": "disabled"
+        },
+        "mqtt_ingress": {
+          "state": "disabled"
+        },
+        "firmware_reading_age": {
+          "state": "disabled"
+        },
+        "firmware_controller_profiles": {
+          "state": "disabled"
+        }
+      },
+      "marked": true,
+      "expect": "accept",
+      "reason": null
+    },
+    {
+      "name": "v5_minimal",
+      "item": {
+        "projection": "runtime-health/v5/remote",
+        "device_id": "ori-runtime-configured",
+        "status": "critical",
+        "critical": true,
+        "degradation_reasons": [
+          "health_snapshot_invalid"
+        ]
+      },
+      "marked": true,
+      "expect": "accept",
+      "reason": null
+    },
+    {
+      "name": "v4_unchanged",
+      "item": {
+        "projection": "runtime-health/v4/remote",
+        "device_id": "site-a-edge-01",
+        "uptime_s": 3600.5,
+        "status": "ok",
+        "critical": false,
+        "degradation_reasons": [],
+        "unknown_critical_blocks": [],
+        "capability_posture": {
+          "state": "available",
+          "available": true,
+          "sms_available": true,
+          "whatsapp_available": false,
+          "gateway_reachable": false,
+          "local_slm_loaded": false,
+          "relay_connected": false,
+          "internet_available": true,
+          "checked_at_ms": 1717000000000,
+          "expires_at_ms": 1717000060000,
+          "gateway_last_heartbeat_ms": null
+        },
+        "device_policy": {
+          "state": "available",
+          "enabled": true,
+          "available": true,
+          "policy_held": true,
+          "policy_version": 3,
+          "tier": "standard",
+          "relay_b_enabled": false,
+          "relay_c_enabled": false,
+          "cloud_llm_enabled": false,
+          "alert_sms_monthly_cap": null,
+          "alert_whatsapp_monthly_cap": null,
+          "expiry": "never",
+          "valid_until": null,
+          "issued_at": 1716000000,
+          "is_expired": false
+        },
+        "alert_outbox": {
+          "state": "available",
+          "backlog_count": 0,
+          "tier_d_unresolved_count": 0,
+          "tier_d_max_attempts": null,
+          "tier_d_oldest_age_ms": null,
+          "tier_d_age_bound_ms": 300000,
+          "protection_degraded_unresolved_count": 0,
+          "protection_degraded_max_attempts": null,
+          "protection_degraded_oldest_age_ms": null,
+          "oldest_non_tier_d_age_ms": null,
+          "overdue_bound_ms": 3600000,
+          "oldest_queued_original_ts": null,
+          "oldest_queued_at_ms": null,
+          "oldest_queued_age_ms": null,
+          "retry_interval_minutes": 0.5,
+          "max_non_tier_d_attempts": 10,
+          "tier_d_critical_warning_threshold": 3,
+          "batch_size": 50
+        },
+        "gateway_broker_posture": {
+          "state": "available",
+          "available": true,
+          "gateway_enabled": false,
+          "deployment_check": "warning",
+          "anonymous_access": "unknown",
+          "acl_policy": "unknown",
+          "require_credentials": false,
+          "credentials_configured": false,
+          "requires_acl_hardening": false
+        },
+        "state_store_encryption": {
+          "state": "available",
+          "available": true,
+          "mode": "disabled",
+          "satisfied": false,
+          "marker_configured": false,
+          "path_prefix_configured": false
+        },
+        "evidence": {
+          "state": "disabled",
+          "enabled": false,
+          "available": false,
+          "public_key_hex": "",
+          "protocol_version": "",
+          "action_event_type": "",
+          "anchor_epoch_id": "",
+          "inbound_route_connected": false,
+          "posture_problems": [],
+          "application_storage_fault": false,
+          "application_defect_fault": false,
+          "action_records": {
+            "state": "available",
+            "pending": 0,
+            "outcome_unknown": 0,
+            "dispatch_unproven": 0,
+            "lost": 0,
+            "ceiling": 64,
+            "unknown_live": 0,
+            "oldest_pending_age_ms": null,
+            "recovery_failed": false
+          },
+          "attestation_summary_available": false,
+          "registration_available": true,
+          "delivery_ledger_available": false,
+          "registration_status": "disabled",
+          "registration_pending_since_ms": null,
+          "registration_confirmation_overdue": false,
+          "registration_offer": "not_applicable",
+          "last_disposition": null
+        },
+        "action_log_records": {
+          "state": "available",
+          "pending": 0,
+          "oldest_pending_age_ms": null,
+          "ceiling": 1000,
+          "lost": 0,
+          "stall_bound_ms": 30000,
+          "decision_records_lost": 0,
+          "loss_incidents": []
+        },
+        "commissioning": {
+          "state": "available",
+          "binding_seq": 0,
+          "binding_hash": null,
+          "anchors_configured": false,
+          "actuation_licensed": true,
+          "problems": [],
+          "zones": [],
+          "last_verdict": null
+        },
+        "safety_registry": {
+          "state": "disabled"
+        },
+        "community_skills": {
+          "state": "available",
+          "anchor_usable": true,
+          "refused_skills": 0
+        },
+        "config_authority": {
+          "state": "available",
+          "signature_required": false,
+          "signature_verified": false,
+          "dotenv_loaded": false,
+          "unsigned_value_source": false
+        },
+        "skill_hooks": {
+          "state": "disabled"
+        },
+        "gateway_publication": {
+          "state": "disabled"
+        },
+        "reasoning": {
+          "state": "disabled"
+        },
+        "process_supervision": {
+          "state": "available",
+          "posture": "unsupervised",
+          "checked_at_ms": null
+        },
+        "node_state": {
+          "state": "disabled"
+        },
+        "alert_reports": {
+          "state": "available",
+          "report_key_loaded": true,
+          "unreported_attempts": 0,
+          "unreported_observations": 0,
+          "unreported_withholdings": 0,
+          "dropped_optional_observations": 0,
+          "dropped_tier_d_observations": 0,
+          "dropped_protection_degraded_observations": 0,
+          "disabled_overflow": 0,
+          "capped_overflow": 0,
+          "refused_not_canonical": 0,
+          "refused_malformed": 0,
+          "refused_device_mismatch": 0
+        },
+        "telemetry_export": {
+          "state": "disabled"
+        },
+        "sensors": [
+          {
+            "id": "load-current",
+            "type": "ads1115_current",
+            "protocol": "i2c",
+            "poll_interval_ms": 1000,
+            "connection": "connected",
+            "connected": true,
+            "last_seen_ms": 1716999999000,
+            "stale": false,
+            "measurement_degraded": false,
+            "consecutive_refusals": 0,
+            "near_floor": "unbound",
+            "near_floor_ms": null
+          }
+        ],
+        "safety_zones": [],
+        "last_alert_timestamps": {
+          "by_channel": {}
+        },
+        "remote_command_lockout": {
+          "state": "available",
+          "enforcement_enabled": false,
+          "risk_window_ms": 3600000,
+          "stale_after_ms": 86400000,
+          "incident_sender_limit": 100,
+          "sender_count": 0,
+          "locked_out_sender_count": 0
+        },
+        "firmware_liveness": {
+          "state": "disabled"
+        },
+        "mqtt_ingress": {
+          "state": "disabled"
+        },
+        "firmware_reading_age": {
+          "state": "disabled"
+        },
+        "firmware_controller_profiles": {
+          "state": "disabled"
+        }
+      },
+      "marked": true,
+      "expect": "accept",
+      "reason": null
+    },
+    {
+      "name": "v4_with_orphans",
+      "item": {
+        "projection": "runtime-health/v4/remote",
+        "device_id": "site-a-edge-01",
+        "uptime_s": 3600.5,
+        "status": "ok",
+        "critical": false,
+        "degradation_reasons": [],
+        "unknown_critical_blocks": [],
+        "capability_posture": {
+          "state": "available",
+          "available": true,
+          "sms_available": true,
+          "whatsapp_available": false,
+          "gateway_reachable": false,
+          "local_slm_loaded": false,
+          "relay_connected": false,
+          "internet_available": true,
+          "checked_at_ms": 1717000000000,
+          "expires_at_ms": 1717000060000,
+          "gateway_last_heartbeat_ms": null
+        },
+        "device_policy": {
+          "state": "available",
+          "enabled": true,
+          "available": true,
+          "policy_held": true,
+          "policy_version": 3,
+          "tier": "standard",
+          "relay_b_enabled": false,
+          "relay_c_enabled": false,
+          "cloud_llm_enabled": false,
+          "alert_sms_monthly_cap": null,
+          "alert_whatsapp_monthly_cap": null,
+          "expiry": "never",
+          "valid_until": null,
+          "issued_at": 1716000000,
+          "is_expired": false
+        },
+        "alert_outbox": {
+          "state": "available",
+          "backlog_count": 0,
+          "tier_d_unresolved_count": 0,
+          "tier_d_max_attempts": null,
+          "tier_d_oldest_age_ms": null,
+          "tier_d_age_bound_ms": 300000,
+          "protection_degraded_unresolved_count": 0,
+          "protection_degraded_max_attempts": null,
+          "protection_degraded_oldest_age_ms": null,
+          "oldest_non_tier_d_age_ms": null,
+          "overdue_bound_ms": 3600000,
+          "oldest_queued_original_ts": null,
+          "oldest_queued_at_ms": null,
+          "oldest_queued_age_ms": null,
+          "retry_interval_minutes": 0.5,
+          "max_non_tier_d_attempts": 10,
+          "tier_d_critical_warning_threshold": 3,
+          "batch_size": 50
+        },
+        "gateway_broker_posture": {
+          "state": "available",
+          "available": true,
+          "gateway_enabled": false,
+          "deployment_check": "warning",
+          "anonymous_access": "unknown",
+          "acl_policy": "unknown",
+          "require_credentials": false,
+          "credentials_configured": false,
+          "requires_acl_hardening": false
+        },
+        "state_store_encryption": {
+          "state": "available",
+          "available": true,
+          "mode": "disabled",
+          "satisfied": false,
+          "marker_configured": false,
+          "path_prefix_configured": false
+        },
+        "evidence": {
+          "state": "disabled",
+          "enabled": false,
+          "available": false,
+          "public_key_hex": "",
+          "protocol_version": "",
+          "action_event_type": "",
+          "anchor_epoch_id": "",
+          "inbound_route_connected": false,
+          "posture_problems": [],
+          "application_storage_fault": false,
+          "application_defect_fault": false,
+          "action_records": {
+            "state": "available",
+            "pending": 0,
+            "outcome_unknown": 0,
+            "dispatch_unproven": 0,
+            "lost": 0,
+            "ceiling": 64,
+            "unknown_live": 0,
+            "oldest_pending_age_ms": null,
+            "recovery_failed": false
+          },
+          "attestation_summary_available": false,
+          "registration_available": true,
+          "delivery_ledger_available": false,
+          "registration_status": "disabled",
+          "registration_pending_since_ms": null,
+          "registration_confirmation_overdue": false,
+          "registration_offer": "not_applicable",
+          "last_disposition": null
+        },
+        "action_log_records": {
+          "state": "available",
+          "pending": 0,
+          "oldest_pending_age_ms": null,
+          "ceiling": 1000,
+          "lost": 0,
+          "stall_bound_ms": 30000,
+          "decision_records_lost": 0,
+          "loss_incidents": []
+        },
+        "commissioning": {
+          "state": "available",
+          "binding_seq": 0,
+          "binding_hash": null,
+          "anchors_configured": false,
+          "actuation_licensed": true,
+          "problems": [],
+          "zones": [],
+          "last_verdict": null
+        },
+        "safety_registry": {
+          "state": "available",
+          "trip_verification_deadline_ms": 10000
+        },
+        "community_skills": {
+          "state": "available",
+          "anchor_usable": true,
+          "refused_skills": 0
+        },
+        "config_authority": {
+          "state": "available",
+          "signature_required": false,
+          "signature_verified": false,
+          "dotenv_loaded": false,
+          "unsigned_value_source": false
+        },
+        "skill_hooks": {
+          "state": "disabled"
+        },
+        "gateway_publication": {
+          "state": "disabled"
+        },
+        "reasoning": {
+          "state": "disabled"
+        },
+        "process_supervision": {
+          "state": "available",
+          "posture": "unsupervised",
+          "checked_at_ms": null
+        },
+        "node_state": {
+          "state": "disabled"
+        },
+        "alert_reports": {
+          "state": "available",
+          "report_key_loaded": true,
+          "unreported_attempts": 0,
+          "unreported_observations": 0,
+          "unreported_withholdings": 0,
+          "dropped_optional_observations": 0,
+          "dropped_tier_d_observations": 0,
+          "dropped_protection_degraded_observations": 0,
+          "disabled_overflow": 0,
+          "capped_overflow": 0,
+          "refused_not_canonical": 0,
+          "refused_malformed": 0,
+          "refused_device_mismatch": 0
+        },
+        "telemetry_export": {
+          "state": "disabled"
+        },
+        "sensors": [
+          {
+            "id": "load-current",
+            "type": "ads1115_current",
+            "protocol": "i2c",
+            "poll_interval_ms": 1000,
+            "connection": "connected",
+            "connected": true,
+            "last_seen_ms": 1716999999000,
+            "stale": false,
+            "measurement_degraded": false,
+            "consecutive_refusals": 0,
+            "near_floor": "unbound",
+            "near_floor_ms": null
+          }
+        ],
+        "safety_zones": [],
+        "safety_orphans": [
+          {
+            "zone_id": "zone-retired",
+            "profile_id": "profile-a",
+            "held_binding_seq": 3
+          }
+        ],
+        "last_alert_timestamps": {
+          "by_channel": {}
+        },
+        "remote_command_lockout": {
+          "state": "available",
+          "enforcement_enabled": false,
+          "risk_window_ms": 3600000,
+          "stale_after_ms": 86400000,
+          "incident_sender_limit": 100,
+          "sender_count": 0,
+          "locked_out_sender_count": 0
+        },
+        "firmware_liveness": {
+          "state": "disabled"
+        },
+        "mqtt_ingress": {
+          "state": "disabled"
+        },
+        "firmware_reading_age": {
+          "state": "disabled"
+        },
+        "firmware_controller_profiles": {
+          "state": "disabled"
+        }
+      },
+      "marked": true,
+      "expect": "refuse",
+      "reason": "member_not_in_table"
+    },
+    {
+      "name": "v5_unknown_member",
+      "item": {
+        "projection": "runtime-health/v5/remote",
+        "device_id": "site-a-edge-01",
+        "uptime_s": 3600.5,
+        "status": "ok",
+        "critical": false,
+        "degradation_reasons": [],
+        "unknown_critical_blocks": [],
+        "capability_posture": {
+          "state": "available",
+          "available": true,
+          "sms_available": true,
+          "whatsapp_available": false,
+          "gateway_reachable": false,
+          "local_slm_loaded": false,
+          "relay_connected": false,
+          "internet_available": true,
+          "checked_at_ms": 1717000000000,
+          "expires_at_ms": 1717000060000,
+          "gateway_last_heartbeat_ms": null
+        },
+        "device_policy": {
+          "state": "available",
+          "enabled": true,
+          "available": true,
+          "policy_held": true,
+          "policy_version": 3,
+          "tier": "standard",
+          "relay_b_enabled": false,
+          "relay_c_enabled": false,
+          "cloud_llm_enabled": false,
+          "alert_sms_monthly_cap": null,
+          "alert_whatsapp_monthly_cap": null,
+          "expiry": "never",
+          "valid_until": null,
+          "issued_at": 1716000000,
+          "is_expired": false
+        },
+        "alert_outbox": {
+          "state": "available",
+          "backlog_count": 0,
+          "tier_d_unresolved_count": 0,
+          "tier_d_max_attempts": null,
+          "tier_d_oldest_age_ms": null,
+          "tier_d_age_bound_ms": 300000,
+          "protection_degraded_unresolved_count": 0,
+          "protection_degraded_max_attempts": null,
+          "protection_degraded_oldest_age_ms": null,
+          "oldest_non_tier_d_age_ms": null,
+          "overdue_bound_ms": 3600000,
+          "oldest_queued_original_ts": null,
+          "oldest_queued_at_ms": null,
+          "oldest_queued_age_ms": null,
+          "retry_interval_minutes": 0.5,
+          "max_non_tier_d_attempts": 10,
+          "tier_d_critical_warning_threshold": 3,
+          "batch_size": 50
+        },
+        "gateway_broker_posture": {
+          "state": "available",
+          "available": true,
+          "gateway_enabled": false,
+          "deployment_check": "warning",
+          "anonymous_access": "unknown",
+          "acl_policy": "unknown",
+          "require_credentials": false,
+          "credentials_configured": false,
+          "requires_acl_hardening": false
+        },
+        "state_store_encryption": {
+          "state": "available",
+          "available": true,
+          "mode": "disabled",
+          "satisfied": false,
+          "marker_configured": false,
+          "path_prefix_configured": false
+        },
+        "evidence": {
+          "state": "disabled",
+          "enabled": false,
+          "available": false,
+          "public_key_hex": "",
+          "protocol_version": "",
+          "action_event_type": "",
+          "anchor_epoch_id": "",
+          "inbound_route_connected": false,
+          "posture_problems": [],
+          "application_storage_fault": false,
+          "application_defect_fault": false,
+          "action_records": {
+            "state": "available",
+            "pending": 0,
+            "outcome_unknown": 0,
+            "dispatch_unproven": 0,
+            "lost": 0,
+            "ceiling": 64,
+            "unknown_live": 0,
+            "oldest_pending_age_ms": null,
+            "recovery_failed": false
+          },
+          "attestation_summary_available": false,
+          "registration_available": true,
+          "delivery_ledger_available": false,
+          "registration_status": "disabled",
+          "registration_pending_since_ms": null,
+          "registration_confirmation_overdue": false,
+          "registration_offer": "not_applicable",
+          "last_disposition": null
+        },
+        "action_log_records": {
+          "state": "available",
+          "pending": 0,
+          "oldest_pending_age_ms": null,
+          "ceiling": 1000,
+          "lost": 0,
+          "stall_bound_ms": 30000,
+          "decision_records_lost": 0,
+          "loss_incidents": []
+        },
+        "commissioning": {
+          "state": "available",
+          "binding_seq": 0,
+          "binding_hash": null,
+          "anchors_configured": false,
+          "actuation_licensed": true,
+          "problems": [],
+          "zones": [],
+          "last_verdict": null
+        },
+        "safety_registry": {
+          "state": "available",
+          "trip_verification_deadline_ms": 10000
+        },
+        "community_skills": {
+          "state": "available",
+          "anchor_usable": true,
+          "refused_skills": 0
+        },
+        "config_authority": {
+          "state": "available",
+          "signature_required": false,
+          "signature_verified": false,
+          "dotenv_loaded": false,
+          "unsigned_value_source": false
+        },
+        "skill_hooks": {
+          "state": "disabled"
+        },
+        "gateway_publication": {
+          "state": "disabled"
+        },
+        "reasoning": {
+          "state": "disabled"
+        },
+        "process_supervision": {
+          "state": "available",
+          "posture": "unsupervised",
+          "checked_at_ms": null
+        },
+        "node_state": {
+          "state": "disabled"
+        },
+        "alert_reports": {
+          "state": "available",
+          "report_key_loaded": true,
+          "unreported_attempts": 0,
+          "unreported_observations": 0,
+          "unreported_withholdings": 0,
+          "dropped_optional_observations": 0,
+          "dropped_tier_d_observations": 0,
+          "dropped_protection_degraded_observations": 0,
+          "disabled_overflow": 0,
+          "capped_overflow": 0,
+          "refused_not_canonical": 0,
+          "refused_malformed": 0,
+          "refused_device_mismatch": 0
+        },
+        "telemetry_export": {
+          "state": "disabled"
+        },
+        "sensors": [
+          {
+            "id": "load-current",
+            "type": "ads1115_current",
+            "protocol": "i2c",
+            "poll_interval_ms": 1000,
+            "connection": "connected",
+            "connected": true,
+            "last_seen_ms": 1716999999000,
+            "stale": false,
+            "measurement_degraded": false,
+            "consecutive_refusals": 0,
+            "near_floor": "unbound",
+            "near_floor_ms": null
+          }
+        ],
+        "safety_zones": [],
+        "safety_orphans": [
+          {
+            "zone_id": "zone-retired",
+            "profile_id": "profile-a",
+            "held_binding_seq": 3
+          }
+        ],
+        "last_alert_timestamps": {
+          "by_channel": {}
+        },
+        "remote_command_lockout": {
+          "state": "available",
+          "enforcement_enabled": false,
+          "risk_window_ms": 3600000,
+          "stale_after_ms": 86400000,
+          "incident_sender_limit": 100,
+          "sender_count": 0,
+          "locked_out_sender_count": 0
+        },
+        "firmware_liveness": {
+          "state": "disabled"
+        },
+        "mqtt_ingress": {
+          "state": "disabled"
+        },
+        "firmware_reading_age": {
+          "state": "disabled"
+        },
+        "firmware_controller_profiles": {
+          "state": "disabled"
+        },
+        "site_label": "north-yard"
+      },
+      "marked": true,
+      "expect": "refuse",
+      "reason": "member_not_in_table"
+    },
+    {
+      "name": "v5_local_only_block",
+      "item": {
+        "projection": "runtime-health/v5/remote",
+        "device_id": "site-a-edge-01",
+        "uptime_s": 3600.5,
+        "status": "ok",
+        "critical": false,
+        "degradation_reasons": [],
+        "unknown_critical_blocks": [],
+        "capability_posture": {
+          "state": "available",
+          "available": true,
+          "sms_available": true,
+          "whatsapp_available": false,
+          "gateway_reachable": false,
+          "local_slm_loaded": false,
+          "relay_connected": false,
+          "internet_available": true,
+          "checked_at_ms": 1717000000000,
+          "expires_at_ms": 1717000060000,
+          "gateway_last_heartbeat_ms": null
+        },
+        "device_policy": {
+          "state": "available",
+          "enabled": true,
+          "available": true,
+          "policy_held": true,
+          "policy_version": 3,
+          "tier": "standard",
+          "relay_b_enabled": false,
+          "relay_c_enabled": false,
+          "cloud_llm_enabled": false,
+          "alert_sms_monthly_cap": null,
+          "alert_whatsapp_monthly_cap": null,
+          "expiry": "never",
+          "valid_until": null,
+          "issued_at": 1716000000,
+          "is_expired": false
+        },
+        "alert_outbox": {
+          "state": "available",
+          "backlog_count": 0,
+          "tier_d_unresolved_count": 0,
+          "tier_d_max_attempts": null,
+          "tier_d_oldest_age_ms": null,
+          "tier_d_age_bound_ms": 300000,
+          "protection_degraded_unresolved_count": 0,
+          "protection_degraded_max_attempts": null,
+          "protection_degraded_oldest_age_ms": null,
+          "oldest_non_tier_d_age_ms": null,
+          "overdue_bound_ms": 3600000,
+          "oldest_queued_original_ts": null,
+          "oldest_queued_at_ms": null,
+          "oldest_queued_age_ms": null,
+          "retry_interval_minutes": 0.5,
+          "max_non_tier_d_attempts": 10,
+          "tier_d_critical_warning_threshold": 3,
+          "batch_size": 50
+        },
+        "gateway_broker_posture": {
+          "state": "available",
+          "available": true,
+          "gateway_enabled": false,
+          "deployment_check": "warning",
+          "anonymous_access": "unknown",
+          "acl_policy": "unknown",
+          "require_credentials": false,
+          "credentials_configured": false,
+          "requires_acl_hardening": false
+        },
+        "state_store_encryption": {
+          "state": "available",
+          "available": true,
+          "mode": "disabled",
+          "satisfied": false,
+          "marker_configured": false,
+          "path_prefix_configured": false
+        },
+        "evidence": {
+          "state": "disabled",
+          "enabled": false,
+          "available": false,
+          "public_key_hex": "",
+          "protocol_version": "",
+          "action_event_type": "",
+          "anchor_epoch_id": "",
+          "inbound_route_connected": false,
+          "posture_problems": [],
+          "application_storage_fault": false,
+          "application_defect_fault": false,
+          "action_records": {
+            "state": "available",
+            "pending": 0,
+            "outcome_unknown": 0,
+            "dispatch_unproven": 0,
+            "lost": 0,
+            "ceiling": 64,
+            "unknown_live": 0,
+            "oldest_pending_age_ms": null,
+            "recovery_failed": false
+          },
+          "attestation_summary_available": false,
+          "registration_available": true,
+          "delivery_ledger_available": false,
+          "registration_status": "disabled",
+          "registration_pending_since_ms": null,
+          "registration_confirmation_overdue": false,
+          "registration_offer": "not_applicable",
+          "last_disposition": null
+        },
+        "action_log_records": {
+          "state": "available",
+          "pending": 0,
+          "oldest_pending_age_ms": null,
+          "ceiling": 1000,
+          "lost": 0,
+          "stall_bound_ms": 30000,
+          "decision_records_lost": 0,
+          "loss_incidents": []
+        },
+        "commissioning": {
+          "state": "available",
+          "binding_seq": 0,
+          "binding_hash": null,
+          "anchors_configured": false,
+          "actuation_licensed": true,
+          "problems": [],
+          "zones": [],
+          "last_verdict": null
+        },
+        "safety_registry": {
+          "state": "available",
+          "trip_verification_deadline_ms": 10000
+        },
+        "community_skills": {
+          "state": "available",
+          "anchor_usable": true,
+          "refused_skills": 0
+        },
+        "config_authority": {
+          "state": "available",
+          "signature_required": false,
+          "signature_verified": false,
+          "dotenv_loaded": false,
+          "unsigned_value_source": false
+        },
+        "skill_hooks": {
+          "state": "disabled"
+        },
+        "gateway_publication": {
+          "state": "disabled"
+        },
+        "reasoning": {
+          "state": "disabled"
+        },
+        "process_supervision": {
+          "state": "available",
+          "posture": "unsupervised",
+          "checked_at_ms": null
+        },
+        "node_state": {
+          "state": "disabled"
+        },
+        "alert_reports": {
+          "state": "available",
+          "report_key_loaded": true,
+          "unreported_attempts": 0,
+          "unreported_observations": 0,
+          "unreported_withholdings": 0,
+          "dropped_optional_observations": 0,
+          "dropped_tier_d_observations": 0,
+          "dropped_protection_degraded_observations": 0,
+          "disabled_overflow": 0,
+          "capped_overflow": 0,
+          "refused_not_canonical": 0,
+          "refused_malformed": 0,
+          "refused_device_mismatch": 0
+        },
+        "telemetry_export": {
+          "state": "disabled"
+        },
+        "sensors": [
+          {
+            "id": "load-current",
+            "type": "ads1115_current",
+            "protocol": "i2c",
+            "poll_interval_ms": 1000,
+            "connection": "connected",
+            "connected": true,
+            "last_seen_ms": 1716999999000,
+            "stale": false,
+            "measurement_degraded": false,
+            "consecutive_refusals": 0,
+            "near_floor": "unbound",
+            "near_floor_ms": null
+          }
+        ],
+        "safety_zones": [],
+        "safety_orphans": [
+          {
+            "zone_id": "zone-retired",
+            "profile_id": "profile-a",
+            "held_binding_seq": 3
+          }
+        ],
+        "last_alert_timestamps": {
+          "by_channel": {}
+        },
+        "remote_command_lockout": {
+          "state": "available",
+          "enforcement_enabled": false,
+          "risk_window_ms": 3600000,
+          "stale_after_ms": 86400000,
+          "incident_sender_limit": 100,
+          "sender_count": 0,
+          "locked_out_sender_count": 0
+        },
+        "firmware_liveness": {
+          "state": "disabled"
+        },
+        "mqtt_ingress": {
+          "state": "disabled"
+        },
+        "firmware_reading_age": {
+          "state": "disabled"
+        },
+        "firmware_controller_profiles": {
+          "state": "disabled"
+        },
+        "firmware_faults": {
+          "state": "disabled"
+        }
+      },
+      "marked": true,
+      "expect": "refuse",
+      "reason": "member_not_in_table"
+    },
+    {
+      "name": "v5_never_projected_path",
+      "item": {
+        "projection": "runtime-health/v5/remote",
+        "device_id": "site-a-edge-01",
+        "uptime_s": 3600.5,
+        "status": "ok",
+        "critical": false,
+        "degradation_reasons": [],
+        "unknown_critical_blocks": [],
+        "capability_posture": {
+          "state": "available",
+          "available": true,
+          "sms_available": true,
+          "whatsapp_available": false,
+          "gateway_reachable": false,
+          "local_slm_loaded": false,
+          "relay_connected": false,
+          "internet_available": true,
+          "checked_at_ms": 1717000000000,
+          "expires_at_ms": 1717000060000,
+          "gateway_last_heartbeat_ms": null
+        },
+        "device_policy": {
+          "state": "available",
+          "enabled": true,
+          "available": true,
+          "policy_held": true,
+          "policy_version": 3,
+          "tier": "standard",
+          "relay_b_enabled": false,
+          "relay_c_enabled": false,
+          "cloud_llm_enabled": false,
+          "alert_sms_monthly_cap": null,
+          "alert_whatsapp_monthly_cap": null,
+          "expiry": "never",
+          "valid_until": null,
+          "issued_at": 1716000000,
+          "is_expired": false
+        },
+        "alert_outbox": {
+          "state": "available",
+          "backlog_count": 0,
+          "tier_d_unresolved_count": 0,
+          "tier_d_max_attempts": null,
+          "tier_d_oldest_age_ms": null,
+          "tier_d_age_bound_ms": 300000,
+          "protection_degraded_unresolved_count": 0,
+          "protection_degraded_max_attempts": null,
+          "protection_degraded_oldest_age_ms": null,
+          "oldest_non_tier_d_age_ms": null,
+          "overdue_bound_ms": 3600000,
+          "oldest_queued_original_ts": null,
+          "oldest_queued_at_ms": null,
+          "oldest_queued_age_ms": null,
+          "retry_interval_minutes": 0.5,
+          "max_non_tier_d_attempts": 10,
+          "tier_d_critical_warning_threshold": 3,
+          "batch_size": 50
+        },
+        "gateway_broker_posture": {
+          "state": "available",
+          "available": true,
+          "gateway_enabled": false,
+          "deployment_check": "warning",
+          "anonymous_access": "unknown",
+          "acl_policy": "unknown",
+          "require_credentials": false,
+          "credentials_configured": false,
+          "requires_acl_hardening": false
+        },
+        "state_store_encryption": {
+          "state": "available",
+          "available": true,
+          "mode": "disabled",
+          "satisfied": false,
+          "marker_configured": false,
+          "path_prefix_configured": false
+        },
+        "evidence": {
+          "state": "disabled",
+          "enabled": false,
+          "available": false,
+          "public_key_hex": "",
+          "protocol_version": "",
+          "action_event_type": "",
+          "anchor_epoch_id": "",
+          "inbound_route_connected": false,
+          "posture_problems": [],
+          "application_storage_fault": false,
+          "application_defect_fault": false,
+          "action_records": {
+            "state": "available",
+            "pending": 0,
+            "outcome_unknown": 0,
+            "dispatch_unproven": 0,
+            "lost": 0,
+            "ceiling": 64,
+            "unknown_live": 0,
+            "oldest_pending_age_ms": null,
+            "recovery_failed": false
+          },
+          "attestation_summary_available": false,
+          "registration_available": true,
+          "delivery_ledger_available": false,
+          "registration_status": "disabled",
+          "registration_pending_since_ms": null,
+          "registration_confirmation_overdue": false,
+          "registration_offer": "not_applicable",
+          "last_disposition": null
+        },
+        "action_log_records": {
+          "state": "available",
+          "pending": 0,
+          "oldest_pending_age_ms": null,
+          "ceiling": 1000,
+          "lost": 0,
+          "stall_bound_ms": 30000,
+          "decision_records_lost": 0,
+          "loss_incidents": []
+        },
+        "commissioning": {
+          "state": "available",
+          "binding_seq": 0,
+          "binding_hash": null,
+          "anchors_configured": false,
+          "actuation_licensed": true,
+          "problems": [],
+          "zones": [],
+          "last_verdict": {
+            "binding_seq": 3,
+            "at_ms": 1716999000000,
+            "stage": "verify"
+          }
+        },
+        "safety_registry": {
+          "state": "available",
+          "trip_verification_deadline_ms": 10000
+        },
+        "community_skills": {
+          "state": "available",
+          "anchor_usable": true,
+          "refused_skills": 0
+        },
+        "config_authority": {
+          "state": "available",
+          "signature_required": false,
+          "signature_verified": false,
+          "dotenv_loaded": false,
+          "unsigned_value_source": false
+        },
+        "skill_hooks": {
+          "state": "disabled"
+        },
+        "gateway_publication": {
+          "state": "disabled"
+        },
+        "reasoning": {
+          "state": "disabled"
+        },
+        "process_supervision": {
+          "state": "available",
+          "posture": "unsupervised",
+          "checked_at_ms": null
+        },
+        "node_state": {
+          "state": "disabled"
+        },
+        "alert_reports": {
+          "state": "available",
+          "report_key_loaded": true,
+          "unreported_attempts": 0,
+          "unreported_observations": 0,
+          "unreported_withholdings": 0,
+          "dropped_optional_observations": 0,
+          "dropped_tier_d_observations": 0,
+          "dropped_protection_degraded_observations": 0,
+          "disabled_overflow": 0,
+          "capped_overflow": 0,
+          "refused_not_canonical": 0,
+          "refused_malformed": 0,
+          "refused_device_mismatch": 0
+        },
+        "telemetry_export": {
+          "state": "disabled"
+        },
+        "sensors": [
+          {
+            "id": "load-current",
+            "type": "ads1115_current",
+            "protocol": "i2c",
+            "poll_interval_ms": 1000,
+            "connection": "connected",
+            "connected": true,
+            "last_seen_ms": 1716999999000,
+            "stale": false,
+            "measurement_degraded": false,
+            "consecutive_refusals": 0,
+            "near_floor": "unbound",
+            "near_floor_ms": null
+          }
+        ],
+        "safety_zones": [],
+        "safety_orphans": [
+          {
+            "zone_id": "zone-retired",
+            "profile_id": "profile-a",
+            "held_binding_seq": 3
+          }
+        ],
+        "last_alert_timestamps": {
+          "by_channel": {}
+        },
+        "remote_command_lockout": {
+          "state": "available",
+          "enforcement_enabled": false,
+          "risk_window_ms": 3600000,
+          "stale_after_ms": 86400000,
+          "incident_sender_limit": 100,
+          "sender_count": 0,
+          "locked_out_sender_count": 0
+        },
+        "firmware_liveness": {
+          "state": "disabled"
+        },
+        "mqtt_ingress": {
+          "state": "disabled"
+        },
+        "firmware_reading_age": {
+          "state": "disabled"
+        },
+        "firmware_controller_profiles": {
+          "state": "disabled"
+        }
+      },
+      "marked": true,
+      "expect": "refuse",
+      "reason": "never_projected"
+    },
+    {
+      "name": "v4_never_projected_path",
+      "item": {
+        "projection": "runtime-health/v4/remote",
+        "device_id": "site-a-edge-01",
+        "uptime_s": 3600.5,
+        "status": "ok",
+        "critical": false,
+        "degradation_reasons": [],
+        "unknown_critical_blocks": [],
+        "capability_posture": {
+          "state": "available",
+          "available": true,
+          "sms_available": true,
+          "whatsapp_available": false,
+          "gateway_reachable": false,
+          "local_slm_loaded": false,
+          "relay_connected": false,
+          "internet_available": true,
+          "checked_at_ms": 1717000000000,
+          "expires_at_ms": 1717000060000,
+          "gateway_last_heartbeat_ms": null
+        },
+        "device_policy": {
+          "state": "available",
+          "enabled": true,
+          "available": true,
+          "policy_held": true,
+          "policy_version": 3,
+          "tier": "standard",
+          "relay_b_enabled": false,
+          "relay_c_enabled": false,
+          "cloud_llm_enabled": false,
+          "alert_sms_monthly_cap": null,
+          "alert_whatsapp_monthly_cap": null,
+          "expiry": "never",
+          "valid_until": null,
+          "issued_at": 1716000000,
+          "is_expired": false
+        },
+        "alert_outbox": {
+          "state": "available",
+          "backlog_count": 0,
+          "tier_d_unresolved_count": 0,
+          "tier_d_max_attempts": null,
+          "tier_d_oldest_age_ms": null,
+          "tier_d_age_bound_ms": 300000,
+          "protection_degraded_unresolved_count": 0,
+          "protection_degraded_max_attempts": null,
+          "protection_degraded_oldest_age_ms": null,
+          "oldest_non_tier_d_age_ms": null,
+          "overdue_bound_ms": 3600000,
+          "oldest_queued_original_ts": null,
+          "oldest_queued_at_ms": null,
+          "oldest_queued_age_ms": null,
+          "retry_interval_minutes": 0.5,
+          "max_non_tier_d_attempts": 10,
+          "tier_d_critical_warning_threshold": 3,
+          "batch_size": 50
+        },
+        "gateway_broker_posture": {
+          "state": "available",
+          "available": true,
+          "gateway_enabled": false,
+          "deployment_check": "warning",
+          "anonymous_access": "unknown",
+          "acl_policy": "unknown",
+          "require_credentials": false,
+          "credentials_configured": false,
+          "requires_acl_hardening": false
+        },
+        "state_store_encryption": {
+          "state": "available",
+          "available": true,
+          "mode": "disabled",
+          "satisfied": false,
+          "marker_configured": false,
+          "path_prefix_configured": false
+        },
+        "evidence": {
+          "state": "disabled",
+          "enabled": false,
+          "available": false,
+          "public_key_hex": "",
+          "protocol_version": "",
+          "action_event_type": "",
+          "anchor_epoch_id": "",
+          "inbound_route_connected": false,
+          "posture_problems": [],
+          "application_storage_fault": false,
+          "application_defect_fault": false,
+          "action_records": {
+            "state": "available",
+            "pending": 0,
+            "outcome_unknown": 0,
+            "dispatch_unproven": 0,
+            "lost": 0,
+            "ceiling": 64,
+            "unknown_live": 0,
+            "oldest_pending_age_ms": null,
+            "recovery_failed": false
+          },
+          "attestation_summary_available": false,
+          "registration_available": true,
+          "delivery_ledger_available": false,
+          "registration_status": "disabled",
+          "registration_pending_since_ms": null,
+          "registration_confirmation_overdue": false,
+          "registration_offer": "not_applicable",
+          "last_disposition": null
+        },
+        "action_log_records": {
+          "state": "available",
+          "pending": 0,
+          "oldest_pending_age_ms": null,
+          "ceiling": 1000,
+          "lost": 0,
+          "stall_bound_ms": 30000,
+          "decision_records_lost": 0,
+          "loss_incidents": []
+        },
+        "commissioning": {
+          "state": "available",
+          "binding_seq": 0,
+          "binding_hash": null,
+          "anchors_configured": false,
+          "actuation_licensed": true,
+          "problems": [],
+          "zones": [],
+          "last_verdict": null
+        },
+        "safety_registry": {
+          "state": "disabled"
+        },
+        "community_skills": {
+          "state": "available",
+          "anchor_usable": true,
+          "refused_skills": 0
+        },
+        "config_authority": {
+          "state": "available",
+          "signature_required": false,
+          "signature_verified": false,
+          "dotenv_loaded": false,
+          "unsigned_value_source": false
+        },
+        "skill_hooks": {
+          "state": "disabled"
+        },
+        "gateway_publication": {
+          "state": "disabled"
+        },
+        "reasoning": {
+          "state": "disabled"
+        },
+        "process_supervision": {
+          "state": "available",
+          "posture": "unsupervised",
+          "checked_at_ms": null
+        },
+        "node_state": {
+          "state": "disabled"
+        },
+        "alert_reports": {
+          "state": "available",
+          "report_key_loaded": true,
+          "unreported_attempts": 0,
+          "unreported_observations": 0,
+          "unreported_withholdings": 0,
+          "dropped_optional_observations": 0,
+          "dropped_tier_d_observations": 0,
+          "dropped_protection_degraded_observations": 0,
+          "disabled_overflow": 0,
+          "capped_overflow": 0,
+          "refused_not_canonical": 0,
+          "refused_malformed": 0,
+          "refused_device_mismatch": 0
+        },
+        "telemetry_export": {
+          "state": "disabled"
+        },
+        "sensors": [
+          {
+            "id": "load-current",
+            "type": "ads1115_current",
+            "protocol": "i2c",
+            "poll_interval_ms": 1000,
+            "connection": "connected",
+            "connected": true,
+            "last_seen_ms": 1716999999000,
+            "stale": false,
+            "measurement_degraded": false,
+            "consecutive_refusals": 0,
+            "near_floor": "unbound",
+            "near_floor_ms": null
+          }
+        ],
+        "safety_zones": [],
+        "last_alert_timestamps": {
+          "by_channel": {}
+        },
+        "remote_command_lockout": {
+          "state": "available",
+          "enforcement_enabled": false,
+          "risk_window_ms": 3600000,
+          "stale_after_ms": 86400000,
+          "incident_sender_limit": 100,
+          "sender_count": 0,
+          "locked_out_sender_count": 0,
+          "senders": []
+        },
+        "firmware_liveness": {
+          "state": "disabled"
+        },
+        "mqtt_ingress": {
+          "state": "disabled"
+        },
+        "firmware_reading_age": {
+          "state": "disabled"
+        },
+        "firmware_controller_profiles": {
+          "state": "disabled"
+        }
+      },
+      "marked": true,
+      "expect": "refuse",
+      "reason": "never_projected"
+    },
+    {
+      "name": "mark_unknown",
+      "item": {
+        "projection": "runtime-health/v5/remote/2",
+        "device_id": "site-a-edge-01",
+        "uptime_s": 3600.5,
+        "status": "ok",
+        "critical": false,
+        "degradation_reasons": [],
+        "unknown_critical_blocks": [],
+        "capability_posture": {
+          "state": "available",
+          "available": true,
+          "sms_available": true,
+          "whatsapp_available": false,
+          "gateway_reachable": false,
+          "local_slm_loaded": false,
+          "relay_connected": false,
+          "internet_available": true,
+          "checked_at_ms": 1717000000000,
+          "expires_at_ms": 1717000060000,
+          "gateway_last_heartbeat_ms": null
+        },
+        "device_policy": {
+          "state": "available",
+          "enabled": true,
+          "available": true,
+          "policy_held": true,
+          "policy_version": 3,
+          "tier": "standard",
+          "relay_b_enabled": false,
+          "relay_c_enabled": false,
+          "cloud_llm_enabled": false,
+          "alert_sms_monthly_cap": null,
+          "alert_whatsapp_monthly_cap": null,
+          "expiry": "never",
+          "valid_until": null,
+          "issued_at": 1716000000,
+          "is_expired": false
+        },
+        "alert_outbox": {
+          "state": "available",
+          "backlog_count": 0,
+          "tier_d_unresolved_count": 0,
+          "tier_d_max_attempts": null,
+          "tier_d_oldest_age_ms": null,
+          "tier_d_age_bound_ms": 300000,
+          "protection_degraded_unresolved_count": 0,
+          "protection_degraded_max_attempts": null,
+          "protection_degraded_oldest_age_ms": null,
+          "oldest_non_tier_d_age_ms": null,
+          "overdue_bound_ms": 3600000,
+          "oldest_queued_original_ts": null,
+          "oldest_queued_at_ms": null,
+          "oldest_queued_age_ms": null,
+          "retry_interval_minutes": 0.5,
+          "max_non_tier_d_attempts": 10,
+          "tier_d_critical_warning_threshold": 3,
+          "batch_size": 50
+        },
+        "gateway_broker_posture": {
+          "state": "available",
+          "available": true,
+          "gateway_enabled": false,
+          "deployment_check": "warning",
+          "anonymous_access": "unknown",
+          "acl_policy": "unknown",
+          "require_credentials": false,
+          "credentials_configured": false,
+          "requires_acl_hardening": false
+        },
+        "state_store_encryption": {
+          "state": "available",
+          "available": true,
+          "mode": "disabled",
+          "satisfied": false,
+          "marker_configured": false,
+          "path_prefix_configured": false
+        },
+        "evidence": {
+          "state": "disabled",
+          "enabled": false,
+          "available": false,
+          "public_key_hex": "",
+          "protocol_version": "",
+          "action_event_type": "",
+          "anchor_epoch_id": "",
+          "inbound_route_connected": false,
+          "posture_problems": [],
+          "application_storage_fault": false,
+          "application_defect_fault": false,
+          "action_records": {
+            "state": "available",
+            "pending": 0,
+            "outcome_unknown": 0,
+            "dispatch_unproven": 0,
+            "lost": 0,
+            "ceiling": 64,
+            "unknown_live": 0,
+            "oldest_pending_age_ms": null,
+            "recovery_failed": false
+          },
+          "attestation_summary_available": false,
+          "registration_available": true,
+          "delivery_ledger_available": false,
+          "registration_status": "disabled",
+          "registration_pending_since_ms": null,
+          "registration_confirmation_overdue": false,
+          "registration_offer": "not_applicable",
+          "last_disposition": null
+        },
+        "action_log_records": {
+          "state": "available",
+          "pending": 0,
+          "oldest_pending_age_ms": null,
+          "ceiling": 1000,
+          "lost": 0,
+          "stall_bound_ms": 30000,
+          "decision_records_lost": 0,
+          "loss_incidents": []
+        },
+        "commissioning": {
+          "state": "available",
+          "binding_seq": 0,
+          "binding_hash": null,
+          "anchors_configured": false,
+          "actuation_licensed": true,
+          "problems": [],
+          "zones": [],
+          "last_verdict": null
+        },
+        "safety_registry": {
+          "state": "available",
+          "trip_verification_deadline_ms": 10000
+        },
+        "community_skills": {
+          "state": "available",
+          "anchor_usable": true,
+          "refused_skills": 0
+        },
+        "config_authority": {
+          "state": "available",
+          "signature_required": false,
+          "signature_verified": false,
+          "dotenv_loaded": false,
+          "unsigned_value_source": false
+        },
+        "skill_hooks": {
+          "state": "disabled"
+        },
+        "gateway_publication": {
+          "state": "disabled"
+        },
+        "reasoning": {
+          "state": "disabled"
+        },
+        "process_supervision": {
+          "state": "available",
+          "posture": "unsupervised",
+          "checked_at_ms": null
+        },
+        "node_state": {
+          "state": "disabled"
+        },
+        "alert_reports": {
+          "state": "available",
+          "report_key_loaded": true,
+          "unreported_attempts": 0,
+          "unreported_observations": 0,
+          "unreported_withholdings": 0,
+          "dropped_optional_observations": 0,
+          "dropped_tier_d_observations": 0,
+          "dropped_protection_degraded_observations": 0,
+          "disabled_overflow": 0,
+          "capped_overflow": 0,
+          "refused_not_canonical": 0,
+          "refused_malformed": 0,
+          "refused_device_mismatch": 0
+        },
+        "telemetry_export": {
+          "state": "disabled"
+        },
+        "sensors": [
+          {
+            "id": "load-current",
+            "type": "ads1115_current",
+            "protocol": "i2c",
+            "poll_interval_ms": 1000,
+            "connection": "connected",
+            "connected": true,
+            "last_seen_ms": 1716999999000,
+            "stale": false,
+            "measurement_degraded": false,
+            "consecutive_refusals": 0,
+            "near_floor": "unbound",
+            "near_floor_ms": null
+          }
+        ],
+        "safety_zones": [],
+        "safety_orphans": [
+          {
+            "zone_id": "zone-retired",
+            "profile_id": "profile-a",
+            "held_binding_seq": 3
+          }
+        ],
+        "last_alert_timestamps": {
+          "by_channel": {}
+        },
+        "remote_command_lockout": {
+          "state": "available",
+          "enforcement_enabled": false,
+          "risk_window_ms": 3600000,
+          "stale_after_ms": 86400000,
+          "incident_sender_limit": 100,
+          "sender_count": 0,
+          "locked_out_sender_count": 0
+        },
+        "firmware_liveness": {
+          "state": "disabled"
+        },
+        "mqtt_ingress": {
+          "state": "disabled"
+        },
+        "firmware_reading_age": {
+          "state": "disabled"
+        },
+        "firmware_controller_profiles": {
+          "state": "disabled"
+        }
+      },
+      "marked": false,
+      "expect": "refuse",
+      "reason": "mark_unknown"
+    }
+  ]
+}
