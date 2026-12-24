@@ -2050,7 +2050,7 @@ unknown path and an unknown method never are, and an interim 100 Continue
 never replaces the final answer. Verified by `TestLanAppLoadRules`, `TestLanAppAbsentOrDisabledIsNotValidated`,
 `TestLanAppPostureRulesComeFirst`, `TestLanAppRefusalNamesNoValue`,
 `TestLoadIdentityRefusals`, `TestPKCS8Encodings`, `TestHTTPAnswerCorpus`,
-`TestSessionCorpus`,
+`TestServedReadRefusalsMatchTheCorpus`, `TestSessionCorpus`,
 `TestSessionPresentationUsesUpTheChallenge`, `TestSessionShape`,
 `TestProposalSessionOverTLS`, `TestChallengeIsBoundToItsKey`,
 `TestProposalSessionRefusalsOverTLS`, `TestUnknownPathsAndMethods`,

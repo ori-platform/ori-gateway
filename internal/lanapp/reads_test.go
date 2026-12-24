@@ -462,10 +462,10 @@ func TestReadsGateOrder(t *testing.T) {
 	}
 }
 
-// TestReadRefusalsAreTheCorpuss asks each read endpoint for every refusal
-// and bare answer the corpus gives it, and holds what is served to the case. A
-// case this test does not know how to provoke fails it.
-func TestReadRefusalsAreTheCorpuss(t *testing.T) {
+// TestServedReadRefusalsMatchTheCorpus asks each product-session read endpoint
+// for every refusal and bare answer the corpus gives it, and holds what is
+// served to the case. A case this test does not know how to provoke fails it.
+func TestServedReadRefusalsMatchTheCorpus(t *testing.T) {
 	f := startReads(t, []string{"edge-01"})
 	product := f.session(t, SessionProduct)
 	dead := base64.StdEncoding.EncodeToString(make([]byte, 32))
