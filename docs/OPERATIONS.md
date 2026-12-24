@@ -682,7 +682,10 @@ device and lane, as `gateway-evidence-carriage/v1` defines it:
     configured and a later handoff for it is admitted. Past 256 distinct
     devices the record only counts overflow, which no admission clears; remove
     the file with the gateway stopped once the topic ACLs are corrected;
-  - `reprovisioning_required` exactly while any stopped custody is held;
+  - `reprovisioning_required` exactly while any stopped custody is held. It does
+    not say whether the device has since been given a new epoch or a replacement
+    identity, so the gateway stays degraded after a correct recovery, and after
+    the device is removed from `gateway.device_ids`, while that custody is held;
   - `return_path_incompatible` exactly while the return store keeps an
     artifact a device's declared carriage cannot carry (Kept artifacts,
     above); it does not name the device;

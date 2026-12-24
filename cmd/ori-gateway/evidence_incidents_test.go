@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -22,6 +23,8 @@ import (
 	"time"
 
 	"github.com/ori-platform/ori-gateway/internal/evidence/courier"
+	"github.com/ori-platform/ori-gateway/internal/evidence/faults"
+	"github.com/ori-platform/ori-gateway/internal/site"
 )
 
 const (
@@ -170,5 +173,94 @@ func TestRealProjectionCarriesIncidents(t *testing.T) {
 		if strings.Contains(string(raw), forbidden) {
 			t.Fatalf("projection carries %q: %s", forbidden, raw)
 		}
+	}
+}
+
+// TestARemovedDeviceStaysInTheRealProjection restarts the courier without
+// three devices that left evidence behind: one holding stopped custody, one
+// with an incident, and one whose queued artifact the authority has not
+// taken. Each is still named where its evidence is held, and the courier
+// stays degraded.
+func TestARemovedDeviceStaysInTheRealProjection(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "queue")
+	refused := checkpointFor("dev-c", 1)
+	sum := sha256.Sum256(refused)
+	// Only dev-c's artifact has an answer: every other send fails in transport.
+	authority := &retainingAuthority{answer: map[string][2]any{
+		"sha256:" + hex.EncodeToString(sum[:]): {409, "conflict"},
+	}}
+	settled := func(s courier.DeliveryStatus) bool {
+		return s.Pending == 1 && len(s.Devices) == 1 && s.Devices[0].State == courier.DeviceBackingOff && len(s.Incidents) == 1
+	}
+	// run opens the queue for devices, delivers until settled and returns the
+	// projection.
+	run := func(devices []string, fill func(*courier.DurableQueue)) (*site.GatewayEvidenceDeliveryView, []byte) {
+		t.Helper()
+		q, err := courier.OpenDurableQueue(courier.QueueOptions{
+			Directory: dir, MaxItems: 100, MaxBytes: 1 << 26, Devices: devices, VersionedDevices: devices,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fill != nil {
+			fill(q)
+		}
+		channel, err := courier.NewHTTPChannel(courier.HTTPChannelOptions{
+			Endpoint: "https://authority.invalid/v1/evidence/artifacts", ClientID: "site-a-gateway",
+			Secret: incidentSecret, HTTPClient: &http.Client{Transport: authority},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		worker, err := courier.NewDeliveryWorker(q, channel, nil, courier.DeliveryWorkerOptions{
+			RetryInterval: time.Hour, Logger: slog.New(slog.DiscardHandler),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan error, 1)
+		go func() { done <- worker.Run(ctx) }()
+		defer func() { cancel(); <-done }()
+		deadline := time.Now().Add(eventBound)
+		for !settled(worker.Status()) {
+			if time.Now().After(deadline) {
+				t.Fatalf("with %v configured the courier did not settle: %+v", devices, worker.Status())
+			}
+			time.Sleep(time.Millisecond)
+		}
+		view := evidenceDeliveryView(worker)
+		raw, err := json.Marshal(view)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := validateProjection(decodeProjection(t, raw)); err != nil {
+			t.Fatalf("real projection breaks the contract: %v\n%s", err, raw)
+		}
+		return view, raw
+	}
+	run([]string{"dev-a", "dev-b", "dev-c", "dev-d"}, func(q *courier.DurableQueue) {
+		for _, payload := range [][]byte{checkpointFor("dev-a", 1), refused, checkpointFor("dev-d", 1)} {
+			if _, err := q.Enqueue(courier.ArtifactCheckpoint, payload); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := q.ApplyStop(courier.Stop{DeviceID: "dev-a", Scope: courier.StopScopeIdentity, AnchorEpochID: incidentEpoch}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	view, raw := run([]string{"dev-b"}, nil)
+	if len(view.StoppedCustody) != 1 || view.StoppedCustody[0].DeviceID != "dev-a" ||
+		view.StoppedCustody[0].Scope != "identity" || view.StoppedCustody[0].Count != 1 {
+		t.Errorf("the removed device's stopped custody is not listed: %s", raw)
+	}
+	if len(view.Incidents) != 1 || view.Incidents[0].DeviceID != "dev-c" || view.Incidents[0].Count != 1 {
+		t.Errorf("the removed device's incident is not listed: %s", raw)
+	}
+	if len(view.Devices) != 1 || view.Devices[0].DeviceID != "dev-d" || view.Devices[0].Pending != 1 {
+		t.Errorf("the removed device's queued artifact is not listed: %s", raw)
+	}
+	if !view.Degraded || !slices.Contains(view.Faults, faults.ReprovisioningRequired) {
+		t.Errorf("degraded %v, faults %v, want degraded with reprovisioning_required", view.Degraded, view.Faults)
 	}
 }
