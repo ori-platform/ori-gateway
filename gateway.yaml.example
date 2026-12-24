@@ -223,7 +223,7 @@ posture:
   runtime_keys: {}
   #   ori-edge-site-a-01: "ed25519:<canonical padded Base64 of the 32-byte key>"
 
-# Custody of runtime alert-delivery/v1 records. Disabled, the gateway
+# Custody of runtime alert-delivery records. Disabled, the gateway
 # subscribes to no alert-delivery topic and records wait in the runtime's own
 # queue. The gateway forwards records to the report receiver only when the three
 # forwarding keys are set, together. Without them a device's share fills, then
