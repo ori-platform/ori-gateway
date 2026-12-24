@@ -18,7 +18,7 @@ import (
 	canonicaljson "github.com/ori-platform/ori-canonicaljson"
 )
 
-// The last hop, alert-delivery-transport/v1: the gateway POSTs one record's
+// The last hop, alert-delivery-transport/v2: the gateway POSTs one record's
 // exact bytes to the report receiver and retires the record only on a
 // response bound to that record's digest that says the receiver holds it.
 // This file holds the hop's request and response rules, with no network and
@@ -38,7 +38,7 @@ const (
 	maxSentAtMS       = 1<<53 - 1
 )
 
-// The request headers alert-delivery-transport/v1 *Client authentication*
+// The request headers alert-delivery-transport/v2 *Client authentication*
 // requires, beside Authorization.
 const (
 	HeaderForwardClient = "X-Ori-Alert-Client"
@@ -204,7 +204,7 @@ func jsonString(raw json.RawMessage, out *string) bool {
 }
 
 // forwardRows pairs each authenticated status with its outcome and the
-// reasons that row names, under alert-delivery-transport/v1 *Response*.
+// reasons that row names, under alert-delivery-transport/v2 *Response*.
 var forwardRows = map[int]map[string]map[string]ForwardClass{
 	200: {
 		"stored":     {"": ClassHeld},

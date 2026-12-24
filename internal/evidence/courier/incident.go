@@ -49,7 +49,7 @@ type IncidentRecord struct {
 	// is first_digest, the last latest_digest, and their number count.
 	Members []string `json:"members"`
 	// Acknowledgement is the last acknowledgement recorded through the
-	// operator socket (gateway-operator-socket/v1), absent if none was. It
+	// operator socket (gateway-operator-socket/v2), absent if none was. It
 	// covers the members the incident held when it was recorded, its count;
 	// a distinct member archived afterwards reopens the incident, which is
 	// then unacknowledged (acknowledged). A record without one is written as

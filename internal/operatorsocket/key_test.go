@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// An incident key's artifact_type is exactly gateway-operator-socket/v1's
+// An incident key's artifact_type is exactly gateway-operator-socket/v2's
 // domain, the closed outbound carriage vocabulary: each of its four types is
 // read, and any other, an authority artifact type included, is refused as
 // invalid arguments rather than looked up as an unknown incident.

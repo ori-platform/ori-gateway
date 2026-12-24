@@ -1,5 +1,5 @@
 {
-  "contract": "alert-delivery-transport/v1",
+  "contract": "alert-delivery-transport/v2",
   "description": {
     "key_ids": "Test secrets, each the SHA-256 of the ASCII label `ori alert-delivery-transport/v1 <name> test secret` written as 64 lowercase hexadecimal characters, with the key_id derived by HKDF-SHA256 over the secret's UTF-8 bytes. The HMAC key is the same UTF-8 bytes. Test secrets only.",
     "runtime_test_keys": "Ed25519 report keys, each seeded by the SHA-256 of its `seed_label`, that sign the record bodies. Test keys only.",

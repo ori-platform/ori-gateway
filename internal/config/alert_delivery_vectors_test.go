@@ -126,7 +126,7 @@ func TestAlertDeliveryConfigVectors(t *testing.T) {
 }
 
 // TestAlertDeliveryTransportConfigVectors loads every
-// alert-delivery-transport/v1 config case through Load: rule 1 on the
+// alert-delivery-transport/v2 config case through Load: rule 1 on the
 // forwarding keys and rules 6 to 8, and for an accepted case whether
 // forwarding is configured.
 func TestAlertDeliveryTransportConfigVectors(t *testing.T) {
@@ -139,7 +139,7 @@ func TestAlertDeliveryTransportConfigVectors(t *testing.T) {
 			Forwarding *bool           `json:"forwarding"`
 		} `json:"config"`
 	}
-	decodeAlertCorpus(t, "alert-delivery-transport/vectors/alert-delivery-transport-v1.json", &corpus)
+	decodeAlertCorpus(t, "alert-delivery-transport/vectors/alert-delivery-transport-v2.json", &corpus)
 	if len(corpus.Config) == 0 {
 		t.Fatal("the corpus has no config cases")
 	}

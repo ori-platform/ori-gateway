@@ -232,7 +232,7 @@ func TestIncidentSequences(t *testing.T) {
 				switch step.Event {
 				case "acknowledge":
 					// Through the operator socket's store, as root
-					// (gateway-operator-socket/v1).
+					// (gateway-operator-socket/v2).
 					var key operatorsocket.Key
 					if len(step.Key) != 5 {
 						t.Fatalf("step %d: a key of %d members", i, len(step.Key))

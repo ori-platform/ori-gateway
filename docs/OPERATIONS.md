@@ -1002,7 +1002,7 @@ digest stay in the outbound queue directory. When a refusal with a digest the
 incident does not already hold is archived into it, the incident reopens and
 is reported again; the same artifact archived again does not reopen it.
 
-On Linux the gateway serves gateway-operator-socket/v1 at `operator.sock` in
+On Linux the gateway serves gateway-operator-socket/v2 at `operator.sock` in
 `gateway.state_directory`, with mode `0600`, once the outbound store is open.
 It admits only root: the caller's effective user ID, as the kernel reports it,
 must be `0`; any other caller is answered `unauthenticated`. Each connection
@@ -2192,7 +2192,7 @@ gateway's user cannot read and sync refuses the start.
 
 **Forwarding.** With `endpoint_env`, `client_id_env` and `secret_env` set,
 the gateway forwards each record to the report receiver under
-alert-delivery-transport/v1:
+alert-delivery-transport/v2:
 
 ```yaml
 alert_delivery:
@@ -2216,8 +2216,8 @@ further record is refused `queue_full`, which the runtime retries.
 A record leaves custody only when the receiver answers `stored`, `duplicate`
 or `superseded` for that record's digest. Every other answer, a network
 failure, a redirect or a timeout keeps it, sent again after a back-off that
-doubles from 1 s to 5 minutes (to an hour after `retry_later` with a reason,
-or after the receiver's `Retry-After`). A record the receiver answers
+doubles from 1 s to 5 minutes (to an hour after `retry_later` with a reason
+or `403` `not_owned`, or after the receiver's `Retry-After`). A record the receiver answers
 `key_not_enrolled` or `not_owned` is held for at most 7 days from the first
 such answer, across restarts; enrol the runtime's key, or grant the forwarding
 permission, within that time. At most 4 requests are in flight.
@@ -2253,8 +2253,9 @@ the device's records rejected and of rejected payloads evicted for capacity
 `rejected_store_state` (`available`, `unavailable`, or `disabled`); `held`,
 the records now held back by the receiver, by `key_not_enrolled` and
 `not_owned`; and `unauthenticated_refusals`, the sends since start that the
-receiver could not authenticate (a 400 without a record digest; check the
-forwarding client identifier and secret). Every reason is listed, at zero
+receiver refused as malformed before it authenticated them (a 400 without a
+record digest). A wrong forwarding client identifier or secret gets a 401, which
+this does not count. Every reason is listed, at zero
 when none. None of it changes the node's status. A record replayed is answered `queued` again and
 is not a refusal. Size, volume and member-rule refusals are counted under
 `mqtt_ingress`, with every other topic's.

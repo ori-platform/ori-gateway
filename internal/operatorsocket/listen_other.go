@@ -10,7 +10,7 @@ import (
 	"fmt"
 )
 
-// Listener serves the operator socket. gateway-operator-socket/v1 is
+// Listener serves the operator socket. gateway-operator-socket/v2 is
 // specified for Linux only: on any other platform the gateway binds no
 // operator socket.
 type Listener struct{}

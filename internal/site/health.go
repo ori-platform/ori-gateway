@@ -244,7 +244,7 @@ type GatewayEvidenceDeliveryView struct {
 	// Incidents has one entry for each incident of archived refusals
 	// (gateway-evidence-carriage/v1). It is always present, empty when there
 	// is none. An incident is acknowledged only through the operator socket
-	// (gateway-operator-socket/v1); an archived refusal is never in Devices.
+	// (gateway-operator-socket/v2); an archived refusal is never in Devices.
 	Incidents []GatewayEvidenceDeliveryIncident `json:"incidents"`
 	// StoppedCustody has one entry for each device and lane holding stopped
 	// custody (gateway-evidence-carriage/v1). It is always present, empty when

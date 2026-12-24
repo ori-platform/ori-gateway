@@ -18,7 +18,7 @@ import (
 var errRenamedUnsynced = errors.New("evidence: record renamed into place, directory not synced")
 
 // OperatorStore is the outbound queue's incidents as the operator socket
-// reads and acknowledges them (gateway-operator-socket/v1). Each call reads
+// reads and acknowledges them (gateway-operator-socket/v2). Each call reads
 // what it reports under the queue lock and returns with it released, so the
 // socket holds no lock while it waits on a client.
 type OperatorStore struct {

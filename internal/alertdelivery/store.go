@@ -57,7 +57,7 @@ type held struct {
 	device    string
 	committed time.Time
 	// hold is the record's bounded hold, nil until the receiver first holds
-	// it back (alert-delivery-transport/v1 *Response*).
+	// it back (alert-delivery-transport/v2 *Response*).
 	hold *holdState
 	// rejectingSeq, when not zero, is the rejected file a move cut short was
 	// writing: the record's file is then named rejectingName(digest, seq).

@@ -1,5 +1,5 @@
 {
-  "contract": "gateway-operator-socket/v1",
+  "contract": "gateway-operator-socket/v2",
   "description": "Requests to the gateway operator socket and the answers the gateway writes. Each case runs its steps in order against its incidents: an archive step archives a member as the courier does; a request step sends request_b64, the bytes of one connection, from a peer whose effective user ID is caller_uid (null: unreadable), with the gateway's stop decided or not, its outbound store readable, unreadable, failing an acknowledgement's recording before the record lands (write_fails_unrecorded), or after it lands (write_fails_recorded), and its clock at at_ms. A refusal's detail is omitted. final_incidents is the store after the last step.",
   "bound": 16384,
   "page_sizes": {

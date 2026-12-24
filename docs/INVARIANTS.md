@@ -800,7 +800,7 @@ more. A re-offer of an archived artifact's bytes is queued, counted and held
 like any admission, and archiving it again changes no field of its incident;
 so does the resend of a head whose incident committed but whose record could
 not be removed. An incident is acknowledged only through the operator socket
-(gateway-operator-socket/v1), served on Linux at `operator.sock` in
+(gateway-operator-socket/v2), served on Linux at `operator.sock` in
 `gateway.state_directory` and admitting only a peer whose effective user ID,
 read with `SO_PEERCRED`, is `0`. An acknowledgement records the time, that
 user ID and the incident's member count in the incident's own file, and
@@ -1827,7 +1827,7 @@ credential's or forwarding key's refuses the start. Disabled, nothing
 subscribes and no store is opened.
 
 With forwarding configured, `alertdelivery.Forwarder` sends each record's
-exact bytes to the receiver under alert-delivery-transport/v1, over the
+exact bytes to the receiver under alert-delivery-transport/v2, over the
 `gateway.alert_delivery` link of `internal/transportsec`, sharing no client,
 credential, queue or state with the evidence courier, fleet or reporting.
 An endpoint that is not an HTTPS origin, or a client identifier outside 1 to
@@ -1840,7 +1840,7 @@ first: `v` is the integer token `1`, and `outcome`, `reason` and
 `record_digest` are strings, never null. Only an authenticated 200 bound to the
 record's digest retires it; only an authenticated 400 or 422 bound to it, or
 the end of its hold, rejects it; everything else keeps it, with a back-off
-doubling from 1 s to 300 s (3600 s after `retry_later` with a reason, and a
+doubling from 1 s to 300 s (3600 s after `retry_later` with a reason or 403 `not_owned`, and a
 `Retry-After` of delta seconds within 3600 s replacing it). A 202
 `key_not_enrolled` or 403 `not_owned` holds a record for 7 days from the first
 such answer, recorded durably beside it; elapsed time is measured to the later
